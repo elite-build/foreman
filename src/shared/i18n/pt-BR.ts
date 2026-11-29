@@ -4056,6 +4056,7 @@ export const ptBR: Catalogue = {
   'workspaceView.toggleSidePanel': 'Alternar painel lateral ({key})',
   'workspaceView.toggleTerminal': 'Alternar painel do terminal ({key})',
   'workspaceView.createdFrom': 'Criado a partir de {base}',
+  'workspaceView.copyBranch': 'Copiar nome do branch',
   'workspaceView.noGit.title': 'Não é um repositório git',
   'workspaceView.noGit.body': 'Alterações e commits precisam do git. Os agentes continuam trabalhando nos arquivos daqui, mas o Foreman não consegue mostrar o que eles mudaram nem desfazer um turno.',
   'workspaceView.export.title': 'Exportar este espaço de trabalho como um arquivo .foreman',
@@ -4071,7 +4072,6 @@ export const ptBR: Catalogue = {
   'workspaceView.compare.label': 'Comparar…',
   // A narrow window or 200% zoom: the header's More menu (Compare, Export, Hand off, Open in), the button that opens the
   // side panel as a sheet, and the header button that shows the workspace list folded to its rail. {key} is a shortcut.
-  'workspaceView.more': 'Mais',
   'workspaceView.panelSheet.title': 'Mostrar alterações, arquivos e verificações ({key})',
   'workspaceView.showList': 'Mostrar a lista de espaços de trabalho ({key})',
 
@@ -5990,6 +5990,9 @@ export const ptBR: Catalogue = {
   // Flows (docs/loops-and-graphs.md): the Experimental switch, the Automations list and editor, and the problems a flow file can have.
   'settings.experimental.flows.label': 'Fluxos',
   'settings.experimental.flows.help': 'Grafos de etapas de agentes com loops, executados em Automações. Desativado: nada sobre fluxos aparece.',
+  'settings.experimental.pastChats.label': 'Busca em chats anteriores',
+  'settings.experimental.pastChats.help': 'Os agentes podem pesquisar os chats anteriores deste repositório e ler um turno que encontrarem. Desativado: não podem.',
+  'settings.experimental.pastChats.detail': 'A partir do próximo turno, para os agentes deste computador; não nos espaços de trabalho na nuvem. Chats antigos também guardam seus erros, por isso os agentes são orientados a conferir o que encontram no código.',
   'settings.experimental.replay.label': 'Reproduzir tráfego gravado',
   'settings.experimental.replay.help': 'Somente para builds de desenvolvimento. O Claude Code e o Codex respondem a partir de gravações dos agentes reais em vez de executar: uma palavra da sua mensagem (approval, question, plan, limit ou crash) escolhe a gravação; senão, toca uma resposta simples. Nada é enviado a um agente.',
   'replay.notice': 'Reproduzindo uma gravação: nenhum agente está em execução.',

@@ -4056,6 +4056,7 @@ export const fr: Catalogue = {
   'workspaceView.toggleSidePanel': 'Afficher/masquer le panneau latéral ({key})',
   'workspaceView.toggleTerminal': 'Afficher/masquer le panneau du terminal ({key})',
   'workspaceView.createdFrom': 'Créé à partir de {base}',
+  'workspaceView.copyBranch': 'Copier le nom de la branche',
   'workspaceView.noGit.title': 'Pas un dépôt git',
   'workspaceView.noGit.body': 'Les modifications et les commits ont besoin de git. Les agents travaillent toujours sur les fichiers ici, mais Foreman ne peut pas montrer ce qu’ils ont changé ni annuler un tour.',
   'workspaceView.export.title': 'Exporter cet espace de travail dans un fichier .foreman',
@@ -4071,7 +4072,6 @@ export const fr: Catalogue = {
   'workspaceView.compare.label': 'Comparer…',
   // A narrow window or 200% zoom: the header's More menu (Compare, Export, Hand off, Open in), the button that opens the
   // side panel as a sheet, and the header button that shows the workspace list folded to its rail. {key} is a shortcut.
-  'workspaceView.more': 'Plus',
   'workspaceView.panelSheet.title': 'Afficher les modifications, fichiers et vérifications ({key})',
   'workspaceView.showList': 'Afficher la liste des espaces de travail ({key})',
 
@@ -5990,6 +5990,9 @@ export const fr: Catalogue = {
   // Flows (docs/loops-and-graphs.md): the Experimental switch, the Automations list and editor, and the problems a flow file can have.
   'settings.experimental.flows.label': 'Flux',
   'settings.experimental.flows.help': 'Des graphes d’étapes d’agents avec des boucles, lancés depuis Automatisations. Désactivé : rien des flux n’apparaît.',
+  'settings.experimental.pastChats.label': 'Recherche dans les anciens chats',
+  'settings.experimental.pastChats.help': 'Les agents peuvent chercher dans les chats précédents de ce dépôt et lire un tour qu’ils trouvent. Désactivé : ils ne le peuvent pas.',
+  'settings.experimental.pastChats.detail': 'Dès leur prochain tour, pour les agents de cet ordinateur ; pas dans les espaces de travail dans le cloud. Les anciens chats gardent aussi leurs erreurs : les agents doivent vérifier ce qu’ils trouvent dans le code.',
   'settings.experimental.replay.label': 'Rejouer le trafic enregistré',
   'settings.experimental.replay.help': 'Réservé aux versions de développement. Claude Code et Codex répondent à partir d’enregistrements des vrais agents au lieu de s’exécuter : un mot de votre message (approval, question, plan, limit ou crash) choisit l’enregistrement, sinon une réponse simple est rejouée. Rien n’est envoyé à un agent.',
   'replay.notice': 'Lecture d’un enregistrement : aucun agent n’est en cours d’exécution.',

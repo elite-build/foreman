@@ -4056,6 +4056,7 @@ export const ko: Catalogue = {
   'workspaceView.toggleSidePanel': '측면 패널 전환({key})',
   'workspaceView.toggleTerminal': '터미널 패널 전환({key})',
   'workspaceView.createdFrom': '{base}에서 만듦',
+  'workspaceView.copyBranch': '브랜치 이름 복사',
   'workspaceView.noGit.title': 'Git 저장소가 아님',
   'workspaceView.noGit.body': '변경 사항과 커밋에는 Git이 필요합니다. 에이전트는 여전히 이곳의 파일로 작업하지만, Foreman은 무엇이 바뀌었는지 보여 주거나 턴을 되돌릴 수 없습니다.',
   'workspaceView.export.title': '이 워크스페이스를 .foreman 파일로 내보내기',
@@ -4071,7 +4072,6 @@ export const ko: Catalogue = {
   'workspaceView.compare.label': '비교…',
   // A narrow window or 200% zoom: the header's More menu (Compare, Export, Hand off, Open in), the button that opens the
   // side panel as a sheet, and the header button that shows the workspace list folded to its rail. {key} is a shortcut.
-  'workspaceView.more': '더 보기',
   'workspaceView.panelSheet.title': '변경 사항, 파일, 검사 표시({key})',
   'workspaceView.showList': '워크스페이스 목록 표시({key})',
 
@@ -5990,6 +5990,9 @@ export const ko: Catalogue = {
   // Flows (docs/loops-and-graphs.md): the Experimental switch, the Automations list and editor, and the problems a flow file can have.
   'settings.experimental.flows.label': '플로',
   'settings.experimental.flows.help': '루프가 있는 에이전트 단계의 그래프로, 자동화에서 실행합니다. 끄면 플로와 관련된 것이 아무것도 표시되지 않습니다.',
+  'settings.experimental.pastChats.label': '이전 채팅 검색',
+  'settings.experimental.pastChats.help': '에이전트가 이 저장소의 이전 채팅을 검색하고 찾은 턴을 읽을 수 있습니다. 끄면 할 수 없습니다.',
+  'settings.experimental.pastChats.detail': '다음 턴부터 이 컴퓨터의 에이전트에 적용되며 클라우드 워크스페이스는 제외됩니다. 오래된 채팅에는 실수도 남아 있으므로 에이전트에게 찾은 내용을 코드와 대조해 확인하도록 안내합니다.',
   'settings.experimental.replay.label': '기록된 트래픽 재생',
   'settings.experimental.replay.help': '개발 빌드 전용입니다. Claude Code와 Codex는 실행되지 않고 실제 에이전트의 기록으로 응답합니다. 메시지의 단어(approval, question, plan, limit, crash)가 기록을 고르며, 없으면 일반 응답이 재생됩니다. 에이전트에는 아무것도 전송되지 않습니다.',
   'replay.notice': '기록을 재생하는 중: 실행 중인 에이전트가 없습니다.',

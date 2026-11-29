@@ -4564,6 +4564,7 @@ export const en = {
   'workspaceView.toggleSidePanel': 'Toggle side panel ({key})',
   'workspaceView.toggleTerminal': 'Toggle terminal panel ({key})',
   'workspaceView.createdFrom': 'Created from {base}',
+  'workspaceView.copyBranch': 'Copy branch name',
   'workspaceView.noGit.title': 'Not a git repository',
   'workspaceView.noGit.body': 'Changes and commits need git. Agents still work on the files here, but Foreman can’t show what they changed or rewind a turn.',
   'workspaceView.export.title': 'Export this workspace as a .foreman file',
@@ -4577,9 +4578,8 @@ export const en = {
   'workspaceView.fileUnchanged': 'This file has no changes any more.',
   'workspaceView.compare.title': 'Run the same prompt with other models, each in its own workspace',
   'workspaceView.compare.label': 'Compare…',
-  // A narrow window or 200% zoom: the header's More menu (Compare, Export, Hand off, Open in), the button that opens the
-  // side panel as a sheet, and the header button that shows the workspace list folded to its rail. {key} is a shortcut.
-  'workspaceView.more': 'More',
+  // A narrow window or 200% zoom: the button that opens the side panel as a sheet, and the header button that shows the
+  // workspace list folded to its rail. {key} is a shortcut.
   'workspaceView.panelSheet.title': 'Show changes, files and checks ({key})',
   'workspaceView.showList': 'Show the workspace list ({key})',
   // ---- What a chat can do without asking (dialogs that start a chat), after "Claude Code: " ----
@@ -6735,6 +6735,9 @@ export const en = {
   // Flows (docs/loops-and-graphs.md): the Experimental switch, the Automations list and editor, and the problems a flow file can have.
   'settings.experimental.flows.label': 'Flows',
   'settings.experimental.flows.help': 'Graphs of agent steps with loops, run from Automations. Off: nothing about flows appears.',
+  'settings.experimental.pastChats.label': 'Past chat search',
+  'settings.experimental.pastChats.help': 'Agents can search this repository’s earlier chats and read a turn they find. Off: they can’t.',
+  'settings.experimental.pastChats.detail': 'From their next turn, for agents on this computer; not in cloud workspaces. Old chats keep their mistakes too, so agents are told to check what they find against the code.',
   'settings.experimental.replay.label': 'Replay recorded traffic',
   'settings.experimental.replay.help': 'For development builds only. Claude Code and Codex answer from recordings of the real agents instead of running: a word in your message (approval, question, plan, limit or crash) picks the recording, otherwise a plain answer plays. Nothing is sent to an agent.',
   'replay.notice': 'Replaying a recording: no agent is running.',

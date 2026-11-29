@@ -260,6 +260,8 @@ export function defaultSettings(): Settings {
     showResourceUsage: true,
     // Flows are an experiment: off until the person here turns them on (a repository can't).
     flows: false,
+    // An experiment: agents search this repository's earlier chats only once the person here turns it on.
+    pastChatSearch: false,
     replayTraffic: false,
     diagnostics: true,
     terminalScrollbackMb: 10,
@@ -576,7 +578,9 @@ export class Store {
     if (this.saveTimer) return
     this.saveTimer = setTimeout(() => {
       this.saveTimer = null
-      void this.writeState()
+      // Nothing awaits a debounced save, so a failed write (its folder gone, a full disk) is reported here instead
+      // of escaping as an unhandled rejection; the next save writes the whole state again.
+      this.writeState().catch((error) => console.warn('Could not save state.json:', error))
     }, 100)
   }
 

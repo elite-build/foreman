@@ -4056,6 +4056,7 @@ export const ja: Catalogue = {
   'workspaceView.toggleSidePanel': 'サイドパネルの表示を切り替え（{key}）',
   'workspaceView.toggleTerminal': 'ターミナルパネルの表示を切り替え（{key}）',
   'workspaceView.createdFrom': '{base} から作成',
+  'workspaceView.copyBranch': 'ブランチ名をコピー',
   'workspaceView.noGit.title': 'Git リポジトリではありません',
   'workspaceView.noGit.body': '変更とコミットには Git が必要です。エージェントはここのファイルで作業を続けますが、Foreman は変更内容を表示したりターンを巻き戻したりできません。',
   'workspaceView.export.title': 'このワークスペースを .foreman ファイルとしてエクスポート',
@@ -4071,7 +4072,6 @@ export const ja: Catalogue = {
   'workspaceView.compare.label': '比較…',
   // A narrow window or 200% zoom: the header's More menu (Compare, Export, Hand off, Open in), the button that opens the
   // side panel as a sheet, and the header button that shows the workspace list folded to its rail. {key} is a shortcut.
-  'workspaceView.more': 'その他',
   'workspaceView.panelSheet.title': '変更・ファイル・チェックを表示（{key}）',
   'workspaceView.showList': 'ワークスペースの一覧を表示（{key}）',
 
@@ -5990,6 +5990,9 @@ export const ja: Catalogue = {
   // Flows (docs/loops-and-graphs.md): the Experimental switch, the Automations list and editor, and the problems a flow file can have.
   'settings.experimental.flows.label': 'フロー',
   'settings.experimental.flows.help': 'ループを含むエージェントのステップのグラフ。オートメーションから実行します。オフ：フローに関するものは何も表示されません。',
+  'settings.experimental.pastChats.label': '過去のチャットの検索',
+  'settings.experimental.pastChats.help': 'エージェントがこのリポジトリの以前のチャットを検索し、見つけたターンを読めます。オフ：できません。',
+  'settings.experimental.pastChats.detail': '次のターンから、このコンピューター上のエージェントで有効です。クラウドのワークスペースは対象外です。古いチャットには誤りも残っているため、見つけた内容はコードで確かめるようエージェントに伝えます。',
   'settings.experimental.replay.label': '記録したトラフィックを再生',
   'settings.experimental.replay.help': '開発ビルド専用です。Claude Code と Codex は実行されず、実際のエージェントの記録から応答します。メッセージ中の単語（approval、question、plan、limit、crash）で記録を選び、なければ通常の応答を再生します。エージェントには何も送信されません。',
   'replay.notice': '記録を再生中：エージェントは実行されていません。',
