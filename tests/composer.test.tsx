@@ -40,6 +40,7 @@ function holdFrames() {
 beforeEach(() => {
   resetFake()
   fakeState.snapshot.settings.messageSendKey = 'enter'
+  fakeState.snapshot.settings.pushToTalk = 'hold'
   fakeApi.sendMessage = vi.fn(async () => 'sent')
   fakeApi.slashCommands = vi.fn(async () => [])
 })
@@ -537,7 +538,22 @@ describe('the send button names what Enter does', () => {
     expect((screen.getByRole('button', { name: 'More ways to send' }) as HTMLButtonElement).disabled).toBe(false)
     expect(keyLine()).toEqual(['Ctrl+L to focus', 'Enter send'])
     await user.click(box())
-    expect(keyLine()).toEqual(['Enter send', 'Shift+Enter new line', '@ add a file', '/ run a command'])
+    // With the caret in the box, the line also names the dictation keys, so they can be found.
+    expect(keyLine()).toEqual(['Enter send', 'Shift+Enter new line', '@ add a file', '/ run a command', 'Ctrl+Alt+V hold to talk'])
+  })
+
+  it('names the dictation keys by how they work: held, or pressed to start and stop', async () => {
+    fakeState.snapshot.settings.pushToTalk = 'toggle'
+    const user = userEvent.setup()
+    renderComposer()
+    await user.click(box())
+    expect(keyLine().at(-1)).toBe('Ctrl+Alt+V talk')
+  })
+
+  it('has a microphone beside Send, named with its keys', () => {
+    renderComposer()
+    const mic = screen.getByRole('button', { name: 'Dictate (Ctrl+Alt+V)' })
+    expect(mic.closest('.composer-send')).toBe(screen.getByRole('button', { name: 'Send' }).closest('.composer-send'))
   })
 
   it('follows the send-key setting', async () => {
@@ -546,7 +562,7 @@ describe('the send button names what Enter does', () => {
     renderComposer()
     await user.type(box(), 'hi')
     expect(screen.getByRole('button', { name: 'Send' }).title).toBe('Send this message (Ctrl+Enter)')
-    expect(keyLine()).toEqual(['Ctrl+Enter send', 'Enter new line', '@ add a file', '/ run a command'])
+    expect(keyLine()).toEqual(['Ctrl+Enter send', 'Enter new line', '@ add a file', '/ run a command', 'Ctrl+Alt+V hold to talk'])
   })
 
   it('running with Steer as the follow-up: Steer, Queue one key away, Esc stops', async () => {

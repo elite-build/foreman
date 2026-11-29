@@ -24,15 +24,16 @@ const bridge = vi.hoisted(() => {
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { announce } from '../../src/renderer/src/announce'
 import { AskOverlay } from '../../src/renderer/src/components/assistant/AskOverlay'
+import { DictateButton } from '../../src/renderer/src/components/composer/DictateButton'
 import { AccessibilityPage } from '../../src/renderer/src/components/settings/AccessibilityPage'
 import { SttChip } from '../../src/renderer/src/components/SttChip'
 import { matchShortcut, shortcutHint, SHORTCUTS, type ShortcutContext } from '../../src/renderer/src/shortcuts'
 import { closeAsk, getState, initStore, useStore } from '../../src/renderer/src/store'
-import { createStt, pushToTalkPressed, stt } from '../../src/renderer/src/stt'
+import { createStt, onSttSetup, pushToTalkPressed, stt } from '../../src/renderer/src/stt'
 import { Framer } from '../../src/renderer/src/sttWorklet'
 
 vi.mock('../../src/renderer/src/announce', () => ({ announce: vi.fn() }))
@@ -740,5 +741,157 @@ describe('Settings → Accessibility → Speech input', () => {
     await emit({ type: 'stt-model', state: 'ready' })
     expect(await screen.findByText('Ready')).toBeTruthy()
     expect(spokenFor('stt:model')).toEqual(['Speech model downloaded'])
+  })
+})
+
+// The composer's microphone (components/composer/DictateButton.tsx): dictation that can be seen and clicked, for one
+// field, with the model's download offered where the person is.
+describe('a field’s own microphone button', () => {
+  const model = (over: Record<string, unknown> = {}) => ({ state: 'ready', name: 'Zipformer English (int8)', sizeMb: 118, source: 'github.com/k2-fsa/sherpa-onnx', ...over })
+
+  function Box({ initial = '' }: { initial?: string }) {
+    const field = useRef<HTMLTextAreaElement>(null)
+    const [value, setValue] = useState(initial)
+    return (
+      <>
+        <label>
+          Message
+          <textarea ref={field} value={value} onChange={(e) => setValue(e.target.value)} />
+        </label>
+        <DictateButton field={field} />
+        <button type="button">elsewhere</button>
+      </>
+    )
+  }
+  const micButton = () => screen.getByRole('button', { name: 'Dictate (Ctrl+Alt+V)' })
+  /** The button on screen, with the model's state known to it. */
+  async function renderBox(status: Record<string, unknown>, initial?: string) {
+    bridge.invoke.sttModelStatus = vi.fn(async () => model(status))
+    render(<Box initial={initial} />)
+    await waitFor(() => expect(bridge.invoke.sttModelStatus).toHaveBeenCalled())
+    await settle()
+  }
+
+  it('is named with the keys, and a press listens for its field without holding anything, even in hold mode', async () => {
+    await renderBox({})
+    await userEvent.click(micButton())
+    await settle()
+    expect(bridge.invoke.sttStart).toHaveBeenCalledTimes(1)
+    expect(document.activeElement).toBe(message())
+    expect(stt.getSnapshot()).toMatchObject({ state: 'listening', field: message(), held: false })
+    // Nothing is held, so letting go of keys and leaving the window do not end it.
+    key('keyUp', 'KeyV')
+    key('keyUp', 'ControlLeft')
+    act(() => void fireEvent.blur(window))
+    await settle()
+    expect(bridge.invoke.sttStop).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: 'Listening…' }).getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('a second press puts the words in that field, wherever focus went meanwhile, and gives the button back', async () => {
+    await renderBox({}, 'hello')
+    message().setSelectionRange(5, 5)
+    await userEvent.click(micButton())
+    await settle()
+    screen.getByRole('button', { name: 'elsewhere' }).focus()
+    await userEvent.click(screen.getByRole('button', { name: 'Listening…' }))
+    await waitFor(() => expect(message().value).toBe('hello what needs me'))
+    expect(document.activeElement).toBe(message())
+    // Not sent, and not put in Ask Foreman.
+    expect(getState().overlay).toBeNull()
+    expect(micButton()).toBeTruthy()
+  })
+
+  it('the keys end a session the button started', async () => {
+    await renderBox({})
+    await userEvent.click(micButton())
+    await settle()
+    press()
+    await waitFor(() => expect(message().value).toBe('what needs me'))
+  })
+
+  it('a session started with the keys in the field shows on the button too, held', async () => {
+    await renderBox({})
+    message().focus()
+    press()
+    await settle()
+    expect(stt.getSnapshot()).toMatchObject({ field: message(), held: true })
+    expect(screen.getByRole('button', { name: 'Listening…' })).toBeTruthy()
+  })
+
+  it('is unavailable while a dictation into another field runs: one microphone', async () => {
+    await renderBox({})
+    screen.getByRole('button', { name: 'elsewhere' }).focus()
+    press()
+    await settle()
+    expect((micButton() as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('with the model not downloaded, asks where you are: size and source named, nothing fetched until accepted, then it listens', async () => {
+    let downloaded!: () => void
+    bridge.invoke.sttDownloadModel = vi.fn(() => new Promise<void>((resolve) => (downloaded = resolve)))
+    await renderBox({ state: 'missing' })
+    await userEvent.click(micButton())
+    const panel = await screen.findByRole('dialog', { name: 'Set up dictation' })
+    expect(panel.textContent).toContain('It is a 118 MB download from github.com/k2-fsa/sherpa-onnx.')
+    expect(bridge.invoke.sttDownloadModel).not.toHaveBeenCalled()
+    expect(bridge.invoke.sttStart).not.toHaveBeenCalled()
+
+    await userEvent.click(within(panel).getByRole('button', { name: 'Download and start' }))
+    expect(bridge.invoke.sttDownloadModel).toHaveBeenCalledTimes(1)
+    expect(await screen.findByText(/Listening starts when it is ready\./)).toBeTruthy()
+    // Focus stays on a control while the panel's buttons give way to the progress.
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Downloading the speech model' }))
+    expect(bridge.invoke.sttStart).not.toHaveBeenCalled()
+
+    bridge.invoke.sttModelStatus = vi.fn(async () => model())
+    await act(async () => downloaded())
+    await settle()
+    expect(bridge.invoke.sttStart).toHaveBeenCalledTimes(1)
+    expect(await screen.findByRole('button', { name: 'Listening…' })).toBeTruthy()
+    expect(document.activeElement).toBe(message())
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+
+  it('"Not now" closes the panel and downloads nothing', async () => {
+    await renderBox({ state: 'missing' })
+    await userEvent.click(micButton())
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Set up dictation' })).getByRole('button', { name: 'Not now' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(bridge.invoke.sttDownloadModel).not.toHaveBeenCalled()
+  })
+
+  it('shows a download already under way, with its progress', async () => {
+    await renderBox({ state: 'downloading', bytes: 59_000_000, total: 118_000_000 })
+    await userEvent.click(screen.getByRole('button', { name: 'Downloading the speech model' }))
+    expect((await screen.findByRole('dialog', { name: 'Set up dictation' })).textContent).toContain('Downloaded 59 of 118 MB (50 percent)')
+  })
+
+  it('a press of the keys with the model missing opens the same panel, once however long it repeats, and starts nothing', async () => {
+    await renderBox({ state: 'missing' })
+    message().focus()
+    press()
+    press(true)
+    expect(await screen.findByRole('dialog', { name: 'Set up dictation' })).toBeTruthy()
+    expect(bridge.invoke.sttStart).not.toHaveBeenCalled()
+  })
+
+  it('with the OpenAI engine there is no model to ask about: a press listens', async () => {
+    await seed({ sttProvider: 'openai' })
+    await renderBox({ state: 'missing' })
+    await userEvent.click(micButton())
+    await settle()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(bridge.invoke.sttStart).toHaveBeenCalledTimes(1)
+  })
+
+  it('with nowhere on screen to offer the download, a press of the keys goes to the engine as before', async () => {
+    // The model is still known to be missing from the tests above, and no button is on screen to ask.
+    const prompt = vi.fn()
+    onSttSetup(prompt)()
+    press()
+    await settle()
+    expect(prompt).not.toHaveBeenCalled()
+    expect(bridge.invoke.sttStart).toHaveBeenCalledTimes(1)
   })
 })

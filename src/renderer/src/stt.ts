@@ -9,6 +9,10 @@
 //     `api.sttAudio`. The microphone track is released as soon as a session stops or is cancelled. Raw audio is never kept.
 //   - Where the text goes: the focused text field, at the caret (the field's state follows through an input event), or
 //     else the Ask overlay's field. It is never sent; the user presses Enter.
+//   - A composer's microphone button (components/composer/DictateButton.tsx) starts a session for its own field: press
+//     to start and press to stop whatever the push-to-talk setting says, and the words go to that field wherever focus
+//     is by then. With the local model missing, the button offers the download where it is, and so does a press of the
+//     keys while a composer is on screen (`onSttSetup`).
 //   - What a screen reader hears: "Listening" once (and "Transcribing" when the engine gives no partial text), then
 //     "Heard: <text>". The sidebar chip (components/SttChip.tsx) shows the same, with the partial text.
 import { useEffect, useSyncExternalStore } from 'react'
@@ -47,9 +51,23 @@ export interface SttSnapshot {
   partial: string
   /** The engine of the session in progress; null before it has answered. */
   provider: SttProvider | null
+  /** The text field the session was started in or for, so a composer can show its own dictation; null when none had focus. */
+  field: Element | null
+  /** Whether letting go of the keys ends it: hold mode from the keys. False in toggle mode and for a button's session. */
+  held: boolean
 }
 
-const IDLE: SttSnapshot = { state: 'idle', partial: '', provider: null }
+const IDLE: SttSnapshot = { state: 'idle', partial: '', provider: null, field: null, held: false }
+
+/** A text field a session can be started for. */
+export type SttField = HTMLInputElement | HTMLTextAreaElement
+
+export interface SttStartOptions {
+  /** Where the words go, wherever focus is when they arrive. Without it: the field that has focus then. */
+  target?: SttField
+  /** Press to start and press to stop, whatever the push-to-talk setting says: a button cannot be held like a chord. */
+  toggle?: boolean
+}
 
 // ---- capture ----
 
@@ -181,8 +199,17 @@ function whenAskInput(): Promise<HTMLInputElement | null> {
 
 export type Delivery = 'field' | 'ask' | 'unavailable'
 
-/** The focused text field takes the text at its caret; otherwise it goes into the Ask overlay's field (not sent). */
-export async function deliverText(text: string): Promise<Delivery> {
+/**
+ * The field the session was started for takes the text, if it is still there and can be typed into. Otherwise the
+ * focused text field takes it at its caret, and failing that it goes into the Ask overlay's field (not sent).
+ */
+export async function deliverText(text: string, target?: SttField): Promise<Delivery> {
+  if (target?.isConnected && !target.disabled && !target.readOnly) {
+    // Focus first: the person presses Enter next, and a composer that folds without focus is open again.
+    target.focus()
+    insertAtCaret(target, text)
+    return 'field'
+  }
   const field = focusedField()
   if (field) {
     if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) insertAtCaret(field, text)
@@ -205,6 +232,7 @@ export async function deliverText(text: string): Promise<Delivery> {
 interface Session {
   id: string | null
   provider: SttProvider | null
+  target: SttField | undefined
   capture: Capture | null
   timer: ReturnType<typeof setTimeout> | undefined
   /** A stop arrived before the engine and microphone were open; it is honoured once they are. */
@@ -215,7 +243,7 @@ interface Session {
 
 export interface SttDeps {
   openCapture: OpenCapture
-  deliver: (text: string) => Promise<Delivery>
+  deliver: (text: string, target?: SttField) => Promise<Delivery>
   capMs: number
 }
 
@@ -224,7 +252,7 @@ export interface SttController {
   getSnapshot(): SttSnapshot
   /** The `stt.pushToTalk` chord went down. */
   pressed(event?: { repeat?: boolean }): void
-  start(): Promise<void>
+  start(options?: SttStartOptions): Promise<void>
   /** Stop listening and transcribe; resolves once the text has been delivered. */
   stop(): Promise<void>
   /** Stop listening and throw the audio away. */
@@ -319,7 +347,7 @@ export function createStt(overrides: Partial<SttDeps> = {}): SttController {
     s.finishing = true
     clearTimeout(s.timer)
     s.releaseKeys()
-    set({ state: 'transcribing', partial: snapshot.partial, provider: s.provider })
+    set({ ...snapshot, state: 'transcribing', provider: s.provider })
     // An engine that streams text has been showing it; one that does not (OpenAI) is quiet until the end.
     if (s.provider !== 'local') announce(tNow('stt.transcribing'), 'stt:state')
     let text: string
@@ -334,13 +362,13 @@ export function createStt(overrides: Partial<SttDeps> = {}): SttController {
     if (session !== s) return
     session = null
     set(IDLE)
-    await present(text.trim())
+    await present(text.trim(), s.target)
   }
 
-  async function present(text: string): Promise<void> {
+  async function present(text: string, target: SttField | undefined): Promise<void> {
     if (!text) return announce(tNow('stt.empty'), 'stt:final')
     try {
-      const where = await deps.deliver(text)
+      const where = await (target ? deps.deliver(text, target) : deps.deliver(text))
       if (where === 'unavailable') {
         const message = tNow('stt.unavailable', { text })
         announce(message, 'stt:final')
@@ -351,15 +379,16 @@ export function createStt(overrides: Partial<SttDeps> = {}): SttController {
     }
   }
 
-  async function start(): Promise<void> {
+  async function start(options: SttStartOptions = {}): Promise<void> {
     if (session) return
-    const s: Session = { id: null, provider: null, capture: null, timer: undefined, stopWanted: false, finishing: false, releaseKeys: noop }
+    const s: Session = { id: null, provider: null, target: options.target, capture: null, timer: undefined, stopWanted: false, finishing: false, releaseKeys: noop }
+    const held = !options.toggle && mode() === 'hold'
     session = s
-    set({ state: 'listening', partial: '', provider: null })
+    set({ state: 'listening', partial: '', provider: null, field: options.target ?? focusedField(), held })
     // Foreman's own voice must not talk over the person dictating.
     speech.cancel()
     announce(tNow('stt.listening'), 'stt:state')
-    s.releaseKeys = listen(s, mode() === 'hold')
+    s.releaseKeys = listen(s, held)
     ensureEvents()
     try {
       const language = settings()?.sttLanguage
@@ -438,8 +467,36 @@ export function createStt(overrides: Partial<SttDeps> = {}): SttController {
 /** The window's controller. */
 export const stt = createStt()
 
+// ---- setting up where you are ----
+
+const setupPrompts: (() => void)[] = []
+
+/**
+ * A place that can offer the local model's download beside itself (a composer's microphone button) registers here
+ * while it is on screen. The newest one is asked.
+ */
+export function onSttSetup(prompt: () => void): () => void {
+  setupPrompts.push(prompt)
+  return () => {
+    const at = setupPrompts.lastIndexOf(prompt)
+    if (at >= 0) setupPrompts.splice(at, 1)
+  }
+}
+
+/** The engine on this computer is chosen and its model is known not to be on disk yet (missing or still downloading). */
+export function sttNeedsModel(): boolean {
+  return (getState().snapshot?.settings.sttProvider ?? 'local') === 'local' && model !== null && model.state !== 'ready'
+}
+
 /** What the `stt.pushToTalk` shortcut runs. */
 export function pushToTalkPressed(event?: Pick<ChordEvent, 'code'> & { repeat?: boolean }): void {
+  // Nothing could be heard yet: offer the download where the person is, once per press, instead of an error that
+  // points at Settings. With no such place on screen the engine's own message is what they get, as before.
+  const prompt = setupPrompts[setupPrompts.length - 1]
+  if (prompt && stt.getSnapshot().state === 'idle' && sttNeedsModel()) {
+    if (!event?.repeat) prompt()
+    return
+  }
   stt.pressed(event)
 }
 setPushToTalkHandler(pushToTalkPressed)

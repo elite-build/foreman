@@ -577,6 +577,9 @@ export const SCREENS = [
   'workspace-chat',
   'context-usage',
   'composer-queue',
+  // Dictation in the composer: the microphone and the key hint, then the first-use setup panel.
+  'composer-dictate',
+  'composer-dictate-setup',
   'run-launcher',
   'terminal',
   // The arrow beside the terminal panel's +: the shells found, then the saved commands.
