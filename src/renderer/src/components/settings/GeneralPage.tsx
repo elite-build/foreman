@@ -2,7 +2,7 @@ import { Volume2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { completeness, LOCALES, localeName, resolveSystemLocale, type LanguageSetting, type PlainKey } from '../../../../shared/i18n'
 import type { Settings, SoundSetting } from '../../../../shared/types'
-import { systemLanguages, t as tNow, useT, type RendererT } from '../../i18n'
+import { systemLanguages, t as tNow, useAllLocales, useT, type RendererT } from '../../i18n'
 import { playSound } from '../../sound'
 import { api, attempt, showToast, startTour, useStore } from '../../store'
 import { KeepAwakeOptions } from './KeepAwakeOptions'
@@ -252,6 +252,11 @@ export function languageRowLabel(t: RendererT): string {
   return label === 'Language' ? label : `${label} · Language`
 }
 
+/** A language's own name, with how much of Foreman it translates once its catalogue has loaded (English is the source). */
+function languageOptionLabel(code: string, name: string, done: number | null, percent: Intl.NumberFormat): string {
+  return code === 'en' || done === null ? name : `${name} · ${percent.format(done / 100)}`
+}
+
 /**
  * Language picker: System (and what it resolves to), English, then the other languages in their own names with how
  * much of Foreman each translates. The native select every list choice in Settings uses, so typing a name jumps to it.
@@ -259,13 +264,15 @@ export function languageRowLabel(t: RendererT): string {
  */
 export function LanguagePicker({ value, onChange, ...rest }: { value: LanguageSetting; onChange: (value: LanguageSetting) => void } & Omit<SelectProps<LanguageSetting>, 'value' | 'onChange' | 'options' | 'width'>) {
   const t = useT()
+  // How much of each language is translated needs its catalogue; they load here, the first time the picker shows.
+  useAllLocales()
   const system = localeName(resolveSystemLocale(systemLanguages()))
   const percent = new Intl.NumberFormat(t.locale, { style: 'percent' })
   const options: SelectOption<LanguageSetting>[] = [
     { value: 'system', label: t('settings.language.system', { language: system }) },
     ...LOCALES.map((l) => ({
       value: l.code as LanguageSetting,
-      label: l.code === 'en' ? l.name : `${l.name} · ${percent.format(completeness(l.code) / 100)}`,
+      label: languageOptionLabel(l.code, l.name, completeness(l.code), percent),
       // Each language's own name is in its own language; tell screen readers which.
       lang: l.code
     }))

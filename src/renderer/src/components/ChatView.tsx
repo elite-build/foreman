@@ -13,6 +13,7 @@ import { api, attempt, clearChatJump, copyTranscript, editAndResend, fillCompose
 import { useHeldStore } from '../heldStore'
 import { editResendBlock } from '../../../shared/fork'
 import { useT } from '../i18n'
+import { useWorkspacePerson } from '../workspacePeople'
 import { announce } from '../announce'
 import { spokenSnippet } from '../agentStatus'
 import { reduceMotion } from '../theme'
@@ -37,7 +38,6 @@ import { fullPath, OpenFileChip, type FileAccess } from './OpenFileChip'
 import { workspaceSurfaces } from '../archivedView'
 import { toolRoots } from '../../../shared/portable'
 import { sessionReadOnly } from '../../../shared/workspacePath'
-import { workspacePerson } from '../../../shared/workspacePeople'
 import { settleItems } from '../../../shared/liveItems'
 import { ArchivedBanner } from './ArchivedView'
 import { ProjectRunEnded } from './employees/EmployeeRunBanner'
@@ -264,6 +264,31 @@ type ChatViewProps = {
  * `Activity`, which takes their store subscriptions and timers down until it is shown again. The approval panels stay out
  * of it, because showing an Activity again runs their mount effects, and those move focus.
  */
+/**
+ * The person a generated workspace name comes from, as a divider at the top of the chat: it stays above the first
+ * message and scrolls away with it. A component of its own, so the list of names arriving (it loads after the first
+ * paint, renderer/src/workspacePeople.ts) redraws this line alone, never a chat held while hidden.
+ */
+function NamesakeDivider({ workspace }: { workspace: Workspace }) {
+  const t = useT()
+  const namesake = useWorkspacePerson(workspace)
+  if (!namesake) return null
+  return (
+    <p className="chat-namesake faint small">
+      <span>
+        {t.rich('chat.greeting.namesake', {
+          name: (
+            <LinkButton key="name" underline title={t('chat.greeting.namesakeSource', { name: namesake.fullName })} onClick={() => void attempt(() => api.openExternal(namesake.source))}>
+              {namesake.fullName}
+            </LinkButton>
+          ),
+          contribution: namesake.contribution
+        })}
+      </span>
+    </p>
+  )
+}
+
 export const ChatView = memo(ChatViewBody, (prev, next) => (prev.hidden && next.hidden) || shallowSame(prev, next))
 
 function shallowSame(a: ChatViewProps, b: ChatViewProps): boolean {
@@ -331,8 +356,6 @@ function ChatViewBody({ session, workspace, active, headingLevel = 2, hidden = f
     [workspace.cloud, workspace.id, workspace.path, preview]
   )
   const readOnly = sessionReadOnly(workspace, session)
-  // The person a generated workspace name comes from, introduced in a divider at the top of the chat.
-  const namesake = workspacePerson(workspace)
 
   // A finished answer is announced once, when it stops streaming: never a chunk of it while it arrives. Only for the chat on
   // screen, and only for an answer this view watched finish (opening a chat full of old answers says nothing).
@@ -565,21 +588,7 @@ function ChatViewBody({ session, workspace, active, headingLevel = 2, hidden = f
         </Hidden>
         <Activity mode={mode}>
           <div className="chat-inner" ref={observeLog}>
-            {namesake && (
-              // The workspace's namesake, as a divider at the top of the chat: it stays above the first message and scrolls away with it.
-              <p className="chat-namesake faint small">
-                <span>
-                  {t.rich('chat.greeting.namesake', {
-                    name: (
-                      <LinkButton key="name" underline title={t('chat.greeting.namesakeSource', { name: namesake.fullName })} onClick={() => void attempt(() => api.openExternal(namesake.source))}>
-                        {namesake.fullName}
-                      </LinkButton>
-                    ),
-                    contribution: namesake.contribution
-                  })}
-                </span>
-              </p>
-            )}
+            <NamesakeDivider workspace={workspace} />
             {items.length === 0 && (
               <div className="chat-greeting">
                 <p>

@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest'
+import { readdirSync, readFileSync } from 'node:fs'
+import path from 'node:path'
+import { describe, expect, it, vi } from 'vitest'
 import {
-  CATALOGUES,
   completeness,
   createT,
   interpolate,
@@ -13,6 +14,7 @@ import {
   type Catalogue,
   type MessageKey
 } from '../src/shared/i18n'
+import { ALL_CATALOGUES as CATALOGUES } from '../src/shared/i18n/all'
 import { en } from '../src/shared/i18n/en'
 import { es } from '../src/shared/i18n/es'
 
@@ -138,6 +140,47 @@ describe('i18n: completeness', () => {
     expect(completeness('de', allButOne)).toBeLessThan(100)
     // Empty strings don't count.
     expect(completeness('de', { [KEYS[0]]: '' })).toBe(0)
+  })
+})
+
+describe('i18n: loading a language', () => {
+  // A fresh copy of the module, without what tests/setup.ts registers: as the renderer starts.
+  async function fresh() {
+    vi.resetModules()
+    return import('../src/shared/i18n')
+  }
+  const key = KEYS.find((k) => typeof en[k] === 'string' && typeof es[k] === 'string' && es[k] !== en[k] && !String(en[k]).includes('{'))!
+
+  it('has English alone at first, and shows English for a language until it is loaded', async () => {
+    const i18n = await fresh()
+    expect(i18n.isLocaleLoaded('en')).toBe(true)
+    expect(i18n.isLocaleLoaded('es')).toBe(false)
+    expect(i18n.completeness('es')).toBeNull()
+    expect(i18n.translate('es', key)).toBe(en[key])
+    // Asked twice at once: one load, and both wait for it.
+    await Promise.all([i18n.loadLocale('es'), i18n.loadLocale('es')])
+    expect(i18n.isLocaleLoaded('es')).toBe(true)
+    expect(i18n.translate('es', key)).toBe(es[key])
+    expect(i18n.completeness('es')).toBe(100)
+  })
+
+  it('loads every language for the picker', async () => {
+    const i18n = await fresh()
+    await i18n.loadAllLocales()
+    for (const { code } of LOCALES) expect(i18n.isLocaleLoaded(code)).toBe(true)
+  })
+
+  it('keeps every language out of the renderer bundle: nothing there imports them directly or through ./all', () => {
+    const found: string[] = []
+    const walk = (dir: string) => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name)
+        if (entry.isDirectory()) walk(full)
+        else if (/\.tsx?$/.test(entry.name) && /i18n\/(all|de|es|fr|ja|ko|pt-BR|zh-CN)['"]/.test(readFileSync(full, 'utf8'))) found.push(full)
+      }
+    }
+    walk(path.join(__dirname, '../src/renderer'))
+    expect(found).toEqual([])
   })
 })
 

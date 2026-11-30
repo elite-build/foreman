@@ -9,9 +9,10 @@ import { App } from './App'
 import './ui/ui.css'
 import { AccessibilitySync } from './accessibility'
 import { AppearanceSync } from './appearance'
-import { LocaleProvider, LocaleSync } from './i18n'
+import { loadCurrentLocale, LocaleProvider, LocaleSync } from './i18n'
 import { BatterySync } from './components/KeepAwakeChip'
 import { initStore } from './store'
+import { loadWorkspacePeople } from './workspacePeople'
 
 // Dev-only: main loads the page with ?screens only for a screenshot run (FOREMAN_SCREENSHOTS=1, main/screenshots.ts).
 // The hook pins the clock, so it goes in before the store's first render.
@@ -25,7 +26,8 @@ if (open) {
   void import('./screens').then((m) => m.openScreen(open, JSON.parse(query.get('fixture') ?? '{}')))
 }
 
-void Promise.resolve(screens).then(initStore).then(() => {
+// The language is known once the store has the settings; its translations come in before the first paint.
+void Promise.resolve(screens).then(initStore).then(loadCurrentLocale).then(() => {
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       {/* The language for every useT below, followed in this one place rather than by each component. */}
@@ -38,4 +40,6 @@ void Promise.resolve(screens).then(initStore).then(() => {
       </LocaleProvider>
     </StrictMode>
   )
+  // Not needed for the first paint, so fetched once the window is idle (renderer/src/workspacePeople.ts).
+  requestIdleCallback(() => void loadWorkspacePeople(), { timeout: 5000 })
 })

@@ -162,7 +162,9 @@ const WINDOW_EVENTS: ReadonlySet<MainEvent['type']> = new Set<MainEvent['type']>
   'browser-open', 'browser-state', 'browser-shortcut',
   'show-workspace', 'show-setting', 'report-problem', 'tour', 'menu-command', 'launch-folders', 'quit-requested', 'open-link', 'navigate',
   'stt-partial', 'stt-error', 'stt-model', 'window-visibility',
-  'computers', 'computer-notify', 'computer-left', 'langfuse-unreachable'
+  'computers', 'computer-notify', 'computer-left', 'langfuse-unreachable',
+  // Made per window as it is sent (main/windowState.ts), after routing: never another computer's to forward.
+  'state-patch'
 ])
 
 /** The events a computer sends to the one controlling it. */
@@ -172,7 +174,7 @@ export function hostForwards(event: MainEvent): boolean {
 
 /** This computer's own events that still reach the window while it shows another computer. */
 export function localWhileViewing(event: MainEvent): boolean {
-  return WINDOW_EVENTS.has(event.type) && event.type !== 'browser-open' && event.type !== 'browser-state' && event.type !== 'browser-shortcut'
+  return WINDOW_EVENTS.has(event.type) && event.type !== 'browser-open' && event.type !== 'browser-state' && event.type !== 'browser-shortcut' && event.type !== 'state-patch'
 }
 
 export function sameSummary(a: ComputerSummary | undefined, b: ComputerSummary | undefined): boolean {

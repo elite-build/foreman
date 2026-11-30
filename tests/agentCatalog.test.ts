@@ -30,7 +30,7 @@ import { STATUS_CHECKED_AGENTS } from '../src/shared/agentReadiness'
 import { enabledCount, noteCapabilities, pickerAgents, pickerGroups } from '../src/shared/agentPicker'
 import { closeAgentTab, closeNeedsConfirm, openAgentTab, restartAgentTab, showAgentTab, tabsOf } from '../src/shared/agentTabs'
 import { AGENT_ORDER, AGENTS, DEFAULT_MODEL } from '../src/shared/agents'
-import { detectAgent, findBinary, launchFor, parseVersion, type DetectDeps } from '../src/main/agents/catalogDetect'
+import { detectAgent, findBinary, launchFor, listingExists, parseVersion, type DetectDeps } from '../src/main/agents/catalogDetect'
 import { parseSignInOutput } from '../src/main/agentCatalogService'
 
 const auth = (over: Partial<{ claudeAuth: 'cli' | 'apiKey'; codexAuth: 'cli' | 'apiKey'; agentPrefs: Record<string, { auth?: 'cli' | 'apiKey'; enabled?: boolean }> }> = {}) => ({
@@ -345,5 +345,56 @@ describe('what the settings pages and pickers read from the catalog instead of a
 
   it('the agents whose sign-in is checked from outside a turn are the ones judged by their status', () => {
     expect(STATUS_CHECKED_AGENTS).toEqual(['claude', 'codex'])
+  })
+})
+
+describe('listingExists (finding agents on PATH)', () => {
+  const folders: Record<string, string[]> = { 'C:\\bin': ['Claude.CMD', 'git.exe'], 'C:\\tools': ['codex.exe'] }
+  const make = () => {
+    const listed: string[] = []
+    const asked: string[] = []
+    const exists = listingExists(
+      'win32',
+      (dir) => {
+        listed.push(dir)
+        if (!folders[dir]) throw new Error('ENOENT')
+        return folders[dir]
+      },
+      // The disk: git.exe is listed but gone (a broken link); the unlistable folder has claude.exe.
+      (file) => {
+        asked.push(file)
+        return ['c:\\bin\\claude.cmd', 'c:\\tools\\codex.exe', 'c:\\missing\\claude.exe'].includes(file.toLowerCase())
+      }
+    )
+    return { exists, listed, asked }
+  }
+
+  it('reads each folder once and answers a miss from its listing', () => {
+    const { exists, listed, asked } = make()
+    for (const ext of ['.com', '.exe', '.bat', '.cmd']) exists(`C:\\bin\\gemini${ext}`)
+    expect(exists('C:\\tools\\codex.exe')).toBe(true)
+    expect(listed).toEqual(['C:\\bin', 'C:\\tools'])
+    expect(asked).toEqual(['C:\\tools\\codex.exe'])
+  })
+
+  it('matches names without regard to case, and confirms a listed name on disk', () => {
+    const { exists } = make()
+    expect(exists('C:\\bin\\claude.cmd')).toBe(true)
+    // Listed but not there now (a broken link): the disk has the last word.
+    expect(exists('C:\\bin\\git.exe')).toBe(false)
+  })
+
+  it('asks the disk for a folder it cannot list', () => {
+    const { exists, asked } = make()
+    expect(exists('C:\\missing\\claude.exe')).toBe(true)
+    expect(asked).toEqual(['C:\\missing\\claude.exe'])
+  })
+
+  it('finds the same binary as a plain existsSync search', () => {
+    const { exists } = make()
+    const deps = { path: 'C:\\bin;C:\\tools', platform: 'win32' as const, pathExt: '.COM;.EXE;.BAT;.CMD' }
+    expect(findBinary(['claude'], { ...deps, exists })).toBe('C:\\bin\\claude.cmd')
+    expect(findBinary(['codex'], { ...deps, exists })).toBe('C:\\tools\\codex.exe')
+    expect(findBinary(['gemini'], { ...deps, exists })).toBeNull()
   })
 })

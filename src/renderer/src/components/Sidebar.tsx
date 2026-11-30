@@ -19,13 +19,13 @@ import {
   Search,
   Users,
   X,
-  icons,
   type LucideIcon
 } from 'lucide-react'
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { PlainKey } from '../../../shared/i18n'
 import type { ArchiveProgressStep, PaneSide, Repo, RepoIcon, Workspace, WorkspaceStatus } from '../../../shared/types'
 import { useT } from '../i18n'
+import { useLucideIcon } from '../lucideIcons'
 import { shortcutHint } from '../shortcuts'
 import {
   api,
@@ -94,19 +94,8 @@ import { cloudAction, CloudSub } from './cloud/CloudBits'
 import { isGitlabWorkspace } from '../../../shared/scm'
 import { ActionRow, Button, ContextMenu, Glyph, HardHat, HoverCard, IconButton, LinkButton, MenuButton, MenuGroup, MenuItem, MenuLabel, MenuRadioItem, MenuSeparator, Spinner, Status, Tab, TabList, TabPanel, Tabs, TextInput, type HardHatColour, type HoverCardTriggerProps, type StatusTone } from '../ui'
 
-/** A Lucide icon by name: PascalCase ("GitBranch") or kebab-case ("git-branch"). */
-export function lucideIcon(name: string | undefined): LucideIcon | undefined {
-  if (!name) return undefined
-  const all = icons as Record<string, LucideIcon>
-  const pascal = name
-    .split(/[-_\s]+/)
-    .filter(Boolean)
-    .map((part) => part[0].toUpperCase() + part.slice(1))
-    .join('')
-  return all[name] ?? all[pascal]
-}
-
 export function RepoIconView({ icon, size = 14 }: { icon?: RepoIcon; size?: number }) {
+  const Icon = useLucideIcon(icon?.kind === 'lucide' ? icon.name : undefined)
   if (!icon) return null
   if (icon.kind === 'emoji') {
     return (
@@ -116,7 +105,6 @@ export function RepoIconView({ icon, size = 14 }: { icon?: RepoIcon; size?: numb
     )
   }
   if (icon.kind === 'image') return <img className="repo-icon image" src={icon.dataUrl} width={size} height={size} alt="" />
-  const Icon = lucideIcon(icon.name)
   return Icon ? <Icon size={size} className="repo-icon" aria-hidden /> : null
 }
 

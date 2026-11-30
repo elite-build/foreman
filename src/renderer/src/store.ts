@@ -12,6 +12,7 @@ import { waitingOnLimit } from '../../shared/limits'
 import { staticCapabilitiesView, type AgentPrefs } from '../../shared/agentCatalog'
 import { capabilitiesFor, type AgentCapabilities } from '../../shared/agentCapabilities'
 import { chatToMarkdown } from '../../shared/transcript'
+import { applyStatePatch, StatePatchMismatch } from '../../shared/statePatch'
 import { chooseStartLoadout } from '../../shared/startModel'
 import { hasNote } from '../../shared/note'
 import { chooseSnippetTarget, makeSnippet, type SnippetSource, type TerminalSnippet } from '../../shared/terminalSnippet'
@@ -770,6 +771,41 @@ function liveBrowserTabs(snapshot: AppSnapshot): State['browserTabs'] {
 }
 
 /** An event from main: its changes apply now and reach components on the next frame, with the others that arrive by then. */
+// The number of the state the window holds (main/windowState.ts): a patch applies only to the one it names. null: the
+// window took the state another way (getSnapshot, a browser's socket) and applies no patch until the next whole one.
+let stateSeq: number | null = null
+let fetchingState = false
+
+/** A new snapshot in the store. Unchanged workspaces, sessions, settings… keep their objects, so only what changed re-renders. */
+function takeSnapshot(next: AppSnapshot): void {
+  const snapshot = shareUnchanged(state.snapshot, next)
+  if (snapshot === state.snapshot) return
+  const browserTabs = liveBrowserTabs(snapshot)
+  if (snapshot.catalog !== state.snapshot?.catalog) setModelCatalog(catalogModels(snapshot))
+  setState({ browserTabs, snapshot, ...trackUnread(state.snapshot, snapshot, browserTabs) })
+}
+
+/**
+ * A patch for another state than the window holds (it missed one): the whole state again. Asking makes main send the
+ * whole one next; one that arrives before the answer is newer, and is kept.
+ */
+function fetchWholeState(): void {
+  if (fetchingState) return
+  fetchingState = true
+  stateSeq = null
+  api
+    .getSnapshot()
+    .then(
+      (snapshot) => {
+        if (stateSeq === null) takeSnapshot(snapshot)
+      },
+      (err: unknown) => console.error('Could not fetch the state:', err)
+    )
+    .finally(() => {
+      fetchingState = false
+    })
+}
+
 function receiveEvent(event: MainEvent): void {
   batching++
   try {
@@ -796,14 +832,24 @@ function handleEvent(event: MainEvent): void {
       if (event.action === 'close') closeBrowserTab(event.workspaceId)
       else focusBrowserAddress(event.workspaceId)
       return
-    case 'state': {
-      // Unchanged workspaces, sessions, settings… keep their objects, so only what changed re-renders; an identical
-      // snapshot changes nothing at all.
-      const snapshot = shareUnchanged(state.snapshot, event.snapshot)
-      if (snapshot === state.snapshot) return
-      const browserTabs = liveBrowserTabs(snapshot)
-      if (snapshot.catalog !== state.snapshot?.catalog) setModelCatalog(catalogModels(snapshot))
-      setState({ browserTabs, snapshot, ...trackUnread(state.snapshot, snapshot, browserTabs) })
+    case 'state':
+      stateSeq = event.seq ?? null
+      takeSnapshot(event.snapshot)
+      return
+    case 'state-patch': {
+      // Before the first state, or while the whole one is being fetched, or made before main heard the window take it
+      // (stateSeq null: the next comes whole): nothing to apply it to.
+      if (!state.snapshot || fetchingState || stateSeq === null) return
+      if (event.base !== stateSeq) return void fetchWholeState()
+      let next: AppSnapshot
+      try {
+        next = applyStatePatch(state.snapshot, event.patch)
+      } catch (err) {
+        if (!(err instanceof StatePatchMismatch)) console.error('Could not apply a state patch:', err)
+        return void fetchWholeState()
+      }
+      stateSeq = event.seq
+      takeSnapshot(next)
       return
     }
     case 'chat-item': {
@@ -1000,7 +1046,10 @@ export async function initStore(): Promise<void> {
   if (clientKind === 'window') void api.computers().then((computers) => setState({ computers }), () => undefined)
   // A window that has focus is on screen, whatever main last said.
   window.addEventListener('focus', () => setWindowVisible(true))
-  const [snapshot, approvals] = await Promise.all([api.getSnapshot(), api.pendingApprovals()])
+  const [fetched, approvals] = await Promise.all([api.getSnapshot(), api.pendingApprovals()])
+  // A whole state that came while this was answered is what main's next patch builds on: keep it.
+  const snapshot = stateSeq !== null && state.snapshot ? state.snapshot : fetched
+  if (snapshot === fetched) stateSeq = null
   setModelCatalog(catalogModels(snapshot))
   const lastSelected = loadPref<string | null>('selectedWorkspaceId', null)
   const active = snapshot.workspaces.filter((w) => w.state !== 'archived')

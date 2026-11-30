@@ -141,6 +141,10 @@ export class MemoryService {
   private statusCache = new Map<string, MemoryStatus>()
   // Object format per folder (sha1 or sha256), for blob ids worked out without git.
   private formats = new Map<string, string>()
+  // Git objects never change: a blob's text and a commit's file list, once read, serve every later read. Listing the
+  // employees read the tree and two blobs each, two processes a blob, every time the page asked.
+  private blobTexts = new Recent<string | null>(2000, 16 * 1024 * 1024, (text) => text?.length ?? 0)
+  private trees = new Recent<MemoryEntry[]>(32)
 
   constructor(private host: MemoryHost) {}
 
@@ -319,12 +323,16 @@ export class MemoryService {
     const t = this.target(orgId)
     const head = await this.head(t)
     if (!head) throw new MemoryRefused('The memory repository has no commit yet.', 'unavailable')
+    const key = `${t.root}\0${head}`
+    const known = this.trees.get(key)
+    if (known) return { head, entries: known.map((e) => ({ ...e })) }
     const out = await git(t.root, ['--literal-pathspecs', 'ls-tree', '-r', '-z', '-l', head, '--', ...MEMORY_ROOTS])
     const entries: MemoryEntry[] = []
     for (const line of out.stdout.split('\0')) {
       const m = /^\d+ blob ([0-9a-f]+)\s+(-|\d+)\t(.+)$/s.exec(line)
       if (m && isRoot(m[3])) entries.push({ path: m[3], blob: m[1], size: Number(m[2]) || 0 })
     }
+    this.trees.set(key, entries.map((e) => ({ ...e })))
     return { head, entries }
   }
 
@@ -762,10 +770,15 @@ export class MemoryService {
   async readBlob(orgId: string, blob: string): Promise<string | null> {
     const t = this.target(orgId)
     if (typeof blob !== 'string' || !/^[0-9a-f]{40,64}$/.test(blob)) return null
+    const key = `${t.root}\0${blob}`
+    const known = this.blobTexts.get(key)
+    if (known !== undefined) return known
+    // A blob this repository doesn't have (yet: a fetch may bring it) is asked about again next time.
     if ((await git(t.root, ['cat-file', '-e', `${blob}^{blob}`], { allowFail: true })).code !== 0) return null
     const bytes = await gitBlob(t.root, blob)
-    if (bytes.length > MAX_MEMORY_FILE_BYTES || bytes.subarray(0, 8000).includes(0)) return null
-    return bytes.toString('utf8')
+    const text = bytes.length > MAX_MEMORY_FILE_BYTES || bytes.subarray(0, 8000).includes(0) ? null : bytes.toString('utf8')
+    this.blobTexts.set(key, text)
+    return text
   }
 
   // ---- a run's staged changes ----
@@ -1023,5 +1036,37 @@ export class MemoryService {
         console.error(`Memory (${org.name}):`, err)
       }
     }
+  }
+}
+
+/**
+ * The latest answers by key, at most `max` of them and `maxWeight` in all, oldest dropped first; a hit counts as
+ * recent. For things that never change (git objects).
+ */
+export class Recent<V> {
+  private map = new Map<string, V>()
+  private total = 0
+  constructor(
+    private max: number,
+    private maxWeight = Infinity,
+    private weight: (value: V) => number = () => 1
+  ) {}
+  get(key: string): V | undefined {
+    if (!this.map.has(key)) return undefined
+    const value = this.map.get(key) as V
+    this.map.delete(key)
+    this.map.set(key, value)
+    return value
+  }
+  set(key: string, value: V): void {
+    this.drop(key)
+    this.map.set(key, value)
+    this.total += this.weight(value)
+    while (this.map.size > this.max || (this.total > this.maxWeight && this.map.size > 1)) this.drop(this.map.keys().next().value as string)
+  }
+  private drop(key: string): void {
+    if (!this.map.has(key)) return
+    this.total -= this.weight(this.map.get(key) as V)
+    this.map.delete(key)
   }
 }
