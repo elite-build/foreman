@@ -578,8 +578,7 @@ export const SCREENS = [
   'workspace-chat',
   'context-usage',
   'composer-queue',
-  // Dictation in the composer: the microphone and the key hint, then the first-use setup panel.
-  'composer-dictate',
+  // The composer's microphone pressed for the first time: the speech model's download, offered there.
   'composer-dictate-setup',
   'run-launcher',
   'terminal',

@@ -15,7 +15,18 @@ import { Button, ChipButton, IconButton, LinkButton, Popover, Spinner, Status } 
 
 const megabytes = (bytes: number) => Math.round(bytes / 1_000_000)
 
-export function DictateButton({ field, disabled }: { field: RefObject<HTMLTextAreaElement | null>; disabled?: boolean }) {
+export type DictateButtonProps = {
+  /** The composer's text field: where this button's words go. */
+  field: RefObject<HTMLTextAreaElement | null>
+  disabled?: boolean
+  /**
+   * Whether this composer is the one on screen. Every open workspace keeps its composer mounted, so only an active one
+   * answers a press of the keys with the setup panel; the others would open it where nobody can see it.
+   */
+  active?: boolean
+}
+
+export function DictateButton({ field, disabled, active = true }: DictateButtonProps) {
   const t = useT()
   const platform = useStore((s) => s.snapshot?.platform)
   const local = useStore((s) => (s.snapshot?.settings.sttProvider ?? 'local') === 'local')
@@ -32,7 +43,7 @@ export function DictateButton({ field, disabled }: { field: RefObject<HTMLTextAr
       mounted.current = false
     }
   }, [])
-  useEffect(() => (disabled ? undefined : onSttSetup(() => setOpen(true))), [disabled])
+  useEffect(() => (disabled || !active ? undefined : onSttSetup(() => setOpen(true))), [disabled, active])
 
   const needsModel = local && model !== null && model.state !== 'ready'
   // The model arrived (or the engine changed) while the panel was open: there is nothing left to ask.

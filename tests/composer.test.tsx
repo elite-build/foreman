@@ -503,13 +503,13 @@ describe('the toolbar', () => {
     renderComposer({ status: 'running' })
     await user.type(box(), 'and the tests')
     const toolbar = document.querySelector('.composer-toolbar')!
-    // jsdom can't measure, so the structure: [model · Plan] [Add] spacer [context · Stop · send], and the CSS that keeps
-    // context and send together at the right.
+    // jsdom can't measure, so the structure: [model · Plan] [Add] spacer [context · microphone · Stop · send], and the
+    // CSS that keeps context and send together at the right.
     expect(Array.from(toolbar.children).map((el) => el.className)).toEqual(['composer-group', 'composer-group', 'spacer', 'composer-group composer-send'])
     const [how, add, , send] = Array.from(toolbar.children) as HTMLElement[]
     expect(within(how).getByRole('button', { name: /Plan/ })).toBeTruthy()
     expect(within(add).getByRole('button', { name: /^Add/ }).getAttribute('aria-haspopup')).toBe('menu')
-    expect(within(send).getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual(['Stop the agent (Esc)', 'Queue', 'More ways to send'])
+    expect(within(send).getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual(['Dictate (Ctrl+Alt+V)', 'Stop the agent (Esc)', 'Queue', 'More ways to send'])
     // The running toolbar no longer adds a Steer chip, its key text, a paperclip or a template icon.
     expect(screen.queryByRole('button', { name: /Attach files|Insert a prompt template/ })).toBeNull()
     expect(toolbar.textContent).not.toMatch(/to steer|to queue|Also try/)

@@ -749,7 +749,7 @@ describe('Settings → Accessibility → Speech input', () => {
 describe('a field’s own microphone button', () => {
   const model = (over: Record<string, unknown> = {}) => ({ state: 'ready', name: 'Zipformer English (int8)', sizeMb: 118, source: 'github.com/k2-fsa/sherpa-onnx', ...over })
 
-  function Box({ initial = '' }: { initial?: string }) {
+  function Box({ initial = '', active }: { initial?: string; active?: boolean }) {
     const field = useRef<HTMLTextAreaElement>(null)
     const [value, setValue] = useState(initial)
     return (
@@ -758,16 +758,16 @@ describe('a field’s own microphone button', () => {
           Message
           <textarea ref={field} value={value} onChange={(e) => setValue(e.target.value)} />
         </label>
-        <DictateButton field={field} />
+        <DictateButton field={field} active={active} />
         <button type="button">elsewhere</button>
       </>
     )
   }
   const micButton = () => screen.getByRole('button', { name: 'Dictate (Ctrl+Alt+V)' })
   /** The button on screen, with the model's state known to it. */
-  async function renderBox(status: Record<string, unknown>, initial?: string) {
+  async function renderBox(status: Record<string, unknown>, initial?: string, active?: boolean) {
     bridge.invoke.sttModelStatus = vi.fn(async () => model(status))
-    render(<Box initial={initial} />)
+    render(<Box initial={initial} active={active} />)
     await waitFor(() => expect(bridge.invoke.sttModelStatus).toHaveBeenCalled())
     await settle()
   }
@@ -778,7 +778,10 @@ describe('a field’s own microphone button', () => {
     await settle()
     expect(bridge.invoke.sttStart).toHaveBeenCalledTimes(1)
     expect(document.activeElement).toBe(message())
-    expect(stt.getSnapshot()).toMatchObject({ state: 'listening', field: message(), held: false })
+    // (Compared one by one: a matcher that walks into a DOM element walks into React's tree behind it.)
+    expect(stt.getSnapshot().state).toBe('listening')
+    expect(stt.getSnapshot().field).toBe(message())
+    expect(stt.getSnapshot().held).toBe(false)
     // Nothing is held, so letting go of keys and leaving the window do not end it.
     key('keyUp', 'KeyV')
     key('keyUp', 'ControlLeft')
@@ -815,7 +818,8 @@ describe('a field’s own microphone button', () => {
     message().focus()
     press()
     await settle()
-    expect(stt.getSnapshot()).toMatchObject({ field: message(), held: true })
+    expect(stt.getSnapshot().field).toBe(message())
+    expect(stt.getSnapshot().held).toBe(true)
     expect(screen.getByRole('button', { name: 'Listening…' })).toBeTruthy()
   })
 
@@ -854,6 +858,7 @@ describe('a field’s own microphone button', () => {
   })
 
   it('"Not now" closes the panel and downloads nothing', async () => {
+    bridge.invoke.sttDownloadModel = vi.fn(async () => undefined)
     await renderBox({ state: 'missing' })
     await userEvent.click(micButton())
     await userEvent.click(within(await screen.findByRole('dialog', { name: 'Set up dictation' })).getByRole('button', { name: 'Not now' }))
@@ -874,6 +879,15 @@ describe('a field’s own microphone button', () => {
     press(true)
     expect(await screen.findByRole('dialog', { name: 'Set up dictation' })).toBeTruthy()
     expect(bridge.invoke.sttStart).not.toHaveBeenCalled()
+  })
+
+  it('a composer that is not the one on screen leaves the keys alone: its panel would open where nobody sees it', async () => {
+    // Every open workspace keeps its composer mounted; only the active one offers the download.
+    await renderBox({ state: 'missing' }, '', false)
+    press()
+    await settle()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(bridge.invoke.sttStart).toHaveBeenCalledTimes(1)
   })
 
   it('with the OpenAI engine there is no model to ask about: a press listens', async () => {

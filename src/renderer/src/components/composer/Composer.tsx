@@ -897,7 +897,7 @@ export function Composer({
                 onCompact={canCompact && !disabled ? () => void compactNow() : undefined}
               />
             )}
-            {canDictate && <DictateButton field={input} disabled={disabled} />}
+            {canDictate && <DictateButton field={input} disabled={disabled} active={active} />}
             {running && stopShown && (
               <IconButton variant="framed" label={t('composer.action.stopTitle', { key: keys.stop })} aria-keyshortcuts="Escape" onClick={cancel}>
                 <Square size={10} fill="currentColor" />
