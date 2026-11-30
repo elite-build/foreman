@@ -9,7 +9,7 @@ import type { Repo } from '../../../../shared/types'
 import { useT } from '../../i18n'
 import { openSettingsPage, useStore, type RepoSection, type SettingsPage } from '../../store'
 import { Button, IconButton, Kbd, TextInput, Tree, TreeItem, type TreeNodeRow } from '../../ui'
-import { lucideIcon } from './RepoIcon'
+import { useLucideIcon } from '../../lucideIcons'
 import { firstPage, linkTo, pageNode, pathTo, settingsTree, type SettingsNode } from './pages'
 import { categoryOf, REPO_TAB_LABELS, SETTINGS, type SettingsCategory } from './registry'
 import { categoryIcon, type SearchItem } from './searchIndex'
@@ -246,9 +246,9 @@ function NavChevron({ dir, open }: { dir: boolean; open: boolean }) {
 
 function RepoAvatar({ repo }: { repo: Repo }) {
   const icon = repo.icon
+  const Lucide = useLucideIcon(icon?.kind === 'lucide' ? icon.name : undefined)
   if (icon?.kind === 'image') return <img className="set-repo-avatar image" src={icon.dataUrl} alt="" />
   if (icon?.kind === 'emoji') return <span className="set-repo-avatar emoji" aria-hidden>{icon.value}</span>
-  const Lucide = icon?.kind === 'lucide' ? lucideIcon(icon.name) : undefined
   if (Lucide) return <Lucide size={14} />
   return (
     <span className="set-repo-avatar letter" aria-hidden>

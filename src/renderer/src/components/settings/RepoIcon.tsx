@@ -1,33 +1,18 @@
 // Repository icons: how one is drawn, and the picker on the Misc page.
-import { icons, type LucideIcon } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import type { PlainKey } from '../../../../shared/i18n'
 import { POPULAR_REPO_ICONS } from '../../../../shared/repoIcons'
 import type { Repo, RepoIcon } from '../../../../shared/types'
 import { useT } from '../../i18n'
+import { COMMON_ICONS, useLucideIcon, useLucideIconSet } from '../../lucideIcons'
 import { api } from '../../store'
 import { Button, FileInput, IconButton, LinkButton, Popover, Segmented, TextInput } from '../../ui'
 import { saveRepo } from './controls'
 
-const ICONS = icons as unknown as Record<string, LucideIcon>
-
-/** A lucide icon by name; accepts PascalCase ("SquareTerminal") and kebab-case ("square-terminal"). */
-export function lucideIcon(name: string | undefined): LucideIcon | undefined {
-  if (!name) return undefined
-  if (ICONS[name]) return ICONS[name]
-  const pascal = name
-    .split(/[-_\s]+/)
-    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-    .join('')
-  return ICONS[pascal]
-}
-
 /** The repo's icon, or its first letter when it has none. */
 export function RepoIconView({ icon, name, size = 16 }: { icon?: RepoIcon; name: string; size?: number }) {
-  if (icon?.kind === 'lucide') {
-    const Icon = lucideIcon(icon.name)
-    if (Icon) return <Icon size={size} className="repo-icon-glyph" aria-hidden />
-  }
+  const Icon = useLucideIcon(icon?.kind === 'lucide' ? icon.name : undefined)
+  if (Icon) return <Icon size={size} className="repo-icon-glyph" aria-hidden />
   if (icon?.kind === 'emoji') {
     return (
       <span className="repo-icon-emoji" style={{ fontSize: Math.round(size * 0.95), width: size, height: size }} aria-hidden>
@@ -144,22 +129,24 @@ export function IconPicker({ icon: current, name, repoId, label, dialog, save }:
   )
 }
 
-// Shown before searching.
-const POPULAR_ICONS = POPULAR_REPO_ICONS.filter((name) => ICONS[name])
+// Shown before searching: every one is among the icons ready at once.
+const POPULAR_ICONS = POPULAR_REPO_ICONS.filter((name) => Object.hasOwn(COMMON_ICONS, name))
 
 const SEARCH_LIMIT = 120
 
 function IconsTab({ current, onPick }: { current?: RepoIcon; onPick: (name: string) => void }) {
   const t = useT()
   const [query, setQuery] = useState('')
+  // Searching covers every icon; until the whole set has loaded (a moment, the first time), the common ones.
+  const icons = useLucideIconSet() ?? COMMON_ICONS
   const names = useMemo(() => {
     const q = query.trim().toLowerCase().replace(/[\s_-]+/g, '')
     if (!q) return POPULAR_ICONS
-    const all = Object.keys(ICONS)
+    const all = Object.keys(icons)
     const starts = all.filter((n) => n.toLowerCase().startsWith(q))
     const contains = all.filter((n) => !n.toLowerCase().startsWith(q) && n.toLowerCase().includes(q))
     return [...starts, ...contains].slice(0, SEARCH_LIMIT)
-  }, [query])
+  }, [query, icons])
   const selected = current?.kind === 'lucide' ? current.name : undefined
   return (
     <>
@@ -167,7 +154,7 @@ function IconsTab({ current, onPick }: { current?: RepoIcon; onPick: (name: stri
       {names.length ? (
         <div className="repo-icon-grid">
           {names.map((name) => {
-            const Icon = ICONS[name]
+            const Icon = icons[name]
             return (
               <IconButton key={name} className="repo-icon-cell" label={name} pressed={selected === name} onClick={() => onPick(name)}>
                 <Icon size={16} />

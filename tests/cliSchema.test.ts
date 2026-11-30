@@ -1,6 +1,6 @@
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { CATALOGUES } from '../src/shared/i18n'
+import { LOCALES } from '../src/shared/i18n'
 import { cloudSettings } from '../src/shared/cloud'
 import { OPEN_IN_APP_IDS } from '../src/shared/openIn'
 import {
@@ -140,7 +140,7 @@ describe('settings schema: coverage', () => {
 describe('settings schema: enums', () => {
   // The stored values of each enum field, from the TypeScript union (or the runtime constant behind it).
   const STORED: Record<string, readonly string[]> = {
-    language: ['system', ...Object.keys(CATALOGUES)],
+    language: ['system', ...LOCALES.map((l) => l.code)],
     messageSendKey: ['enter', 'mod-enter'],
     followUpMode: ['queue', 'steer'],
     resumeAfterLimit: ['auto', 'ask'],

@@ -24,10 +24,11 @@ vi.mock('node:child_process', async (importOriginal) => {
   }
 })
 
-import { saveCheckpoint, sharedWorkingTree, snapshotWorkingTree, SNAPSHOT_REUSE_MS, VIEW_REUSE_MS } from '../src/main/checkpoints'
+import { indexFile, saveCheckpoint, sharedWorkingTree, snapshotWorkingTree, SNAPSHOT_REUSE_MS, VIEW_REUSE_MS } from '../src/main/checkpoints'
 import { ChecksService } from '../src/main/checks'
 import { revertFile, workspaceDiffStat } from '../src/main/diff'
-import { git, GIT_CONCURRENCY, noteWorktreeChanged } from '../src/main/git'
+import { forView, git, GIT_CONCURRENCY, noteWorktreeChanged } from '../src/main/git'
+import { answer, VIEW_READS } from '../src/main/viewReads'
 import type { Store } from '../src/main/store'
 import { turnDelta } from '../src/main/turnDelta'
 import type { Workspace } from '../src/shared/types'
@@ -70,6 +71,43 @@ describe('the git limiter', () => {
     expect(spawns.peak).toBeLessThanOrEqual(GIT_CONCURRENCY)
   })
 
+  it('starts what the window is waiting to show ahead of background git queued before it', async () => {
+    const dir = await makeRepo()
+    spawns.list.length = 0
+    const background = Array.from({ length: GIT_CONCURRENCY * 4 }, (_, i) => git(dir, ['log', '-1', `--format=tformat:bg${i}`]))
+    // Two git calls deep, as a view read that reads one thing from another's answer.
+    let startedBeforeSecond = 0
+    const view = forView(async () => {
+      await git(dir, ['log', '-1', '--format=tformat:view1'])
+      startedBeforeSecond = spawns.list.length
+      return git(dir, ['log', '-1', '--format=tformat:view2'])
+    })
+    await Promise.all([...background, view])
+    const at = (format: string) => spawns.list.findIndex((args) => args.includes(`--format=tformat:${format}`))
+    // Behind only what already held a slot; the second, made once the first answered, at the next free slot.
+    expect(at('view1')).toBe(GIT_CONCURRENCY)
+    expect(startedBeforeSecond).toBeLessThan(GIT_CONCURRENCY * 4)
+    expect(at('view2')).toBe(startedBeforeSecond)
+    // Background calls still run in the order they were made.
+    const order = spawns.list.map((args) => args.find((a) => a.includes('tformat:bg'))).filter(Boolean)
+    expect(order).toEqual(Array.from({ length: GIT_CONCURRENCY * 4 }, (_, i) => `--format=tformat:bg${i}`))
+  })
+
+  it('puts only the window’s reads in the view lane', async () => {
+    const dir = await makeRepo()
+    spawns.list.length = 0
+    const background = Array.from({ length: GIT_CONCURRENCY * 3 }, (_, i) => git(dir, ['log', '-1', `--format=tformat:bg${i}`]))
+    const read = answer('getDiff', () => git(dir, ['log', '-1', '--format=tformat:read']))
+    const action = answer('sendMessage', () => git(dir, ['log', '-1', '--format=tformat:action']))
+    await Promise.all([...background, read, action])
+    const at = (format: string) => spawns.list.findIndex((args) => args.includes(`--format=tformat:${format}`))
+    expect(at('read')).toBe(GIT_CONCURRENCY)
+    expect(at('action')).toBe(spawns.list.length - 1)
+    expect(VIEW_READS.has('sendMessage')).toBe(false)
+    // A read that waits for the memory's writer first: raising it would only push that writer back.
+    expect(VIEW_READS.has('memoryStatus')).toBe(false)
+  })
+
   it('shares an identical read-only query already running in the same folder, but not across a change Foreman made', async () => {
     const dir = await makeRepo()
     const [a, b] = await Promise.all([git(dir, ['status', '--porcelain']), git(dir, ['status', '--porcelain'])])
@@ -85,6 +123,29 @@ describe('the git limiter', () => {
     const moved = git(dir, ['update-ref', 'refs/heads/other', 'HEAD'])
     await Promise.all([head, moved, git(dir, ['rev-parse', 'refs/heads/main'])])
     expect(ran('rev-parse refs/heads/main')).toBe(2)
+  })
+})
+
+describe('the index a snapshot starts from', () => {
+  const gitsAnswer = async (dir: string) => path.resolve(dir, (await git(dir, ['rev-parse', '--git-path', 'index'])).stdout.trim())
+  const same = (a: string | null, b: string) => expect(a && path.normalize(a).toLowerCase()).toBe(path.normalize(b).toLowerCase())
+
+  it('is found from .git without starting git, as git itself finds it, in a repository and in a linked worktree', async () => {
+    const dir = await makeRepo({ 'a.txt': 'one\n' })
+    const linked = path.join(await tempDir(), 'linked')
+    await git(dir, ['worktree', 'add', '-b', 'other', linked])
+    same(await indexFile(dir), await gitsAnswer(dir))
+    same(await indexFile(linked), await gitsAnswer(linked))
+    await writeFile(path.join(linked, 'a.txt'), 'two\n')
+    spawns.list.length = 0
+    await snapshotWorkingTree(linked)
+    expect(spawns.list.filter((args) => args.includes('--git-path'))).toEqual([])
+  })
+
+  it('leaves a folder inside the worktree to git', async () => {
+    const dir = await makeRepo({ 'a.txt': 'one\n' })
+    // No .git of its own there: git is asked.
+    expect(await indexFile(path.join(dir, 'sub'))).toBeNull()
   })
 })
 

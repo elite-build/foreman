@@ -3,15 +3,11 @@
 // plurals, and English for anything a locale hasn't translated. Pure, so both the
 // renderer (useT in renderer/src/i18n.ts) and main (notifications, dialogs) use it.
 // Only Foreman's own words are translated, never user content.
-import { de } from './de'
+// English is always here; the other catalogues are loaded when needed (loadLocale), so the renderer's first load
+// parses one language instead of eight (about 4 MB). Main, the agent host and the tests import ./all, which loads
+// them all at once.
 import { en } from './en'
-import { es } from './es'
-import { fr } from './fr'
-import { ja } from './ja'
-import { ko } from './ko'
-import { ptBR } from './pt-BR'
 import type { Catalogue, Message, MessageKey, ParamValue, PluralMessage, TFunction } from './types'
-import { zhCN } from './zh-CN'
 
 export type { Catalogue, Message, MessageKey, MessageParams, ParamValue, PlainKey, PluralMessage, TArgs, TFunction } from './types'
 
@@ -32,12 +28,55 @@ export type Locale = (typeof LOCALES)[number]['code']
 /** The Language preference: follow the OS, or one language. */
 export type LanguageSetting = 'system' | Locale
 
-export const CATALOGUES: Record<Locale, Catalogue> = { en, 'zh-CN': zhCN, ja, ko, es, fr, de, 'pt-BR': ptBR }
+/** The catalogues loaded so far: English always, the others once loadLocale (or ./all) has brought them in. */
+export const CATALOGUES: Partial<Record<Locale, Catalogue>> = { en }
+
+// Each other language in a module of its own, so a bundler splits it into its own chunk.
+const LOADERS: Record<Exclude<Locale, 'en'>, () => Promise<Catalogue>> = {
+  'zh-CN': () => import('./zh-CN').then((m) => m.zhCN),
+  ja: () => import('./ja').then((m) => m.ja),
+  ko: () => import('./ko').then((m) => m.ko),
+  es: () => import('./es').then((m) => m.es),
+  fr: () => import('./fr').then((m) => m.fr),
+  de: () => import('./de').then((m) => m.de),
+  'pt-BR': () => import('./pt-BR').then((m) => m.ptBR)
+}
+const loading = new Map<Locale, Promise<void>>()
+
+/** Whether `locale`'s catalogue is here; until it is, its text shows in English. */
+export function isLocaleLoaded(locale: Locale): boolean {
+  return CATALOGUES[locale] !== undefined
+}
+
+/** Bring in `locale`'s catalogue (once; later calls share the first). A failed load leaves English, and may be retried. */
+export function loadLocale(locale: Locale): Promise<void> {
+  if (isLocaleLoaded(locale)) return Promise.resolve()
+  let pending = loading.get(locale)
+  if (!pending) {
+    pending = LOADERS[locale as Exclude<Locale, 'en'>]()
+      .then((catalogue) => {
+        CATALOGUES[locale] ??= catalogue
+      })
+      .finally(() => loading.delete(locale))
+    loading.set(locale, pending)
+  }
+  return pending
+}
+
+/** Every language's catalogue (the language picker shows how complete each one is). */
+export function loadAllLocales(): Promise<void> {
+  return Promise.all(LOCALES.map((l) => loadLocale(l.code))).then(() => undefined)
+}
+
+/** ./all: a catalogue imported directly, for a process that has every language from the start. */
+export function registerCatalogue(locale: Locale, catalogue: Catalogue): void {
+  CATALOGUES[locale] ??= catalogue
+}
 
 const KEYS = Object.keys(en) as MessageKey[]
 
 export function isLocale(value: unknown): value is Locale {
-  return typeof value === 'string' && Object.hasOwn(CATALOGUES, value)
+  return typeof value === 'string' && LOCALES.some((l) => l.code === value)
 }
 
 export function localeName(locale: Locale): string {
@@ -77,7 +116,7 @@ function lookup(locale: Locale, key: MessageKey, count: unknown, catalogue: Cata
  * One string in `locale`. Prefer `createT(locale)` (or `useT()` in the renderer),
  * which checks params against the key. `catalogue` overrides the locale's own (tests).
  */
-export function translate(locale: Locale, key: MessageKey, params?: Record<string, ParamValue>, catalogue: Catalogue = CATALOGUES[locale]): string {
+export function translate(locale: Locale, key: MessageKey, params?: Record<string, ParamValue>, catalogue: Catalogue = CATALOGUES[locale] ?? {}): string {
   return interpolate(lookup(locale, key, params?.count, catalogue), params)
 }
 
@@ -91,7 +130,7 @@ export function createT(locale: Locale): TFunction {
  * Returns the text cut into parts around them, e.g. ['for example ', <code>code</code>, '.'].
  */
 export function translateRich<N>(locale: Locale, key: MessageKey, values: Record<string, ParamValue | N>): (string | N)[] {
-  const text = lookup(locale, key, values.count, CATALOGUES[locale])
+  const text = lookup(locale, key, values.count, CATALOGUES[locale] ?? {})
   const parts: (string | N)[] = []
   let last = 0
   for (const match of text.matchAll(/\{(\w+)\}/g)) {
@@ -107,9 +146,10 @@ export function translateRich<N>(locale: Locale, key: MessageKey, values: Record
 
 // ---- completeness ----
 
-/** Percent of English keys a locale translates, rounded down so 100 means complete. */
-export function completeness(locale: Locale, catalogue: Catalogue = CATALOGUES[locale]): number {
+/** Percent of English keys a locale translates, rounded down so 100 means complete; null while it isn't loaded. */
+export function completeness(locale: Locale, catalogue: Catalogue | undefined = CATALOGUES[locale]): number | null {
   if (locale === 'en') return 100
+  if (!catalogue) return null
   const done = KEYS.filter((key) => translated(catalogue[key])).length
   return Math.floor((done * 100) / KEYS.length)
 }

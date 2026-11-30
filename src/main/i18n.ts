@@ -3,6 +3,8 @@
 // Electron isn't imported here, so tests and the agent host can load anything that uses this; index.ts hands
 // over the OS's languages at startup, and without them the process's own locale stands in.
 import { createT, resolveLocale, type LanguageSetting, type Locale, type TFunction } from '../shared/i18n'
+// Main translates without waiting, so it has every language from the start (the renderer loads only its own).
+import '../shared/i18n/all'
 
 let systemLanguages: () => readonly string[] = () => []
 

@@ -12,7 +12,7 @@ import { SetupLog } from './SetupLog'
 import { NewMenu } from './NewTerminalMenu'
 import { useSavedCommandRunner } from './SavedCommands'
 import type { SavedCommand } from '../../../shared/savedCommands'
-import { lucideIcon } from './Sidebar'
+import { useLucideIcon } from '../lucideIcons'
 import { TerminalView, type RestoredOutput, type TerminalReading } from './TerminalView'
 import { Button, CardButton, IconButton, Kbd, LinkButton, MenuButton, MenuItem, Spinner, Status, Tab, TabList, TabPanel, Tabs, TextInput } from '../ui'
 
@@ -120,7 +120,7 @@ function expandPorts(template: string, port: number): string {
 }
 
 function ScriptIcon({ script, size }: { script: RunScript; size: number }) {
-  const Icon = lucideIcon(script.icon) ?? Play
+  const Icon = useLucideIcon(script.icon) ?? Play
   return <Icon size={size} />
 }
 

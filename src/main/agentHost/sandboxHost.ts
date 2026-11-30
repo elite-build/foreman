@@ -10,6 +10,8 @@ import { realpathSync, renameSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { catalogAgent, staticCapabilities } from '../../shared/agentCatalog'
+// Notices an agent shows are in the user's language: every catalogue, as main has (shared/i18n/all).
+import '../../shared/i18n/all'
 import type { AgentKind } from '../../shared/agents'
 import { CLOUD_HOST_IDLE_MS } from '../../shared/cloud'
 import { catalogDriver } from '../agents/acp/catalogDrivers'

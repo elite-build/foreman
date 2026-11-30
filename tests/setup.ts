@@ -3,6 +3,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterAll } from 'vitest'
 import { RUN_TEMP_PREFIX } from './globalSetup'
+// Every language, as main has them; the renderer's on-demand loading is tested in tests/i18n.test.ts.
+import '../src/shared/i18n/all'
 
 // Tests make thousands of repositories and folders in the temp folder and don't delete them. Each test file's go in
 // one folder of its own instead, removed when the file ends; a killed run's are cleared by tests/globalSetup.ts. The

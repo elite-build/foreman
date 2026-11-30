@@ -8,7 +8,7 @@ import { Button, Checkbox, Field, IconButton, LinkButton, Segmented, Tag, TextAr
 import { repoSourceInfo, RepoToggleRow, Row, saveRepoSettings, Section, useRepoSetting } from './controls'
 import { Dialog, SubmitHint } from './RepoDialog'
 import { Checks } from './RepoChecks'
-import { lucideIcon } from './RepoIcon'
+import { lucideIcon, lucideIconsLoaded, useLucideIcon } from '../../lucideIcons'
 import { SetupRetryRow, SetupStepsRow } from './RepoSetupSteps'
 import { DockerCleanupRow, DockerExtrasRow } from './RepoDockerCleanup'
 
@@ -131,7 +131,6 @@ function RunScripts({ repo }: { repo: Repo }) {
           <p className="repo-empty">{t('repoSettings.runScripts.empty')}</p>
         ) : (
           scripts.map((script) => {
-            const Icon = lucideIcon(script.icon) ?? Play
             const source =
               script.source === 'shared'
                 ? repoSourceInfo(repo.id, 'shared', 'default', resolved.sharedFile)
@@ -141,7 +140,7 @@ function RunScripts({ repo }: { repo: Repo }) {
             return (
               <div key={script.name} className={`repo-run-card ${script.hidden ? 'hidden' : ''}`}>
                 <span className="repo-run-icon">
-                  <Icon size={15} />
+                  <RunScriptIcon name={script.icon} />
                 </span>
                 <div className="repo-run-text">
                   <div className="repo-run-title">
@@ -179,7 +178,8 @@ function RunScriptDialog({ repo, script, scripts, onClose }: { repo: Repo; scrip
   const platform = useStore((s) => s.snapshot!.platform)
   const shared = script?.source === 'shared'
   const override = script ? overridesShared(script) : false
-  const [icon, setIcon] = useState(script ? (lucideIcon(script.icon) ? normalizeIcon(script.icon) : 'Play') : 'Play')
+  // A name the whole icon set hasn't loaded to check yet stays as it is, rather than turning into Play on save.
+  const [icon, setIcon] = useState(script ? (lucideIcon(script.icon) || !lucideIconsLoaded() ? normalizeIcon(script.icon) : 'Play') : 'Play')
   const [name, setName] = useState(script?.name ?? uniqueName(scripts))
   const [command, setCommand] = useState(script?.command ?? '')
   const [isDefault, setIsDefault] = useState(script ? Boolean(script.default) : scripts.length === 0)
@@ -341,6 +341,12 @@ function RunScriptDialog({ repo, script, scripts, onClose }: { repo: Repo; scrip
       {shared && !override && <p className="repo-field-help">{t('repoSettings.sharedSaveNote')}</p>}
     </Dialog>
   )
+}
+
+/** A run script's icon in the list: Play for one Lucide doesn't have. */
+function RunScriptIcon({ name }: { name: string }) {
+  const Icon = useLucideIcon(name) ?? Play
+  return <Icon size={15} />
 }
 
 /** Stored names may be kebab-case (from settings.toml); the picker uses PascalCase. */

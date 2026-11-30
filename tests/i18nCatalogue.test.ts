@@ -4,7 +4,8 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { CATALOGUES, completeness, LOCALES, type Locale, type Message, type MessageKey } from '../src/shared/i18n'
+import { completeness, LOCALES, type Locale, type Message, type MessageKey } from '../src/shared/i18n'
+import { ALL_CATALOGUES as CATALOGUES } from '../src/shared/i18n/all'
 import { en } from '../src/shared/i18n/en'
 import { formatClock, formatDate, formatDateTime, formatNumber, timeAgo, timeWaited } from '../src/shared/i18n/time'
 

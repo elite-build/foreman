@@ -2,6 +2,7 @@
 // their history; a person's edit with compare-and-set; the path, size, secret and sensitive-path refusals; a run's staged
 // changes becoming one commit with its trailers; intents and their settling after a crash; foreign commits and uncommitted
 // changes and accepting them; the search index; recaps; the manifest after a rename; and the migrations behind it.
+import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -12,7 +13,7 @@ import { secretLines } from '../src/shared/reportProblem'
 import type { Repo } from '../src/shared/types'
 import { ForemanDb, SCHEMA_VERSION } from '../src/main/db'
 import { git, gitOut } from '../src/main/git'
-import { MemoryRefused, MemoryService } from '../src/main/memory'
+import { MemoryRefused, MemoryService, Recent } from '../src/main/memory'
 import { createMemoryRepository, OrganizationService } from '../src/main/organizations'
 import { defaultSettings, type PersistedState } from '../src/main/store'
 import { commit, tempDir } from './helpers'
@@ -188,6 +189,55 @@ describe('memory: reading', () => {
     await expect(memory.writeAt('o1', `${folder}/3-c.html`, at, base)).rejects.toThrow('isn’t in the memory repository')
     await expect(memory.writeAt('o1', `${folder}/1-a.html`, 'nope', base)).rejects.toMatchObject({ reason: 'invalid' })
     await expect(memory.writeAt('o1', 'memory/../README.md', at, base)).rejects.toMatchObject({ reason: 'path' })
+  })
+
+  it('reads a commit’s file list and a blob’s text once, and sees a new commit at once', async () => {
+    const { root, memory } = await rig()
+    const first = await memory.tree('o1')
+    // A caller changing what it got back doesn't change the next answer.
+    first.entries.length = 0
+    expect((await memory.tree('o1')).entries.length).toBeGreaterThan(0)
+    await foreignCommit(root, 'memory/org/new.md', 'new\n')
+    const second = await memory.tree('o1')
+    expect(second.head).not.toBe(first.head)
+    expect(second.entries.map((e) => e.path)).toContain('memory/org/new.md')
+
+    const blob = await blobAt(root, 'memory/org/new.md')
+    expect(await memory.readBlob('o1', blob)).toBe('new\n')
+    expect(await memory.readBlob('o1', blob)).toBe('new\n')
+  })
+
+  it('asks again for a blob the repository didn’t have, once it does', async () => {
+    const { root, memory } = await rig()
+    const text = 'arrives later\n'
+    // Its id before git has it: the hash git gives a blob.
+    const id = createHash('sha1').update(`blob ${Buffer.byteLength(text)}\0${text}`).digest('hex')
+    expect(await memory.readBlob('o1', id)).toBeNull()
+    await foreignCommit(root, 'memory/org/later.md', text)
+    expect(await blobAt(root, 'memory/org/later.md')).toBe(id)
+    expect(await memory.readBlob('o1', id)).toBe(text)
+  })
+})
+
+describe('memory: the cache of git objects', () => {
+  it('keeps the latest, within its count and its weight', () => {
+    const recent = new Recent<string>(3, 10, (s) => s.length)
+    recent.set('a', 'aaaa')
+    recent.set('b', 'bbbb')
+    expect(recent.get('a')).toBe('aaaa')
+    // Over the weight: the oldest unread goes (b), not the one just read (a).
+    recent.set('c', 'cccc')
+    expect(recent.get('b')).toBeUndefined()
+    expect(recent.get('a')).toBe('aaaa')
+    recent.set('d', 'd')
+    recent.set('e', 'e')
+    // Over the count.
+    expect([recent.get('a'), recent.get('c'), recent.get('d'), recent.get('e')].filter(Boolean)).toHaveLength(3)
+    // A null answer is kept, and told apart from none.
+    const texts = new Recent<string | null>(2)
+    texts.set('x', null)
+    expect(texts.get('x')).toBeNull()
+    expect(texts.get('y')).toBeUndefined()
   })
 })
 
