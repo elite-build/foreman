@@ -84,6 +84,7 @@ export {
   type GraphMark
 } from './Graph'
 export { Resizer, type ResizerProps } from './Resizer'
+export { ScrollMarks, type ScrollMarksProps, type ScrollMark } from './ScrollMarks'
 
 // Behaviour with a look
 export { flash, flashTargets, type FlashOptions } from './flash'

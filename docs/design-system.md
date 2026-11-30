@@ -13,7 +13,7 @@ The **Components** sections below are the authoritative catalogue of purposes, v
 | Actions, cards and feedback | Button, IconButton, LinkButton, ChipButton, Pressable, ActionRow, Card/CardButton, Tag, Status, Glyph, Spinner, Countdown, Meter, Stepper, Callout, Kbd, MediaThumb, HardHat | `ui/gallery/2a.tsx` |
 | Labelled inputs and choices | Field/useField, TextInput, TextArea, CodeEditor, Range, FileInput, Checkbox, Select, MaskedValue, Switch, RadioList, RadioCards | `ui/gallery/2b.tsx` |
 | Navigation and action menus | Segmented, Tabs and parts, Menu and parts, ContextMenu, SplitButton, Disclosure | `ui/gallery/2c.tsx` |
-| Overlays, pickers and structure | Dialog/Sheet, Popover, HoverCard, Listbox, Combobox, Tree/TreeItem, Graph, Resizer | `ui/gallery/2d.tsx` |
+| Overlays, pickers and structure | Dialog/Sheet, Popover, HoverCard, Listbox, Combobox, Tree/TreeItem, Graph, Resizer, ScrollMarks | `ui/gallery/2d.tsx` |
 | Brief emphasis after navigation | Flash (`flash`, `flashTargets` in `ui/flash.ts`) | Flash section below and `tests/ui/flash.test.tsx` |
 
 For each family, `tests/ui/<Name>.test.tsx` exercises its contract and keyboard behaviour. Search feature callers for production compositions. Galleries demonstrate variants and states without requiring a new story framework.
@@ -618,6 +618,23 @@ Replaces `ResizeHandle` (`components/resize.tsx`). A `role="separator"` with `ar
 | `onReset`, `measure(handle)`, `step` | Double-click resets; `measure` gives the real size of a pane sized by CSS; arrows move 16px. |
 
 Keys: ← → on a vertical edge, ↑ ↓ on a horizontal one (mirrored on the left and top edges), Home and End go to the limits. Hover, drag and keyboard focus draw its 2px line in `--focus-ring`.
+
+### ScrollMarks
+
+A scrollbar that is also a map of what it scrolls: it stands in for a scroll container's native scrollbar and draws a short mark where each `[data-scroll-mark]` element inside it sits, the visible part as a faint band, and optionally a blue stretch for content added since the reader stopped following. Added for the chat log, where the marks are the prompts and the stretch is the output that arrived while the reader was scrolled up.
+
+- Why nothing existing fit: `Range` is a value slider for a setting, with no marks and no scroll container behind it. `Resizer` changes a panel's size. `HoverCard` holds controls and needs a focusable trigger per mark, which would make every mark a tab stop. The native scrollbar can't draw marks or be quieter in every theme. Extending any of them would change what it is for.
+- Props: `target` (a ref to the scroll container, required), `label` (required name), `marks` (`{ id, label }[]` in document order; each is placed at the element inside `target` with `data-scroll-mark={id}`, and its `label` is read as the scrollbar's value while it is the one being read), `peek(id)` (what to show beside a mark under the pointer, or the current one while the rail has focus), `newFrom` (pixels from the top of the content where new content starts, or `null`), `inset` (room left above a mark's element when it is scrolled to, 12), `onJump(id)` (after a click or ↑ ↓ took the reader to a mark).
+- The parent must be `position: relative` and hold `target`; the rail is 16px over its right edge. While mounted, `target` gets `data-ui-scroll-marks`, which hides its native scrollbar. Mark positions are measured when the content resizes (a `ResizeObserver`), not on scroll; scrolling only moves the band.
+- `role="scrollbar"` with `aria-controls` (the target's `id`, when it has one), `aria-valuenow` as a percentage and `aria-valuetext` the current mark's label. Keys: ↑ ↓ go to the previous and next mark, Page Up and Page Down by most of a view, Home and End to the ends. A click on a mark goes to it; a press anywhere else scrolls there and follows a drag. Hidden, and out of the tab order, when the content fits.
+- At rest the band is `--text-muted` at 20% and the marks are 2px lines; the mark being read is longer and `--text-soft`, the one under the pointer `--text`. Position is never shown by colour alone: the value text says which mark. Forced colours: an outlined band, `CanvasText` marks, `Highlight` for the new stretch and the hot mark.
+
+```tsx
+<div className="chat-log-wrap">
+  <div className="chat-scroll" id={logId} ref={scroller}>…<article data-scroll-mark={turn.id}>…</article>…</div>
+  <ScrollMarks target={scroller} label={t('chat.marks.label')} marks={marks} peek={(id) => <PromptPeek turn={id} />} newFrom={newFrom} />
+</div>
+```
 
 ### Flash
 
