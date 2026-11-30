@@ -170,7 +170,8 @@ describe('following the bottom of the log', () => {
   it('stays at the bottom as the log grows, and stays put once the reader scrolls up', () => {
     const ro = observers()
     const { container } = render(<ChatView session={session()} workspace={workspace} active />)
-    expect(ro.count()).toBe(1)
+    // One follows the log; the other is its rail's (ui/ScrollMarks), placing the marks.
+    expect(ro.count()).toBe(2)
     const log = container.querySelector<HTMLElement>('.chat-scroll')!
     const box = measure(log)
     log.scrollTop = 700
@@ -192,10 +193,11 @@ describe('following the bottom of the log', () => {
   it('stops observing while the chat is hidden, and observes again when it is shown', () => {
     const ro = observers()
     const { rerender } = render(<ChatView session={session()} workspace={workspace} active />)
-    expect(ro.count()).toBe(1)
+    // The log's and its rail's.
+    expect(ro.count()).toBe(2)
     rerender(<ChatView session={session()} workspace={workspace} active={false} hidden />)
     expect(ro.count()).toBe(0)
     rerender(<ChatView session={session()} workspace={workspace} active />)
-    expect(ro.count()).toBe(1)
+    expect(ro.count()).toBe(2)
   })
 })

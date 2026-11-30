@@ -667,7 +667,9 @@ function ChatViewBody({ session, workspace, active, headingLevel = 2, hidden = f
           </div>
         </Activity>
       </div>
-      {/* The scrollbar is a map of the reader's messages; output that arrived while they were scrolled up is marked on it. */}
+      {/* The scrollbar is a map of the reader's messages; output that arrived while they were scrolled up is marked on it.
+          In the Activity, so a hidden chat stops measuring its log, as it stops following it. */}
+      <Activity mode={mode}>
       <ScrollMarks
         target={scroller}
         label={t('chat.marks.label')}
@@ -676,6 +678,7 @@ function ChatViewBody({ session, workspace, active, headingLevel = 2, hidden = f
         newFrom={away && missed > 0 ? away.height : null}
         onJump={() => (pinned.current = false)}
       />
+      </Activity>
       {away && (
         <div className="chat-jump">
           {marks.length > 0 && (
