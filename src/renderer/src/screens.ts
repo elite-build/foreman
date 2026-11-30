@@ -420,7 +420,8 @@ const SCREENS: Record<string, (f: Fixture) => Promise<string | null> | string | 
     openSettingsPage({ section: 'integrations' })
     const section = await waitFor(() => document.getElementById(rowDomId('integrations-mcp')))
     if (!section) return null
-    section.scrollIntoView({ block: 'start' })
+    // Centred: at the top, the category's sticky heading would cover the section's own.
+    section.scrollIntoView({ block: 'center' })
     return '.settings-view'
   },
   // Notion's page: Tools… on its card.
