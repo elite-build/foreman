@@ -37,7 +37,7 @@
 .composer-group.composer-send {
   flex: none;
   flex-wrap: nowrap;
-  gap: 8px;
+  gap: 4px;
   margin-left: auto;
 }
 /* What Enter does, under the box: Kbd and words, in the same words as the send button. */
