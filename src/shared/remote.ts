@@ -134,7 +134,7 @@ export const UNAVAILABLE_REMOTELY: ReadonlySet<Method> = new Set<Method>([
   'pickDirectory', 'pickFiles', 'pickPath', 'classifyFolders',
   'openPath', 'openFile', 'memoryOpenFile', 'openMemoryAt', 'openInEditor', 'openInApps', 'openInIcons', 'openIn', 'openRepoSettingsFile',
   'previewUrl', 'openPreview',
-  'codexSignIn', 'codexSignInCancel',
+  'codexSignIn', 'codexSignInCancel', 'signInMcpServer', 'cancelMcpSignIn',
   'exportWorkspace', 'stageImport', 'importStaged', 'discardImport'
 ])
 

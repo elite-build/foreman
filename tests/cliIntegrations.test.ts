@@ -28,7 +28,7 @@ const rule = (over: Partial<SlackRule> = {}): SlackRule => ({ id: 'rule-1111-222
 
 function setup(over: { integrations?: Partial<IntegrationsView>; api?: Partial<Api>; repos?: Repo[]; slackAsks?: SlackDelivery[] } = {}) {
   const repos = over.repos ?? [repoA, repoB]
-  const integrations: IntegrationsView = { connections: [github, linear, slack, vercel], rules: [], people: [], suggestions: {}, ...over.integrations }
+  const integrations: IntegrationsView = { connections: [github, linear, slack, vercel], rules: [], people: [], mcpServers: [], suggestions: {}, ...over.integrations }
   const snapshot = { repos, workspaces: [], sessions: [], settings: defaultSettings(), integrations, slackAsks: over.slackAsks ?? [] } as unknown as AppSnapshot
   const host = stubHost({ state: () => ({ repos, workspaces: [], sessions: [], settings: defaultSettings() }), snapshot: () => snapshot, api: fakeApi(over.api) })
   const call = <T>(method: string, params?: unknown) => INTEGRATIONS_METHODS[method].handle(host, params, ctx) as Promise<T>

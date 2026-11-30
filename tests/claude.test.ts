@@ -933,6 +933,32 @@ describe('an AI employee’s run (docs/ai-employees.md §9)', () => {
     await run2
   })
 
+  it('leaves a hosted MCP server’s tools to Foreman, except in a read-only turn', async () => {
+    // docs/hosted-mcp.md §4.2: the bridge allows, asks or refuses each call itself; asking here too would ask twice.
+    const signal = new AbortController().signal
+    const claude = fakeClaude()
+    const cb = callbacks()
+    cb.approveTool.mockResolvedValue({ allow: false })
+    const run = claudeDriver.createTurn({ ...request, hostedMcp: ['foreman-notion'] }, cb).run()
+    const options = sdk.query.mock.calls[0][0].options
+    expect(await options.canUseTool('mcp__foreman-notion__notion-create-pages', {}, { signal })).toMatchObject({ behavior: 'allow' })
+    expect(cb.approveTool).not.toHaveBeenCalled()
+    // Another server's tool still asks.
+    expect(await options.canUseTool('mcp__notion__notion-create-pages', {}, { signal })).toMatchObject({ behavior: 'deny' })
+    expect(cb.approveTool).toHaveBeenCalledTimes(1)
+    claude.push(result)
+    await run
+    // A read-only turn keeps Claude's own rules.
+    const cb2 = callbacks()
+    cb2.approveTool.mockResolvedValue({ allow: false })
+    const claude2 = fakeClaude()
+    const run2 = claudeDriver.createTurn({ ...request, hostedMcp: ['foreman-notion'], readOnly: true, planMode: true }, cb2).run()
+    const options2 = sdk.query.mock.calls[1][0].options
+    expect(await options2.canUseTool('mcp__foreman-notion__notion-create-pages', {}, { signal })).not.toMatchObject({ behavior: 'allow' })
+    claude2.push(result)
+    await run2
+  })
+
   it('asks about the app server’s employee tools on a turn that isn’t an employee’s', async () => {
     const claude = fakeClaude()
     const cb = callbacks()

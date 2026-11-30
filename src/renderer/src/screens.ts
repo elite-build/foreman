@@ -415,6 +415,32 @@ const SCREENS: Record<string, (f: Fixture) => Promise<string | null> | string | 
   'settings-experimental': () => (openSettingsPage({ section: 'experimental' }), '.settings-view'),
   'settings-repo': (f) => (openSettingsPage({ section: 'repo', repoId: f.repoId }), '.settings-view'),
   'settings-integrations': () => (openSettingsPage({ section: 'integrations' }), '.settings-view'),
+  // Connections, scrolled to the MCP servers section (the fixture's Notion and Sentry).
+  'settings-mcp': async () => {
+    openSettingsPage({ section: 'integrations' })
+    const section = await waitFor(() => document.getElementById(rowDomId('integrations-mcp')))
+    if (!section) return null
+    // Centred: at the top, the category's sticky heading would cover the section's own.
+    section.scrollIntoView({ block: 'center' })
+    return '.settings-view'
+  },
+  // Notion's page: Tools… on its card.
+  'settings-mcp-server': async () => {
+    openSettingsPage({ section: 'integrations' })
+    const section = await waitFor(() => document.getElementById(rowDomId('integrations-mcp')))
+    const tools = section ? [...section.querySelectorAll('button')].find((b) => b.textContent?.trim().startsWith('Tools')) : undefined
+    if (!tools) return null
+    tools.click()
+    return (await waitFor(element('.int-mcp-page'))) ? '.settings-view' : null
+  },
+  // atlas's Integrations tab, scrolled to its MCP servers (Notion on, Sentry off).
+  'settings-repo-integrations': async (f) => {
+    openSettingsPage({ section: 'repo', repoId: f.repoId, tab: 'integrations' })
+    const switches = await waitFor(() => document.querySelector('.settings-view [role="switch"]'))
+    if (!switches) return null
+    switches.scrollIntoView({ block: 'center' })
+    return '.settings-view'
+  },
   // Devices → Computers: hand-offs, control from other computers, pairing.
   'settings-devices': async () => {
     openSettingsPage({ section: 'devices', part: 'computers' })

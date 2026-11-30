@@ -136,6 +136,9 @@ export interface TurnRequest {
   // connectors) for a service this repository gets through Foreman, switched off for this turn so the
   // agent can't reach another account. Claude denies their tools; Codex turns them off. Others ignore it.
   disabledMcp?: string[]
+  // docs/hosted-mcp.md §4.2: hosted MCP servers' bridge servers (`foreman-<slug>`) in mcpServers. Foreman allows, asks or
+  // refuses each of their calls itself, so Claude doesn't ask about them too (unless the turn is read-only or capped).
+  hostedMcp?: string[]
   // Claude only ("Stop waiting for background tasks"): a turn that has answered but still has background shells or
   // subagents ends after `ms`, saying `notice` (already in the app's language), and that background work stops with it.
   backgroundWait?: { ms: number; notice: string }
@@ -325,7 +328,7 @@ export interface AgentDriver {
    * Of the user's own MCP servers a repository's integration replaces (their config in this agent's own files), the names
    * this agent's turn switches off so it can't reach another account. Absent: none.
    */
-  ownMcpToDisable?(blocked: OwnMcpServer[]): string[]
+  ownMcpToDisable?(blocked: Pick<OwnMcpServer, 'name' | 'from'>[]): string[]
 }
 
 /** Matches agent error text that means "not signed in". */

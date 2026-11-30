@@ -36,6 +36,7 @@ export const METHOD_SCOPES = {
   envView: 'read', opencodeProviders: 'read', agentStatus: 'read', agentCatalog: 'read', agentSignInStatus: 'read', refreshModels: 'read',
   cloudClaudeToken: 'read', cloudUsage: 'read', cloudPreflight: 'read',
   checkConnection: 'read', connectionRemovalImpact: 'read', repoIntegrations: 'read', integrationActivity: 'read', integrationToolCosts: 'read',
+  repoMcpServers: 'read',
   ghAccountsForIntegrations: 'read', slackManifest: 'read', slackPeople: 'read', slackChannels: 'read', slackDeliveries: 'read',
   linearMyIssues: 'read', resolveLinearLink: 'read', resolveGithubLink: 'read',
 
@@ -139,6 +140,8 @@ export const METHOD_SCOPES = {
   // Integrations.
   addConnection: 'admin', updateConnection: 'admin', removeConnection: 'admin', setIntegrationDefault: 'admin', setRepoIntegration: 'admin',
   setRepoIntegrationOptions: 'admin', applyConnectionToRepos: 'admin', acceptIntegrationSuggestion: 'admin', importRepoGithubToken: 'admin',
+  probeMcpServer: 'admin', addMcpServer: 'admin', updateMcpServer: 'admin', refreshMcpTools: 'admin', removeMcpServer: 'admin',
+  setRepoMcpServer: 'admin', applyMcpServerToRepos: 'admin',
   saveSlackRule: 'admin', consentSlackRule: 'admin', deleteSlackRule: 'admin', linkPerson: 'admin', unlinkPerson: 'admin',
 
   // Foreman for Chrome: the browsers and the extension are this computer's window's business, never a phone's.
@@ -174,6 +177,8 @@ export const METHOD_SCOPES = {
   openRepoSettingsFile: 'window', previewUrl: 'window', openPreview: 'window',
   // Codex's browser sign-in: its callback and the browser belong to one computer.
   codexSignIn: 'window', codexSignInCancel: 'window',
+  // A hosted MCP server's browser sign-in, the same way: its loopback callback and the browser are this computer's.
+  signInMcpServer: 'window', cancelMcpSignIn: 'window',
   exportWorkspace: 'window', stageImport: 'window', importStaged: 'window', discardImport: 'window',
   // A saved secret's value: set from anywhere with admin, read back only on the computer it belongs to.
   revealEnvVar: 'window', revealAgentKey: 'window', revealProviderKey: 'window'

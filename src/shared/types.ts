@@ -2941,6 +2941,22 @@ export interface Api {
   integrationActivity(repoId?: string): Promise<import('./integrations').BridgeActivity[]>
   // Per integration agents may use here: how many tools, and roughly how many tokens their definitions take.
   integrationToolCosts(repoId: string): Promise<import('./integrations').ToolCost[]>
+  // Hosted MCP servers (docs/hosted-mcp.md): any server added once, for every agent of the repositories that turn it on.
+  // Connects to an address and says how it signs in; nothing is saved.
+  probeMcpServer(url: string): Promise<import('./integrations').McpProbeResult>
+  // Saves the server. 'token' and 'none' are checked (and their tools listed) first; 'oauth' is saved signed out, for signInMcpServer.
+  addMcpServer(input: import('./integrations').NewHostedMcpServer): Promise<import('./integrations').HostedMcpResult>
+  // Browser sign-in: opens the server's sign-in page and resolves when it comes back (or fails, is cancelled or times out).
+  signInMcpServer(id: string): Promise<import('./integrations').HostedMcpResult>
+  cancelMcpSignIn(id: string): Promise<void>
+  updateMcpServer(id: string, patch: import('./integrations').HostedMcpPatch): Promise<import('./integrations').HostedMcpResult>
+  // Lists the server's tools again: new ones start off, changed ones are flagged.
+  refreshMcpTools(id: string): Promise<import('./integrations').HostedMcpResult>
+  // Ends the sign-in (asking the server to revoke it where it can), forgets the credential and turns it off everywhere.
+  removeMcpServer(id: string): Promise<void>
+  repoMcpServers(repoId: string): Promise<import('./integrations').RepoHostedMcpView[]>
+  setRepoMcpServer(repoId: string, serverId: string, options: { on?: boolean; allowOwn?: boolean }): Promise<void>
+  applyMcpServerToRepos(serverId: string, repoIds: string[]): Promise<void>
   ghAccountsForIntegrations(): Promise<{ login: string; active: boolean; connected: boolean }[]>
   // Slack
   slackManifest(): Promise<{ url: string; json: string }>
@@ -3470,7 +3486,8 @@ export const API_METHODS = [
   'cloudSetClaudeToken', 'cloudClaudeToken',
   'cloudContinue', 'cloudPreflight', 'cloudReattach',
   'addConnection', 'updateConnection', 'checkConnection', 'connectionRemovalImpact', 'removeConnection', 'setIntegrationDefault', 'repoIntegrations', 'setRepoIntegration', 'setRepoIntegrationOptions', 'setWorkspaceIntegration',
-  'applyConnectionToRepos', 'acceptIntegrationSuggestion', 'importRepoGithubToken', 'integrationActivity', 'integrationToolCosts', 'ghAccountsForIntegrations', 'slackManifest', 'slackPeople', 'slackChannels', 'saveSlackRule', 'consentSlackRule',
+  'applyConnectionToRepos', 'acceptIntegrationSuggestion', 'importRepoGithubToken', 'integrationActivity', 'integrationToolCosts', 'ghAccountsForIntegrations',
+  'probeMcpServer', 'addMcpServer', 'signInMcpServer', 'cancelMcpSignIn', 'updateMcpServer', 'refreshMcpTools', 'removeMcpServer', 'repoMcpServers', 'setRepoMcpServer', 'applyMcpServerToRepos', 'slackManifest', 'slackPeople', 'slackChannels', 'saveSlackRule', 'consentSlackRule',
   'deleteSlackRule', 'linkPerson', 'unlinkPerson', 'slackDeliveries', 'answerSlackAsk', 'resendSlackDelivery', 'linearMyIssues', 'resolveLinearLink'
 ] as const satisfies readonly (keyof Api)[]
 

@@ -49,6 +49,7 @@ import {
   type LangfuseConnectionInfo,
   type DockerConnectionInfo,
   type E2bConnectionInfo,
+  type HostedMcpServerView,
   type SandboxConnectionInput,
   type SandboxService
 } from '../shared/integrations'
@@ -215,7 +216,7 @@ export async function githubTokenUser(token: string, doFetch: Fetch = fetch): Pr
 }
 
 export class Integrations {
-  private ownCache = new Map<string, { mtimeMs: number; servers: OwnMcpServer[] }>()
+  private ownCache = new Map<string, { mtimeMs: number; servers: OwnConfiguredServer[] }>()
 
   constructor(private deps: IntegrationDeps) {}
 
@@ -368,7 +369,8 @@ export class Integrations {
 
   // ---- views ----
 
-  view(): IntegrationsView {
+  /** `mcpServers`: the hosted MCP servers' views (main/hostedMcp.ts), which that service owns. */
+  view(mcpServers: HostedMcpServerView[] = []): IntegrationsView {
     const state = this.state()
     const repos = this.deps.store.state.repos
     const connections: ConnectionView[] = state.connections.map((c) => ({ ...c, usedBy: usedBy(state, repos, c), isDefault: state.defaults[c.service] === c.id }))
@@ -378,7 +380,7 @@ export class Integrations {
       const s = ownerSuggestion(state, repos, repo)
       if (s) suggestions[repo.id] = s
     }
-    return { connections, rules: state.rules, people: state.people, suggestions }
+    return { connections, rules: state.rules, people: state.people, mcpServers, suggestions }
   }
 
   async repoView(repoId: string, cwd?: string): Promise<RepoServiceView[]> {
@@ -776,16 +778,14 @@ export class Integrations {
    */
   /** #130: `homes` points at an account's own config folders instead of ~/.claude.json and $CODEX_HOME. */
   ownServers(cwd?: string, homes: AgentHomes = {}): OwnMcpServer[] {
-    const home = this.deps.home ?? os.homedir()
     const out: OwnMcpServer[] = []
     const add = (list: OwnMcpServer[]) => {
       for (const s of list) if (!out.some((o) => o.name === s.name && o.from === s.from)) out.push(s)
     }
-    // Claude Code keeps .claude.json inside CLAUDE_CONFIG_DIR when it's set.
-    add(this.cached(path.join(homes.claude || home, '.claude.json'), (text) => claudeServers(JSON.parse(text) as Record<string, unknown>)))
-    if (cwd) add(this.cached(path.join(cwd, '.mcp.json'), (text) => claudeServers(JSON.parse(text) as Record<string, unknown>)))
-    add(this.cached(path.join(homes.codex || process.env.CODEX_HOME || path.join(home, '.codex'), 'config.toml'), (text) => codexServers(parseToml(text) as Record<string, unknown>)))
-
+    add(this.ownConfigured(cwd, homes).flatMap(({ name, from, config }) => {
+      const service = ownServerService(name, config)
+      return service ? [{ name, from, service }] : []
+    }))
     for (const service of INTEGRATION_SERVICES) {
       const name = CLAUDE_AI_CONNECTORS[service]
       if (name) add([{ name, from: 'claude.ai', service }])
@@ -793,7 +793,24 @@ export class Integrations {
     return out
   }
 
-  private cached(file: string, read: (text: string) => OwnMcpServer[]): OwnMcpServer[] {
+  /**
+   * Every server the user configured in Claude Code or Codex, with what it points at (its address, or its command and
+   * arguments): what a hosted MCP server's same-service check reads (docs/hosted-mcp.md §4.4).
+   */
+  ownConfigured(cwd?: string, homes: AgentHomes = {}): OwnConfiguredServer[] {
+    const home = this.deps.home ?? os.homedir()
+    const out: OwnConfiguredServer[] = []
+    const add = (list: OwnConfiguredServer[]) => {
+      for (const s of list) if (!out.some((o) => o.name === s.name && o.from === s.from)) out.push(s)
+    }
+    // Claude Code keeps .claude.json inside CLAUDE_CONFIG_DIR when it's set.
+    add(this.cached(path.join(homes.claude || home, '.claude.json'), (text) => claudeServers(JSON.parse(text) as Record<string, unknown>)))
+    if (cwd) add(this.cached(path.join(cwd, '.mcp.json'), (text) => claudeServers(JSON.parse(text) as Record<string, unknown>)))
+    add(this.cached(path.join(homes.codex || process.env.CODEX_HOME || path.join(home, '.codex'), 'config.toml'), (text) => codexServers(parseToml(text) as Record<string, unknown>)))
+    return out
+  }
+
+  private cached(file: string, read: (text: string) => OwnConfiguredServer[]): OwnConfiguredServer[] {
     try {
       if (!existsSync(file)) return []
       const { mtimeMs } = statSync(file)
@@ -854,14 +871,24 @@ export class Integrations {
   }
 }
 
-function claudeServers(json: Record<string, unknown>): OwnMcpServer[] {
-  const out: OwnMcpServer[] = []
+/** A server the user configured in Claude Code or Codex, and what it points at. */
+export interface OwnConfiguredServer {
+  name: string
+  from: 'claude' | 'codex'
+  config: { url?: unknown; command?: unknown; args?: unknown }
+}
+
+function configOf(config: unknown): OwnConfiguredServer['config'] {
+  if (!config || typeof config !== 'object') return {}
+  const c = config as Record<string, unknown>
+  return { url: c.url, command: c.command, args: c.args }
+}
+
+function claudeServers(json: Record<string, unknown>): OwnConfiguredServer[] {
+  const out: OwnConfiguredServer[] = []
   const scan = (servers: unknown) => {
     if (!servers || typeof servers !== 'object') return
-    for (const [name, config] of Object.entries(servers as Record<string, Record<string, unknown>>)) {
-      const service = ownServerService(name, config ?? {})
-      if (service) out.push({ name, from: 'claude', service })
-    }
+    for (const [name, config] of Object.entries(servers as Record<string, unknown>)) out.push({ name, from: 'claude', config: configOf(config) })
   }
   scan(json.mcpServers)
   // Local-scope servers live per project folder.
@@ -869,13 +896,8 @@ function claudeServers(json: Record<string, unknown>): OwnMcpServer[] {
   return out
 }
 
-function codexServers(toml: Record<string, unknown>): OwnMcpServer[] {
-  const out: OwnMcpServer[] = []
+function codexServers(toml: Record<string, unknown>): OwnConfiguredServer[] {
   const servers = toml.mcp_servers
-  if (!servers || typeof servers !== 'object') return out
-  for (const [name, config] of Object.entries(servers as Record<string, Record<string, unknown>>)) {
-    const service = ownServerService(name, config ?? {})
-    if (service) out.push({ name, from: 'codex', service })
-  }
-  return out
+  if (!servers || typeof servers !== 'object') return []
+  return Object.entries(servers as Record<string, unknown>).map(([name, config]) => ({ name, from: 'codex', config: configOf(config) }))
 }
