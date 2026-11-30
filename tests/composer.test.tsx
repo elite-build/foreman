@@ -554,6 +554,11 @@ describe('the send button names what Enter does', () => {
     renderComposer()
     const mic = screen.getByRole('button', { name: 'Dictate (Ctrl+Alt+V)' })
     expect(mic.closest('.composer-send')).toBe(screen.getByRole('button', { name: 'Send' }).closest('.composer-send'))
+    // A short window's folded composer is one line: the microphone is left out until the box has focus, or it would push
+    // the toolbar onto a second row. Its open setup panel keeps the button it hangs from.
+    expect(mic.closest('.composer-send > .composer-dictate')).toBeTruthy()
+    const css = readFileSync(join(__dirname, '../src/renderer/src/styles/composer.css'), 'utf8')
+    expect(css).toMatch(/\.composer-box:not\(:focus-within\):not\(\.dragging\) \.composer-send > \.composer-dictate:not\(:has\(\[aria-expanded='true'\]\)\) \{\s*display: none;/)
   })
 
   it('follows the send-key setting', async () => {

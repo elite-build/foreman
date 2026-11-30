@@ -97,6 +97,8 @@ export function DictateButton({ field, disabled, active = true }: DictateButtonP
       side="top"
       align="end"
       portal
+      // Layout only: a short window's folded composer leaves the microphone out until the box has focus (composer.css).
+      className="composer-dictate"
       panelClassName="dictate-pop"
       trigger={(p) => (
         <IconButton
