@@ -868,7 +868,7 @@ export function Composer({
                   )}
                   <WorkspaceToolsChip workspace={workspace} agent={session.agent} />
                 </div>
-                <span className="spacer" />
+                {/* No spacer: Send's margin-left: auto pushes it right, and a spacer would cost the row another gap. */}
                 <div className="composer-group composer-send">
                   {session.contextUsage && (
                     <ContextWheel

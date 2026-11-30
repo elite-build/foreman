@@ -16,7 +16,7 @@
   display: block;
   width: 100%;
 }
-/* The toolbar: how it runs (agent and model, Plan) | what goes in (Add) | spacer | context and send. Groups sit 12px
+/* The toolbar: how it runs (agent and model, Plan) | what goes in (Add) | context and send (pushed right). Groups sit 12px
    apart and their controls 4px. At the chat's usual width it is one row, running too. Only when a group can't fit (a
    narrow window, 200% zoom) does the row break, between groups (a group alone on a row too wide for it folds), and
    context and send stay together at the right. */
