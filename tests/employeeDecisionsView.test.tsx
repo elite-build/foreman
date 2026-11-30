@@ -234,8 +234,11 @@ describe('a draft’s page is its plan', () => {
       ['Linear changes', 'Held', '→', 'becomes', 'Allowed', 'Wider']
     ])
     expect(screen.getByRole('button', { name: 'Approve Lin' })).toBeTruthy()
-    // The plan below says what it may do now: Linear changes go without asking.
-    expect(screen.getByRole('region', { name: 'Can' }).textContent).toContain('Change Linear without asking you')
+    // The plan below says what it may do now: Linear changes go without asking, in the group of what leaves this
+    // computer, not under Can.
+    const leaves = screen.getByRole('region', { name: /^Leaves this computer Lin does (this|these) without asking you\./ })
+    expect(Array.from(leaves.querySelectorAll('li')).map((li) => li.textContent)).toContain('Change Linear')
+    expect(screen.getByRole('region', { name: 'Can' }).textContent).not.toContain('Linear')
   })
 })
 

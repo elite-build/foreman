@@ -9,6 +9,8 @@ import { takesInstances } from '../../../../shared/agentInstances'
 import type { PlainKey, TFunction } from '../../../../shared/i18n'
 import type { AgentsSubpage, PersonalSection, SettingsPage } from '../../store'
 import { CATEGORIES, PAGE_LABELS, SETTINGS, type SettingsCategory } from './registry'
+// The agents whose tool approvals Foreman sets: the page that draws them says which.
+import { TOOL_APPROVALS } from './AccountPage'
 
 export type PageSection = PersonalSection | 'agents'
 
@@ -144,16 +146,13 @@ const AGENT_PART_LABELS: Record<AgentPart, PlainKey> = {
   mcp: 'repoMcp.agent.label'
 }
 
-// The agents whose tool approvals Foreman sets (AccountPage.tsx TOOL_APPROVALS).
-const APPROVALS: FullAgentId[] = ['claude', 'codex']
-
 /**
  * The parts a Full agent's page has: accounts only where the agent takes them, models where it has no chooser of its
  * own, tool approvals where Foreman sets them.
  */
 export function agentParts(agent: FullAgentId): AgentPart[] {
   return AGENT_PARTS.filter((part) =>
-    part === 'accounts' ? takesInstances(agent) : part === 'models' ? !catalogAgent(agent)?.settings?.models : part === 'approvals' ? APPROVALS.includes(agent) : true
+    part === 'accounts' ? takesInstances(agent) : part === 'models' ? !catalogAgent(agent)?.settings?.models : part === 'approvals' ? agent in TOOL_APPROVALS : true
   )
 }
 
