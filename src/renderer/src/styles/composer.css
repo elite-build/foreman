@@ -116,4 +116,9 @@
   .composer-box:not(:focus-within) + .composer-keys {
     display: none;
   }
+  /* The microphone comes back with focus too, so the one line still fits. Its setup panel is drawn outside the box
+     and takes focus there, so an open one keeps its button to hang from. */
+  .composer-box:not(:focus-within):not(.dragging) .composer-send > .composer-dictate:not(:has([aria-expanded='true'])) {
+    display: none;
+  }
 }

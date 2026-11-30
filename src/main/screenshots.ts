@@ -578,6 +578,8 @@ export const SCREENS = [
   'workspace-chat',
   'context-usage',
   'composer-queue',
+  // The composer's microphone pressed for the first time: the speech model's download, offered there.
+  'composer-dictate-setup',
   'run-launcher',
   'terminal',
   // The arrow beside the terminal panel's +: the shells found, then the saved commands.

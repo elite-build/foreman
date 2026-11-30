@@ -40,6 +40,7 @@ function holdFrames() {
 beforeEach(() => {
   resetFake()
   fakeState.snapshot.settings.messageSendKey = 'enter'
+  fakeState.snapshot.settings.pushToTalk = 'hold'
   fakeApi.sendMessage = vi.fn(async () => 'sent')
   fakeApi.slashCommands = vi.fn(async () => [])
 })
@@ -502,13 +503,13 @@ describe('the toolbar', () => {
     renderComposer({ status: 'running' })
     await user.type(box(), 'and the tests')
     const toolbar = document.querySelector('.composer-toolbar')!
-    // jsdom can't measure, so the structure: [model · Plan] [Add] spacer [context · Stop · send], and the CSS that keeps
-    // context and send together at the right.
+    // jsdom can't measure, so the structure: [model · Plan] [Add] spacer [context · microphone · Stop · send], and the
+    // CSS that keeps context and send together at the right.
     expect(Array.from(toolbar.children).map((el) => el.className)).toEqual(['composer-group', 'composer-group', 'spacer', 'composer-group composer-send'])
     const [how, add, , send] = Array.from(toolbar.children) as HTMLElement[]
     expect(within(how).getByRole('button', { name: /Plan/ })).toBeTruthy()
     expect(within(add).getByRole('button', { name: /^Add/ }).getAttribute('aria-haspopup')).toBe('menu')
-    expect(within(send).getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual(['Stop the agent (Esc)', 'Queue', 'More ways to send'])
+    expect(within(send).getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual(['Dictate (Ctrl+Alt+V)', 'Stop the agent (Esc)', 'Queue', 'More ways to send'])
     // The running toolbar no longer adds a Steer chip, its key text, a paperclip or a template icon.
     expect(screen.queryByRole('button', { name: /Attach files|Insert a prompt template/ })).toBeNull()
     expect(toolbar.textContent).not.toMatch(/to steer|to queue|Also try/)
@@ -537,7 +538,27 @@ describe('the send button names what Enter does', () => {
     expect((screen.getByRole('button', { name: 'More ways to send' }) as HTMLButtonElement).disabled).toBe(false)
     expect(keyLine()).toEqual(['Ctrl+L to focus', 'Enter send'])
     await user.click(box())
-    expect(keyLine()).toEqual(['Enter send', 'Shift+Enter new line', '@ add a file', '/ run a command'])
+    // With the caret in the box, the line also names the dictation keys, so they can be found.
+    expect(keyLine()).toEqual(['Enter send', 'Shift+Enter new line', '@ add a file', '/ run a command', 'Ctrl+Alt+V hold to talk'])
+  })
+
+  it('names the dictation keys by how they work: held, or pressed to start and stop', async () => {
+    fakeState.snapshot.settings.pushToTalk = 'toggle'
+    const user = userEvent.setup()
+    renderComposer()
+    await user.click(box())
+    expect(keyLine().at(-1)).toBe('Ctrl+Alt+V talk')
+  })
+
+  it('has a microphone beside Send, named with its keys', () => {
+    renderComposer()
+    const mic = screen.getByRole('button', { name: 'Dictate (Ctrl+Alt+V)' })
+    expect(mic.closest('.composer-send')).toBe(screen.getByRole('button', { name: 'Send' }).closest('.composer-send'))
+    // A short window's folded composer is one line: the microphone is left out until the box has focus, or it would push
+    // the toolbar onto a second row. Its open setup panel keeps the button it hangs from.
+    expect(mic.closest('.composer-send > .composer-dictate')).toBeTruthy()
+    const css = readFileSync(join(__dirname, '../src/renderer/src/styles/composer.css'), 'utf8')
+    expect(css).toMatch(/\.composer-box:not\(:focus-within\):not\(\.dragging\) \.composer-send > \.composer-dictate:not\(:has\(\[aria-expanded='true'\]\)\) \{\s*display: none;/)
   })
 
   it('follows the send-key setting', async () => {
@@ -546,7 +567,7 @@ describe('the send button names what Enter does', () => {
     renderComposer()
     await user.type(box(), 'hi')
     expect(screen.getByRole('button', { name: 'Send' }).title).toBe('Send this message (Ctrl+Enter)')
-    expect(keyLine()).toEqual(['Ctrl+Enter send', 'Enter new line', '@ add a file', '/ run a command'])
+    expect(keyLine()).toEqual(['Ctrl+Enter send', 'Enter new line', '@ add a file', '/ run a command', 'Ctrl+Alt+V hold to talk'])
   })
 
   it('running with Steer as the follow-up: Steer, Queue one key away, Esc stops', async () => {

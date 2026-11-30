@@ -364,3 +364,31 @@
   gap: 6px;
   margin-top: 6px;
 }
+/* Dictation into this box: the words heard so far, under the text, and the microphone's setup panel (the speech
+   model's download). Layout only: the text, the buttons and the panel are ui/ components. */
+.composer-heard {
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+}
+.dictate-pop {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 340px;
+  max-width: calc(100vw - 32px);
+  padding: 12px 14px;
+}
+.dictate-pop-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.dictate-pop-text {
+  margin: 0;
+}
+.dictate-pop-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
