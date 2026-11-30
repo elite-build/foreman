@@ -1,4 +1,4 @@
-// Settings → Agents → Codex: sign in with ChatGPT in the browser. The main process runs Codex's own login flow and opens
+// Settings → Agents & models → Codex: sign in with ChatGPT in the browser. The main process runs Codex's own login flow and opens
 // the sign-in page; this shows that it is waiting and how it ended. The terminal (`codex login`) stays as the fallback.
 import { LogIn } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'

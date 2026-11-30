@@ -1,5 +1,5 @@
 // O2: Settings → Git → Accounts. One row per host: GitHub as it is today (gh or a
-// token, set up in Account & privacy), then gitlab.com and each self-managed GitLab
+// token, set up in Settings → Git → GitHub), then gitlab.com and each self-managed GitLab
 // host with its own token. A token is tested before it's saved and never comes
 // back to the renderer; it is only ever sent to its own host.
 import { ChevronDown, ChevronRight, CircleCheck, ExternalLink, Eye, EyeOff, KeyRound, Plus, RefreshCw, SquareTerminal, Trash2 } from 'lucide-react'
@@ -54,7 +54,7 @@ export function ScmAccounts() {
   )
 }
 
-/** github.com, unchanged: the same status Account & privacy shows, with a way there. */
+/** github.com, unchanged: the same status Settings → Git → GitHub shows, with a way there. */
 function GithubRow() {
   const t = useT()
   const [status, setStatus] = useState<GithubStatus | null>(null)

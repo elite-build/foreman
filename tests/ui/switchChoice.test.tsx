@@ -45,7 +45,7 @@ describe('the choice after picking an account', () => {
     const group = await chooseWork(ws())
     const row = within(group).getByRole('button', { name: /Continue this chat on Work/ })
     expect((row as HTMLButtonElement).disabled).toBe(true)
-    const reason = within(group).getByText('Settings → Agents → Claude Code keeps chats on their account')
+    const reason = within(group).getByText('Settings → Agents & models → Claude Code keeps chats on their account')
     // A line of its own: a sibling of the dimmed row, not inside it.
     expect(row.closest('.ui-action-row')?.contains(reason)).toBe(false)
     expect(row.getAttribute('aria-describedby')).toBe(reason.closest('p')!.id)

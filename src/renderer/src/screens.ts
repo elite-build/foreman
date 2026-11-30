@@ -129,7 +129,7 @@ function openWorkspace(f: Fixture, sessionId = f.chatId): void {
   selectSession(f.workspaceId, sessionId)
 }
 
-// The screens taken with Settings → Experimental → Flows on; every other screen turns it off, so they look as they did.
+// The screens taken with Settings → Advanced → Experimental → Flows on; every other screen turns it off, so they look as they did.
 const FLOW_SCREENS: readonly string[] = ['automations-flows', 'automations-flow-runs', 'automations-flow-run', 'automations-flow-run-models', 'automations-flow-studio', 'automations-flow-studio-step', 'automations-flow-new', 'automations-flow-rename', 'new-workspace-flow', 'workspace-flow', 'workspace-flow-full', 'workspace-lineage']
 
 /** Flows on or off. A setting, so it outlives the page, like the window layout. */
@@ -139,12 +139,12 @@ async function flowsSetting(on: boolean): Promise<void> {
   await waitFor(() => Boolean(getState().snapshot?.settings.flows) === on)
 }
 
-// The screens taken with Settings → Browser on and one allowed browser (not connected: the fixture has no extension);
+// The screens taken with Settings → Connections → Browser on and one allowed browser (not connected: the fixture has no extension);
 // every other screen turns it off, so they look as they did.
 const BROWSER_SCREENS: readonly string[] = ['settings-browser', 'workspace-browser-menu']
 const FIXTURE_BROWSER = { id: 'fixture-chrome', name: 'Chrome · Work', kind: 'chrome' as const }
 
-/** Settings → Browser on or off. Saving the browsers sends the window the new list (core.ts updateSettings). */
+/** Settings → Connections → Browser on or off. Saving the browsers sends the window the new list (core.ts updateSettings). */
 async function browserSetting(on: boolean): Promise<void> {
   if (Boolean(getState().snapshot?.settings.browserControl) === on) return
   await api.updateSettings(on ? { browserControl: true, browsers: [FIXTURE_BROWSER], browserDefault: FIXTURE_BROWSER.id } : { browserControl: false })
@@ -453,7 +453,7 @@ const SCREENS: Record<string, (f: Fixture) => Promise<string | null> | string | 
     // The section draws once its status has come back.
     return (await waitFor(() => document.getElementById(rowDomId('langfuse-export')))) ? '.settings-view' : null
   },
-  // Settings → Browser: on, the install steps, one allowed browser (not open) as the default, the blocked sites.
+  // Settings → Connections → Browser: on, the install steps, one allowed browser (not open) as the default, the blocked sites.
   'settings-browser': async () => {
     openSettingsPage({ section: 'browser' })
     return (await waitFor(() => document.getElementById(rowDomId('browser-control')))) ? '.settings-view' : null
@@ -683,7 +683,7 @@ const SCREENS: Record<string, (f: Fixture) => Promise<string | null> | string | 
   'gallery-2d': () => showGallery('2d')
 }
 
-/** #130: Settings → Agents → Claude Code → Accounts. */
+/** #130: Settings → Agents & models → Claude Code → Accounts. */
 async function claudeAccounts(): Promise<string | null> {
   openSettingsPage({ section: 'agents', agent: 'claude', part: 'accounts' })
   const row = await waitFor(() => document.getElementById(rowDomId('agent-accounts-claude')))

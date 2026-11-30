@@ -69,7 +69,7 @@ export function browserFor(choice: string | undefined, defaultId: string | undef
   return pick(choice) ?? pick(defaultId) ?? allowed.find((l) => l.connected) ?? null
 }
 
-/** Sites no agent may open or act on, unless the user edits the list in Settings → Browser. */
+/** Sites no agent may open or act on, unless the user edits the list in Settings → Connections → Browser. */
 export const DEFAULT_BLOCKED_SITES: readonly string[] = [
   'mail.google.com', 'accounts.google.com', 'outlook.live.com', 'outlook.office.com', 'login.microsoftonline.com',
   '1password.com', '*.1password.com', 'lastpass.com', '*.lastpass.com', 'vault.bitwarden.com', 'chrome.google.com', 'chromewebstore.google.com'

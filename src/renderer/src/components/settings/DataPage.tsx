@@ -7,6 +7,7 @@ import { useT, type RendererT } from '../../i18n'
 import { api, attempt, showToast } from '../../store'
 import { Button, Callout, Spinner } from '../../ui'
 import { Page, Part, resetSettings, Row, saveSettings, Section, TextRow, ToggleRow, useSettings } from './controls'
+import { WorkspacesFolderRow } from './AdvancedPage'
 import { GitBackupSection } from './GitBackupSection'
 import { LangfuseExportSection } from './LangfuseExportSection'
 
@@ -45,6 +46,7 @@ export function DataPage() {
   return (
     <Page title={t('settings.page.data')} description={t('settings.data.desc')}>
       <Section part="storage" title={t('settings.advanced.section.storage')}>
+        <WorkspacesFolderRow />
         <Row
           id="database"
           label="foreman.db"
@@ -143,11 +145,11 @@ export function DataPage() {
         />
       </Section>
 
-      <Part id="git-backup" lead>
+      <Part id="git-backup">
         <GitBackupSection />
       </Part>
 
-      <Part id="langfuse" lead>
+      <Part id="langfuse">
         <LangfuseExportSection />
       </Part>
     </Page>

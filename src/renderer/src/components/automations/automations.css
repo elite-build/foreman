@@ -153,21 +153,22 @@ div.auto-card {
   justify-content: space-between;
   gap: 8px;
   padding: 8px 10px 4px;
-  font-size: var(--text-xs);
+  font-size: var(--text-md);
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--text-faint);
+  color: var(--text);
 }
 .auto-side-head.sub {
   padding-top: 16px;
+}
+/* A section's heading is sentence case with its count after a middle dot, as the employees area's ("Employees · 3"). */
+.auto-side-count {
+  font-weight: 400;
+  color: var(--text-muted);
 }
 .auto-side-tools {
   display: flex;
   align-items: center;
   gap: 4px;
-  text-transform: none;
-  letter-spacing: 0;
 }
 .auto-side-note {
   margin: 2px 10px 8px;
@@ -296,11 +297,9 @@ div.auto-card {
 }
 .auto-h2 {
   margin: 14px 0 0;
-  font-size: var(--text-xs);
+  font-size: var(--text-md);
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--text-muted);
+  color: var(--text);
 }
 .auto-facts {
   display: grid;
@@ -394,7 +393,7 @@ div.auto-card {
   gap: 10px;
 }
 
-/* ---- flows (Settings → Experimental → Flows) ---- */
+/* ---- flows (Settings → Advanced → Experimental → Flows) ---- */
 
 /* The flow dialog's fields, stacked. The Dialog, Field, TextArea and Callout (ui/) draw themselves. */
 .flow-dialog {

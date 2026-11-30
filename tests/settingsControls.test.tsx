@@ -74,28 +74,18 @@ describe('Settings → General', () => {
     fakeApi.fullDiskAccess = vi.fn(async () => true)
   })
 
-  it('the language picker is a popover with a listbox: arrows move, Enter chooses, Escape closes', async () => {
+  it('the language picker is a native select: System first, each language in its own name, choosing saves', async () => {
     const user = userEvent.setup()
     render(<GeneralPage />)
-    const trigger = screen.getByRole('button', { name: /^Language: / })
-    expect(trigger.getAttribute('aria-haspopup')).toBe('dialog')
-    await user.click(trigger)
-    const list = screen.getByRole('listbox', { name: /language/i })
-    const options = within(list).getAllByRole('option')
+    const select = screen.getByRole('combobox', { name: 'Language' }) as HTMLSelectElement
+    const options = within(select).getAllByRole('option') as HTMLOptionElement[]
     expect(options.length).toBeGreaterThan(5)
-    expect(options[0].getAttribute('aria-selected')).toBe('true')
+    expect(options[0].selected).toBe(true)
     // Each language is named in its own language.
     expect(options.find((o) => o.textContent?.includes('日本語'))?.getAttribute('lang')).toBe('ja')
-    expect(document.activeElement).toBe(list)
-    await user.keyboard('{Escape}')
-    expect(screen.queryByRole('listbox')).toBeNull()
-    expect(document.activeElement).toBe(trigger)
-
-    await user.click(trigger)
-    await user.keyboard('{ArrowDown}{ArrowDown}{Enter}')
+    await user.selectOptions(select, options[2])
     await waitFor(() => expect(fakeApi.updateSettings).toHaveBeenCalledTimes(1))
-    expect(fakeApi.updateSettings.mock.calls[0][0]).toEqual({ language: expect.any(String) })
-    expect(screen.queryByRole('listbox')).toBeNull()
+    expect(fakeApi.updateSettings.mock.calls[0][0]).toEqual({ language: options[2].value })
   })
 
   it('every setting here has a named control', () => {

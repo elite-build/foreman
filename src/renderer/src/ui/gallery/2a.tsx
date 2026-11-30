@@ -91,6 +91,11 @@ export function Gallery2a() {
           <IconButton label="More" aria-haspopup="menu" aria-expanded="true">{PlusIcon}</IconButton>
           <IconButton label="Disabled" disabled>{CopyIcon}</IconButton>
         </div>
+        {/* size="bar": the 28px target of a bar's icon buttons (the rail, a header's panel toggles). */}
+        <div style={row}>
+          <IconButton size="bar" label="Toggle side panel" pressed={pressed} onClick={() => setPressed((p) => !p)}>{PlusIcon}</IconButton>
+          <IconButton size="bar" label="Keyboard shortcuts">{CopyIcon}</IconButton>
+        </div>
       </Section>
 
       <Section title="LinkButton">
@@ -134,7 +139,7 @@ export function Gallery2a() {
             Workspace a (actions on hover or focus)
           </ActionRow>
           <ActionRow onPress={() => setSelected('b')} selected={selected === 'b'} actions={<IconButton label="Archive b">{CopyIcon}</IconButton>}>
-            Workspace b
+            Workspace b (click to select: a leading bar on the fill, kept under the pointer)
           </ActionRow>
           <ActionRow disabled onPress={() => undefined} actions={<IconButton label="Restore c">{CopyIcon}</IconButton>}>
             Workspace c, disabled
@@ -163,6 +168,7 @@ export function Gallery2a() {
           <CardButton stripe="warn" size="sm" style={{ padding: 10, width: 150 }}>Small, warn stripe</CardButton>
           <Card stripe="error" size="sm" style={{ padding: 10, width: 150 }}>Error stripe (a failed turn)</Card>
           <CardButton disabled style={{ padding: 10, width: 150 }}>Disabled</CardButton>
+          <CardButton padding="sm" style={{ width: 150 }}>Own padding (padding="sm")</CardButton>
           <ActionRow card selected={selected === 'a'} onPress={() => setSelected('a')} style={{ width: 200 }}>ActionRow card</ActionRow>
         </div>
         <div style={{ position: 'relative', width: 120, height: 80, margin: '14px 12px 0' }}>
@@ -344,6 +350,15 @@ export function Gallery2a() {
             <span>on {surface}</span>
           </div>
         ))}
+        <div style={row}>
+          {[16, 24, 40].map((size) => (
+            <span key={size} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <HardHat person="You" size={size} />
+              You, person, {size}px
+            </span>
+          ))}
+          <HardHat colour="slate" size={24} label="slate: a colour it does not know" />
+        </div>
       </Section>
     </div>
   )

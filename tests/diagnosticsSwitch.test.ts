@@ -1,4 +1,4 @@
-// Settings → Experimental → Keep diagnostics reaches the host (docs/telemetry.md), at start and on every change, and
+// Settings → Advanced → Experimental → Keep diagnostics reaches the host (docs/telemetry.md), at start and on every change, and
 // Save diagnostics writes the host's bundle where the user chose.
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'

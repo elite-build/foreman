@@ -131,7 +131,7 @@ export interface SlackRulesParams {
   template?: string
   // `auto` is only kept for messages to yourself, or after `consent`.
   mode?: 'ask' | 'auto'
-  // Agent events: only while you are away from this Mac.
+  // Agent events: only while you are away from this computer.
   awayOnly?: boolean
   disabled?: boolean
   cwd?: string

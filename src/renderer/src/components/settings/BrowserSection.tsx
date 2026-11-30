@@ -1,13 +1,13 @@
-// Settings → Browser (Foreman for Chrome, shared/browserLink.ts): whether agents in a workspace may use one of the user's
+// Settings → Connections → Browser (Foreman for Chrome, shared/browserLink.ts): whether agents in a workspace may use one of the user's
 // browsers, how to load the extension, which browsers have connected (allow, make default, rename, forget) and the sites
 // no agent may open or act on. The browser list is the store's `browserLinks`, kept current by the browser-links event.
 import { FolderOpen } from 'lucide-react'
 import { useState } from 'react'
 import { BROWSER_KIND_LABEL, DEFAULT_BLOCKED_SITES, type BrowserLinkInfo } from '../../../../shared/browserLink'
 import { useT } from '../../i18n'
-import { api, attempt, useStore } from '../../store'
-import { Button, Callout, Field, Status, Tag, TextArea, TextInput } from '../../ui'
-import { Page, saveSettings, Section, ToggleRow, useSettings } from './controls'
+import { api, attempt, showToast, useStore } from '../../store'
+import { Button, Callout, Field, LinkButton, Status, Tag, TextInput } from '../../ui'
+import { Page, Row, saveSettings, Section, TextAreaRow, ToggleRow, useSettings } from './controls'
 import './browser.css'
 
 export function BrowserPage() {
@@ -32,7 +32,8 @@ export function BrowserPage() {
           <Section title={t('settings.browser.list.title')} setting="browser-list" description={t('settings.browser.list.help')}>
             <BrowserList />
           </Section>
-          <Section title={t('settings.browser.blocked.title')} setting="browser-blocked" description={t('settings.browser.blocked.help')}>
+          {/* One row with its own title, help and ⋯ › Reset, so the section needs no heading. */}
+          <Section>
             <BlockedSites />
           </Section>
           <Callout tone="neutral">{t('settings.browser.callout')}</Callout>
@@ -46,7 +47,7 @@ export function BrowserPage() {
 function InstallSteps() {
   const t = useT()
   return (
-    <div className="browser-install">
+    <div className="browser-install set-pad">
       <ol className="browser-steps">
         <li>{t('settings.browser.install.step1')}</li>
         <li>{t('settings.browser.install.step2')}</li>
@@ -64,7 +65,7 @@ function BrowserList() {
   const t = useT()
   const links = useStore((s) => s.browserLinks)
   const defaultId = useSettings().browserDefault
-  if (!links.length) return <p className="set-section-desc">{t('settings.browser.list.empty')}</p>
+  if (!links.length) return <div className="set-pad muted">{t('settings.browser.list.empty')}</div>
   return (
     <ul className="browser-list" aria-label={t('settings.browser.list.title')}>
       {links.map((link) => (
@@ -76,7 +77,10 @@ function BrowserList() {
   )
 }
 
-/** One browser: its state in words, then Allow (waiting) or Make default, Rename and Forget (allowed). */
+/**
+ * One browser as a settings row: its name, Default tag and state on the label line. Waiting: a name and Allow under it.
+ * Allowed: Make default, Rename and a quiet Forget… that asks first, as Devices › Unpair does.
+ */
 function BrowserRow({ link, isDefault }: { link: BrowserLinkInfo; isDefault: boolean }) {
   const t = useT()
   // The name typed for a waiting browser, or the new name while renaming an allowed one.
@@ -89,97 +93,112 @@ function BrowserRow({ link, isDefault }: { link: BrowserLinkInfo; isDefault: boo
   ) : (
     <Status tone="warn" label={t('settings.browser.status.waiting')} />
   )
+  const label = (
+    <span className="browser-head">
+      <span>{link.name}</span>
+      {link.allowed && isDefault && <Tag>{t('settings.browser.default')}</Tag>}
+      {state}
+    </span>
+  )
   const allow = async () => {
     // attempt() gives undefined both on success (allowBrowser returns nothing) and on failure, so report success explicitly.
     const saved = await attempt(async () => (await api.allowBrowser(link.id, name.trim() || BROWSER_KIND_LABEL[link.kind]), true))
     if (saved) setRenaming(false)
   }
+  const nameField = (fieldLabel: string, help?: string) => (
+    <Field label={fieldLabel} description={help}>
+      {(control) => <TextInput {...control} value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && void allow()} />}
+    </Field>
+  )
 
   if (!link.allowed) {
     return (
-      <div className="browser-row">
-        <div className="browser-head">
-          <span>{link.name}</span> {state}
-        </div>
-        <Field label={t('settings.browser.allow.name')} description={t('settings.browser.allow.help')}>
-          {(control) => <TextInput {...control} value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && void allow()} />}
-        </Field>
-        <div className="browser-actions">
-          <Button variant="primary" size="sm" onClick={() => void allow()}>
-            {t('settings.browser.allow')}
-          </Button>
-        </div>
-      </div>
+      <Row
+        label={label}
+        below={
+          <div className="browser-name">
+            {nameField(t('settings.browser.allow.name'), t('settings.browser.allow.help'))}
+            <Button variant="primary" size="sm" onClick={() => void allow()}>
+              {t('settings.browser.allow')}
+            </Button>
+          </div>
+        }
+      />
     )
   }
 
   return (
-    <div className="browser-row">
-      <div className="browser-head">
-        <span>{link.name}</span> {state}
-      </div>
-      {renaming && (
-        <Field label={t('settings.browser.rename.name')}>
-          {(control) => <TextInput {...control} value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && void allow()} />}
-        </Field>
-      )}
-      <div className="browser-actions">
-        {isDefault ? (
-          <Tag>{t('settings.browser.default')}</Tag>
-        ) : (
-          <Button size="sm" onClick={() => void saveSettings({ browserDefault: link.id })}>
-            {t('settings.browser.makeDefault')}
-          </Button>
-        )}
-        {renaming ? (
-          <>
+    <Row
+      label={label}
+      below={
+        renaming && (
+          <div className="browser-name">
+            {nameField(t('settings.browser.rename.name'))}
             <Button variant="primary" size="sm" onClick={() => void allow()}>
               {t('common.save')}
             </Button>
             <Button size="sm" onClick={() => setRenaming(false)}>
               {t('common.cancel')}
             </Button>
-          </>
-        ) : (
-          <Button
-            size="sm"
-            onClick={() => {
-              setName(link.name)
-              setRenaming(true)
-            }}
-          >
-            {t('common.rename')}
-          </Button>
-        )}
-        <Button size="sm" variant="danger" onClick={() => void attempt(() => api.forgetBrowser(link.id))}>
-          {t('settings.browser.forget')}
+          </div>
+        )
+      }
+    >
+      {!isDefault && (
+        <Button size="sm" onClick={() => void saveSettings({ browserDefault: link.id })}>
+          {t('settings.browser.makeDefault')}
         </Button>
-      </div>
-    </div>
+      )}
+      {!renaming && (
+        <Button
+          size="sm"
+          onClick={() => {
+            setName(link.name)
+            setRenaming(true)
+          }}
+        >
+          {t('common.rename')}
+        </Button>
+      )}
+      <LinkButton onClick={() => window.confirm(t('settings.browser.forgetConfirm', { name: link.name })) && void attempt(() => api.forgetBrowser(link.id))}>
+        {t('settings.browser.forget')}
+      </LinkButton>
+    </Row>
   )
 }
 
-/** The sites no agent may open or act on, one per line. Saved with the button, as the other text fields save on leaving. */
+const sameSites = (a: readonly string[], b: readonly string[]) => a.join('\n') === b.join('\n')
+
+/**
+ * The sites no agent may open or act on, one per line. A text row like every other: it saves when you leave it (blank lines
+ * and stray spaces dropped), and its ⋯ › Reset puts the defaults back with an Undo in the toast.
+ */
 function BlockedSites() {
   const t = useT()
   const saved = useSettings().browserBlocked ?? DEFAULT_BLOCKED_SITES
-  const [text, setText] = useState(saved.join('\n'))
-  const save = async (sites: string[]) => {
-    if (await saveSettings({ browserBlocked: sites })) setText(sites.join('\n'))
+  const commit = (text: string) => {
+    const sites = text
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean)
+    // Only blank lines or spaces changed: show the saved list again.
+    if (sameSites(sites, saved)) return false
+    void saveSettings({ browserBlocked: sites })
+  }
+  const reset = async () => {
+    const before = [...saved]
+    if (!(await saveSettings({ browserBlocked: [...DEFAULT_BLOCKED_SITES] }))) return
+    showToast(t('settings.browser.blocked.resetDone'), 'info', { action: { label: t('home.board.undo'), run: () => void saveSettings({ browserBlocked: before }) } })
   }
   return (
-    <div className="browser-blocked">
-      <Field label={t('settings.browser.blocked.title')} hideLabel>
-        {(control) => <TextArea {...control} mono rows={6} value={text} onChange={(e) => setText(e.target.value)} />}
-      </Field>
-      <div className="browser-actions">
-        <Button variant="primary" size="sm" onClick={() => void save(text.split('\n').map((line) => line.trim()).filter(Boolean))}>
-          {t('common.save')}
-        </Button>
-        <Button size="sm" onClick={() => void save([...DEFAULT_BLOCKED_SITES])}>
-          {t('settings.browser.blocked.restore')}
-        </Button>
-      </div>
-    </div>
+    <TextAreaRow
+      id="browser-blocked"
+      label={t('settings.browser.blocked.title')}
+      help={t('settings.browser.blocked.help')}
+      rows={6}
+      value={saved.join('\n')}
+      onCommit={commit}
+      onReset={sameSites(saved, DEFAULT_BLOCKED_SITES) ? undefined : () => void reset()}
+    />
   )
 }

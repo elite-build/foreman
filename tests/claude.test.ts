@@ -1019,7 +1019,7 @@ describe('Claude launch problems (docs/agents.md, 4.1)', () => {
     fail('spawn claude ENOENT')
     const cb = callbacks()
     await claudeDriver.createTurn(request, cb).run()
-    expect(notice(cb)).toMatchObject({ level: 'error', text: 'Claude Code is not installed or could not be found. Set its path in Settings → Agents → Claude Code.', action: 'open-settings' })
+    expect(notice(cb)).toMatchObject({ level: 'error', text: 'Claude Code is not installed or could not be found. Set its path in Settings → Agents & models → Claude Code.', action: 'open-settings' })
   })
 
   it('says not signed in with the sign-in button, and keeps Claude’s own words in the result', async () => {

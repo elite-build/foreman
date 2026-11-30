@@ -33,7 +33,7 @@ export function canReview(record: Pick<AgentCapabilities, 'enforcement'> | undef
   return readOnlyEnforcement(record) !== null
 }
 
-/** The reviewer the dialog starts with: Settings → Models → Review model when it can review, else Claude's default. */
+/** The reviewer the dialog starts with: Settings → Agents & models → Default models → Review model when it can review, else Claude's default. */
 export function defaultReviewer(reviewModel: Loadout | undefined, fallback: Loadout): Loadout {
   return reviewModel && canReview(staticCapabilities(reviewModel.agent)) ? reviewModel : fallback
 }

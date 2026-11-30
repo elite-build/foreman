@@ -98,4 +98,16 @@ describe('layoutPlan', () => {
     expect(layoutPlan(SSO)).toEqual(layoutPlan(SSO))
     expect(layoutPlan([])).toMatchObject({ width: 0, height: 0, boxes: [], edges: [] })
   })
+
+  it('makes a wide layer a line taller when a title in it needs two, moving the layers under it down', () => {
+    const titled = SSO.map((p) => ({ ...p, title: p.id === 'qa' ? 'Check the sign-in flow against every requirement in the brief' : p.id }))
+    const plain = layoutPlan(SSO)
+    const wide = layoutPlan(titled)
+    expect(box(wide, 'qa').height).toBe(PLAN_LAYOUT_SIZE.wide.height + 18)
+    expect(box(wide, 'help').height).toBe(PLAN_LAYOUT_SIZE.wide.height + 18)
+    expect(box(wide, 'build')).toEqual(box(plain, 'build'))
+    expect(wide.height).toBe(plain.height + 18)
+    // Compact titles a part by its file, in the code font: it never grows.
+    expect(layoutPlan(titled, 'compact')).toEqual(layoutPlan(SSO, 'compact'))
+  })
 })

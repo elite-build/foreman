@@ -85,7 +85,8 @@ export function ChangesList({
   diff,
   selected,
   onOpen,
-  onBackToAll
+  onBackToAll,
+  actions
 }: {
   workspace: Workspace
   diff: WorkspaceDiff
@@ -93,6 +94,8 @@ export function ChangesList({
   onOpen: (path: string) => void
   // O5: back from another source to All changes.
   onBackToAll?: () => void
+  // The side panel's source menu and refresh, at the end of the list's first row (Three panes and Tiles).
+  actions?: ReactNode
 }) {
   const t = useT()
   const [filter, setFilter] = useState('')
@@ -107,11 +110,20 @@ export function ChangesList({
   )
 
   if (diff.files.length === 0) {
-    return (
+    const empty = (
       <div className="panel-empty faint">
         {diff.unavailable ? t(`diffSource.blocked.${diff.unavailable}`) : diff.scope === 'uncommitted' ? t('changes.empty.uncommitted') : workingTree ? t('changes.empty.all') : t('diffSource.empty')}
         {back && <div>{back}</div>}
       </div>
+    )
+    if (!actions) return empty
+    return (
+      <>
+        <div className="changes">
+          <div className="view-head view-head--end">{actions}</div>
+        </div>
+        {empty}
+      </>
     )
   }
   const shown = filter ? diff.files.filter((f) => f.path.toLowerCase().includes(filter.toLowerCase())) : diff.files
@@ -121,16 +133,19 @@ export function ChangesList({
   const noMarkReason = diff.truncated ? t('changes.viewed.tooLarge') : t('changes.viewed.fullDiffOnly')
   return (
     <div className="changes">
-      {workingTree ? (
-        <div className="changes-viewed faint small" title={canMark ? undefined : noMarkReason}>
-          {t('changes.viewed.count', { viewed, total })}
-        </div>
-      ) : (
-        <div className="changes-note faint small">
-          {t('diffSource.marksNote')}
-          {back}
-        </div>
-      )}
+      <div className="view-head">
+        {workingTree ? (
+          <div className="changes-viewed faint small" title={canMark ? undefined : noMarkReason}>
+            {t('changes.viewed.count', { viewed, total })}
+          </div>
+        ) : (
+          <div className="changes-note faint small">
+            {t('diffSource.marksNote')}
+            {back}
+          </div>
+        )}
+        {actions}
+      </div>
       {diff.files.length > 8 && <TextInput className="changes-filter" aria-label={t('changes.filter')} placeholder={t('changes.filter')} value={filter} onChange={(e) => setFilter(e.target.value)} />}
       {shown.map((f) => {
         const { name, dir } = splitPath(f.path)

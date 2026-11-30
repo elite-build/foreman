@@ -2,11 +2,12 @@
 // belongs to under a header (its flow, how it ended or where it is, when, how long, what it cost; Stop or Run again),
 // its loop bounds in the bar above the graph, the run drawn as a diagram through one of four lenses (Run · Context · Memory ·
 // Data) with what that lens adds in words, and its steps in run order with their facts. The step list is the diagram's
-// accessible equivalent: each card's last line follows the lens. A step opens the chat tab, the checks or the
-// workspace it stands for (a run that makes more than one workspace shows it in each). Its full screen, at the end of
-// the lens row rather than on the graph (where the graph's scroll bar could cover it), puts it in the workspace's middle,
-// drawn left to right where it has the room, with the chat in the side panel (O3); there the same button puts it back.
-import { Maximize2, Minimize2, MoreHorizontal, RotateCcw, Square, Zap } from 'lucide-react'
+// accessible equivalent: each card's last line follows the lens, and says where the run went next. A step opens the
+// chat tab, the checks or the workspace it stands for (a run that makes more than one workspace shows it in each).
+// The side panel is too narrow for a graph with branches, so there the graph is a preview card, "Open graph", with the
+// loops in words under it; the card puts the run in the workspace's middle, drawn left to right where it has the room,
+// with the chat in the side panel (O3), and there "Back to the panel", at the end of the lens row, puts it back.
+import { Minimize2, MoreHorizontal, Repeat, RotateCcw, Square, Zap } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { FLOW_LENSES, LENS_WORD, durationWords, flowGraph, type FlowLens } from '../../../shared/flowGraph'
 import { FLOW_COMPACT_ABOVE, isActiveRun, parseFlow, runForWorkspace, type Flow, type FlowRun, type FlowRunStep } from '../../../shared/flows'
@@ -18,7 +19,7 @@ import { api, attempt, openAutomations, openFlowRun, selectSession, selectWorksp
 import { Button, Callout, Card, CardButton, MenuButton, MenuItem, Meter, Segmented, Status, Tag } from '../ui'
 import { flowTitle } from './automations/FlowStartFields'
 import { RUN_STATE, RUN_TONE, STEP_KIND, STEP_STATE, STEP_TONE } from './automations/flowRunWords'
-import { FlowLensDiagram } from './FlowDiagram'
+import { FlowGraphPreview, FlowLensDiagram } from './FlowDiagram'
 import './flowRun.css'
 
 /** The run a workspace's Flow tab shows: its active run, else its latest; none while Flows are off. */
@@ -82,6 +83,8 @@ export function FlowRunPanel({ workspaceId, focused }: { workspaceId: string; fo
   const workspaces = useStore((s) => s.snapshot?.workspaces)
   const names = useMemo(() => Object.fromEntries((workspaces ?? []).map((w) => [w.id, w.name])), [workspaces])
   const key = formatChord('mod+shift+KeyK', useStore((s) => s.snapshot?.platform))
+  // In the side panel the graph is a preview card, so it is worked out here for its summary and the loops in words.
+  const graph = useMemo(() => (run && !focused ? flowGraph(flow, run, lens, { t, locale: t.locale, workspaceNames: names }) : undefined), [flow, run, lens, t, names, focused])
   const [box, setBox] = useState<HTMLDivElement | null>(null)
   const [width, setWidth] = useState(0)
   useEffect(() => {
@@ -99,26 +102,47 @@ export function FlowRunPanel({ workspaceId, focused }: { workspaceId: string; fo
       {!active && run.state !== 'completed' && run.reason && <StoppedCard workspaceId={workspaceId} run={run} />}
       <div className="flow-run-lens">
         <Segmented<FlowLens> small label={t('flowRun.lens.label')} value={lens} onChange={setLens} options={FLOW_LENSES.map((l) => ({ value: l, label: t(LENS_WORD[l]) }))} />
-        {focused ? (
+        {focused && (
           <Button size="sm" variant="ghost" icon={<Minimize2 size={12} />} title={t('flowRun.panel.exitFullScreen', { key })} onClick={() => setWorkspaceFocus(workspaceId, null)}>
             {t('flowRun.panel.backToPanel')}
           </Button>
-        ) : (
-          <Button size="sm" variant="ghost" icon={<Maximize2 size={12} />} title={t('flowRun.panel.fullScreenKey', { key })} onClick={() => setWorkspaceFocus(workspaceId, 'flow')}>
-            {t('flowRun.panel.fullScreen')}
-          </Button>
         )}
       </div>
-      <FlowLensDiagram
-        flow={flow}
-        run={run}
-        lens={lens}
-        workspaceNames={names}
-        direction={focused && width >= WIDE_ENOUGH ? 'LR' : 'TB'}
-        onSelect={(id) => id && openStep(workspaceId, run, id)}
-        fullScreen={null}
-        grow
-      />
+      {focused ? (
+        <FlowLensDiagram
+          flow={flow}
+          run={run}
+          lens={lens}
+          workspaceNames={names}
+          direction={width >= WIDE_ENOUGH ? 'LR' : 'TB'}
+          onSelect={(id) => id && openStep(workspaceId, run, id)}
+          fullScreen={null}
+          grow
+        />
+      ) : (
+        graph && (
+          <>
+            <FlowGraphPreview
+              graph={graph}
+              start={flow?.start ? `step:${flow.start}` : run.steps[0] ? `step:${run.steps[0].name}` : undefined}
+              summary={graphSummary(graph.nodes.filter((n) => n.kind === 'step').length, graph.loops.length, t)}
+              shortcut={key}
+              onOpen={() => setWorkspaceFocus(workspaceId, 'flow')}
+            />
+            {graph.loops.length > 0 && (
+              <ul className="flow-run-loops" aria-label={t('flowGraph.loops')}>
+                {graph.loops.map((loop) => (
+                  <li key={loop.name}>
+                    <Repeat size={12} aria-hidden />
+                    <span className="mono small">{loop.name}</span>
+                    <span className="faint small">{loop.title.startsWith(`${loop.name} · `) ? loop.title.slice(loop.name.length + 3) : ''}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
+        )
+      )}
       {lens === 'context' && <ContextRows run={run} />}
       {lens === 'memory' && <MemoryRows run={run} flow={flow} />}
       {lens === 'data' && <DataRows run={run} />}
@@ -126,7 +150,7 @@ export function FlowRunPanel({ workspaceId, focused }: { workspaceId: string; fo
         <ol className="flow-run-steps" aria-label={t('flowRun.panel.steps')}>
           {run.steps.map((step, n) => (
             <li key={n}>
-              <StepCard workspaceId={workspaceId} step={step} lens={lens} />
+              <StepCard workspaceId={workspaceId} step={step} next={run.steps[n + 1]?.name} lens={lens} />
             </li>
           ))}
         </ol>
@@ -162,12 +186,16 @@ function RunHeader({ run, focused }: { run: FlowRun; focused?: boolean }) {
       <div className="flow-run-header-text">
         {/* Under the workspace's h1 in the middle; under the side panel's tabs in the panel. */}
         {focused ? <h2 className="flow-run-title">{title}</h2> : <h3 className="flow-run-title">{title}</h3>}
+        {/* Each "·" ends the fact before it, so a line the facts wrap onto never starts with one. */}
         <p className="flow-run-facts">
-          <Status tone={RUN_TONE[run.state]} label={t(RUN_STATE[run.state])} />
-          {at && <span className="small">{t('flowRun.header.at', { step: at })}</span>}
-          {facts.map((fact) => (
+          <span className="flow-run-fact">
+            <Status tone={RUN_TONE[run.state]} label={t(RUN_STATE[run.state])} />
+            {!at && facts.length > 0 && <span className="faint small">{' · '}</span>}
+          </span>
+          {at && <span className="flow-run-fact small">{facts.length ? `${t('flowRun.header.at', { step: at })} · ` : t('flowRun.header.at', { step: at })}</span>}
+          {facts.map((fact, i) => (
             <span key={fact} className="flow-run-fact faint small">
-              {` · ${fact}`}
+              {i < facts.length - 1 ? `${fact} · ` : fact}
             </span>
           ))}
         </p>
@@ -397,10 +425,20 @@ function LensLine({ step, lens }: { step: FlowRunStep; lens: FlowLens }) {
   return null
 }
 
-/** One execution of a step; a button when there is a tab or check run to open for it. */
-function StepCard({ workspaceId, step, lens }: { workspaceId: string; step: FlowRunStep; lens: FlowLens }) {
+/** "10 steps, 2 loops": what the preview card's graph holds. */
+function graphSummary(steps: number, loops: number, t: RendererT): string {
+  const words = t('flowRun.preview.steps', { count: steps })
+  return loops ? t('flowRun.preview.stepsAndLoops', { steps: words, loops: t('flowRun.preview.loops', { count: loops }) }) : words
+}
+
+/**
+ * One execution of a step; a button when there is a tab or check run to open for it. `next`: the step the run went on
+ * to, said with the fact that chose it ("failed, then fix").
+ */
+function StepCard({ workspaceId, step, next, lens }: { workspaceId: string; step: FlowRunStep; next?: string; lens: FlowLens }) {
   const t = useT()
   const kind = t(STEP_KIND[step.kind])
+  const took = step.endedAt ? Date.parse(step.endedAt) - Date.parse(step.startedAt) : undefined
   const elsewhere = useStore((s) => (step.workspaceId && step.workspaceId !== workspaceId ? (s.snapshot?.workspaces.find((w) => w.id === step.workspaceId)?.name ?? step.workspaceId) : undefined))
   const loops = Object.entries(step.loops ?? {})
   const body = (
@@ -409,6 +447,7 @@ function StepCard({ workspaceId, step, lens }: { workspaceId: string; step: Flow
         <Status tone={STEP_TONE[step.state]} label={t(STEP_STATE[step.state])} />
         <strong>{step.name}</strong>
         <span className="faint small">{t('flowRun.panel.kindRun', { kind, n: step.iteration })}</span>
+        {took !== undefined && Number.isFinite(took) && <span className="faint small">{durationWords(took)}</span>}
       </span>
       {step.persona && <span className="small">{t(step.readOnly ? 'flowRun.panel.personaReadOnly' : 'flowRun.panel.persona', { persona: step.persona })}</span>}
       {loops.length > 0 && <span className="faint small">{t('flowRun.panel.inLoops', { loops: loops.map(([name, i]) => t('flowRun.panel.loopAt', { loop: name, iteration: i })).join(', ') })}</span>}
@@ -417,7 +456,11 @@ function StepCard({ workspaceId, step, lens }: { workspaceId: string; step: Flow
       {step.shown && step.shown.length > 0 && <span className="faint small">{t('flowRun.panel.shown', { sections: step.shown.join(', ') })}</span>}
       {step.costUsd !== undefined && <span className="faint small">{t('flowRun.panel.cost', { cost: step.costUsd.toFixed(2) })}</span>}
       {elsewhere && <span className="faint small">{t('flowRun.panel.inWorkspace', { workspace: elsewhere })}</span>}
-      {step.fact && <span className="faint small">{t('flowRun.panel.fact', { fact: step.fact })}</span>}
+      {next ? (
+        <span className="small">{step.fact ? t('flowRun.panel.factThen', { fact: step.fact, step: next }) : t('flowRun.panel.then', { step: next })}</span>
+      ) : (
+        step.fact && <span className="faint small">{t('flowRun.panel.fact', { fact: step.fact })}</span>
+      )}
       <LensLine step={step} lens={lens} />
     </>
   )

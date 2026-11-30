@@ -1,6 +1,6 @@
 // A path in the chat opens where it belongs (shared/fileOpen.ts), and main decides: only a page, picture, PDF, film or
 // office file reaches the OS's own open (which runs a program or a script); text and code go to the editor from
-// Settings → Open in apps; programs, archives and folders are only shown in their folder.
+// Settings → General → Open in apps; programs, archives and folders are only shown in their folder.
 import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'

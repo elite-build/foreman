@@ -1,4 +1,4 @@
-/* Settings → Integrations, a repository's Integrations tab, and their dialogs. Layout and content only: buttons,
+/* Settings → Connections → Integrations, a repository's Integrations tab, and their dialogs. Layout and content only: buttons,
    tags, status, callouts, selects, dialogs and the pickers are ui/ components. Theme tokens only. */
 
 .int-tab {

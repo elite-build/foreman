@@ -144,7 +144,7 @@ export function OrgChannel({ orgId, mention }: { orgId: string; mention?: number
           <span className="employee-subheading">{t('projects.side.members', { count: members.length + 1 })}</span>
           <ul className="channel-side-list">
             <li className="channel-side-row">
-              <HardHat colour="slate" size={16} />
+              <HardHat person={t('projects.you')} size={16} />
               <span>{t('projects.you')}</span>
               <span className="employee-faint">{t('projects.side.youDo')}</span>
             </li>
@@ -192,7 +192,7 @@ function AskedPosts({ orgId, task }: { orgId: string; task: EmployeeTask }) {
         </p>
       </Post>
       {task.state === 'closed' ? (
-        <Post who={name} colour={e?.colour} role={e?.role} at={task.updatedAt}>
+        <Post who={name} colour={e?.colour ?? ''} role={e?.role} at={task.updatedAt}>
           {task.closureReason !== 'done' && <Status tone={word.tone} label={t(word.label)} />}
           {answer ? <Markdown text={answer} /> : null}
           <LinkButton size="sm" underline onClick={open}>

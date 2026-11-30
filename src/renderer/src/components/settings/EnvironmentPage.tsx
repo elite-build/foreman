@@ -1,4 +1,4 @@
-// Settings → Environment: variables passed to agents, scripts and terminals,
+// Settings → Advanced → Environment: variables passed to agents, scripts and terminals,
 // for the user or one repository (where user values are inherited).
 import { ChevronRight, FileText, FolderOpen, Lock, Pencil, Plus, Settings as Gear, Trash2, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -7,7 +7,7 @@ import type { EnvFileInfo, EnvScope, EnvVarRow, EnvView } from '../../../../shar
 import { useT } from '../../i18n'
 import { api, attempt, openSettingsPage, useStore } from '../../store'
 import { Button, Disclosure, IconButton, LinkButton, Tag, TextInput } from '../../ui'
-import { flashSaved, MaskedValue, Row, rowDomId, Section } from './controls'
+import { flashSaved, MaskedValue, Row, rowDomId, Section, useEmbedded } from './controls'
 import { AddVariableSheet, DOCUMENTED_ENV_VARS, documentedDescription, EditVariableSheet, fileName, ViewVariableSheet } from './EnvSheet'
 import './environment.css'
 
@@ -37,6 +37,9 @@ export function EnvironmentPage({ scope }: { scope: EnvScope }) {
   // The caller may pass a new object every render.
   const stableScope = useMemo<EnvScope>(() => (repoId ? { kind: 'repo', repoId } : { kind: 'user' }), [repoId])
   const platform = useStore((s) => s.snapshot!.platform)
+  // On Advanced, among other pages: its title is a heading there.
+  const embedded = useEmbedded()
+  const Heading = embedded ? 'h2' : 'h1'
   const [view, setView] = useState<EnvView | null>(null)
   const [failed, setFailed] = useState(false)
   const [sheet, setSheet] = useState<SheetState | null>(null)
@@ -77,10 +80,10 @@ export function EnvironmentPage({ scope }: { scope: EnvScope }) {
   const editable = (row: EnvVarRow) => row.origin === 'saved' || (!isUser && row.origin === 'file')
 
   return (
-    <div className="set-page env-page">
+    <div className={`${embedded ? 'set-section' : 'set-page'} env-page`}>
       <div className="env-head">
         <div className="env-head-text">
-          <h1>{t('settings.page.environment')}</h1>
+          <Heading>{t('settings.page.environment')}</Heading>
           <p className="set-page-desc">
             {isUser
               ? t('settings.env.desc.user')

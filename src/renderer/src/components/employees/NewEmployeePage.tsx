@@ -257,26 +257,25 @@ function WriteYourOwn({ orgId, data }: { orgId: string; data: EmployeesData }) {
             <Button disabled={busy || !description.trim()} onClick={saveAsIs}>
               {t('employees.new.saveAsIs')}
             </Button>
-            <span className="employee-faint">{t('employees.new.saveAsIsHint')}</span>
           </div>
-          {privacy ? (
+          {/* What each button sends, in one quiet line; then the one consequence, in body text with the held push's tag. */}
+          {privacy && (
             <Callout tone="info" role="status">
               {t('employees.new.privacy')}
             </Callout>
-          ) : (
-            <p className="employee-faint">{t('employees.new.sends', { organization: orgName })}</p>
           )}
+          <p className="employee-faint">{privacy ? t('employees.new.saveAsIsHint') : `${t('employees.new.sends', { organization: orgName })} ${t('employees.new.saveAsIsHint')}`}</p>
+          <p className="employee-leaves-lede">
+            <Tag tone="warn">{t('decision.leaves')}</Tag> {t('employees.new.consequence')}
+          </p>
           {!draft && (
-            <section aria-labelledby="new-employee-next" className="new-employee-next">
-              <h2 id="new-employee-next" className="employee-subheading">
-                {t('employees.new.nextLabel')}
-              </h2>
+            <Disclosure quiet label={t('employees.new.nextLabel')} className="new-employee-next">
               <ol>
                 <li>{t('employees.new.next1')}</li>
                 <li>{t('employees.new.next2')}</li>
                 <li>{t('employees.new.next3', { memory })}</li>
               </ol>
-            </section>
+            </Disclosure>
           )}
         </Card>
       ) : (

@@ -1,6 +1,6 @@
 // The renderer's copy of Claude's and Codex's sign-in status, for the picker, New workspace and the in-chat sign-in
 // card. Asked for when a component needs it (not pushed): on first use, when a saved key changes, when the window
-// regains focus, and whenever Settings → Agents re-checks (it records its answer here).
+// regains focus, and whenever Settings → Agents & models re-checks (it records its answer here).
 import { useEffect, useSyncExternalStore } from 'react'
 import { agentReadiness, STATUS_CHECKED_AGENTS, type AgentReadiness } from '../../shared/agentReadiness'
 import { AGENTS, preferAgentLoadout, type AgentKind } from '../../shared/agents'
@@ -25,7 +25,7 @@ function publish(next: Statuses): void {
   for (const listener of listeners) listener()
 }
 
-/** Settings → Agents' own re-check (after a sign-in) shares its answer with everything else. */
+/** Settings → Agents & models' own re-check (after a sign-in) shares its answer with everything else. */
 export function recordAgentStatus(status: AgentStatus | null | undefined): void {
   if (!status || !CHECKED.includes(status.agent)) return
   publish({ ...statuses, [status.agent]: status })

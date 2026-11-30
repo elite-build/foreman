@@ -1,5 +1,5 @@
 // The person and the program manager on an organization's Team page (docs/ai-employees.md §15). The person is one of
-// the team: a column of their own with their hat, what they do (approve plans, check results, answer what employees
+// the team: a column of their own with their initial (never a hat), what they do (approve plans, check results, answer what employees
 // ask, approve what leaves the computer) and the projects that wait for them now. An organization made before program
 // managers (or whose making of her failed) gets a line to add her.
 import { useState } from 'react'
@@ -18,7 +18,7 @@ export function PersonColumn({ orgId }: { orgId: string }) {
   return (
     <Card as="li" className="team-person">
       <div className="employee-card-head">
-        <HardHat colour="slate" size={40} />
+        <HardHat person={t('projects.you')} size={40} />
         <div className="employee-card-who">
           <span className="employee-subheading">{t('projects.you')}</span>
           <span className="employee-faint">{t('projects.person.role')}</span>

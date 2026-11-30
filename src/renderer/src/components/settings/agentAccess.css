@@ -1,4 +1,4 @@
-/* Settings → Data & devices → Agents on this computer (AgentAccessSection.tsx). Layout only: every control is ui/'s. */
+/* Settings → Connections → Agents on this computer (AgentAccessSection.tsx). Layout only: every control is ui/'s. */
 .aa-copy {
   display: flex;
   align-items: center;

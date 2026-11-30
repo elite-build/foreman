@@ -21,7 +21,7 @@ export interface OutsideScheduleDeps {
   propose(input: ScheduleRequest, by: { grantId: string; name: string }): Schedule
 }
 
-const FLOWS_OFF = 'Flows are off; the user turns them on in Settings → Experimental. Schedule a template instead.'
+const FLOWS_OFF = 'Flows are off; the user turns them on in Settings → Advanced → Experimental. Schedule a template instead.'
 const id = z.string().min(1).max(200)
 
 export const LIST_SCHEDULES = {

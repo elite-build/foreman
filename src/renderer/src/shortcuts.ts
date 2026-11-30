@@ -6,18 +6,15 @@
 // the label exists, the chord collides with nothing active in the same place, and a Windows chord
 // is not one a screen reader owns (RESERVED_WIN).
 //
-// Chords are strings like 'mod+alt+PageUp' or 'mod+shift+Enter': modifiers (`mod`, `ctrl`, `alt`,
-// `shift`, `meta`) joined with '+', then a KeyboardEvent.code ('KeyK', 'Slash', 'Digit1', 'Enter').
-// Matching is on `e.code`, because Option/Alt changes `e.key` on macOS. A single printable
-// character ('n', ']', '.') is accepted as shorthand for its code. `mod` is Cmd on macOS and Ctrl
-// elsewhere; `ctrl` is the literal Control key on both. A key may be a digit range ('Digit1-9').
-// Matching is exact: every modifier the chord does not name must be up. Several chords for one
-// action are separated by ' / '.
+// The chords themselves live in src/shared/shortcutKeys.ts, by entry id, so the menu bar (main) shows the same keys;
+// that file describes the chord syntax. Matching is on `e.code`, because Option/Alt changes `e.key` on macOS, and it
+// is exact: every modifier the chord does not name must be up.
 //
 // This module is pure (type imports only), so the Node tests can load it; everything an entry does
 // goes through `ctx.actions`, which App.tsx provides.
 import { runForWorkspace } from '../../shared/flows'
 import type { PlainKey } from '../../shared/i18n'
+import { chordsOf, keyCodes, platformOf, resolveChord, SHORTCUT_KEYS, type Platform, type ShortcutId } from '../../shared/shortcutKeys'
 import type { OnboardingMilestone } from '../../shared/onboarding'
 import type { GitActionKind, Session, Workspace } from '../../shared/types'
 import type { getState, Overlay, UiCommand } from './store'
@@ -25,11 +22,7 @@ import type { getState, Overlay, UiCommand } from './store'
 type State = ReturnType<typeof getState>
 export type Snapshot = NonNullable<State['snapshot']>
 
-export type Platform = 'mac' | 'win'
-/** Accepts what `snapshot.platform` holds ('darwin', 'win32', 'linux') as well as 'mac' and 'win'. */
-export function platformOf(platform: string | undefined): Platform {
-  return platform === 'darwin' || platform === 'mac' ? 'mac' : 'win'
-}
+export { chordsOf, platformOf, type Platform }
 
 export type ShortcutGroup = 'general' | 'workspaces' | 'chat' | 'terminal' | 'files' | 'git' | 'approvals'
 
@@ -128,62 +121,6 @@ export interface DocumentedShortcut extends ShortcutBase {
 export type ShortcutEntry = DispatchedShortcut | DocumentedShortcut
 
 // ---- Chords ----
-
-const CHAR_CODES: Record<string, string> = {
-  ']': 'BracketRight',
-  '[': 'BracketLeft',
-  '.': 'Period',
-  ',': 'Comma',
-  '/': 'Slash',
-  '=': 'Equal',
-  '-': 'Minus',
-  '\\': 'Backslash',
-  ';': 'Semicolon',
-  "'": 'Quote',
-  '`': 'Backquote'
-}
-
-interface ResolvedChord {
-  ctrl: boolean
-  meta: boolean
-  alt: boolean
-  shift: boolean
-  /** The key as written ('Digit1-5', 'KeyK'), for display. */
-  token: string
-  /** Every KeyboardEvent.code it stands for. */
-  codes: string[]
-}
-
-function keyCodes(token: string): string[] {
-  const range = /^Digit(\d)-(\d)$/.exec(token)
-  if (range) return Array.from({ length: Number(range[2]) - Number(range[1]) + 1 }, (_, i) => `Digit${Number(range[1]) + i}`)
-  if (/^[a-zA-Z]$/.test(token)) return [`Key${token.toUpperCase()}`]
-  if (/^\d$/.test(token)) return [`Digit${token}`]
-  return [CHAR_CODES[token] ?? token]
-}
-
-/** The alternatives in a `keys` string, e.g. 'mod+KeyG / mod+shift+KeyG'. */
-export function chordsOf(keys: string): string[] {
-  return keys
-    .split(' / ')
-    .map((c) => c.trim())
-    .filter(Boolean)
-}
-
-function resolveChord(chord: string, platform: Platform): ResolvedChord {
-  const parts = chord.split('+').map((p) => p.trim())
-  const token = parts.pop() ?? ''
-  const mods = new Set(parts.map((p) => p.toLowerCase()))
-  const mac = platform === 'mac'
-  return {
-    ctrl: mods.has('ctrl') || (!mac && mods.has('mod')),
-    meta: mods.has('meta') || (mac && mods.has('mod')),
-    alt: mods.has('alt'),
-    shift: mods.has('shift'),
-    token,
-    codes: keyCodes(token)
-  }
-}
 
 /** Letters and digits as the bare character, everything else by its code: 'ctrl+alt+n', 'ctrl+alt+ArrowUp'. */
 function canonicalKey(code: string): string {
@@ -335,7 +272,8 @@ export function dispatchShortcut(event: ChordEvent & { preventDefault(): void; s
 
 // ---- The entries ----
 
-const k = (mac: string, win: string = mac) => ({ mac, win })
+/** An entry's id and its chords from the shared table. */
+const at = (id: ShortcutId) => ({ id, keys: SHORTCUT_KEYS[id] })
 const inWorkspace = (c: ShortcutContext) => Boolean(c.ws)
 const inChat = (c: ShortcutContext) => Boolean(c.ws && c.session)
 
@@ -350,15 +288,15 @@ function goToNextAttention(c: ShortcutContext): Session | undefined {
   return target
 }
 
-/** ⌘⇧ + key runs a git action. */
-const GIT_SHORTCUTS: [key: string, action: GitActionKind, label: PlainKey][] = [
-  ['KeyP', 'create-pr', 'palette.git.createPr'],
-  ['KeyY', 'commit-and-push', 'palette.git.commitAndPush'],
-  ['KeyL', 'pull', 'palette.git.pull'],
-  ['KeyM', 'merge', 'palette.git.merge'],
-  ['KeyX', 'fix-errors', 'shortcuts.fixChecks'],
-  ['KeyR', 'review', 'shortcuts.codeReview'],
-  ['KeyG', 'open-pr', 'shortcuts.openPr']
+/** ⌘⇧ + key runs a git action (the keys are the `git.*` rows in shared/shortcutKeys.ts). */
+const GIT_SHORTCUTS: [action: GitActionKind, label: PlainKey][] = [
+  ['create-pr', 'palette.git.createPr'],
+  ['commit-and-push', 'palette.git.commitAndPush'],
+  ['pull', 'palette.git.pull'],
+  ['merge', 'palette.git.merge'],
+  ['fix-errors', 'shortcuts.fixChecks'],
+  ['review', 'shortcuts.codeReview'],
+  ['open-pr', 'shortcuts.openPr']
 ]
 
 /** The registry id of a git action's shortcut. */
@@ -385,39 +323,37 @@ export function setPushToTalkHandler(handler: PushToTalkHandler | undefined): vo
  */
 export const SHORTCUTS: readonly ShortcutEntry[] = [
   // ---- General ----
-  { id: 'palette.toggle', keys: k('mod+KeyK'), group: 'general', scope: 'app', labelKey: 'shortcuts.palette', run: (c) => c.actions.openOverlay(c.state.overlay === 'palette' ? null : 'palette') },
-  { id: 'settings.toggle', keys: k('mod+Comma'), group: 'general', scope: 'app', labelKey: 'shortcuts.settings', run: (c) => c.actions.toggleSettings() },
-  { id: 'theme.toggle', keys: k('mod+alt+KeyT'), group: 'general', scope: 'app', labelKey: 'shortcuts.toggleTheme', run: (c) => c.actions.toggleTheme() },
-  { id: 'panel.left', keys: k('mod+KeyB'), group: 'general', scope: 'app', labelKey: 'palette.toggleSidebar', run: (c) => c.actions.toggleLeftPanel() },
+  { ...at('palette.toggle'), group: 'general', scope: 'app', labelKey: 'shortcuts.palette', run: (c) => c.actions.openOverlay(c.state.overlay === 'palette' ? null : 'palette') },
+  { ...at('settings.toggle'), group: 'general', scope: 'app', labelKey: 'shortcuts.settings', run: (c) => c.actions.toggleSettings() },
+  { ...at('theme.toggle'), group: 'general', scope: 'app', labelKey: 'shortcuts.toggleTheme', run: (c) => c.actions.toggleTheme() },
+  { ...at('panel.left'), group: 'general', scope: 'app', labelKey: 'palette.toggleSidebar', run: (c) => c.actions.toggleLeftPanel() },
   // ⇧B is Open preview, so the rail's names take N.
-  { id: 'panel.right', keys: k('mod+alt+KeyB'), group: 'general', scope: 'app', labelKey: 'palette.toggleSidePanel', run: (c) => c.actions.toggleRightPanel() },
-  { id: 'panel.bottom', keys: k('mod+alt+KeyJ'), group: 'general', scope: 'app', labelKey: 'palette.toggleTerminal', run: (c) => c.actions.toggleBottomPanel() },
-  { id: 'zen.toggle', keys: k('mod+Period'), group: 'general', scope: 'app', labelKey: 'palette.zen', run: (c) => c.actions.toggleZen() },
+  { ...at('panel.right'), group: 'general', scope: 'app', labelKey: 'palette.toggleSidePanel', run: (c) => c.actions.toggleRightPanel() },
+  { ...at('panel.bottom'), group: 'general', scope: 'app', labelKey: 'palette.toggleTerminal', run: (c) => c.actions.toggleBottomPanel() },
+  { ...at('zen.toggle'), group: 'general', scope: 'app', labelKey: 'palette.zen', run: (c) => c.actions.toggleZen() },
   // ⌘O on macOS; Ctrl+Shift+O elsewhere, because Ctrl+O is the tool-call toggle below (same rule as isOpenInKey).
-  { id: 'openIn.toggle', keys: k('mod+KeyO', 'ctrl+shift+KeyO'), group: 'general', scope: 'app', labelKey: 'openIn.switcher.label', run: (c) => c.actions.openOverlay(c.state.overlay === 'open-in' ? null : 'open-in') },
-  { id: 'assistant.toggle', keys: k('mod+shift+KeyA'), group: 'general', scope: 'app', labelKey: 'assistant.title', when: (c) => Boolean(c.snapshot.settings.assistantEnabled), run: (c) => c.actions.toggleAssistant() },
+  { ...at('openIn.toggle'), group: 'general', scope: 'app', labelKey: 'openIn.switcher.label', run: (c) => c.actions.openOverlay(c.state.overlay === 'open-in' ? null : 'open-in') },
+  { ...at('assistant.toggle'), group: 'general', scope: 'app', labelKey: 'assistant.title', when: (c) => Boolean(c.snapshot.settings.assistantEnabled), run: (c) => c.actions.toggleAssistant() },
   // Phase F3: a one-line Ask Foreman dialog over the current view. Ctrl+Alt+Space on Windows is not a screen reader's key.
-  { id: 'assistant.ask', keys: k('mod+alt+KeyK', 'ctrl+alt+Space'), group: 'general', scope: 'app', labelKey: 'ask.title', when: (c) => Boolean(c.snapshot.settings.assistantEnabled), run: (c) => c.actions.openOverlay(c.state.overlay === 'ask' ? null : 'ask') },
+  { ...at('assistant.ask'), group: 'general', scope: 'app', labelKey: 'ask.title', when: (c) => Boolean(c.snapshot.settings.assistantEnabled), run: (c) => c.actions.openOverlay(c.state.overlay === 'ask' ? null : 'ask') },
   // Phase G2: push-to-talk dictation (stt.ts). The chord is in-window only; hold or toggle is a setting. Ctrl+Alt+V is not a screen reader's key.
   {
-    id: 'stt.pushToTalk',
-    keys: k('mod+alt+KeyV'),
+    ...at('stt.pushToTalk'),
     group: 'general',
     scope: 'app',
     labelKey: 'shortcuts.pushToTalk',
     run: (c) => pushToTalkHandler?.(c.event as ChordEvent & { repeat?: boolean })
   },
-  { id: 'shortcuts.help', keys: k('mod+alt+Slash'), group: 'general', scope: 'app', labelKey: 'shortcuts.thisList', run: (c) => c.actions.openOverlay('shortcuts') },
-  // Report a problem: also the bug button in the sidebar rail and Help in the menu bar (hidden on Windows until Alt).
-  { id: 'report.problem', keys: k('mod+alt+KeyR'), group: 'general', scope: 'app', labelKey: 'report.command', run: (c) => c.actions.reportProblem() },
+  { ...at('shortcuts.help'), group: 'general', scope: 'app', labelKey: 'shortcuts.thisList', run: (c) => c.actions.openOverlay('shortcuts') },
+  // Report a problem: also the bug button in the sidebar rail and Help in the menu bar.
+  { ...at('report.problem'), group: 'general', scope: 'app', labelKey: 'report.command', run: (c) => c.actions.reportProblem() },
 
   // ---- Workspaces ----
-  { id: 'workspace.new', keys: k('mod+KeyN'), group: 'workspaces', scope: 'app', labelKey: 'palette.newWorkspace', run: (c) => c.actions.newWorkspace(c.ws) },
+  { ...at('workspace.new'), group: 'workspaces', scope: 'app', labelKey: 'palette.newWorkspace', run: (c) => c.actions.newWorkspace(c.ws) },
   // The sidebar's New ▾: everything there is to make, the sidebar's mode first.
-  { id: 'new.list', keys: k('mod+shift+KeyN'), group: 'workspaces', scope: 'app', labelKey: 'newList.title', run: (c) => c.actions.openOverlay(c.state.overlay === 'new' ? null : 'new') },
+  { ...at('new.list'), group: 'workspaces', scope: 'app', labelKey: 'newList.title', run: (c) => c.actions.openOverlay(c.state.overlay === 'new' ? null : 'new') },
   {
-    id: 'workspace.switch',
-    keys: k('mod+Digit1-9'),
+    ...at('workspace.switch'),
     group: 'workspaces',
     scope: 'app',
     labelKey: 'shortcuts.switchWorkspace',
@@ -428,8 +364,7 @@ export const SHORTCUTS: readonly ShortcutEntry[] = [
   },
   {
     // Was mod+alt+ArrowUp / ArrowDown, which NVDA and JAWS use for table navigation on Windows.
-    id: 'workspace.prevNext',
-    keys: k('mod+alt+PageUp / mod+alt+PageDown'),
+    ...at('workspace.prevNext'),
     group: 'workspaces',
     scope: 'app',
     labelKey: 'shortcuts.prevNextWorkspace',
@@ -441,34 +376,32 @@ export const SHORTCUTS: readonly ShortcutEntry[] = [
     }
   },
   {
-    id: 'workspace.nextAttention',
-    keys: k('mod+alt+KeyL'),
+    ...at('workspace.nextAttention'),
     group: 'workspaces',
     scope: 'app',
     labelKey: 'shortcuts.nextAttention',
     run: (c) => void goToNextAttention(c)
   },
-  { id: 'workspace.run', keys: k('mod+KeyR'), group: 'workspaces', scope: 'app', labelKey: 'shortcuts.runStop', when: inWorkspace, run: (c) => c.actions.command('run', c.ws!.id) },
-  { id: 'workspace.preview', keys: k('mod+shift+KeyB'), group: 'workspaces', scope: 'app', labelKey: 'shortcuts.openPreview', when: (c) => Boolean(c.ws && !c.ws.cloud), run: (c) => c.actions.openPreview(c.ws!.id) },
+  { ...at('workspace.run'), group: 'workspaces', scope: 'app', labelKey: 'shortcuts.runStop', when: inWorkspace, run: (c) => c.actions.command('run', c.ws!.id) },
+  { ...at('workspace.preview'), group: 'workspaces', scope: 'app', labelKey: 'shortcuts.openPreview', when: (c) => Boolean(c.ws && !c.ws.cloud), run: (c) => c.actions.openPreview(c.ws!.id) },
 
   // ---- Chat ----
-  { id: 'chat.find', keys: k('mod+KeyF'), group: 'chat', scope: 'chat', labelKey: 'chatFind.label', handledBy: 'ChatSearch' },
+  { ...at('chat.find'), group: 'chat', scope: 'chat', labelKey: 'chatFind.label', handledBy: 'ChatSearch' },
   // The chat's find bar, while open, takes ⌘G in the capture phase, ahead of the Open PR git key below.
-  { id: 'chat.findNext', keys: k('mod+KeyG / mod+shift+KeyG'), group: 'chat', scope: 'chat-find', labelKey: 'shortcuts.nextPrevMatch', overrides: gitShortcutId('open-pr'), handledBy: 'ChatSearch' },
-  { id: 'chat.new', keys: k('mod+KeyT'), group: 'chat', scope: 'app', labelKey: 'palette.newChat', when: inWorkspace, run: (c) => c.actions.newChat(c.ws!.id) },
+  { ...at('chat.findNext'), group: 'chat', scope: 'chat-find', labelKey: 'shortcuts.nextPrevMatch', overrides: gitShortcutId('open-pr'), handledBy: 'ChatSearch' },
+  { ...at('chat.new'), group: 'chat', scope: 'app', labelKey: 'palette.newChat', when: inWorkspace, run: (c) => c.actions.newChat(c.ws!.id) },
   // With a browser tab showing, ⌘W closes it; otherwise the chat.
-  { id: 'browser.closeTab', keys: k('mod+KeyW'), group: 'chat', scope: 'browser', labelKey: 'shortcuts.closeBrowserTab', overrides: 'chat.close', when: (c) => Boolean(c.ws && c.state.browserTabs[c.ws.id]?.active), run: (c) => c.actions.closeBrowserTab(c.ws!.id) },
-  { id: 'chat.close', keys: k('mod+KeyW'), group: 'chat', scope: 'app', labelKey: 'shortcuts.closeChat', when: inChat, run: (c) => c.actions.closeChat(c.ws!.id, c.session!.id) },
-  { id: 'chat.reopen', keys: k('mod+shift+KeyT'), group: 'chat', scope: 'app', labelKey: 'shortcuts.reopenChat', when: inWorkspace, run: (c) => c.actions.reopenChat(c.ws!.id) },
+  { ...at('browser.closeTab'), group: 'chat', scope: 'browser', labelKey: 'shortcuts.closeBrowserTab', overrides: 'chat.close', when: (c) => Boolean(c.ws && c.state.browserTabs[c.ws.id]?.active), run: (c) => c.actions.closeBrowserTab(c.ws!.id) },
+  { ...at('chat.close'), group: 'chat', scope: 'app', labelKey: 'shortcuts.closeChat', when: inChat, run: (c) => c.actions.closeChat(c.ws!.id, c.session!.id) },
+  { ...at('chat.reopen'), group: 'chat', scope: 'app', labelKey: 'shortcuts.reopenChat', when: inWorkspace, run: (c) => c.actions.reopenChat(c.ws!.id) },
   // Text selected in a Setup log goes to chat; otherwise the composer takes focus.
-  { id: 'composer.focus', keys: k('mod+KeyL'), group: 'chat', scope: 'app', labelKey: 'shortcuts.focusComposer', when: inWorkspace, run: (c) => c.actions.focusComposer(c.ws!.id) },
-  { id: 'picker.toggle', keys: k('mod+Slash'), group: 'chat', scope: 'app', labelKey: 'shortcuts.picker', when: inWorkspace, run: (c) => c.actions.command('toggle-picker', c.ws!.id) },
-  { id: 'effort.cycle', keys: k('mod+shift+Slash'), group: 'chat', scope: 'app', labelKey: 'shortcuts.cycleEffort', when: inWorkspace, run: (c) => c.actions.command('cycle-effort', c.ws!.id) },
-  { id: 'fast.toggle', keys: k('mod+shift+KeyE'), group: 'chat', scope: 'app', labelKey: 'shortcuts.fastMode', when: inWorkspace, run: (c) => c.actions.command('toggle-fast', c.ws!.id) },
-  { id: 'plan.toggle', keys: k('shift+Tab'), group: 'chat', scope: 'chat', labelKey: 'shortcuts.planMode', handledBy: 'Composer' },
+  { ...at('composer.focus'), group: 'chat', scope: 'app', labelKey: 'shortcuts.focusComposer', when: inWorkspace, run: (c) => c.actions.focusComposer(c.ws!.id) },
+  { ...at('picker.toggle'), group: 'chat', scope: 'app', labelKey: 'shortcuts.picker', when: inWorkspace, run: (c) => c.actions.command('toggle-picker', c.ws!.id) },
+  { ...at('effort.cycle'), group: 'chat', scope: 'app', labelKey: 'shortcuts.cycleEffort', when: inWorkspace, run: (c) => c.actions.command('cycle-effort', c.ws!.id) },
+  { ...at('fast.toggle'), group: 'chat', scope: 'app', labelKey: 'shortcuts.fastMode', when: inWorkspace, run: (c) => c.actions.command('toggle-fast', c.ws!.id) },
+  { ...at('plan.toggle'), group: 'chat', scope: 'chat', labelKey: 'shortcuts.planMode', handledBy: 'Composer' },
   {
-    id: 'loadout.use',
-    keys: k('mod+ctrl+Digit1-5', 'mod+shift+Digit1-5'),
+    ...at('loadout.use'),
     group: 'chat',
     scope: 'app',
     labelKey: 'shortcuts.useLoadout',
@@ -479,15 +412,14 @@ export const SHORTCUTS: readonly ShortcutEntry[] = [
       c.actions.equipLoadout(session, hasHistory, (digitOf(c.event) ?? 1) - 1)
     }
   },
-  { id: 'attach.files', keys: k('mod+KeyU'), group: 'chat', scope: 'app', labelKey: 'shortcuts.attachFiles', when: inWorkspace, run: (c) => c.actions.command('attach', c.ws!.id) },
-  { id: 'templates.toggle', keys: k('mod+KeyJ'), group: 'chat', scope: 'app', labelKey: 'shortcuts.templates', when: inWorkspace, run: (c) => c.actions.command('toggle-templates', c.ws!.id) },
-  { id: 'agent.stop', keys: k('Escape'), group: 'chat', scope: 'chat', labelKey: 'shortcuts.stopAgent', handledBy: 'Composer' },
-  { id: 'agent.cancel', keys: k('mod+shift+Backspace'), group: 'chat', scope: 'app', labelKey: 'shortcuts.stopAgent', when: inWorkspace, run: (c) => c.actions.command('cancel', c.ws!.id) },
-  { id: 'plan.approve', keys: k('mod+shift+Enter'), group: 'chat', scope: 'chat', labelKey: 'shortcuts.approvePlan', handledBy: 'Composer' },
+  { ...at('attach.files'), group: 'chat', scope: 'app', labelKey: 'shortcuts.attachFiles', when: inWorkspace, run: (c) => c.actions.command('attach', c.ws!.id) },
+  { ...at('templates.toggle'), group: 'chat', scope: 'app', labelKey: 'shortcuts.templates', when: inWorkspace, run: (c) => c.actions.command('toggle-templates', c.ws!.id) },
+  { ...at('agent.stop'), group: 'chat', scope: 'chat', labelKey: 'shortcuts.stopAgent', handledBy: 'Composer' },
+  { ...at('agent.cancel'), group: 'chat', scope: 'app', labelKey: 'shortcuts.stopAgent', when: inWorkspace, run: (c) => c.actions.command('cancel', c.ws!.id) },
+  { ...at('plan.approve'), group: 'chat', scope: 'chat', labelKey: 'shortcuts.approvePlan', handledBy: 'Composer' },
   {
     // Capture phase: the composer would otherwise take ⌘↵ as send before a bubbling listener saw it.
-    id: 'chat.fork',
-    keys: k('mod+alt+Enter'),
+    ...at('chat.fork'),
     group: 'chat',
     scope: 'app',
     labelKey: 'shortcuts.forkChat',
@@ -496,15 +428,14 @@ export const SHORTCUTS: readonly ShortcutEntry[] = [
     run: (c) => c.actions.forkChat(c.ws!.id, c.session!.id)
   },
   // Ctrl, not ⌘, on macOS too. A terminal keeps Ctrl+O for itself.
-  { id: 'chat.toolCalls', keys: k('ctrl+KeyO'), group: 'chat', scope: 'app', labelKey: 'shortcuts.toolCalls', when: (c) => !(c.event.target as Element | null)?.closest?.('.terminal'), run: (c) => c.actions.toggleToolCalls() },
+  { ...at('chat.toolCalls'), group: 'chat', scope: 'app', labelKey: 'shortcuts.toolCalls', when: (c) => !(c.event.target as Element | null)?.closest?.('.terminal'), run: (c) => c.actions.toggleToolCalls() },
   // Jump keys for a screen reader (accessibility plan, phase A2). Each one moves focus to a heading in the chat on screen,
   // never to a container. Ctrl+Alt+brackets and period: not NVDA's Ctrl+Alt+N or the Ctrl+Alt+Arrow table keys (RESERVED_WIN).
-  { id: 'chat.latestReply', keys: k('mod+alt+]'), group: 'chat', scope: 'app', labelKey: 'shortcuts.latestReply', when: inChat, run: (c) => c.actions.command('chat-latest-reply', c.ws!.id) },
-  { id: 'chat.previousTurn', keys: k('mod+alt+['), group: 'chat', scope: 'app', labelKey: 'shortcuts.previousTurn', when: inChat, run: (c) => c.actions.command('chat-previous-turn', c.ws!.id) },
+  { ...at('chat.latestReply'), group: 'chat', scope: 'app', labelKey: 'shortcuts.latestReply', when: inChat, run: (c) => c.actions.command('chat-latest-reply', c.ws!.id) },
+  { ...at('chat.previousTurn'), group: 'chat', scope: 'app', labelKey: 'shortcuts.previousTurn', when: inChat, run: (c) => c.actions.command('chat-previous-turn', c.ws!.id) },
   {
     // The open chat's own approval, question or plan first; else the next chat that needs attention, whose panel then takes focus.
-    id: 'chat.needsMe',
-    keys: k('mod+alt+.'),
+    ...at('chat.needsMe'),
     group: 'chat',
     scope: 'app',
     labelKey: 'shortcuts.needsMe',
@@ -519,42 +450,40 @@ export const SHORTCUTS: readonly ShortcutEntry[] = [
   },
 
   // ---- Terminal ----
-  { id: 'terminal.find', keys: k('mod+KeyF'), group: 'terminal', scope: 'terminal', labelKey: 'shortcuts.findTerminal', handledBy: 'Terminal' },
-  { id: 'terminal.findNext', keys: k('Enter / shift+Enter'), group: 'terminal', scope: 'terminal', labelKey: 'shortcuts.nextPrevMatch', handledBy: 'Terminal' },
-  { id: 'terminal.zoom', keys: k('mod+Equal / mod+Minus'), group: 'terminal', scope: 'terminal', labelKey: 'shortcuts.zoom', handledBy: 'Terminal' },
-  { id: 'terminal.zoomReset', keys: k('mod+Digit0'), group: 'terminal', scope: 'terminal', labelKey: 'shortcuts.resetZoom', handledBy: 'Terminal' },
+  { ...at('terminal.find'), group: 'terminal', scope: 'terminal', labelKey: 'shortcuts.findTerminal', handledBy: 'Terminal' },
+  { ...at('terminal.findNext'), group: 'terminal', scope: 'terminal', labelKey: 'shortcuts.nextPrevMatch', handledBy: 'Terminal' },
+  { ...at('terminal.zoom'), group: 'terminal', scope: 'terminal', labelKey: 'shortcuts.zoom', handledBy: 'Terminal' },
+  { ...at('terminal.zoomReset'), group: 'terminal', scope: 'terminal', labelKey: 'shortcuts.resetZoom', handledBy: 'Terminal' },
   // ⌘⇧M is Merge PR, so the fullscreen key is ⌘⇧J.
-  { id: 'terminal.fullscreen', keys: k('mod+shift+KeyJ'), group: 'terminal', scope: 'app', labelKey: 'shortcuts.terminalFullscreen', when: inWorkspace, run: (c) => c.actions.toggleTerminalFullscreen(c.ws!.id) },
+  { ...at('terminal.fullscreen'), group: 'terminal', scope: 'app', labelKey: 'shortcuts.terminalFullscreen', when: inWorkspace, run: (c) => c.actions.toggleTerminalFullscreen(c.ws!.id) },
   // The Flow tab's run in the workspace's middle, the chat beside it (O3); ⌘⇧K, next to the terminal's ⌘⇧J.
   {
-    id: 'flow.fullscreen',
-    keys: k('mod+shift+KeyK'),
+    ...at('flow.fullscreen'),
     group: 'workspaces',
     scope: 'app',
     labelKey: 'shortcuts.flowFullscreen',
     when: (c) => Boolean(c.ws && c.snapshot.settings.flows && c.snapshot.settings.windowLayout !== 'editor' && runForWorkspace(c.snapshot.flowRuns, c.ws.id)),
     run: (c) => c.actions.toggleFlowFullscreen(c.ws!.id)
   },
-  { id: 'terminal.rename', keys: k('', ''), display: 'shortcuts.doubleClickTab', group: 'terminal', scope: 'terminal', labelKey: 'shortcuts.renameIt', handledBy: 'Terminal' },
+  { ...at('terminal.rename'), display: 'shortcuts.doubleClickTab', group: 'terminal', scope: 'terminal', labelKey: 'shortcuts.renameIt', handledBy: 'Terminal' },
 
   // ---- Files ----
-  { id: 'file.quickOpen', keys: k('mod+KeyP'), group: 'files', scope: 'app', labelKey: 'shortcuts.openFile', when: inWorkspace, run: (c) => c.actions.openOverlay('quick-open') },
-  { id: 'search.open', keys: k('mod+shift+KeyF'), group: 'files', scope: 'app', labelKey: 'shortcuts.searchFilesChats', run: (c) => c.actions.openOverlay('search') },
-  { id: 'changes.uncommitted', keys: k('mod+alt+KeyU'), group: 'files', scope: 'app', labelKey: 'shortcuts.uncommitted', handledBy: 'WorkspaceView' },
-  { id: 'file.edit', keys: k('mod+KeyE'), group: 'files', scope: 'file-viewer', labelKey: 'shortcuts.editFile', handledBy: 'FileViewer' },
-  { id: 'file.save', keys: k('mod+KeyS'), group: 'files', scope: 'file-viewer', labelKey: 'shortcuts.saveFile', handledBy: 'FileViewer' },
+  { ...at('file.quickOpen'), group: 'files', scope: 'app', labelKey: 'shortcuts.openFile', when: inWorkspace, run: (c) => c.actions.openOverlay('quick-open') },
+  { ...at('search.open'), group: 'files', scope: 'app', labelKey: 'shortcuts.searchFilesChats', run: (c) => c.actions.openOverlay('search') },
+  { ...at('changes.uncommitted'), group: 'files', scope: 'app', labelKey: 'shortcuts.uncommitted', handledBy: 'WorkspaceView' },
+  { ...at('file.edit'), group: 'files', scope: 'file-viewer', labelKey: 'shortcuts.editFile', handledBy: 'FileViewer' },
+  { ...at('file.save'), group: 'files', scope: 'file-viewer', labelKey: 'shortcuts.saveFile', handledBy: 'FileViewer' },
 
   // ---- Git ----
   ...GIT_SHORTCUTS.map(
-    ([key, action, labelKey]): ShortcutEntry => ({ id: gitShortcutId(action), keys: k(`mod+shift+${key}`), group: 'git', scope: 'app', labelKey, when: inWorkspace, run: (c) => c.actions.runGit(c.ws!.id, action) })
+    ([action, labelKey]): ShortcutEntry => ({ ...at(gitShortcutId(action) as ShortcutId), group: 'git', scope: 'app', labelKey, when: inWorkspace, run: (c) => c.actions.runGit(c.ws!.id, action) })
   ),
 
   // ---- Decisions (an approval, a question, a plan, an employee's: live while the card has focus) ----
   {
     // The card docked above the message box: F6 goes to it (focus never jumps there by itself), Ctrl+L back to the message.
     // A terminal keeps F6 for itself.
-    id: 'approval.focus',
-    keys: k('F6'),
+    ...at('approval.focus'),
     group: 'approvals',
     scope: 'app',
     labelKey: 'shortcuts.decisionFocus',
@@ -562,16 +491,16 @@ export const SHORTCUTS: readonly ShortcutEntry[] = [
     run: (c) => c.actions.command('chat-needs-me', c.ws!.id)
   },
   // Never for an act that leaves this computer (a push, a message, a command that pushes): that button has no key.
-  { id: 'approval.yes', keys: k('Enter'), group: 'approvals', scope: 'approvals', labelKey: 'shortcuts.yes', handledBy: 'DecisionCard' },
-  { id: 'approval.always', keys: k('mod+Enter'), group: 'approvals', scope: 'approvals', labelKey: 'shortcuts.yesAlways', handledBy: 'DecisionCard' },
-  { id: 'approval.no', keys: k('Escape'), group: 'approvals', scope: 'approvals', labelKey: 'shortcuts.no', handledBy: 'DecisionCard' },
-  { id: 'approval.answer', keys: k('Digit1-9 / Digit0'), group: 'approvals', scope: 'approvals', labelKey: 'shortcuts.answerOptions', handledBy: 'ApprovalPanel' },
+  { ...at('approval.yes'), group: 'approvals', scope: 'approvals', labelKey: 'shortcuts.yes', handledBy: 'DecisionCard' },
+  { ...at('approval.always'), group: 'approvals', scope: 'approvals', labelKey: 'shortcuts.yesAlways', handledBy: 'DecisionCard' },
+  { ...at('approval.no'), group: 'approvals', scope: 'approvals', labelKey: 'shortcuts.no', handledBy: 'DecisionCard' },
+  { ...at('approval.answer'), group: 'approvals', scope: 'approvals', labelKey: 'shortcuts.answerOptions', handledBy: 'ApprovalPanel' },
   // Diff rows (Changes): from a hunk heading, arrows walk the lines; the selection is announced.
-  { id: 'diff.rowNext', keys: k('ArrowDown / ArrowUp'), group: 'files', scope: 'diff', labelKey: 'shortcuts.diffRows', handledBy: 'Changes' },
-  { id: 'diff.selectExtend', keys: k('shift+ArrowDown / shift+ArrowUp'), group: 'files', scope: 'diff', labelKey: 'shortcuts.diffExtend', handledBy: 'Changes' },
-  { id: 'diff.half', keys: k('ArrowLeft / ArrowRight'), group: 'files', scope: 'diff', labelKey: 'shortcuts.diffHalf', handledBy: 'Changes' },
-  { id: 'diff.comment', keys: k('Enter'), group: 'files', scope: 'diff', labelKey: 'shortcuts.diffComment', handledBy: 'Changes' },
-  { id: 'diff.selectClear', keys: k('Escape'), group: 'files', scope: 'diff', labelKey: 'shortcuts.diffClear', handledBy: 'Changes' }
+  { ...at('diff.rowNext'), group: 'files', scope: 'diff', labelKey: 'shortcuts.diffRows', handledBy: 'Changes' },
+  { ...at('diff.selectExtend'), group: 'files', scope: 'diff', labelKey: 'shortcuts.diffExtend', handledBy: 'Changes' },
+  { ...at('diff.half'), group: 'files', scope: 'diff', labelKey: 'shortcuts.diffHalf', handledBy: 'Changes' },
+  { ...at('diff.comment'), group: 'files', scope: 'diff', labelKey: 'shortcuts.diffComment', handledBy: 'Changes' },
+  { ...at('diff.selectClear'), group: 'files', scope: 'diff', labelKey: 'shortcuts.diffClear', handledBy: 'Changes' }
 ]
 
 // ---- For the help sheet and the palette ----

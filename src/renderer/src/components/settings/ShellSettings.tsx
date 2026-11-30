@@ -1,5 +1,5 @@
-// O4, Windows only: Settings → General → Terminal (the Shell list, what scripts run with,
-// and the new-terminal menu it feeds), and Settings → Advanced → Script shell.
+// O4, Windows only: Settings → Advanced → Terminal: the Shell list and the new-terminal menu it feeds, then Script shell,
+// what run scripts, setup and checks go through.
 import { ChevronDown } from 'lucide-react'
 import { Fragment, useState } from 'react'
 import {
@@ -15,14 +15,9 @@ import {
   type ShellDetection
 } from '../../../../shared/shells'
 import { useT, type RendererT } from '../../i18n'
-import { openSettingsPage } from '../../store'
-import { Button, LinkButton, Listbox, Popover, Select, type ListboxOption } from '../../ui'
+import { Button, Listbox, Popover, Select, type ListboxOption } from '../../ui'
 import { useShells } from '../useShells'
-import { resetSettings, Row, saveSettings, Section, TextRow, useSettings } from './controls'
-
-// How each script shell reads a variable, for the help text.
-const VARIABLE: Record<ScriptShellChoice, string> = { cmd: '%FOREMAN_PORT%', powershell: '$env:FOREMAN_PORT', gitbash: '$FOREMAN_PORT' }
-const EXECUTABLE: Record<ScriptShellChoice, string> = { cmd: 'cmd.exe', powershell: 'powershell.exe', gitbash: 'bash.exe' }
+import { resetSettings, Row, saveSettings, TextRow, useSettings } from './controls'
 
 /** "pwsh" for C:\…\pwsh.exe: Automatic's pick, as the mock writes it. */
 const exeName = (file: string | null) => (file ?? '').split(/[\\/]/).pop()?.replace(/\.exe$/i, '') ?? ''
@@ -37,14 +32,14 @@ function choiceLabel(choice: ShellChoice, found: ShellDetection | null, t: Rende
   return shellName(choice, t, found)
 }
 
-export function TerminalShellSection() {
+/** The terminal tabs' shell: the Shell list (and a custom command), and the new-terminal menu it feeds. */
+export function TerminalShellRows() {
   const t = useT()
   const settings = useSettings()
   const { found, refresh } = useShells()
   const choice = settings.terminalShell
   const path = found ? shellPath(choice, found) : null
   const missing = found !== null && choice !== 'auto' && !path
-  const script = settings.scriptShell
 
   const detail = !found ? (
     t('terminal.shell.looking')
@@ -58,7 +53,7 @@ export function TerminalShellSection() {
   )
 
   return (
-    <Section title={t('settings.general.section.terminal')} description={t('settings.general.section.terminalDesc')}>
+    <>
       <Row
         id="terminal-shell"
         label={t('settings.terminal.shell.label')}
@@ -83,17 +78,6 @@ export function TerminalShellSection() {
           onReset={settings.terminalShellCustom ? () => void resetSettings(['terminalShellCustom']).then(refresh) : undefined}
         />
       )}
-      <Row
-        id="scripts-run-with"
-        label={t('settings.terminal.scripts.label')}
-        help={t.rich('settings.terminal.scripts.help', { shell: t(`terminal.shell.name.${script}`), variable: <code key="var">{VARIABLE[script]}</code> })}
-      >
-        <span className="shell-scripts">
-          <code>{EXECUTABLE[script]}</code>
-          <span className="faint">·</span>
-          <LinkButton onClick={() => openSettingsPage({ section: 'advanced', scrollTo: 'script-shell' })}>{t('settings.terminal.scripts.change')}</LinkButton>
-        </span>
-      </Row>
       <Row id="new-terminal-menu" label={t('settings.terminal.menu.label')} help={t('settings.terminal.menu.help')} stacked>
         {found && (
           <div className="shell-preview" aria-hidden>
@@ -109,7 +93,7 @@ export function TerminalShellSection() {
           </div>
         )}
       </Row>
-    </Section>
+    </>
   )
 }
 

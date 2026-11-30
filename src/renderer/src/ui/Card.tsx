@@ -23,6 +23,9 @@ export type CardLook = {
   stripe?: 'neutral' | 'ok' | 'warn' | 'error' | 'info' | 'muted'
   // sm: a 7px corner for a compact card (a row-sized choice); md: 10px.
   size?: 'md' | 'sm'
+  // The card's own inner space: sm is 8px by 10px. It outranks `.ui-pressable`'s `padding: 0` whatever order the
+  // stylesheets load in, so a CardButton's caller needn't win that by selector tricks.
+  padding?: 'sm'
 }
 
 export type CardProps = HTMLAttributes<HTMLDivElement> &
@@ -37,7 +40,7 @@ export type CardProps = HTMLAttributes<HTMLDivElement> &
 
 export type CardButtonProps = PressableProps & CardLook
 
-function lookProps({ selected, target, empty, lifted, ghost, tone, drop, stripe }: Omit<CardLook, 'size'>) {
+function lookProps({ selected, target, empty, lifted, ghost, tone, drop, stripe }: Omit<CardLook, 'size' | 'padding'>) {
   return {
     'data-selected': selected ? '' : undefined,
     'data-target': target ? '' : undefined,
@@ -50,22 +53,22 @@ function lookProps({ selected, target, empty, lifted, ghost, tone, drop, stripe 
   }
 }
 
-// A card's classes: the frame, the interactive edge, the compact corner.
-export function cardClasses(interactive: boolean, size: CardLook['size'], className?: string): string {
-  return ['ui-card', interactive && 'ui-card--interactive', size === 'sm' && 'ui-card--sm', className].filter(Boolean).join(' ')
+// A card's classes: the frame, the interactive edge, the compact corner, the inner space.
+export function cardClasses(interactive: boolean, size: CardLook['size'], className?: string, padding?: CardLook['padding']): string {
+  return ['ui-card', interactive && 'ui-card--interactive', size === 'sm' && 'ui-card--sm', padding && `ui-card--pad-${padding}`, className].filter(Boolean).join(' ')
 }
 
 // A surface that groups content: `<Card>` is a quiet frame; `<Card interactive>` is a card the user can pick up, drop on
 // or choose, with the control outline. A card with one action is a `CardButton`; a list entry with extra actions is an
 // `ActionRow card`. Content inside a Card may be interactive; inside a CardButton it may not (it is a button).
-export function Card({ interactive = false, as = 'div', className, ref, selected, target, empty, lifted, ghost, tone, drop, stripe, size, ...rest }: CardProps) {
+export function Card({ interactive = false, as = 'div', className, ref, selected, target, empty, lifted, ghost, tone, drop, stripe, size, padding, ...rest }: CardProps) {
   const data = lookProps({ selected, target, empty, lifted, ghost, tone, drop, stripe })
   const As = as
-  return <As {...(rest as object)} ref={ref as never} className={cardClasses(interactive, size, className)} {...data} />
+  return <As {...(rest as object)} ref={ref as never} className={cardClasses(interactive, size, className, padding)} {...data} />
 }
 
 // One action on a whole card: the Pressable (button, focus ring, no interactive content inside) wearing the interactive card look.
-export function CardButton({ className, selected, target, empty, lifted, ghost, tone, drop, stripe, size, ...rest }: CardButtonProps) {
+export function CardButton({ className, selected, target, empty, lifted, ghost, tone, drop, stripe, size, padding, ...rest }: CardButtonProps) {
   const data = lookProps({ selected, target, empty, lifted, ghost, tone, drop, stripe })
-  return <Pressable {...rest} {...data} className={cardClasses(true, size, className)} />
+  return <Pressable {...rest} {...data} className={cardClasses(true, size, className, padding)} />
 }

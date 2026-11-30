@@ -1253,19 +1253,19 @@ export const claudeDriver: AgentDriver = {
 
   createTurn: (request, callbacks) => new ClaudeTurn(request, callbacks),
 
-  // In a cloud sandbox Claude signs in with a setup token or an API key (Settings → Cloud workspaces says which); never both.
+  // In a cloud sandbox Claude signs in with a setup token or an API key (Settings → Remote workspaces says which); never both.
   cloudEnv({ env: base, vars, secrets, cloud }) {
     const env = { ...base }
     if (cloud.claudeAuth === 'setup-token') {
       const token = secrets.agentKey('claude', CLAUDE_SETUP_TOKEN_KEY)
-      if (!token) throw new Error('Claude isn’t signed in for cloud workspaces. Add a setup token in Settings → Cloud workspaces, or switch Claude to an API key there.')
+      if (!token) throw new Error('Claude isn’t signed in for cloud workspaces. Add a setup token in Settings → Remote workspaces, or switch Claude to an API key there.')
       // An API key would win over the token.
       delete env.ANTHROPIC_API_KEY
       delete env.ANTHROPIC_AUTH_TOKEN
       env.CLAUDE_CODE_OAUTH_TOKEN = token
     } else {
       const key = secrets.agentKey('claude', 'ANTHROPIC_API_KEY') ?? vars.ANTHROPIC_API_KEY
-      if (!key) throw new Error('Claude in cloud workspaces uses an API key, and none is saved. Add one in Settings → Agents → Claude Code, or use a setup token (Settings → Cloud workspaces).')
+      if (!key) throw new Error('Claude in cloud workspaces uses an API key, and none is saved. Add one in Settings → Agents & models → Claude Code, or use a setup token (Settings → Remote workspaces).')
       delete env.CLAUDE_CODE_OAUTH_TOKEN
       env.ANTHROPIC_API_KEY = key
     }

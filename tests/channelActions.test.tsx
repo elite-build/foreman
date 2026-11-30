@@ -132,6 +132,21 @@ describe('starting a project in the organization’s channel', () => {
   })
 })
 
+describe('you in a channel', () => {
+  it('shows you as your initial in a neutral circle, never a hat (slate or any other), beside each employee’s hat', () => {
+    setSnapshot([])
+    render(<OrgChannel orgId="o1" />)
+    const [you, priya] = [...document.querySelectorAll<HTMLElement>('.channel-side-row')]
+    expect(you.textContent).toContain('You')
+    const mark = you.querySelector('svg.ui-hard-hat')!
+    expect(mark.classList.contains('ui-hard-hat--person')).toBe(true)
+    expect(mark.getAttribute('data-colour')).toBeNull()
+    expect(mark.textContent).toBe('Y')
+    expect(priya.querySelector('svg.ui-hard-hat')?.getAttribute('data-colour')).toBe('teal')
+    expect(document.querySelector('svg[data-colour="slate"]')).toBeNull()
+  })
+})
+
 describe('a channel’s menu', () => {
   it('renames, refusing another channel’s name', async () => {
     const user = userEvent.setup()

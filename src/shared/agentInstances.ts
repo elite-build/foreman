@@ -27,7 +27,7 @@ export interface AgentInstance {
 /** An account as the Accounts dialog sends it: no id for a new one. Main checks every field (saveAgentInstance). */
 export type AgentInstanceInput = Omit<AgentInstance, 'id'> & { id?: string }
 
-/** Per agent: whether it may move a chat to another account, and how (Settings → Agents, `agentPrefs[agent].moveChats`). */
+/** Per agent: whether it may move a chat to another account, and how (Settings → Agents & models, `agentPrefs[agent].moveChats`). */
 // never: a chat stays on its account (only a new chat is offered); as-text: the other account starts a new
 // conversation that gets the earlier messages as text, as an agent switch does.
 export type MoveRule = 'never' | 'as-text'

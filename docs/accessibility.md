@@ -32,7 +32,7 @@ From the next release, a third section, **Announcements**, adds a choice of what
 
 Press **Ctrl+Alt+/** on Windows or **Cmd+Option+/** on macOS to open the shortcuts sheet, or choose **Keyboard shortcuts** in the command palette (Ctrl+K or Cmd+K). The sheet is generated from the same list the app uses to handle keys, so it cannot drift from what actually works. Every shortcut is also reachable from a named button or the command palette; the chords are shortcuts, not the only way.
 
-**Ctrl+Alt+R** (Cmd+Option+R) opens Report a problem, which also has a bug button in the sidebar rail above the help button and an entry under Help in the menu bar (on Windows the menu bar shows when you press Alt).
+**Ctrl+Alt+R** (Cmd+Option+R) opens Report a problem, which also has a bug button in the sidebar rail above the help button and an entry under Help in the menu bar. The menu bar lists every command with its shortcut, on Windows too, where it is always shown and Alt reaches its access keys.
 
 ### Workspace keys
 
@@ -44,7 +44,7 @@ Previous and next workspace used to be Ctrl+Alt+Up and Ctrl+Alt+Down. NVDA and J
 
 ### The reserved-chord rule
 
-On Windows, Foreman does not bind chords that screen readers use. The reserved list is Ctrl+Alt+Up, Ctrl+Alt+Down, Ctrl+Alt+Left, Ctrl+Alt+Right and Ctrl+Alt+N (which starts NVDA). A test fails if any shortcut uses one of them. New shortcuts are added to one list (`src/renderer/src/shortcuts.ts`), where that check and a collision check run. The reserved list covers the conflicts known so far; it does not claim every other chord is free.
+On Windows, Foreman does not bind chords that screen readers use. The reserved list is Ctrl+Alt+Up, Ctrl+Alt+Down, Ctrl+Alt+Left, Ctrl+Alt+Right and Ctrl+Alt+N (which starts NVDA). A test fails if any shortcut uses one of them. New shortcuts are added to one list (`src/renderer/src/shortcuts.ts`, with each chord in `src/shared/shortcutKeys.ts`, which the menu bar reads too), where that check and a collision check run. The reserved list covers the conflicts known so far; it does not claim every other chord is free.
 
 Known gap: some shortcuts are Ctrl+Alt plus a letter (theme, panels, uncommitted changes, next needing you). On keyboards where AltGr types letters, Windows treats AltGr as Ctrl+Alt, so these can collide with typing. US layouts are the target for now; other layouts are a follow-up.
 

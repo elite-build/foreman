@@ -76,9 +76,9 @@
   grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
   gap: 8px;
 }
-.space-compare-card {
+/* The card's padding is its own (CardButton padding="sm"). The element qualifier beats `.ui-pressable`'s `display`. */
+button.space-compare-card {
   display: flex;
-  padding: 8px 10px;
 }
 .space-job {
   display: flex;

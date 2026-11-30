@@ -253,7 +253,7 @@ button.ag-link {
 .ag-dialog {
   height: min(600px, calc(100vh - 64px));
 }
-/* #130: Settings → Agents → Accounts. */
+/* #130: Settings → Agents & models → Accounts. */
 .ag-account-facts {
   display: flex;
   flex-wrap: wrap;
@@ -725,7 +725,7 @@ html[data-reduce-motion='on'] .ml-card.equip {
 }
 
 
-/* ---- O8: model visibility (Settings → Agents → Models) and the picker's hidden row ---- */
+/* ---- O8: model visibility (Settings → Agents & models → Models) and the picker's hidden row ---- */
 
 .mv-head {
   display: flex;

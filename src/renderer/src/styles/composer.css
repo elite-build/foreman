@@ -6,23 +6,17 @@
   width: 100%;
   margin: 0 auto;
 }
+/* The box is TextArea's frame (ui/): it draws the field's edge, background and focus ring; this is its layout. */
 .composer-box {
   position: relative;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-lg);
-  background: var(--bg-input);
   padding: 10px 10px 8px 14px;
   cursor: text;
 }
-.composer-box.focused {
-  border-color: var(--focus-border);
-}
-/* The box draws the border and shows focus; the TextArea is bare. */
 .composer-box > .ui-textarea {
   display: block;
   width: 100%;
 }
-/* The toolbar: how it runs (agent and model, Plan) | what goes in (Add) | spacer | context and send. Groups sit 12px
+/* The toolbar: how it runs (agent and model, Plan) | what goes in (Add) | context and send (pushed right). Groups sit 12px
    apart and their controls 4px. At the chat's usual width it is one row, running too. Only when a group can't fit (a
    narrow window, 200% zoom) does the row break, between groups (a group alone on a row too wide for it folds), and
    context and send stay together at the right. */
@@ -43,7 +37,7 @@
 .composer-group.composer-send {
   flex: none;
   flex-wrap: nowrap;
-  gap: 8px;
+  gap: 4px;
   margin-left: auto;
 }
 /* What Enter does, under the box: Kbd and words, in the same words as the send button. */

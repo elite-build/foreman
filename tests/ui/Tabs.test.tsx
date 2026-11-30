@@ -328,3 +328,93 @@ describe('Tabs overflow', () => {
     }
   })
 })
+
+describe('TabList overflow menu', () => {
+  // jsdom has no layout: each tab is 100px wide and the list has `room` px.
+  function measure(room: number) {
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(function (this: Element) {
+      return this.getAttribute('role') === 'tablist' ? room : 0
+    })
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      const width = this.classList.contains('ui-tab') ? 100 : 0
+      return { x: 0, y: 0, top: 0, left: 0, right: width, bottom: 0, width, height: 0, toJSON: () => ({}) } as DOMRect
+    })
+  }
+  afterEach(() => vi.restoreAllMocks())
+
+  const names = ['One', 'Two', 'Three', 'Four']
+  function Strip({ onChange, end }: { onChange?: (v: string) => void; end?: ReactNode }) {
+    const [value, setValue] = useState('one')
+    return (
+      <Tabs value={value} onChange={(v) => (onChange?.(v), setValue(v))} variant="chat">
+        <TabList label="Chats" overflow={{ label: 'All chats', count: (n) => `All chats, ${n} not shown`, notShown: 'Not in the strip' }} end={end}>
+          {names.map((name) => (
+            <Tab key={name} value={name.toLowerCase()} menuLabel={`${name} chat`} menuDetail="Opus">
+              {name}
+            </Tab>
+          ))}
+        </TabList>
+      </Tabs>
+    )
+  }
+  const folded = () => names.filter((name) => tab(name).closest('.ui-tab')!.hasAttribute('data-folded'))
+
+  it('shows only the tabs that fit whole and says how many are out of the strip, outside the tablist', () => {
+    measure(250)
+    render(<Strip end={<button type="button">New chat</button>} />)
+    expect(folded()).toEqual(['Three', 'Four'])
+    const more = screen.getByRole('button', { name: 'All chats, 2 not shown' })
+    expect(more.textContent).toBe('+2')
+    expect(more.getAttribute('aria-haspopup')).toBe('menu')
+    // The tablist owns only tabs: the menu button and the end controls are its siblings.
+    const list = screen.getByRole('tablist', { name: 'Chats' })
+    expect(list.contains(more)).toBe(false)
+    expect(list.contains(screen.getByRole('button', { name: 'New chat' }))).toBe(false)
+    expect(Array.from(list.querySelectorAll('button')).every((b) => b.getAttribute('role') === 'tab')).toBe(true)
+  })
+
+  it('has no menu when every tab fits', () => {
+    measure(1000)
+    render(<Strip />)
+    expect(folded()).toEqual([])
+    expect(screen.queryByRole('button', { name: /not shown/ })).toBeNull()
+  })
+
+  it('moves with the arrow keys over the tabs in the strip only', async () => {
+    measure(250)
+    render(<Strip />)
+    tab('One').focus()
+    await userEvent.keyboard('{ArrowRight}')
+    expect(document.activeElement).toBe(tab('Two'))
+    await userEvent.keyboard('{ArrowRight}')
+    expect(document.activeElement).toBe(tab('One'))
+  })
+
+  it('lists every tab in its menu, the current one checked, and picking one brings it into the strip with focus', async () => {
+    measure(250)
+    const onChange = vi.fn()
+    render(<Strip onChange={onChange} />)
+    const more = screen.getByRole('button', { name: 'All chats, 2 not shown' })
+    more.focus()
+    await userEvent.keyboard('{ArrowDown}')
+    const menu = screen.getByRole('menu', { name: 'All chats' })
+    const items = screen.getAllByRole('menuitemradio')
+    expect(items.map((item) => item.querySelector('.ui-menu__label')?.textContent)).toEqual(['One chat', 'Two chat', 'Three chat', 'Four chat'])
+    expect(items[0].getAttribute('aria-checked')).toBe('true')
+    expect(items[1].textContent).toContain('Opus')
+    expect(items[1].textContent).not.toContain('Not in the strip')
+    expect(items[3].textContent).toContain('Opus · Not in the strip')
+    expect(menu).toBeTruthy()
+    await userEvent.click(items[3])
+    expect(onChange).toHaveBeenCalledWith('four')
+    // The selected tab is never folded: Four and the first that fits beside it.
+    expect(folded()).toEqual(['Two', 'Three'])
+    expect(document.activeElement).toBe(tab('Four'))
+  })
+
+  it('keeps a tab out of the strip out of the tab order', () => {
+    const css = readCss('tabs')
+    expect(ruleBody(css, '.ui-tab[data-folded]')).toMatch(/display:\s*none/)
+    expect(ruleBody(css, '.ui-tabstrip--overflow > .ui-tablist')).toMatch(/flex-wrap:\s*nowrap/)
+  })
+})

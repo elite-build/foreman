@@ -1,4 +1,4 @@
-/* Settings → Usage → Limits: layout only. Colours, borders and type belong to Meter, Status and the settings card. */
+/* Settings → Data & usage → Limits: layout only. Colours, borders and type belong to Meter, Status and the settings card. */
 .limits-section-head {
   display: flex;
   align-items: center;

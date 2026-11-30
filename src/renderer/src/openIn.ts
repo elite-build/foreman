@@ -46,7 +46,7 @@ export function useAppIconUrl(id: string): string | undefined {
   )
 }
 
-/** G4 #14: right-click on an Open button sets the default app (the same setting as Settings → Open in apps). */
+/** G4 #14: right-click on an Open button sets the default app (the same setting as Settings → General → Open in apps). */
 export function setDefaultApp(choice: OpenInChoice): Promise<unknown> {
   return attempt(() => api.updateSettings({ openInDefault: choice }))
 }

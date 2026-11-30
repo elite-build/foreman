@@ -29,6 +29,7 @@ import { ActionRules } from './HeldActions'
 import { AccessFields, CanDo, HatPicker, InstructionsField, WordFields } from './EmployeeFields'
 import { TriggersField, TriggersTab } from './EmployeeTriggers'
 import type { EmployeesData } from './EmployeesView'
+import { LeavesGroup } from './LeavesGroup'
 import { changeText, colourName, decisionWhat, jobName, modelText, planModel, planText, planWhen, workStatus } from './words'
 
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err))
@@ -296,7 +297,7 @@ const GROUP_ICON = { can: Check, cant: Ban, asks: Hand }
 /**
  * A draft's or a changed employee's page, where Ask would be (§5.3): what changed since it was approved, old → new, each
  * widening tagged "Wider" in words; then what it may do once approved, in three groups and only what is true for its
- * definition; when it runs and its limits; its model on one line; what it is told and what approval doesn't cover.
+ * definition, and what it sends off this computer without asking, in a group of its own; when it runs and its limits; its model on one line; what it is told and what approval doesn't cover.
  */
 export function EmployeeReview({ employee: e, definition: d, memory, organization, names }: { employee: EmployeeView; definition: EmployeeDefinition; memory: string; organization: string; names: (id: string) => string }) {
   const t = useT()
@@ -370,6 +371,7 @@ export function EmployeeReview({ employee: e, definition: d, memory, organizatio
             )
           })}
         </div>
+        <LeavesGroup id={`employee-plan-${e.id}-leaves`} name={name} lines={groups.leaves} foot={t('employees.plan.leaves.edit', { name })} />
         <dl className="employee-plan-list">
           <dt>{t('employees.plan.when')}</dt>
           <dd>

@@ -7,7 +7,7 @@ import type { IntegrationLevel } from '../agentCatalog'
 /** The effort levels any model may offer; a model's own list is checked when Foreman has it. */
 export const EFFORT_LEVELS: EffortLevel[] = ['none', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']
 
-/** Settings → Default models holds this many slots; the first is the default for new chats. */
+/** Settings → Agents & models → Default models holds this many slots; the first is the default for new chats. */
 export const MAX_LOADOUT_SLOTS = 5
 
 export interface LoadoutRow {
@@ -74,7 +74,7 @@ export interface ModelRow {
   efforts: EffortLevel[]
   supportsFast: boolean
   isDefault: boolean
-  // In Settings → Agents → Hidden models.
+  // In Settings → Agents & models → an agent → Models.
   hidden: boolean
   // What the picker offers: not hidden, and (OpenCode) chosen on the Agents page.
   inPicker: boolean

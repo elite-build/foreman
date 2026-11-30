@@ -4,6 +4,7 @@
 // lens adds (sources, memory) in a row above the steps that read it. Edges say which side of each node they leave and
 // enter, spread so two never share a point. Pure and deterministic: the same graph always lands in the same place.
 import type { FlowGraph, FlowGraphEdge, FlowGraphNode } from './flowGraph'
+import { GRAPH_TITLE_LINE, graphTitleLines } from './graphTitle'
 
 export type FlowLayoutDirection = 'wide' | 'tall'
 export type FlowLayoutSide = 'left' | 'right' | 'top' | 'bottom'
@@ -60,6 +61,9 @@ export interface FlowLayoutOptions {
   // Smaller steps closer together, wide only: a flow drawn whole in a card (the flows list), its steps a name and a
   // person each.
   compact?: boolean
+  // Titles in the UI font, wrapping to two lines (Graph's titleFont="text": a lineage's chat names). When a step's title
+  // needs two, every step grows by a line and the grid with it, so the rows stay in line.
+  textTitles?: boolean
 }
 
 /**
@@ -102,8 +106,11 @@ const sizeOf = (n: FlowGraphNode, satellite: boolean, step: StepBox) =>
 export function layoutFlowGraph(graph: FlowGraph, options: FlowLayoutOptions = {}): FlowLayout {
   const direction = options.direction ?? 'wide'
   const compact = Boolean(options.compact) && direction === 'wide'
-  const grid = compact ? GRID.compact : GRID[direction]
-  const step: StepBox = compact ? FLOW_LAYOUT_SIZE.compactStep : direction === 'tall' ? FLOW_LAYOUT_SIZE.tallStep : FLOW_LAYOUT_SIZE.step
+  const plainGrid = compact ? GRID.compact : GRID[direction]
+  const plain: StepBox = compact ? FLOW_LAYOUT_SIZE.compactStep : direction === 'tall' ? FLOW_LAYOUT_SIZE.tallStep : FLOW_LAYOUT_SIZE.step
+  const twoLines = Boolean(options.textTitles) && graph.nodes.some((n) => n.kind !== 'end' && !isSatellite(n, graph.edges) && graphTitleLines(n.label, plain.width) === 2)
+  const step: StepBox = twoLines ? { ...plain, height: plain.height + GRAPH_TITLE_LINE } : plain
+  const grid = !twoLines ? plainGrid : direction === 'wide' ? { ...plainGrid, across: plainGrid.across + GRAPH_TITLE_LINE } : { ...plainGrid, along: plainGrid.along + GRAPH_TITLE_LINE }
   const byId = new Map(graph.nodes.map((n) => [n.id, n]))
   const edges = graph.edges.map((e, index) => ({ e, index })).filter(({ e }) => byId.has(e.from) && byId.has(e.to))
   const satellites = new Set(graph.nodes.filter((n) => isSatellite(n, graph.edges)).map((n) => n.id))

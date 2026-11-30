@@ -1,5 +1,5 @@
-// The Macs this one is paired with: ids, addresses, last seen. Keys live in the secret vault,
-// never in state.json. Also the pairing code this Mac is currently showing, if any.
+// The computers this one is paired with: ids, addresses, last seen. Keys live in the secret vault,
+// never in state.json. Also the pairing code this computer is currently showing, if any.
 import { randomUUID } from 'node:crypto'
 import os from 'node:os'
 import type { DevicesInfo, PairedDevice } from '../shared/transfer'
@@ -43,7 +43,7 @@ export class Devices {
     return (this.deps.store.state.devices ??= { paired: [] })
   }
 
-  /** This Mac's identity. The id is made once and kept. */
+  /** This computer's identity. The id is made once and kept. */
   self(port?: number): { deviceId: string; name: string; port?: number } {
     this.state.selfId ??= randomUUID()
     this.deps.store.save()
@@ -67,7 +67,7 @@ export class Devices {
     return d?.host && d.port ? { host: d.host, port: d.port } : undefined
   }
 
-  /** A pairing finished: remember the Mac and its key (an earlier pairing of the same Mac is replaced). */
+  /** A pairing finished: remember the computer and its key (an earlier pairing of the same computer is replaced). */
   add(result: PairingResult, host: string | undefined, port: number | undefined): PairedDevice {
     const now = new Date((this.deps.now ?? Date.now)()).toISOString()
     const device: PairedDevice = { id: result.peer.deviceId, name: result.peer.name, host, port, pairedAt: now, lastSeen: now }

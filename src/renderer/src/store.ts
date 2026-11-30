@@ -5,7 +5,8 @@ import type { Attachment } from '../../shared/types'
 // read slices through useStore.
 import { useMemo, useSyncExternalStore } from 'react'
 import type { AdoptWorktreeOptions, AgentKind, AppSnapshot, ApprovalRequest, ArchiveProgressStep, Bridge, ChatHit, ChatItem, CheckConsentItem, NoteHit, CreateWorkspaceOptions, HandOffKind, MainEvent, PromptTemplate, Session, SessionPatch } from '../../shared/types'
-import { AGENT_ORDER, setModelCatalog, type ModelCatalog } from '../../shared/agents'
+import { AGENT_ORDER, setModelCatalog, type Loadout, type ModelCatalog } from '../../shared/agents'
+import type { PromptQuestion } from '../../shared/promptWriter'
 import { pickerAgents } from '../../shared/agentPicker'
 import { waitingOnLimit } from '../../shared/limits'
 import { staticCapabilitiesView, type AgentPrefs } from '../../shared/agentCatalog'
@@ -38,6 +39,7 @@ import { shareUnchanged } from '../../shared/reconcile'
 import { appendToItems } from '../../shared/chatAppend'
 import { currentSpace, holdsWorkspaces, newWorkspaceTarget, spaceOf, spacesOn } from '../../shared/organizations'
 import { normalizeQuickTiles, type QuickTile } from '../../shared/quickTiles'
+import { lastSettingsPage } from './settingsMemory'
 import { bridge, clientKind, followLanguage, socketBridge } from './bridge'
 import type { SocketStatus } from './socketBridge'
 
@@ -224,6 +226,9 @@ interface State {
   // Text the New workspace dialog starts with ("Start workspace with this answer"), and the template it came from.
   newWorkspacePrompt: string | null
   newWorkspaceTemplate: string | null
+  // What New workspace held when it was closed without starting (Escape, Cancel), per repository, for the next time it
+  // opens there. Memory only: it outlives closing the dialog, not quitting the app.
+  newWorkspaceDrafts: Record<string, NewWorkspaceDraft>
   // Add repository dialogs: Add to Foreman (the rail's +), clone from GitHub / a URL, or start a new one.
   addRepoDialog: 'add' | 'clone' | 'quick-start' | null
   // A folder that isn't a Git repository, with the offer to make it one (MakeRepoDialog).
@@ -238,6 +243,9 @@ interface State {
   memoryView: string | null
   // An organization's Team page, New employee page or an employee's page (docs/ai-employees.md §10); covers it the same way.
   employeesView: EmployeesRoute | null
+  // The employees pages opened before this one since the view opened (most recent last): the header's Back goes to the
+  // last, and is named after it ("Back to Channels"). Empty when the view was opened from outside it.
+  employeesBack: EmployeesRoute[]
   // The thread shown (null: a new conversation).
   assistantThreadId: string | null
   // Whether it can run, and its threads (null until first asked).
@@ -342,6 +350,7 @@ let state: State = {
   newWorkspaceRepo: null,
   newWorkspacePrompt: null,
   newWorkspaceTemplate: null,
+  newWorkspaceDrafts: {},
   addRepoDialog: null,
   makeRepoDir: null,
   autoRun: {},
@@ -349,6 +358,7 @@ let state: State = {
   assistantOpen: false,
   memoryView: null,
   employeesView: null,
+  employeesBack: [],
   assistantThreadId: null,
   assistant: null,
   assistantItems: {},
@@ -673,7 +683,7 @@ function notify(event: Extract<MainEvent, { type: 'notify' }>): void {
       if (event.project) return openChannel(event.project)
       // G4 O17: a keep-awake cutoff opens its setting.
       if (event.action === 'keep-awake') return openSettingsPage({ section: 'general', scrollTo: 'keep-awake' })
-      // A sign-in from an agent on this computer is waiting: Settings → Data & devices → Agents on this computer.
+      // A sign-in from an agent on this computer is waiting: Settings → Connections → Agents on this computer.
       if (event.action === 'agent-access') return openSettingsPage({ section: 'data', scrollTo: 'agent-access' })
       openSettingsPage(null)
       selectWorkspace(event.workspaceId)
@@ -1068,7 +1078,7 @@ export async function refreshOpencode(): Promise<void> {
   setState({ opencodeInstalled: Boolean(status?.installed) })
 }
 
-/** Agents offered in the picker: Claude and Codex always, others once set up. #22: only enabled ones (Settings → Agents). */
+/** Agents offered in the picker: Claude and Codex always, others once set up. #22: only enabled ones (Settings → Agents & models). */
 // Cached so components can select it without re-rendering forever.
 let agentsCache: { cursor: boolean; opencode: boolean; prefs: AgentPrefs | undefined; value: Record<AgentKind, boolean> } | null = null
 export function availableAgents(s: State): Record<AgentKind, boolean> {
@@ -1721,13 +1731,39 @@ export function closeMemory(): void {
   setState({ memoryView: null })
 }
 
-/** An organization's Team page, New employee page or one employee's page (docs/ai-employees.md §10). */
+/** A page of the employees views without how it was opened (editing, a mention), for Back. */
+function employeesPlace(route: EmployeesRoute): EmployeesRoute {
+  return route.page === 'employee' ? { orgId: route.orgId, page: 'employee', id: route.id } : route.page === 'channel' ? { orgId: route.orgId, page: 'channel' } : route
+}
+const samePlace = (a: EmployeesRoute, b: EmployeesRoute) => a.orgId === b.orgId && a.page === b.page && ('id' in a ? a.id : '') === ('id' in b ? b.id : '')
+
+/**
+ * An organization's Team page, New employee page or one employee's page (docs/ai-employees.md §10). From another page of
+ * the same organization, that page becomes Back's (going to the page Back would, goes back); from outside, Back starts
+ * empty.
+ */
 export function openEmployees(route: EmployeesRoute): void {
-  setState({ employeesView: route, memoryView: null, settingsPage: null, automations: null, assistantOpen: false, overlay: null })
+  const was = state.employeesView
+  const last = state.employeesBack.at(-1)
+  const employeesBack =
+    !was || was.orgId !== route.orgId
+      ? []
+      : samePlace(was, route)
+        ? state.employeesBack
+        : last && samePlace(last, route)
+          ? state.employeesBack.slice(0, -1)
+          : [...state.employeesBack, employeesPlace(was)].slice(-20)
+  setState({ employeesView: route, employeesBack, memoryView: null, settingsPage: null, automations: null, assistantOpen: false, overlay: null })
+}
+
+/** The header's Back: the employees page opened before this one. */
+export function backEmployees(): void {
+  const to = state.employeesBack.at(-1)
+  if (to) setState({ employeesView: to, employeesBack: state.employeesBack.slice(0, -1) })
 }
 
 export function closeEmployees(): void {
-  setState({ employeesView: null })
+  setState({ employeesView: null, employeesBack: [] })
 }
 
 // ---- the assistant ----
@@ -1991,6 +2027,32 @@ export async function quickStartRepository(parentDir: string, name: string, orga
   repoAdded(repo.id, known)
 }
 
+/** A New workspace draft: the first message and what goes with it, the prompt writer's questions with the answers given, and the branch. */
+export interface NewWorkspaceDraft {
+  prompt: string
+  templateId?: string
+  startWith: 'message' | 'template' | 'flow' | 'link'
+  linkText: string
+  files: { path: string; name: string; kind: Attachment['kind']; preview?: string }[]
+  asked: { request: string; writer: Pick<Loadout, 'agent' | 'model' | 'instance'>; questions: PromptQuestion[] } | null
+  picks: Record<number, string[]>
+  ownWords: Record<number, string>
+  branchKind: 'new' | 'existing'
+  newName: string
+  existing: string
+  // When it was kept (ISO), for "Draft kept 4m ago".
+  at: string
+}
+
+/** Keeps New workspace's draft for a repository, or drops it (null). `from`: the repository it was restored on, when the person moved it to another. */
+export function keepNewWorkspaceDraft(repoId: string, draft: NewWorkspaceDraft | null, from?: string): void {
+  const next = { ...state.newWorkspaceDrafts }
+  if (from) delete next[from]
+  if (draft) next[repoId] = draft
+  else delete next[repoId]
+  setState({ newWorkspaceDrafts: next })
+}
+
 export function openNewWorkspace(asked: string | null, prompt?: string, templateId?: string): void {
   // An organization's memory repository never has workspaces (docs/ai-employees.md §4): asked for one, New workspace
   // opens on the repository the sidebar's button would, or not at all.
@@ -2002,8 +2064,9 @@ export function openNewWorkspace(asked: string | null, prompt?: string, template
   setState({ newWorkspaceRepo: repoId, newWorkspacePrompt: repoId ? prompt ?? null : null, newWorkspaceTemplate: repoId && prompt ? templateId ?? null : null })
 }
 
+/** Settings on the page used last (Quick the first time), or closed. */
 export function openSettings(open: boolean): void {
-  openSettingsPage(open ? { section: 'quick' } : null)
+  openSettingsPage(open ? lastSettingsPage({ repoIds: state.snapshot?.repos.map((r) => r.id) ?? [], agentPrefs: state.snapshot?.settings.agentPrefs }) : null)
 }
 
 export function markWorkspaceUnread(workspaceId: string, unreadNow: boolean): void {

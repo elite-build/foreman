@@ -16,7 +16,7 @@ import { useT } from '../../i18n'
 import { api, attempt, onCloudBuildLog, openSettingsPage, showToast, timeAgo, useStore } from '../../store'
 import { cloudAction, cloudTone, statusText, useLimitLabel, useRepoProvider } from '../cloud/CloudBits'
 import { Button, LinkButton, RadioCards, Segmented, Select, Spinner, Status, Tag, TextArea, TextInput } from '../../ui'
-import { Row, rowDomId, saveRepo, Section, ToggleRow, useDraft } from './controls'
+import { CONTROL_WIDTH, Row, rowDomId, saveRepo, Section, ToggleRow, useDraft } from './controls'
 import { ServiceMark } from './integrations/ServiceMark'
 import { Dialog } from './RepoDialog'
 import '../cloud/cloud.css'
@@ -116,6 +116,7 @@ export function RepoCloudTab({ repo }: { repo: Repo }) {
           <Row id="repo-cloud-connection" label={t('cloud.repo.connection.label')} help={t('cloud.repo.connection.help', { provider: label })}>
             <Select
               label={t('cloud.repo.connection.label')}
+              width={CONTROL_WIDTH}
               value={settings.connectionId ?? ''}
               options={[
                 { value: '', label: t('cloud.repo.connection.default', { name: sameService.find((c) => c.isDefault)?.name ?? label }) },
@@ -150,7 +151,7 @@ export function RepoCloudTab({ repo }: { repo: Repo }) {
             {/* Providers without regions (Docker) have no control here. */}
             {regions.length > 0 && (
               <Row id="repo-cloud-region" label={t('cloud.repo.region.label')} help={t('cloud.repo.region.help')}>
-                <Select label={t('cloud.repo.region.label')} value={regionValue} options={regions} onChange={(region) => void save(repo.id, { region })} />
+                <Select label={t('cloud.repo.region.label')} width={CONTROL_WIDTH} value={regionValue} options={regions} onChange={(region) => void save(repo.id, { region })} />
               </Row>
             )}
           </>

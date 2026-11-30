@@ -87,23 +87,47 @@ describe('the Lineage tab', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
-  it('draws the run lens, lists the outline with its tags, and opens what an entry stands for', async () => {
+  it('lists the outline with its tags in words, opens what an entry stands for, and says in words what wasn’t recorded', async () => {
     const user = userEvent.setup()
     render(<LineagePanel workspaceId="w1" />)
     const outline = await screen.findByRole('list', { name: 'What happened, in order' })
     expect(fakeApi.workspaceLineage).toHaveBeenCalledWith('w1', 'run')
-    // Selectable: a node opens what it stands for, as the outline's entries do.
-    expect(await screen.findByRole('group', { name: 'lisbon · Run' })).toBeTruthy()
     const review = within(outline).getByRole('button', { name: /^Code review · T1/ })
     expect(review.textContent).toContain('handed off (review) from Login bug · T1 (inferred)')
-    expect(review.textContent).toContain('needs: Session.handedOffFrom')
+    // The tags say what was recorded or wasn't, never the field it is stored in.
+    expect(review.textContent).toContain('Hand-off source not recorded')
+    expect(review.textContent).not.toMatch(/Session\.|ChatItem\.|needs:|recorded:/)
+    expect(within(outline).getAllByText('Turn recorded').length).toBeGreaterThan(0)
+    expect(outline.querySelector('.ui-tag--mono')).toBeNull()
     await user.click(review)
     expect(storeModule.openTurn).toHaveBeenCalledWith('w1', 's2', 'r1')
     await user.click(within(outline).getByRole('button', { name: /^checks · 1 of 1 passed/ }))
     expect(storeModule.showChecksPanel).toHaveBeenCalledWith('w1')
-    // The records this history lacks.
-    expect(screen.getByText('Gaps')).toBeTruthy()
-    expect(screen.getByText('where a handed-off chat came from (Session.handedOffFrom)')).toBeTruthy()
+    // The records this history lacks, in plain words.
+    expect(screen.getByText('What wasn’t recorded')).toBeTruthy()
+    expect(screen.getByText('Where each handed-off chat came from')).toBeTruthy()
+    expect(document.body.textContent).not.toContain('Session.handedOffFrom')
+  })
+
+  it('shows a preview card, not the graph, that opens the graph full screen, where a node opens what it stands for', async () => {
+    const user = userEvent.setup()
+    render(<LineagePanel workspaceId="w1" />)
+    await screen.findByRole('list', { name: 'What happened, in order' })
+    // A side panel can't hold the lineage's chats side by side: the outline is its equivalent.
+    expect(screen.queryByRole('group', { name: 'lisbon · Run' })).toBeNull()
+    const card = screen.getByRole('button', { name: /^Open graph/ })
+    expect(card.textContent).toMatch(/\d+ turns? and a check run/)
+    await user.click(card)
+    const dialog = await screen.findByRole('dialog', { name: 'lisbon · Run' })
+    const graph = within(dialog).getByRole('group', { name: 'lisbon · Run' })
+    // Chat names are sentences: in the UI font, wrapping.
+    expect(graph.closest<HTMLElement>('.ui-graph')!.dataset.titleFont).toBe('text')
+    // How the steps connect, in words, for a screen reader.
+    expect(within(dialog).getByRole('list', { name: 'How the steps connect' })).toBeTruthy()
+    await user.click(within(graph).getByRole('button', { name: /^Code review · T1/ }))
+    expect(storeModule.openTurn).toHaveBeenCalledWith('w1', 's2', 'r1')
+    // What it opens is behind the dialog, so the dialog closes.
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 
   it('the lens switch reads the lineage through another lens', async () => {
@@ -112,7 +136,8 @@ describe('the Lineage tab', () => {
     await screen.findByRole('list', { name: 'What happened, in order' })
     await user.click(screen.getByRole('radio', { name: 'Data' }))
     await waitFor(() => expect(fakeApi.workspaceLineage).toHaveBeenLastCalledWith('w1', 'data'))
-    expect(await screen.findByRole('group', { name: 'lisbon · Data' })).toBeTruthy()
+    await user.click(await screen.findByRole('button', { name: /^Open graph/ }))
+    expect(await screen.findByRole('dialog', { name: 'lisbon · Data' })).toBeTruthy()
   })
 
   it('Make a flow from this… opens the draft in the flow studio with what it leaves out, saving nothing', async () => {

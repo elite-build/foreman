@@ -34,6 +34,12 @@ describe('Select', () => {
     expect((screen.getByRole('option', { name: 'Gamma' }) as HTMLOptionElement).disabled).toBe(true)
   })
 
+  it('marks an option written in another language with its lang', () => {
+    render(<Select label="Language" value="en" options={[{ value: 'en', label: 'English' }, { value: 'ja', label: '日本語', lang: 'ja' }]} onChange={() => {}} />)
+    expect(screen.getByRole('option', { name: '日本語' }).getAttribute('lang')).toBe('ja')
+    expect(screen.getByRole('option', { name: 'English' }).hasAttribute('lang')).toBe(false)
+  })
+
   it('takes its name from a Field, passes Field wiring through, and sets a width', () => {
     render(
       <Field label="Letter" error="Pick one">

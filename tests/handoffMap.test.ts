@@ -81,4 +81,16 @@ describe('layoutChain', () => {
     expect(box(layout, 'x').y).toBe(box(layout, 'y').y)
     expect(layoutChain({ start: true, tasks: [] })).toEqual({ width: 0, height: 0, boxes: [], edges: [] })
   })
+
+  it('narrows cards so the map fits the page, and grows them all by a line when a title needs two', () => {
+    const short = layoutChain({ start: true, tasks: [{ id: 'a', parentId: null, title: 'Write the launch post' }], actions: [{ id: 'p', taskId: 'a', title: 'Push' }] })
+    expect(box(short, 'a').width).toBe(230)
+    expect(box(short, 'a').height).toBe(62)
+    const long = layoutChain({ start: true, tasks: [{ id: 'a', parentId: null, title: 'Write the launch post' }, { id: 'b', parentId: 'a', title: 'List what changed in Atlas since 2.3' }] })
+    expect(box(long, 'a').height).toBe(80)
+    expect(box(long, 'b').height).toBe(80)
+    // The start pill stays centred on its row.
+    const start = box(long, START_NODE)
+    expect(start.y + start.height / 2).toBe(box(long, 'a').y + 40)
+  })
 })

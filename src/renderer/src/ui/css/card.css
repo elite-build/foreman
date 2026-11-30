@@ -15,6 +15,11 @@
 .ui-card--sm {
   border-radius: var(--radius-md);
 }
+/* The card's own inner space (`padding="sm"`). Two classes, so it beats `.ui-pressable { padding: 0 }` on a CardButton
+   whatever order the stylesheets load in. */
+.ui-card.ui-card--pad-sm {
+  padding: 8px 10px;
+}
 .ui-card--interactive {
   border-color: var(--border-control);
 }

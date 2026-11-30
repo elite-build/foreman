@@ -387,7 +387,7 @@ export class IntegrationBridge {
     }
     if (r.connection.rev !== grant.rev) return { refused: `${label} access changed since this turn started. Start a new turn to use it.` }
     const token = this.deps.integrations.secret(r.connection.id)
-    if (!token) return { refused: `${label}’s key is missing. Replace it in Settings → Integrations.` }
+    if (!token) return { refused: `${label}’s key is missing. Replace it in Settings → Connections → Integrations.` }
     // The stricter of what the turn started with and what's allowed now.
     const access: AgentAccess = r.connection.agentAccess === 'off' || grant.access === 'off' ? 'off' : r.connection.agentAccess === 'write' && grant.access === 'write' ? 'write' : 'read'
     if (access === 'off') return { refused: `Agents can’t use ${label} tools for this connection.` }
@@ -549,7 +549,7 @@ export class IntegrationBridge {
         if (grant.probe) return refuse('This is a status check; tools can’t run here.')
         const ok = this.check(grant)
         if ('refused' in ok) return refuse(ok.refused)
-        if (!toolAllowed(ok.access, name)) return refuse(`“${name}” changes ${label}, and agents may only read with “${ok.connection.name}”. The user can allow writing in Settings → Integrations.`)
+        if (!toolAllowed(ok.access, name)) return refuse(`“${name}” changes ${label}, and agents may only read with “${ok.connection.name}”. The user can allow writing in Settings → Connections → Integrations.`)
         try {
           if (grant.service === 'slack') {
             if (name !== 'slack_post' || ok.access !== 'write') return refuse('Slack posting is not allowed for this connection.')
@@ -566,7 +566,7 @@ export class IntegrationBridge {
           }
           if (grant.service === 'langfuse') {
             const info = ok.connection.langfuse
-            if (!info) return refuse('This Langfuse connection has no host or public key. Replace its keys in Settings → Integrations.')
+            if (!info) return refuse('This Langfuse connection has no host or public key. Replace its keys in Settings → Connections → Integrations.')
             const result = await langfuseCall({ ...info, secretKey: ok.token }, name, args, this.deps.fetch, this.deps.now?.())
             this.record(grant, name, !result.isError)
             return reply(result)
@@ -741,8 +741,8 @@ export class IntegrationBridge {
     if (r.state !== 'ready' || r.connection.id !== input.connectionId)
       throw new Error(r.state === 'broken' ? integrations.brokenText(input.repoId, input.service) : `${label} changed for this repository since this was recorded, so Foreman didn’t send it with any other account.`)
     const token = integrations.secret(r.connection.id)
-    if (!token) throw new Error(`${label}’s key is missing. Replace it in Settings → Integrations.`)
-    if (r.connection.agentAccess !== 'write') throw new Error(`Agents may no longer write with “${r.connection.name}”, so Foreman didn’t send it. The user can allow writing in Settings → Integrations.`)
+    if (!token) throw new Error(`${label}’s key is missing. Replace it in Settings → Connections → Integrations.`)
+    if (r.connection.agentAccess !== 'write') throw new Error(`Agents may no longer write with “${r.connection.name}”, so Foreman didn’t send it. The user can allow writing in Settings → Connections → Integrations.`)
     try {
       if (input.service === 'slack') {
         const channel = typeof input.args.channel === 'string' ? input.args.channel : ''

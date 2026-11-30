@@ -3,7 +3,7 @@
 // folders that hold them. Counts on folders come from the diff the Changes
 // tab already has. Clicking a file opens it in the file viewer.
 import { ChevronDown, ChevronRight, File, FileCode, FileImage, FileText, Folder, FolderOpen } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { changedTree, folderStats, type ChangedFile, type ChangedNode, type ChangeStat, type DirListing } from '../../../shared/fileTree'
 import { previewFormat } from '../../../shared/imageInfo'
 import type { DiffFile, WorkspaceDiff } from '../../../shared/types'
@@ -89,9 +89,12 @@ export function FilesTree({
   diff,
   selected,
   reloadKey,
-  onOpen
+  onOpen,
+  actions
 }: {
   workspaceId: string
+  // The side panel's refresh, at the end of the first row (Three panes and Tiles).
+  actions?: ReactNode
   diff: WorkspaceDiff | null
   // The file open in the viewer (or diff), highlighted.
   selected: string | null
@@ -211,6 +214,7 @@ export function FilesTree({
         </label>
         <span className="spacer" />
         {count && <span className="faint small">{count}</span>}
+        {actions}
       </div>
       {changedOnly === undefined && (
         <div className="panel-empty faint">

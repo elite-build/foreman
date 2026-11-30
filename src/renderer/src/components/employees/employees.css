@@ -29,14 +29,22 @@
 .app.main-first.platform-darwin .employees-head {
   padding-left: 84px;
 }
-.employees-title {
-  display: inline-flex;
+/* The title bar's breadcrumbs, as Automations' (.auto-crumbs): the section's icon, Acme › Channels › the page. */
+.employees-crumbs {
+  display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
+  min-width: 0;
+  white-space: nowrap;
+}
+.employees-crumbs > svg {
+  flex: none;
+  color: var(--text-faint);
+}
+.employees-crumb-here {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
   font-weight: 600;
 }
 .employees-head-end {
@@ -701,6 +709,18 @@
   margin-left: 6px;
 }
 /* A draft's plan: Can, Can't and Asks you first side by side while they fit. */
+/* What leaves this computer without asking (LeavesGroup): under the plan's groups, and in Pick a job's Who you get. */
+.employee-leaves {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.employee-leaves-lede,
+.employee-leaves > p {
+  margin: 0;
+}
 .employee-plan-groups {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));

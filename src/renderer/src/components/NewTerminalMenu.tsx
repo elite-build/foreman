@@ -41,7 +41,7 @@ export function NewMenu({
   // Offer other shells: Windows, on this computer.
   shells: boolean
   disabled: boolean
-  // undefined: a plain tab, which follows Settings → Shell.
+  // undefined: a plain tab, which follows Settings → Advanced → Terminal.
   onTerminal: (shell: ShellChoice | undefined) => void
   onCommand: (command: SavedCommand) => void
 }) {

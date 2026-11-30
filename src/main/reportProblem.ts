@@ -141,7 +141,7 @@ async function agentDiagnostic(agent: AgentKind, deps: DiagnosticsDeps): Promise
 
 /** Everything the Report a problem dialog fills in. */
 export async function collectDiagnostics(deps: DiagnosticsDeps): Promise<ReportDiagnostics> {
-  // #22: the Full agents, as before; the catalog's other agents are on Settings → Agents.
+  // #22: the Full agents, as before; the catalog's other agents are on Settings → Agents & models.
   const kinds: AgentKind[] = AGENT_ORDER
   const [agents, repo] = await Promise.all([Promise.all(kinds.map((kind) => agentDiagnostic(kind, deps))), foremanRepo(deps.appPath)])
   let user = ''

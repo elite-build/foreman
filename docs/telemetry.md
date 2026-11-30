@@ -15,7 +15,7 @@ See [performance.md](performance.md) for the rules the app follows under load an
 
 | Piece | Where | What it gives |
 | --- | --- | --- |
-| Resource usage line | Settings → Experimental → Show resource usage; `src/main/processUsage.ts`, `components/ResourceUsage.tsx` | CPU and memory of Foreman's own processes (`app.getAppMetrics`) and, per workspace, the memory and process count of its agents, terminals and scripts, grouped by executable. Polled every 3 s while shown; the Windows listing runs at most every 20 s. |
+| Resource usage line | Settings → Advanced → Experimental → Show resource usage; `src/main/processUsage.ts`, `components/ResourceUsage.tsx` | CPU and memory of Foreman's own processes (`app.getAppMetrics`) and, per workspace, the memory and process count of its agents, terminals and scripts, grouped by executable. Polled every 3 s while shown; the Windows listing runs at most every 20 s. |
 | Process roots | `src/main/processRoots.ts` | Every pid Foreman starts for a workspace, so a tree can be attributed. |
 | Error ring | `src/main/reportProblem.ts` (`ErrorLog`) | The last 50 `console.error` lines, in memory, for Report a problem. |
 | Load tests | `tests/perfParallelAgents.test.ts`, `tests/perfRenderer.test.tsx` | Deterministic budgets for streaming: appends vs whole sends, state broadcasts per frame, renders per frame, hidden chats never rendering. |
@@ -96,7 +96,7 @@ Cost: a `Map` lookup and an integer add per counted event; `performance.now()` t
 
 ### Evidence for a bug report
 
-Counters answer "what is it doing now". A bug report needs what happened before, and a crash takes the process's memory with it. These parts write to disk, all under `userData/logs/`, and all governed by one switch: **Settings → Experimental → Keep diagnostics** (`diagnostics`, default on). Off, nothing below is written and Report a problem has only this session's error ring.
+Counters answer "what is it doing now". A bug report needs what happened before, and a crash takes the process's memory with it. These parts write to disk, all under `userData/logs/`, and all governed by one switch: **Settings → Advanced → Experimental → Keep diagnostics** (`diagnostics`, default on). Off, nothing below is written and Report a problem has only this session's error ring.
 
 - **The event log, `foreman.log`** (`src/main/diagnosticsLog.ts`): one JSON line per event, `{ at, kind, ...fields }`. Kinds: `app.start` and `app.quit`; `error` (every `console.error` line, the same ones Report a problem shows); `exception` and `rejection` (uncaught in main, with the stack, recorded before Electron's dialog); `renderer.gone` and `process.gone` (a renderer, GPU or utility process that crashed or was killed, with the reason and exit code); `window.unresponsive` and `window.responsive`; `turn.start` and `turn.end` (agent, workspace, outcome, first line of the error, duration); `stall` (from the watchdog); `profile.start`, `profile.end` and `heap.snapshot`; `diagnostics.off`. Capped at 5 MB, then `foreman.log.1`. The last 500 events also stay in memory for the bundle.
 - **Crash dumps.** Electron's crash reporter runs with uploads off, so a native crash of main, the renderer or the GPU process leaves a minidump under the app's `crashDumps` folder and nowhere else. The bundle lists them by name, size and time; the dumps themselves stay on the computer unless the user attaches one.

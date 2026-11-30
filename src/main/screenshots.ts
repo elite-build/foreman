@@ -253,7 +253,7 @@ function fixtureContext(workspacePath: string): ContextUsage {
   }
 }
 
-// ---- a flow run (Settings → Experimental → Flows; only the flow screens turn the setting on) ----
+// ---- a flow run (Settings → Advanced → Experimental → Flows; only the flow screens turn the setting on) ----
 
 /** A repository flow that doesn't parse, so Automations shows a flow with a problem: its gate goes to a step it never defines. */
 const RELEASE_NOTES_FLOW = `name = "Release notes"
@@ -527,7 +527,7 @@ export async function seedScreens(root: string, dataDir: string, overrides: Part
     ],
     workspacesRoot: worktrees,
     cloneDirectory: repos,
-    // #130: Claude Code's other accounts (Settings → Agents → Claude Code → Accounts, the picker's Account row).
+    // #130: Claude Code's other accounts (Settings → Agents & models → Claude Code → Accounts, the picker's Account row).
     agentInstances: [
       { id: 'ai-work0001', agent: 'claude', label: 'Work', home: '~/.claude-work', auth: 'cli' },
       { id: 'ai-client01', agent: 'claude', label: 'Client', auth: 'apiKey' }
@@ -621,16 +621,16 @@ export const SCREENS = [
   'settings-mcp-server',
   'settings-repo-integrations',
   'settings-devices',
-  // Data & devices › Langfuse: sending Foreman's own traces, off (the fixture has no Langfuse connection).
+  // Data & usage › Langfuse: sending Foreman's own traces, off (the fixture has no Langfuse connection).
   'settings-langfuse',
-  // Foreman for Chrome: Settings → Browser, and the workspace header's browser menu open (both with the feature on).
+  // Foreman for Chrome: Settings → Connections → Browser, and the workspace header's browser menu open (both with the feature on).
   'settings-browser',
   'workspace-browser-menu',
-  // Settings → Experimental: the experiments, each off until the person turns it on (Past chat search among them).
+  // Settings → Advanced → Experimental: the experiments, each off until the person turns it on (Past chat search among them).
   'settings-experimental',
   'automations',
   'automations-template',
-  // With Settings → Experimental → Flows on: the Flows and Personas sections, New workspace's Flow tab, a run's Flow tab and the Lineage tab.
+  // With Settings → Advanced → Experimental → Flows on: the Flows and Personas sections, New workspace's Flow tab, a run's Flow tab and the Lineage tab.
   'automations-flows',
   'automations-flow-runs',
   'automations-flow-run',

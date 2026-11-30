@@ -170,13 +170,15 @@ describe('a flow’s pick', () => {
 })
 
 describe('the Flow tab', () => {
-  it('says its loop bounds, and lists the steps in run order, each opening what it stands for', async () => {
+  it('says its loop bounds, and lists the steps in run order with where each went next, each opening what it stands for', async () => {
     const user = userEvent.setup()
     render(<FlowRunPanel workspaceId="ws-1" />)
-    // The loops are Tags in the bar above the graph, outside the drawing, with how far the run got.
+    // In the side panel the loops are words under the graph's preview, the loop's id in the code font.
     const loops = await screen.findByRole('list', { name: 'Loops' })
-    expect(within(loops).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['green · iteration 2 of at most 4 · 7 of 45 min'])
-    expect(loops.closest('.ui-graph__bar')).toBeTruthy()
+    const loop = within(loops).getAllByRole('listitem')
+    expect(loop).toHaveLength(1)
+    expect(within(loop[0]).getByText('green').className).toContain('mono')
+    expect(within(loop[0]).getByText('iteration 2 of at most 4 · 7 of 45 min')).toBeTruthy()
     expect(document.querySelector('.ui-graph__note')).toBeNull()
 
     const list = screen.getByRole('list', { name: 'Steps' })
@@ -185,8 +187,11 @@ describe('the Flow tab', () => {
     expect(within(items[0]).getByText('Done')).toBeTruthy()
     expect(within(items[0]).getByText('Turn · run 1')).toBeTruthy()
     expect(within(items[0]).getByText('2 files · +10 −1')).toBeTruthy()
+    // Where each went next, with the fact that chose it; the one still running says neither.
+    expect(within(items[0]).getByText('Then checks')).toBeTruthy()
     expect(within(items[1]).getByText('Tests failed')).toBeTruthy()
-    expect(within(items[1]).getByText('Went on by: failed')).toBeTruthy()
+    expect(within(items[1]).getByText('failed, then fix')).toBeTruthy()
+    expect(items[2].textContent).not.toMatch(/then|Went on by/)
     expect(within(items[1]).getByText('In green (iteration 1)')).toBeTruthy()
     expect(within(items[2]).getByText('Running')).toBeTruthy()
     expect(within(items[2]).getByText('Shown: build.answer, checks.results')).toBeTruthy()
@@ -223,7 +228,9 @@ describe('the Flow tab', () => {
     render(<FlowRunPanel workspaceId="ws-1" />)
     const items = within(screen.getByRole('list', { name: 'Steps' })).getAllByRole('listitem')
     expect(items.map((li) => within(li).getByText(/· run 1$/).textContent)).toEqual(['Review · run 1', 'Script · run 1', 'Decide · run 1', 'Wait · run 1', 'Workspace · run 1', 'Pick · run 1'])
-    expect(within(items[0]).getByText('Went on by: findings')).toBeTruthy()
+    expect(within(items[0]).getByText('findings, then lint')).toBeTruthy()
+    // The last step has nowhere it went next: it says what it went on by.
+    expect(within(items[5]).getByText('Went on by: try-a')).toBeTruthy()
     expect(within(items[0]).getByText('Cost $0.42')).toBeTruthy()
     expect(within(items[3]).getByText('CI passed after 4 min')).toBeTruthy()
     expect(within(items[4]).getByText('In porto')).toBeTruthy()
@@ -257,10 +264,10 @@ describe('the Flow tab’s diagram and its four lenses', () => {
 
   it('draws the run, and the lens switch changes the diagram and the rows under it while the steps stay', async () => {
     const user = userEvent.setup()
-    render(<FlowRunPanel workspaceId="ws-1" />)
+    render(<FlowRunPanel workspaceId="ws-1" focused />)
     // Run: the diagram of the run (drawn from its records: the flow isn't listed here), and nothing more than the steps.
     expect(await screen.findByRole('group', { name: 'Green · Run' })).toBeTruthy()
-    // The side panel scrolls down, so the graph reads top to bottom rather than shrinking to a strip.
+    // Narrower than the middle's wide layout, the graph reads top to bottom rather than shrinking to a strip.
     const graphNode = (title: string) => [...document.querySelectorAll<HTMLElement>('.ui-graph__node')].find((n) => n.querySelector('.ui-graph__title')?.textContent === title)
     expect(Number.parseFloat(graphNode('fix')!.style.top)).toBeGreaterThan(Number.parseFloat(graphNode('build')!.style.top))
     expect(graphNode('build')!.dataset.tone).toBe('ok')
@@ -317,7 +324,7 @@ describe('the Flow tab’s diagram and its four lenses', () => {
         toml: 'name = "Green"\n\n[start]\nstep = "build"\n\n[steps.build]\nkind = "turn"\nprompt = "Build"\n\n[steps.checks]\nkind = "checks"\n\n[steps.fix]\nkind = "turn"\nprompt = "Fix"\n\n[steps.ship]\nkind = "gate"\n\n[edges]\nbuild = "checks"\nchecks = { passed = "ship", failed = "fix" }\nfix = "checks"\n\n[loops.green]\nover = ["checks", "fix"]\nat_most = { iterations = 4 }\n'
       }
     ])
-    render(<FlowRunPanel workspaceId="ws-1" />)
+    render(<FlowRunPanel workspaceId="ws-1" focused />)
     const graphNode = (title: string) => [...document.querySelectorAll<HTMLElement>('.ui-graph__node')].find((n) => n.querySelector('.ui-graph__title')?.textContent === title)
     // A step not yet run is drawn dim with its state; the exit the run didn't take is faint.
     await waitFor(() => expect(graphNode('ship')?.dataset.tone).toBe('off'))
@@ -339,7 +346,7 @@ describe('the Flow tab’s graph, gate and stop', () => {
 
   it('opens what a step stands for when it is selected on the graph', async () => {
     const user = userEvent.setup()
-    render(<FlowRunPanel workspaceId="ws-1" />)
+    render(<FlowRunPanel workspaceId="ws-1" focused />)
     const graph = await screen.findByRole('group', { name: 'Green · Run' })
     await user.click(within(graph).getByRole('button', { name: /^checks/ }))
     expect(storeModule.showChecksPanel).toHaveBeenCalledWith('ws-1')
@@ -347,15 +354,20 @@ describe('the Flow tab’s graph, gate and stop', () => {
     expect(storeModule.selectSession).toHaveBeenCalledWith('ws-1', 's1')
   })
 
-  it('its full screen, beside the lenses rather than on the graph, puts the run in the workspace’s middle and back', async () => {
+  it('the side panel shows a preview card, not the graph, that puts the run in the workspace’s middle; the lens row puts it back', async () => {
     const user = userEvent.setup()
     const { unmount } = render(<FlowRunPanel workspaceId="ws-1" />)
-    const graph = await screen.findByRole('group', { name: 'Green · Run' })
-    // Off the graph's toolbar, where the graph's scroll bar could cover it.
-    expect(within(graph.closest('.ui-graph') as HTMLElement).queryByRole('button', { name: 'Full screen' })).toBeNull()
-    await user.click(screen.getByRole('button', { name: 'Full screen' }))
+    // A 380px column can't hold a graph with branches: the list is its equivalent, and the card opens it where it fits.
+    expect(screen.queryByRole('group', { name: 'Green · Run' })).toBeNull()
+    const card = screen.getByRole('button', { name: /^Open graph/ })
+    expect(card.textContent).toContain('3 steps, 1 loop')
+    expect(card.querySelector('kbd')?.textContent).toMatch(/K$/)
+    // Its thumbnail is shapes only, hidden from a screen reader.
+    expect(card.querySelector('.ui-graph--thumbnail')?.getAttribute('aria-hidden')).toBe('true')
+    expect(screen.queryByRole('button', { name: 'Full screen' })).toBeNull()
+    await user.click(card)
     expect(storeModule.setWorkspaceFocus).toHaveBeenCalledWith('ws-1', 'flow')
-    // No dialog: the run goes to the middle (O3), where the same spot puts it back.
+    // No dialog: the run goes to the middle (O3).
     expect(screen.queryByRole('dialog')).toBeNull()
     unmount()
     render(<FlowRunPanel workspaceId="ws-1" focused />)
@@ -400,7 +412,7 @@ describe('the Flow tab’s graph, gate and stop', () => {
     ])
     const failed: FlowRun = { ...RUN, state: 'failed', current: undefined, endedAt: new Date().toISOString(), reason: 'The “build” turn ended with an error.', steps: [{ ...RUN.steps[0], state: 'failed' }] }
     fakeState.snapshot = { ...fakeState.snapshot, flowRuns: [failed] }
-    render(<FlowRunPanel workspaceId="ws-1" />)
+    render(<FlowRunPanel workspaceId="ws-1" focused />)
     // The graph's end says how the run ended, not "done"; the step it ended at says Failed.
     await waitFor(() => expect([...document.querySelectorAll('.ui-graph__title')].map((n) => n.textContent)).toContain('failed'))
     expect(within(screen.getByRole('list', { name: 'Steps' })).getByText('Failed')).toBeTruthy()
@@ -448,6 +460,9 @@ describe('the Flow tab’s run header', () => {
     expect(status.textContent).toBe('Completed')
     expect(status.querySelector('.ui-glyph')).toBeTruthy()
     expect(facts()).toBe(`Completed · ${timeAgo(startedAt, 'en')} · took 1h 00m · $1.39`)
+    // Each "·" ends the fact before it, so a line the facts wrap onto never starts with one.
+    const parts = [...header().querySelectorAll('.flow-run-fact')].map((f) => f.textContent!.trim())
+    expect(parts).toEqual(['Completed ·', `${timeAgo(startedAt, 'en')} ·`, 'took 1h 00m ·', '$1.39'])
     expect(within(header()).queryByRole('button', { name: 'Stop run' })).toBeNull()
 
     await user.click(within(header()).getByRole('button', { name: 'Run again' }))
@@ -474,7 +489,7 @@ describe('the Flow tab’s run header', () => {
     fakeState.approvals = [{ id: 'g1', kind: 'gate', flowRunId: 'run', flowName: 'Green', step: 'ship', ask: 'Ship it?', show: [], sessionId: '', workspaceId: 'ws-1' }]
     render(<FlowRunPanel workspaceId="ws-1" />)
     expect(header().querySelector('.ui-status')!.textContent).toBe('Waiting for you')
-    expect(within(header()).getByText('at ship')).toBeTruthy()
+    expect(within(header()).getByText(/^at ship/)).toBeTruthy()
     expect(within(header()).getByRole('button', { name: 'Stop run' })).toBeTruthy()
     expect(header().nextElementSibling?.textContent).toContain('Green waits for you at ship')
   })
@@ -496,8 +511,8 @@ describe('the Flow tab’s run header', () => {
 })
 
 describe('the Flow tab’s graph frame', () => {
-  it('puts the zoom in a bar above the canvas, not over it, and grows the canvas to the graph so the panel scrolls', async () => {
-    render(<FlowRunPanel workspaceId="ws-1" />)
+  it('puts the zoom in a bar above the canvas, not over it, and grows the canvas to the graph so the middle scrolls', async () => {
+    render(<FlowRunPanel workspaceId="ws-1" focused />)
     const root = (await screen.findByRole('group', { name: 'Green · Run' })).closest<HTMLElement>('.ui-graph')!
     const viewport = root.querySelector('.ui-graph__viewport')!
     const tools = root.querySelector<HTMLElement>('.ui-graph__tools')!
@@ -515,7 +530,7 @@ describe('the Flow tab’s graph frame', () => {
   it('top to bottom, a node names who runs it without the model, which its step card says', async () => {
     const model = 'claude-opus-5-5[1m]'
     fakeState.snapshot = { ...fakeState.snapshot, flowRuns: [{ ...RUN, steps: [{ ...RUN.steps[0], persona: 'developer', model }, ...RUN.steps.slice(1)] }] }
-    render(<FlowRunPanel workspaceId="ws-1" />)
+    render(<FlowRunPanel workspaceId="ws-1" focused />)
     await screen.findByRole('group', { name: 'Green · Run' })
     const build = [...document.querySelectorAll<HTMLElement>('.ui-graph__node')].find((n) => n.querySelector('.ui-graph__title')?.textContent === 'build')!
     expect(build.querySelector('.ui-graph__detail')!.textContent).toBe('developer')

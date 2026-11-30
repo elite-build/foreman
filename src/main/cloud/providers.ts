@@ -13,13 +13,13 @@ import { VercelProvider } from './vercelProvider'
 export type ProviderFactory = (connection: Connection, secret: string | undefined) => SandboxProvider
 
 function needSecret(connection: Connection, secret: string | undefined): string {
-  if (!secret) throw new CloudUnavailableError(`The saved key for ${connection.name} is missing on this computer. Replace it in Settings → Integrations.`)
+  if (!secret) throw new CloudUnavailableError(`The saved key for ${connection.name} is missing on this computer. Replace it in Settings → Connections → Integrations.`)
   return secret
 }
 
 export const PROVIDER_FACTORIES: Record<CloudProviderId, ProviderFactory> = {
   vercel: (c, secret) => {
-    if (!c.vercel?.teamId || !c.vercel.projectId) throw new CloudUnavailableError('The Vercel connection is incomplete. Edit it in Settings → Integrations.')
+    if (!c.vercel?.teamId || !c.vercel.projectId) throw new CloudUnavailableError('The Vercel connection is incomplete. Edit it in Settings → Connections → Integrations.')
     return new VercelProvider({ token: needSecret(c, secret), teamId: c.vercel.teamId, projectId: c.vercel.projectId }, c.vercel.limits ?? planLimits(c.vercel.plan))
   },
   docker: (c) => createDockerProvider({ context: c.docker?.context, host: c.docker?.host }, c.docker),

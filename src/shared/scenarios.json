@@ -2,7 +2,7 @@
   "parts": {
     "team": "Acme’s billing, docs and mobile repositories, and Priya, Ravi, Uma, Quinn, Kai and Iris",
     "lumen": "Lumen, a second and smaller organization, with a chat paused where its account ran out of credits",
-    "usage": "What the accounts last said about their usage, for Settings → Usage",
+    "usage": "What the accounts last said about their usage, for Settings → Data & usage",
     "flows": "Two flow runs that start each time the demo opens. The demo only: a screenshot run starts none",
     "channels": "Channels at every stage: questions, a plan to approve, a check, a part that didn’t finish, a pause, a usage limit, a final check. The demo plays them over a few minutes; a screenshot run plays them to a standstill first"
   },

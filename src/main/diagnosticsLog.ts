@@ -2,7 +2,7 @@
 // crash leaves a record that survives the process. App start and quit, console errors, uncaught exceptions and
 // unhandled rejections with their stacks, renderer and child processes that went away, the window going
 // unresponsive, turn starts and ends, and main-thread stalls. The last EVENTS_KEPT also stay in memory for the
-// diagnostics bundle. Writing is on while Settings → Experimental → Keep diagnostics is on; `log` always keeps the
+// diagnostics bundle. Writing is on while Settings → Advanced → Experimental → Keep diagnostics is on; `log` always keeps the
 // ring. Past LOG_MAX_BYTES the file is kept as foreman.log.1 and a new one starts. Nothing here imports Electron.
 import { appendFile, mkdir, open, rename, stat } from 'node:fs/promises'
 import path from 'node:path'

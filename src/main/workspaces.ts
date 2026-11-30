@@ -399,10 +399,10 @@ export class WorkspaceService {
     return vars
   }
 
-  /** Environment for setup, run and archive scripts and terminals: the user's shell, Settings → Environment, then workspace variables. */
+  /** Environment for setup, run and archive scripts and terminals: the user's shell, Settings → Advanced → Environment, then workspace variables. */
   scriptEnv(ws: Workspace): Record<string, string> {
     // This computer's shell environment (PATH, HOME, …) means nothing in a sandbox, which has its own. A Vercel token
-    // set in Settings → Environment stays here too: it could make and delete sandboxes (agents' turns drop it as well).
+    // set in Settings → Advanced → Environment stays here too: it could make and delete sandboxes (agents' turns drop it as well).
     if (ws.cloud) {
       const { VERCEL_TOKEN: _vercel, ...vars } = this.environment.vars(ws.repoId)
       return { ...vars, ...this.env(ws) }

@@ -15,17 +15,21 @@ export type IconButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'typ
   variant?: 'default' | 'primary' | 'framed' | 'dashed' | 'badge'
   // danger: a destructive action (delete): it goes red on hover and keyboard focus.
   tone?: 'default' | 'danger'
+  // bar: a 28px target (--target-bar) for an icon-only button in a bar (the rail's Quick settings, the panel toggles in
+  // a header or title bar). Dense rows (a row's archive x, a file's actions) keep the default 24px, where 28 would make
+  // every row taller.
+  size?: 'default' | 'bar'
   ref?: Ref<HTMLButtonElement>
 }
 
-export function IconButton({ label, pressed, variant = 'default', tone = 'default', className, children, ref, ...rest }: IconButtonProps) {
+export function IconButton({ label, pressed, variant = 'default', tone = 'default', size = 'default', className, children, ref, ...rest }: IconButtonProps) {
   return (
     <button
       {...rest}
       role={undefined}
       ref={ref}
       type="button"
-      className={['ui-icon-btn', variant === 'primary' && 'ui-icon-btn--primary', variant === 'framed' && 'ui-icon-btn--framed', variant === 'dashed' && 'ui-icon-btn--dashed', variant === 'badge' && 'ui-icon-btn--badge', tone === 'danger' && 'ui-icon-btn--danger', className].filter(Boolean).join(' ')}
+      className={['ui-icon-btn', variant === 'primary' && 'ui-icon-btn--primary', variant === 'framed' && 'ui-icon-btn--framed', variant === 'dashed' && 'ui-icon-btn--dashed', variant === 'badge' && 'ui-icon-btn--badge', tone === 'danger' && 'ui-icon-btn--danger', size === 'bar' && 'ui-icon-btn--bar', className].filter(Boolean).join(' ')}
       aria-label={label}
       title={label}
       aria-pressed={pressed}
