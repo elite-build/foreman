@@ -45,12 +45,6 @@ async function assertWorktreeRoot(dir: GitTarget): Promise<void> {
 }
 
 /**
- * Copy an index file for a temporary snapshot. Git re-checks files changed in
- * the same instant the index was written by comparing them with the index
- * file's own timestamp, so the copy is backdated a second: a fresh timestamp
- * would make git trust stale cached stats and miss just-made edits.
- */
-/**
  * Where the index of the worktree at `dir` is, as `git rev-parse --git-path index` says, read from its .git without
  * starting git: a folder (the repository's own checkout), or a file naming the worktree's git folder. Every snapshot
  * needs it, and it's the first of the scan's processes run one after another. Null for anything else (a folder inside
@@ -69,6 +63,12 @@ export async function indexFile(dir: string): Promise<string | null> {
   }
 }
 
+/**
+ * Copy an index file for a temporary snapshot. Git re-checks files changed in
+ * the same instant the index was written by comparing them with the index
+ * file's own timestamp, so the copy is backdated a second: a fresh timestamp
+ * would make git trust stale cached stats and miss just-made edits.
+ */
 async function copyIndex(from: string, to: string): Promise<boolean> {
   try {
     const { mtimeMs } = await stat(from)
