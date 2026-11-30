@@ -1,4 +1,4 @@
-// `foreman connections …`, `slack …` and `linear issues`: Settings → Integrations. A token is read from standard input
+// `foreman connections …`, `slack …` and `linear issues`: Settings → Connections → Integrations. A token is read from standard input
 // (--token-stdin) or a prompt that does not echo it, and is never an argument, so it can't land in a shell history, a
 // process list or a log. Provider-specific fields are checked here, from the same table the Settings window uses, before
 // anything is read or sent.

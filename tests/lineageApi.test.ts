@@ -1,4 +1,4 @@
-// The Lineage API behind Settings → Experimental → Flows (workspaceLineage, lineageFlowDraft), and the records core
+// The Lineage API behind Settings → Advanced → Experimental → Flows (workspaceLineage, lineageFlowDraft), and the records core
 // writes for it: who started a workspace from the command line or delegation, and a schedule's or a flow run's first
 // message's origin.
 import path from 'node:path'

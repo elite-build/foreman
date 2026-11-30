@@ -20,7 +20,7 @@ import type { BranchPrefixType, CloudSettings, ColorVision, HomeLayout, PaneSide
 
 export type SettingsPage = 'general' | 'account' | 'appearance' | 'models' | 'agents' | 'git' | 'environment' | 'experimental' | 'advanced' | 'usage' | 'data' | 'devices' | 'cloud' | 'accessibility' | 'browser'
 
-/** The pages in the order the Settings window (and `settings list`) shows them; Devices sits inside Data & devices. */
+/** The pages in the order the Settings window (and `settings list`) shows them; Devices is drawn on Settings → Connections. */
 export const SETTINGS_PAGES: readonly SettingsPage[] = ['general', 'account', 'appearance', 'accessibility', 'models', 'agents', 'git', 'environment', 'experimental', 'advanced', 'usage', 'data', 'devices', 'cloud']
 
 export type SettingType = 'boolean' | 'enum' | 'integer' | 'number' | 'string' | 'path' | 'list' | 'map'
@@ -115,10 +115,20 @@ interface Draft {
   note?: string
 }
 
+// Rows that moved to another Settings page keep the CLI key they had (`foreman settings get advanced.workspaces-folder`).
+export const KEPT_PAGES: Record<string, SettingsPage> = {
+  github: 'account',
+  'claude-tool-approvals': 'account',
+  'codex-tool-approvals': 'account',
+  'terminal-shell': 'general',
+  'workspaces-folder': 'advanced'
+}
+
 /** The Settings page a registry row sits on; a row the CLI has no key for (Integrations, repository rows) is a mistake here. */
 function pageOfRow(registryId: string): SettingsPage {
   const row = SETTINGS.find((e) => e.id === registryId)
   if (!row) throw new Error(`settingsSchema: no settingsRegistry row '${registryId}'`)
+  if (KEPT_PAGES[registryId]) return KEPT_PAGES[registryId]
   const section = row.page.section
   // Spaces holds organizations and Quick holds tiles of other pages' settings: no CLI setting sits on either.
   if (section === 'integrations' || section === 'repo' || section === 'spaces' || section === 'quick') throw new Error(`settingsSchema: row '${registryId}' is not on a personal settings page`)
@@ -300,10 +310,10 @@ export const SETTINGS_SCHEMA: readonly SettingSpec[] = [
   def('mobile-url', { page: 'devices', field: 'mobileUrl', type: 'string', apply: 'mobile' }),
   def('mobile-lan', { page: 'devices', field: 'mobileLanEnabled', type: 'boolean', apply: 'mobileLan' }),
   def('mobile-lan-address', { page: 'devices', field: 'mobileLanAddress', type: 'string', apply: 'mobileLan' }),
-  // Its row (`keep-running`) sits with the Devices section on Data & devices; the key stays with the devices it serves.
+  // Its row (`keep-running`) sits in the Computers section of Settings → Connections; the key stays with the devices it serves.
   def('keep-running', { page: 'devices', field: 'keepRunning', type: 'boolean' }),
   // Outside agents on this computer (docs/agent-access.md §5). Written through updateSettings, which starts or stops the
-  // listener; their rows (`agent-access`, `agent-access-port`) sit with the Devices section on Data & devices.
+  // listener; their rows (`agent-access`, `agent-access-port`) sit in the Agents on this computer section of Settings → Connections.
   def('agent-access', { page: 'devices', field: 'agentAccessEnabled', type: 'boolean', note: 'Agents on this computer may now ask to sign in. Each sign-in waits for you to type the code its browser page shows into Foreman.' }),
   def('agent-access-port', { page: 'devices', field: 'agentAccessPort', type: 'integer', min: 1024, max: 65_535 }),
 
@@ -326,7 +336,7 @@ export const NOT_A_SETTING: Record<string, string> = {
   fullDiskAccess: 'A read-only system fact (shown by `foreman doctor`), not a stored setting.',
   openInApps: 'Which apps Open in found on this computer is a read-only system fact (shown by `foreman doctor`).',
   // The one exception to "none is a Settings field": a development switch that a packaged build ignores (docs/agents.md, 9.5).
-  replayTraffic: 'Development builds only, from Settings → Experimental: Claude Code and Codex answer from recorded traffic. A packaged build ignores it, so it has no CLI setting.'
+  replayTraffic: 'Development builds only, from Settings → Advanced → Experimental: Claude Code and Codex answer from recorded traffic. A packaged build ignores it, so it has no CLI setting.'
 }
 
 // ---- lookups ----

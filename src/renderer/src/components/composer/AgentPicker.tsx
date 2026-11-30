@@ -158,7 +158,7 @@ export function ModelChooser({ value, onChoose, onEffort, onFast, onClose, label
   const catalog = useStore((s) => s.snapshot!.catalog)
   // The models ticked in Settings, for an agent that lists only a chosen subset.
   const chosenSettings = useStore((s) => s.snapshot!.settings)
-  // O8: models hidden in Settings → Agents; "N hidden · Show" reveals them until the picker closes.
+  // O8: models hidden in Settings → Agents & models; "N hidden · Show" reveals them until the picker closes.
   const hiddenModels = useStore((s) => s.snapshot!.settings.hiddenModels) ?? NO_HIDDEN
   // #130: the chosen agent's other accounts; with any, an Account row picks one.
   const instances = useStore((s) => s.snapshot!.settings.agentInstances)

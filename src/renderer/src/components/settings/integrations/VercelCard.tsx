@@ -1,4 +1,4 @@
-// Settings → Integrations → Vercel: the team cloud workspaces'
+// Settings → Connections → Integrations → Vercel: the team cloud workspaces'
 // sandboxes run in. The card says who the token belongs to, the team and project, the plan and the limits
 // that follow from it, and how many sandboxes run now. A rejected token turns it red; running sandboxes
 // keep going until their session ends, and nothing new is made until the token is replaced.

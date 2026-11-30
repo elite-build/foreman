@@ -58,7 +58,7 @@ describe('reconcile', () => {
 })
 
 describe('the transfer banner', () => {
-  it('is a status line with its Reconcile button when the other Mac has not confirmed', () => {
+  it('is a status line with its Reconcile button when the other computer has not confirmed', () => {
     fakeState.snapshot.transfers = [{ id: 't1', state: 'awaiting-ack', live: false }]
     fakeState.snapshot.workspaces = [{ id: 'w1', transfer: { id: 't1', state: 'frozen', peerName: 'Studio Mac' } }]
     render(<TransferBanner workspaceId="w1" />)
@@ -174,7 +174,7 @@ describe('schedules', () => {
     try {
       render(<ScheduleDialog scheduleId="sch1" />)
       const dialog = await screen.findByRole('dialog', { name: /Fix until green/ })
-      expect(within(dialog).getByRole('status').textContent).toBe('Flows are off; turn them on in Settings → Experimental.')
+      expect(within(dialog).getByRole('status').textContent).toBe('Flows are off; turn them on in Settings → Advanced → Experimental.')
       expect(within(dialog).queryByRole('button', { name: /Approve/ })).toBeNull()
       expect(within(dialog).queryByLabelText('Repeat')).toBeNull()
       expect(within(dialog).getAllByRole('button', { name: 'Close' }).length).toBeGreaterThan(0)

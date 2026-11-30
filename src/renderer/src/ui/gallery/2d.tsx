@@ -247,6 +247,22 @@ const PROPOSAL_EDGES: GraphEdge[] = [
 ]
 const PROPOSAL_NOTES: GraphNote[] = [FLOW_NOTES[0], { ...FLOW_NOTES[1], x: 742, y: 404, width: 176, detail: 'at most 3 passes (was 2)', mark: 'changed', markLabel: '~ edited' }]
 
+// A hand-off map: tasks titled by sentences, in the UI font (titleFont="text"). The layout gave the second row's cards a
+// second line's room (80, not 62), so "List what changed in Atlas since 2.3" wraps instead of ending in an ellipsis.
+const person = (who: string) => kicker(<Bot size={12} />, who)
+const HANDOFF_NODES: GraphNode[] = [
+  pill('you', 6, 30, 'You'),
+  { id: 'post', x: 194, y: 14, width: 230, height: 62, kicker: person('Max · Writer'), title: 'Write the Atlas 2.4 launch post', detail: 'Done · 41m ago', tone: 'ok', toneLabel: 'Done' },
+  { id: 'changes', x: 536, y: 6, width: 230, height: 80, kicker: person('Ada · Researcher'), title: 'List what changed in Atlas since 2.3', detail: 'Done · 1h ago', tone: 'ok', toneLabel: 'Done' },
+  { id: 'push', x: 194, y: 136, width: 230, height: 62, shape: 'gate', kicker: person('Push · held for you'), title: 'Push of max/launch-2.4', detail: 'Needs you · 42m ago', tone: 'waiting', toneLabel: 'Needs you' }
+]
+const HANDOFF_EDGES: GraphEdge[] = [
+  edge('you>post', 'you', 'right', 'post', 'left', { label: 'Asked 1h ago' }),
+  edge('post>changes', 'post', 'right', 'changes', 'left', { label: 'Handed off 1h ago', weight: 'strong' }),
+  edge('post>push', 'post', 'bottom', 'push', 'top', { label: 'Held for you' })
+]
+const CONNECTIONS = { label: 'How the steps connect', describe: ({ from, to, label }: { from: string; to: string; label?: string }) => (label ? `${from}: ${label}, to ${to}` : `${from}, then ${to}`) }
+
 function GraphDemo() {
   const [selected, setSelected] = useState<string | null>('qa')
   const [proposed, setProposed] = useState<string | null>('security')
@@ -307,6 +323,10 @@ function GraphDemo() {
         onSelect={setProposed}
         labels={GRAPH_LABELS}
       />
+      <span className="faint">
+        Titles that are sentences (titleFont=&quot;text&quot;): the UI font, and two lines where the node is tall enough; a visually hidden list after the graph says each connection in words (connections), selectable or not
+      </span>
+      <Graph label="Write the Atlas 2.4 launch post: hand-offs" width={772} height={204} nodes={HANDOFF_NODES} edges={HANDOFF_EDGES} titleFont="text" connections={CONNECTIONS} onSelect={() => {}} labels={GRAPH_LABELS} bar={{ grow: true }} />
       <span className="faint">Thumbnails: no text, hidden from assistive tech (the list row says what it is)</span>
       <div style={row}>
         <Graph thumbnail label="Research then implement" width={1060} height={400} nodes={FLOW_NODES} edges={FLOW_EDGES} style={{ width: 200, height: 76 }} />

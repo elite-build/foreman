@@ -33,7 +33,7 @@ export const baseSandboxName = (repoId: string): string => `foreman-base-${repoI
 /** Tags every sandbox Foreman makes carries, for listing and for stopping orphans. */
 export const CLOUD_APP_TAG = { app: 'foreman' } as const
 
-// Claude in the cloud (Settings → Cloud workspaces): the `claude setup-token` token is kept in the agent
+// Claude in the cloud (Settings → Remote workspaces): the `claude setup-token` token is kept in the agent
 // vault's 'claude' table under this name, beside the date it was saved. Only cloud turns read it, as
 // CLAUDE_CODE_OAUTH_TOKEN; local Claude never gets it (agentEnv passes only the agent's own key variable).
 export const CLAUDE_SETUP_TOKEN_KEY = 'claudeSetupToken'

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Settings → Usage → Limits (docs/agents.md 7.1) and the paused chat's card (7.2): each state in words and shapes, never colour
+// Settings → Data & usage → Limits (docs/agents.md 7.1) and the paused chat's card (7.2): each state in words and shapes, never colour
 // alone; a Meter that names its account and window; the reset as text; and the buttons a paused chat offers.
 import './domShims'
 import { cleanup, render, screen, within } from '@testing-library/react'
@@ -41,7 +41,7 @@ afterEach(() => {
 
 const card = (name: RegExp) => screen.getByText(name).closest('.limits-item') as HTMLElement
 
-describe('Settings → Usage → Limits', () => {
+describe('Settings → Data & usage → Limits', () => {
   it('is a section headed Limits that reads the accounts when it opens, and again on Refresh', async () => {
     render(<LimitsSection />)
     expect(screen.getByRole('heading', { name: 'Limits' })).toBeTruthy()

@@ -1,5 +1,5 @@
 // `foreman persona …`: personas (docs/loops-and-graphs.md, "Personas: who a step is") from the command line, behind
-// Settings → Experimental → Flows like the window's Personas section. Repository and built-in personas are read-only;
+// Settings → Advanced → Experimental → Flows like the window's Personas section. Repository and built-in personas are read-only;
 // add and remove work on personal ones, through the same calls the persona editor makes.
 import type { PersonaAddResult, PersonaListResult, PersonaRemoveResult, PersonaRow, PersonaShowResult } from '../../shared/cli/personas'
 import type { PersonaListing, PersonaSource } from '../../shared/personas'

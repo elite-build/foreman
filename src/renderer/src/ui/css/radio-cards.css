@@ -26,7 +26,7 @@
   margin-bottom: 6px;
   padding: 0;
   color: var(--text-soft);
-  font-size: var(--text-sm);
+  font-size: var(--text-md);
 }
 .ui-radio-cards__legend[data-hidden] {
   position: absolute;

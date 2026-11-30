@@ -86,7 +86,7 @@ export interface PersistedState {
   checkApprovals?: Record<string, string[]>
   // O9: repository id → repo command name → the text last approved, so a changed command shows what changed.
   commandApprovedText?: Record<string, Record<string, string>>
-  // Repository id → server name → fingerprints of the repo-proposed MCP server this Mac approved (see repoMcp.ts).
+  // Repository id → server name → fingerprints of the repo-proposed MCP server this computer approved (see repoMcp.ts).
   mcpApprovals?: Record<string, Record<string, string[]>>
   // Repository id → fingerprints already put in front of the user, so the consent dialog opens once per change.
   mcpSeen?: Record<string, string[]>
@@ -111,7 +111,7 @@ export interface PersistedState {
   // Their event triggers' sources as last looked at on this computer (main/employeeEvents.ts): each watched
   // repository's pull requests and base tip, each Linear connection's assigned issues, and the chain guard's log.
   employeeEventWatch?: EventWatchState
-  // Paired Macs (keys are in the vault) and hand-offs (P-4).
+  // Paired computers (keys are in the vault) and hand-offs (P-4).
   devices?: { selfId?: string; paired: PairedDevice[] }
   transfers?: Transfer[]
   mobileDevices?: MobileDevice[]
@@ -377,7 +377,7 @@ function migrate(state: PersistedState, raw: Record<string, unknown>): Session[]
     state.migrations.push('colored-sidebar-diffs')
   }
   // The sidebar's footer line (CPU, memory, and what the workspaces use) shows by default now; off was the old default,
-  // so move to it once. Turning it off later (Settings → Experimental) sticks.
+  // so move to it once. Turning it off later (Settings → Advanced → Experimental) sticks.
   if (!state.migrations.includes('show-resource-usage')) {
     state.settings.showResourceUsage = true
     state.migrations.push('show-resource-usage')

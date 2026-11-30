@@ -12,11 +12,23 @@
   border-top: 1px solid var(--border);
   border-radius: 0;
 }
-.ui-action-row:hover:not([data-disabled]):not([data-editing]) {
+.ui-action-row:hover:not([data-disabled]):not([data-editing]):not([data-selected]) {
   background: var(--bg-hover);
 }
+/* Selected: the fill, and a bar at the leading edge (inline-start, so it flips for right-to-left text), so the open row
+   reads apart from a hovered one and keeps both under the pointer. A card row keeps the card's own selected edge. */
 .ui-action-row[data-selected] {
   background: var(--selected-bg);
+}
+.ui-action-row[data-selected]:not(.ui-card)::before {
+  content: '';
+  position: absolute;
+  inset-inline-start: 0;
+  inset-block: 8px;
+  width: 3px;
+  border-radius: var(--radius-full);
+  background: var(--selected-border);
+  pointer-events: none;
 }
 .ui-action-row__main {
   flex: 1;
@@ -74,6 +86,10 @@ button.ui-action-row__main::after {
   .ui-action-row[data-selected] {
     outline: 2px solid Highlight;
     outline-offset: -2px;
+  }
+  .ui-action-row[data-selected]:not(.ui-card)::before {
+    forced-color-adjust: none;
+    background: Highlight;
   }
   /* The row carries the marker, not the button inside it. */
   .ui-action-row .ui-action-row__main[aria-current] {

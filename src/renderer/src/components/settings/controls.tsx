@@ -134,42 +134,57 @@ export function SavedHint() {
 /** The width of every menu, picker and short field in a row's control column, so their left edges line up. */
 export const CONTROL_WIDTH = 220
 
-// ---- parts: a page drawn one part at a time (pages.ts) ----
+// ---- pages on a category's page (pages.ts) ----
 
-/** The part of a page the settings view shows, its heading, and whether it is the page's first part. */
-export interface PartViewValue {
-  part: string
-  title: string
+/** How a settings page is drawn among others on a category's page: whether its title is a heading there, and whether it is the first. */
+export interface EmbeddedPage {
+  titled: boolean
   first: boolean
 }
 
-/** Set by the settings view around a page it shows a part of. Absent (a page drawn on its own, a test): the whole page. */
-export const PartView = createContext<PartViewValue | null>(null)
+/** Set by the settings view around each page it draws among others on a category's page. Absent: the page is drawn on its own. */
+export const Embedded = createContext<EmbeddedPage | null>(null)
 
-// Inside the shown part's own section, whose title the page heading already says.
-const Lead = createContext(false)
+/** How this page is drawn among others (null: on its own), for a page that draws its own heading (Environment). */
+export function useEmbedded(): EmbeddedPage | null {
+  return useContext(Embedded)
+}
 
-/** Whether this is the shown part itself: a section drawn by hand leaves out its title then, as Section does. */
-export function useLeadPart(): boolean {
-  return useContext(Lead)
+/** Content that is one headed part of a page (pages.ts PAGE_PARTS): a link to the part scrolls to it. */
+export function Part({ id, children }: { id: string; children: ReactNode }) {
+  return (
+    <>
+      <div className="set-part-anchor" data-part={id} />
+      {children}
+    </>
+  )
 }
 
 /**
- * Content that belongs to one part of a page: drawn only when that part, or the whole page, is shown. `lead`: the
- * sections inside are the part itself, so their titles give way to the page heading (a section's description stays).
+ * A settings page: its heading and description over its sections. Among others on a category's page its title is a
+ * heading there (`titled`), or it gives way to the category's, leaving its description to the first page.
  */
-export function Part({ id, lead, children }: { id: string; lead?: boolean; children: ReactNode }) {
-  const view = useContext(PartView)
-  if (view && view.part !== id) return null
-  return view && lead ? <Lead value>{children}</Lead> : <>{children}</>
-}
-
 export function Page({ title, description, children }: { title: ReactNode; description?: ReactNode; children?: ReactNode }) {
-  const view = useContext(PartView)
+  const embedded = useContext(Embedded)
+  if (embedded && !embedded.titled)
+    return (
+      <>
+        {description && embedded.first && <p className="set-page-desc">{description}</p>}
+        {children}
+      </>
+    )
+  if (embedded)
+    return (
+      <section className="set-section">
+        <h2>{title}</h2>
+        {description && <p className="set-section-desc">{description}</p>}
+        {children}
+      </section>
+    )
   return (
     <div className="set-page">
-      <h1>{view ? view.title : title}</h1>
-      {description && (!view || view.first) && <p className="set-page-desc">{description}</p>}
+      <h1>{title}</h1>
+      {description && <p className="set-page-desc">{description}</p>}
       {children}
     </div>
   )
@@ -182,23 +197,17 @@ interface SectionProps {
   plain?: boolean
   // A searchable setting (shared/settingsRegistry) that is the whole section: what the menu and search scroll to.
   setting?: string
-  // The part of the page it is (pages.ts): drawn only while that part, or the whole page, is shown.
+  // The headed part of the page it is (pages.ts): what a link to the part scrolls to.
   part?: string
   children: ReactNode
 }
 
 export function Section({ title, description, plain, setting, part, children }: SectionProps) {
-  const view = useContext(PartView)
-  const inLead = useContext(Lead)
-  if (view && part !== undefined && part !== view.part) return null
-  // The shown part's own section: the page heading already says its title.
-  const lead = Boolean(view) && (inLead || part === view?.part)
   return (
-    <section id={setting ? rowDomId(setting) : undefined} className="set-section" data-lead={lead || undefined}>
-      {title && !lead && <h2>{title}</h2>}
+    <section id={setting ? rowDomId(setting) : undefined} className="set-section" data-part={part}>
+      {title && <h2>{title}</h2>}
       {description && <p className="set-section-desc">{description}</p>}
-      {/* Sections inside keep their titles. */}
-      <Lead value={false}>{plain ? children : <div className="set-card">{children}</div>}</Lead>
+      {plain ? children : <div className="set-card">{children}</div>}
     </section>
   )
 }

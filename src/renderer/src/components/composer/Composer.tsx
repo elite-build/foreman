@@ -765,160 +765,167 @@ export function Composer({
           </LinkButton>
         </div>
       )}
-      <div
-        className={`composer-box ${focused ? 'focused' : ''} ${session.planMode ? 'plan' : ''} ${dragging ? 'dragging' : ''}`}
-        onClick={() => input.current?.focus()}
-        onDragOver={(e) => {
-          e.preventDefault()
-          setDragging(true)
+      {/* The frame draws the field's edge and focus ring; the textarea inside is bare. */}
+      <TextArea
+        frame={{
+          className: `composer-box ${session.planMode ? 'plan' : ''} ${dragging ? 'dragging' : ''}`,
+          onClick: () => input.current?.focus(),
+          onDragOver: (e) => {
+            e.preventDefault()
+            setDragging(true)
+          },
+          onDragLeave: () => setDragging(false),
+          onDrop: (e) => void onDrop(e),
+          before: (
+            <>
+              {snippets.map((snippet) => (
+                <TerminalDraft
+                  key={snippet.id}
+                  snippet={snippet}
+                  onRemove={() => setSnippets((current) => current.filter((s) => s.id !== snippet.id))}
+                  onEdit={(value) => setSnippets((current) => current.map((s) => (s.id === snippet.id ? editSnippet(s, value) : s)))}
+                />
+              ))}
+              {attachments.length > 0 && (
+                <div className="attachment-row">
+                  {attachments.map((a, n) => (
+                    <AttachmentChip key={a.path} attachment={a} onRemove={() => setAttachments(attachments.filter((_, k) => k !== n))} />
+                  ))}
+                </div>
+              )}
+              {menu && menuItems.length > 0 && (
+                // Focus stays in the textarea: the list is its popup, driven by the keys in onKeyDown.
+                <div className="mention-menu" onMouseDown={(e) => e.preventDefault()}>
+                  <Listbox
+                    id={suggestionsId}
+                    label={t('composer.suggestions.label')}
+                    focusable={false}
+                    mono
+                    options={menuItems.map((item) => ({ value: item.value, label: item.label, description: item.detail }))}
+                    activeIndex={menu.index}
+                    onActiveChange={(index) => setMenu({ ...menu, index })}
+                    onChange={applyMenuItem}
+                  />
+                </div>
+              )}
+            </>
+          ),
+          after: (
+            <>
+              {dictating && dictation.partial && <div className="composer-heard faint small">{heardTail(dictation.partial)}</div>}
+              <div className="composer-toolbar" onClick={(e) => e.stopPropagation()}>
+                <div className="composer-group">
+                  <AgentPicker session={session} hasHistory={hasHistory} open={pickerOpen} onOpenChange={setPickerOpen} />
+                  {plan === 'unavailable' ? (
+                    <ChipButton disabled title={mixed ? t('switchAgent.composer.noPlan', { agent: agent.label }) : t(capabilities?.planning.planMode.why ?? 'agentCaps.why.plan')}>
+                      <ClipboardList size={13} /> {t('composer.plan.chip')}
+                    </ChipButton>
+                  ) : plan !== 'hidden' && (
+                    <ChipButton
+                      pressed={Boolean(session.planMode)}
+                      onClick={togglePlan}
+                      disabled={session.readOnly}
+                      title={session.readOnly ? t('readOnlyOpinion.composer.planLocked') : t('composer.plan.title', { key: formatChord('shift+Tab', platform) })}
+                    >
+                      <ClipboardList size={13} /> {t('composer.plan.chip')}
+                    </ChipButton>
+                  )}
+                  {session.readOnly && (
+                    <Tag title={`${t(readOnlyEnforcement(capabilities) === 'plan' ? 'readOnlyOpinion.enforced.claude' : 'readOnlyOpinion.enforced.codex')} ${enforcedBy}`}>
+                      <Lock size={12} /> {t('readOnlyOpinion.chip')}
+                    </Tag>
+                  )}
+                  {flowRun?.current && (
+                    <Tag title={t('flowRun.chip.title')}>
+                      <Workflow size={12} aria-hidden /> {flowPersona
+                        ? t('flowRun.chipPersona', { name: flowRun.flow.name, step: flowRun.current.step, persona: flowPersona })
+                        : t('flowRun.chip', { name: flowRun.flow.name, step: flowRun.current.step })}
+                    </Tag>
+                  )}
+                  {settings.requireToolApprovals && session.autoAcceptEdits && (
+                    <ChipButton
+                      pressed
+                      title={`${t('composer.autoAccept.title')} ${enforcedBy}`}
+                      onClick={() => void attempt(() => api.updateSession(session.id, { autoAcceptEdits: false }))}
+                    >
+                      <Pencil size={12} /> {t('composer.autoAccept.label')} <X size={11} />
+                    </ChipButton>
+                  )}
+                </div>
+                <div className="composer-group">
+                  {disabled ? (
+                    <AddMenu disabled platform={platform} onFiles={() => void pickAttachments()} onMention={insertMention} />
+                  ) : (
+                    <TemplatePicker
+                      open={templatesOpen}
+                      onOpenChange={setTemplatesOpen}
+                      repoId={workspace.repoId}
+                      session={session}
+                      onPickCommand={insertCommand}
+                      onPick={applyTemplate}
+                      anchor={(ref) => <AddMenu ref={ref} platform={platform} onFiles={() => void pickAttachments()} onTemplate={() => setTemplatesOpen(true)} onMention={insertMention} />}
+                    />
+                  )}
+                  <WorkspaceToolsChip workspace={workspace} agent={session.agent} />
+                </div>
+                <span className="spacer" />
+                <div className="composer-group composer-send">
+                  {session.contextUsage && (
+                    <ContextWheel
+                      usage={session.contextUsage}
+                      agent={session.agent}
+                      root={workspace.path}
+                      running={running}
+                      draft={hasDraft}
+                      onCompact={canCompact && !disabled ? () => void compactNow() : undefined}
+                    />
+                  )}
+                  {canDictate && <DictateButton field={input} disabled={disabled} active={active} />}
+                  {running && stopShown && (
+                    <IconButton variant="framed" label={t('composer.action.stopTitle', { key: keys.stop })} aria-keyshortcuts="Escape" onClick={cancel}>
+                      <Square size={10} fill="currentColor" />
+                    </IconButton>
+                  )}
+                  <SplitButton
+                    variant="primary"
+                    size="sm"
+                    placement="top-end"
+                    label={t(ACTION_LABEL[action])}
+                    title={actionTitle}
+                    menuLabel={t('composer.action.more')}
+                    menuDisabled={disabled}
+                    disabled={disabled || !hasDraft}
+                    onClick={() => void send()}
+                  >
+                    {sendMenu.flatMap((item, n) => (n ? [<MenuSeparator key={`sep-${n}`} />, item] : [item]))}
+                  </SplitButton>
+                </div>
+              </div>
+            </>
+          )
         }}
-        onDragLeave={() => setDragging(false)}
-        onDrop={(e) => void onDrop(e)}
-      >
-        {snippets.map((snippet) => (
-          <TerminalDraft
-            key={snippet.id}
-            snippet={snippet}
-            onRemove={() => setSnippets((current) => current.filter((s) => s.id !== snippet.id))}
-            onEdit={(value) => setSnippets((current) => current.map((s) => (s.id === snippet.id ? editSnippet(s, value) : s)))}
-          />
-        ))}
-        {attachments.length > 0 && (
-          <div className="attachment-row">
-            {attachments.map((a, n) => (
-              <AttachmentChip key={a.path} attachment={a} onRemove={() => setAttachments(attachments.filter((_, k) => k !== n))} />
-            ))}
-          </div>
-        )}
-        {menu && menuItems.length > 0 && (
-          // Focus stays in the textarea: the list is its popup, driven by the keys in onKeyDown.
-          <div className="mention-menu" onMouseDown={(e) => e.preventDefault()}>
-            <Listbox
-              id={suggestionsId}
-              label={t('composer.suggestions.label')}
-              focusable={false}
-              mono
-              options={menuItems.map((item) => ({ value: item.value, label: item.label, description: item.detail }))}
-              activeIndex={menu.index}
-              onActiveChange={(index) => setMenu({ ...menu, index })}
-              onChange={applyMenuItem}
-            />
-          </div>
-        )}
-        <TextArea
-          bare
-          ref={input}
-          rows={2}
-          aria-label={t('composer.input.label')}
-          aria-controls={menu && menuItems.length > 0 ? suggestionsId : undefined}
-          aria-activedescendant={menu && menuItems.length > 0 ? `${suggestionsId}-${menu.index}` : undefined}
-          aria-describedby={disabled ? undefined : keysId}
-          placeholder={placeholder}
-          value={text}
-          disabled={disabled}
-          onFocus={() => setFocused(true)}
-          onBlur={() => {
-            setFocused(false)
-            setMenu(null)
-          }}
-          onChange={(e) => {
-            setText(e.target.value)
-            setTemplateId((id) => templateAfterEdit(id, e.target.value))
-            updateMenu(e.target.value, e.target.selectionStart)
-          }}
-          onKeyDown={onKeyDown}
-          onPaste={(e) => void onPaste(e)}
-        />
-        {dictating && dictation.partial && <div className="composer-heard faint small">{heardTail(dictation.partial)}</div>}
-        <div className="composer-toolbar" onClick={(e) => e.stopPropagation()}>
-          <div className="composer-group">
-            <AgentPicker session={session} hasHistory={hasHistory} open={pickerOpen} onOpenChange={setPickerOpen} />
-            {plan === 'unavailable' ? (
-              <ChipButton disabled title={mixed ? t('switchAgent.composer.noPlan', { agent: agent.label }) : t(capabilities?.planning.planMode.why ?? 'agentCaps.why.plan')}>
-                <ClipboardList size={13} /> {t('composer.plan.chip')}
-              </ChipButton>
-            ) : plan !== 'hidden' && (
-              <ChipButton
-                pressed={Boolean(session.planMode)}
-                onClick={togglePlan}
-                disabled={session.readOnly}
-                title={session.readOnly ? t('readOnlyOpinion.composer.planLocked') : t('composer.plan.title', { key: formatChord('shift+Tab', platform) })}
-              >
-                <ClipboardList size={13} /> {t('composer.plan.chip')}
-              </ChipButton>
-            )}
-            {session.readOnly && (
-              <Tag title={`${t(readOnlyEnforcement(capabilities) === 'plan' ? 'readOnlyOpinion.enforced.claude' : 'readOnlyOpinion.enforced.codex')} ${enforcedBy}`}>
-                <Lock size={12} /> {t('readOnlyOpinion.chip')}
-              </Tag>
-            )}
-            {flowRun?.current && (
-              <Tag title={t('flowRun.chip.title')}>
-                <Workflow size={12} aria-hidden /> {flowPersona
-                  ? t('flowRun.chipPersona', { name: flowRun.flow.name, step: flowRun.current.step, persona: flowPersona })
-                  : t('flowRun.chip', { name: flowRun.flow.name, step: flowRun.current.step })}
-              </Tag>
-            )}
-            {settings.requireToolApprovals && session.autoAcceptEdits && (
-              <ChipButton
-                pressed
-                title={`${t('composer.autoAccept.title')} ${enforcedBy}`}
-                onClick={() => void attempt(() => api.updateSession(session.id, { autoAcceptEdits: false }))}
-              >
-                <Pencil size={12} /> {t('composer.autoAccept.label')} <X size={11} />
-              </ChipButton>
-            )}
-          </div>
-          <div className="composer-group">
-            {disabled ? (
-              <AddMenu disabled platform={platform} onFiles={() => void pickAttachments()} onMention={insertMention} />
-            ) : (
-              <TemplatePicker
-                open={templatesOpen}
-                onOpenChange={setTemplatesOpen}
-                repoId={workspace.repoId}
-                session={session}
-                onPickCommand={insertCommand}
-                onPick={applyTemplate}
-                anchor={(ref) => <AddMenu ref={ref} platform={platform} onFiles={() => void pickAttachments()} onTemplate={() => setTemplatesOpen(true)} onMention={insertMention} />}
-              />
-            )}
-            <WorkspaceToolsChip workspace={workspace} agent={session.agent} />
-          </div>
-          <span className="spacer" />
-          <div className="composer-group composer-send">
-            {session.contextUsage && (
-              <ContextWheel
-                usage={session.contextUsage}
-                agent={session.agent}
-                root={workspace.path}
-                running={running}
-                draft={hasDraft}
-                onCompact={canCompact && !disabled ? () => void compactNow() : undefined}
-              />
-            )}
-            {canDictate && <DictateButton field={input} disabled={disabled} active={active} />}
-            {running && stopShown && (
-              <IconButton variant="framed" label={t('composer.action.stopTitle', { key: keys.stop })} aria-keyshortcuts="Escape" onClick={cancel}>
-                <Square size={10} fill="currentColor" />
-              </IconButton>
-            )}
-            <SplitButton
-              variant="primary"
-              size="sm"
-              placement="top-end"
-              label={t(ACTION_LABEL[action])}
-              title={actionTitle}
-              menuLabel={t('composer.action.more')}
-              menuDisabled={disabled}
-              disabled={disabled || !hasDraft}
-              onClick={() => void send()}
-            >
-              {sendMenu.flatMap((item, n) => (n ? [<MenuSeparator key={`sep-${n}`} />, item] : [item]))}
-            </SplitButton>
-          </div>
-        </div>
-      </div>
+        ref={input}
+        rows={2}
+        aria-label={t('composer.input.label')}
+        aria-controls={menu && menuItems.length > 0 ? suggestionsId : undefined}
+        aria-activedescendant={menu && menuItems.length > 0 ? `${suggestionsId}-${menu.index}` : undefined}
+        aria-describedby={disabled ? undefined : keysId}
+        placeholder={placeholder}
+        value={text}
+        disabled={disabled}
+        onFocus={() => setFocused(true)}
+        onBlur={() => {
+          setFocused(false)
+          setMenu(null)
+        }}
+        onChange={(e) => {
+          setText(e.target.value)
+          setTemplateId((id) => templateAfterEdit(id, e.target.value))
+          updateMenu(e.target.value, e.target.selectionStart)
+        }}
+        onKeyDown={onKeyDown}
+        onPaste={(e) => void onPaste(e)}
+      />
       {!disabled && (
         <div className="composer-keys faint small" id={keysId}>
           {keyLine.map(([key, chord]) => (

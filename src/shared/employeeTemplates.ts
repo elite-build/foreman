@@ -104,7 +104,7 @@ export const EMPLOYEE_TEMPLATES: readonly EmployeeTemplate[] = [
     family: 'engineering',
     job: 'Software architect',
     name: 'Kenji',
-    colour: 'slate',
+    colour: 'yellow',
     access: 'write',
     description: 'Shapes the system and reviews big changes before they start.',
     responsibilities: ['Plan big changes before they start: modules, order, interfaces, risks', 'Review designs against the system’s boundaries and invariants', 'Choose between options and say why', 'Report a plan with its decisions, open questions and checks']

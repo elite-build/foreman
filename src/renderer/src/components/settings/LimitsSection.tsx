@@ -1,4 +1,4 @@
-// Settings → Usage → Limits (docs/agents.md 7.1): each agent's accounts and their usage windows, as the agents report them.
+// Settings → Data & usage → Limits (docs/agents.md 7.1): each agent's accounts and their usage windows, as the agents report them.
 // Per agent, its accounts pooled into one sentence with a Status (percentages of two accounts don't add up), then each account's
 // windows as a Meter, the state in words and the reset as text ("Resets in 1 h 52 min · 14:20"; a clock is read, so no Countdown).
 // Foreman shows only what the agent reports. An agent whose record has no windows says so.
@@ -25,7 +25,7 @@ import { useT, type RendererT } from '../../i18n'
 import { api, attempt, useStore } from '../../store'
 import { Button, Meter, Status } from '../../ui'
 import { AgentIcon } from '../composer/AgentPicker'
-import { rowDomId, useLeadPart } from './controls'
+import { rowDomId } from './controls'
 import './limits.css'
 
 const NONE: AccountLimits[] = []
@@ -171,7 +171,7 @@ function AgentCard({ agent, limits, now }: { agent: AgentKind; limits: AccountLi
   )
 }
 
-/** The Limits section of Settings → Usage. */
+/** The Limits section of Settings → Data & usage. */
 export function LimitsSection() {
   const t = useT()
   const limits = useStore((s) => s.snapshot!.limits) ?? NONE
@@ -189,12 +189,10 @@ export function LimitsSection() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
   const agents = AGENT_ORDER.filter((a) => isAgentEnabled(a, prefs))
-  // As the Limits page of Settings, the page heading names it.
-  const lead = useLeadPart()
   return (
-    <section id={rowDomId('usage-limits')} className="set-section" data-lead={lead || undefined} aria-labelledby={lead ? undefined : 'usage-limits-title'}>
+    <section id={rowDomId('usage-limits')} className="set-section" aria-labelledby="usage-limits-title">
       <div className="limits-section-head">
-        {!lead && <h2 id="usage-limits-title">{t('limits.section.title')}</h2>}
+        <h2 id="usage-limits-title">{t('limits.section.title')}</h2>
         <Button size="sm" variant="ghost" icon={<RefreshCw size={13} />} disabled={reading} onClick={() => void read()}>
           {reading ? t('limits.refreshing') : t('limits.refresh')}
         </Button>

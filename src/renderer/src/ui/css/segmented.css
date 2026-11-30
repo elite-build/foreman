@@ -32,7 +32,7 @@
   background: none;
   color: var(--text-muted);
   font: inherit;
-  font-size: var(--text-sm);
+  font-size: var(--text-md);
   white-space: nowrap;
   cursor: pointer;
 }
@@ -41,7 +41,7 @@
 }
 .ui-segmented--small .ui-segmented__option {
   padding: 2px 7px;
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 .ui-segmented__option:hover:not(:disabled) {
   color: var(--text);

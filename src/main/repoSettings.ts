@@ -1,5 +1,5 @@
 // Layered repository settings. Each value comes from the first layer that
-// sets it: this Mac's settings for the repo (state.json), the repo's committed
+// sets it: this computer's settings for the repo (state.json), the repo's committed
 // .foreman/settings.toml (read-only in the app, shared with the team), the
 // user's settings, then the default. The app's earlier .switchyard/settings.toml
 // remains a fallback when there is no Foreman file.
@@ -73,7 +73,7 @@ export function defaultRepoSettings(): RepoSettings {
     pushAutoSetupRemote: true,
     workInRepoFolder: false,
     envFiles: [],
-    // #2: off by default, and never read from the committed settings.toml: only this Mac turns them on.
+    // #2: off by default, and never read from the committed settings.toml: only this computer turns them on.
     teachAgents: false,
     agentsMayStart: false
   }
@@ -89,7 +89,7 @@ export interface SharedLayer {
   values: RepoLocalSettings
   // null means explicitly unset.
   env: Record<string, string | null>
-  // Servers `[mcp.servers.<name>]` proposes. Proposals only: nothing runs until this Mac approves them.
+  // Servers `[mcp.servers.<name>]` proposes. Proposals only: nothing runs until this computer approves them.
   mcp?: RepoMcpServer[]
   // O9: saved commands `[[commands]]` shares. Read-only; each needs this computer's approval before it runs.
   commands?: RepoCommandDef[]

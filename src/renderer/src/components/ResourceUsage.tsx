@@ -1,4 +1,4 @@
-// Settings → Experimental → Show resource usage, in the sidebar footer: CPU and memory of Foreman's own processes and,
+// Settings → Advanced → Experimental → Show resource usage, in the sidebar footer: CPU and memory of Foreman's own processes and,
 // when workspaces run something, the memory of what they run (agents with the MCP servers and hooks they start,
 // terminals, scripts). The line opens a breakdown by workspace. Polled every 3 s while the setting is on and the window
 // can be seen; main counts workspaces' processes from one system listing, refreshed less often on Windows.

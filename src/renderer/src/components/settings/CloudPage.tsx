@@ -2,7 +2,7 @@
 // agent signs in inside a sandbox (the subscription sign-in on this computer doesn't travel), the orphan
 // and snapshot policies (on every provider), the running limit, and this month's use per provider. This
 // page is the one remote surface shown while the switch is off: it's where the switch is.
-import { CircleAlert, ExternalLink } from 'lucide-react'
+import { ArrowRight, CircleAlert, ExternalLink } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { cloudSettings, isCloudProviderId, providerLabel } from '../../../../shared/cloud'
 import { formatDate } from '../../../../shared/i18n/time'
@@ -19,6 +19,16 @@ import { useSandboxConnectionsKey } from '../cloud/CloudBits'
 import '../cloud/cloud.css'
 
 const save = (patch: Partial<CloudSettings>) => saveSettings({ cloud: patch as CloudSettings })
+
+/** "Set up in Integrations →": a link where a row needs a connection it doesn't have (here, and Langfuse's). */
+export function IntegrationsLink() {
+  const t = useT()
+  return (
+    <LinkButton size="sm" underline onClick={() => openSettingsPage({ section: 'integrations' })}>
+      {t('settings.setUpInIntegrations')} <ArrowRight size={12} aria-hidden />
+    </LinkButton>
+  )
+}
 
 export function CloudPage() {
   const t = useT()
@@ -51,13 +61,11 @@ export function CloudPage() {
                   {t('cloud.flag.connected', { providers: [...new Set(working.map((c) => providerLabel(isCloudProviderId(c.service) ? c.service : undefined)))].join(', ') })}
                 </Tag>
               ) : sandbox.length ? (
-                <LinkButton size="sm" danger onClick={toIntegrations}>
+                <LinkButton size="sm" danger underline onClick={toIntegrations}>
                   <CircleAlert size={12} aria-hidden /> {t('cloud.flag.problem')}
                 </LinkButton>
               ) : (
-                <LinkButton size="sm" onClick={toIntegrations}>
-                  {t('cloud.flag.connect')}
-                </LinkButton>
+                <IntegrationsLink />
               )}
               <Switch {...control} checked={cloud.enabled} onChange={(enabled) => void save({ enabled })} />
             </>

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Settings → Data & devices → Agents on this computer (docs/agent-access.md §9): the switch and the port tied to their
+// Settings → Connections → Agents on this computer (docs/agent-access.md §9): the switch and the port tied to their
 // registry rows, the address and the setup commands, a waiting sign-in approved with the code typed and the level chosen,
 // its errors in the code field, and Revoke.
 import './domShims'

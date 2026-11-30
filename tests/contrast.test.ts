@@ -1,6 +1,6 @@
-// Contrast of the design tokens. Reads src/renderer/src/ui/tokens.css, applies
-// the light theme and colour-vision overrides the way the cascade does, resolves var() and evaluates color-mix(in srgb)
-// and alpha over each surface with the small helpers below, and holds every pair to WCAG 2.2 AA: text 4.5:1, control
+// Contrast of the design tokens. Reads src/renderer/src/ui/tokens.css, applies the light theme, Increase Contrast
+// (prefers-contrast: more) and colour-vision overrides the way the cascade does, resolves var() and evaluates
+// color-mix(in srgb) and alpha over each surface with the small helpers below, and holds every pair to WCAG 2.2 AA: text 4.5:1, control
 // borders 3:1. A value it can't evaluate fails the test instead of passing unchecked.
 import { readFileSync } from 'node:fs'
 import postcss, { type AtRule, type Rule } from 'postcss'
@@ -12,6 +12,8 @@ type Theme = 'dark' | 'light'
 type Vision = 'default' | 'protanopia-deuteranopia' | 'tritanopia'
 const THEMES: Theme[] = ['dark', 'light']
 const VISIONS: Vision[] = ['default', 'protanopia-deuteranopia', 'tritanopia']
+// Increase Contrast: the system's prefers-contrast: more, on or off.
+const CONTRASTS = [false, true]
 
 const SURFACES = ['--bg', '--bg-sidebar', '--bg-panel', '--bg-raised', '--bg-hover', '--bg-selected']
 // Where a card, a control or a mark can sit: the surfaces plus an input's own fill.
@@ -33,7 +35,7 @@ const FILLS: [text: string, fill: string][] = [
   ['--on-danger', '--danger-hover']
 ]
 // Tokens that aren't colours.
-const NOT_COLOUR = /^--(font|mono|code-ligatures|titlebar|text-(xs|sm|md|lg|xl|content(-code|-heading)?|display-[\w-]+)|radius-[\w-]+|target-min)$/
+const NOT_COLOUR = /^--(font|mono|code-ligatures|titlebar|text-(xs|sm|md|lg|xl|content(-code|-heading)?|display-[\w-]+)|radius-[\w-]+|target-(min|bar))$/
 
 // ---- colours ----
 
@@ -139,6 +141,8 @@ function contrast(a: Rgba, b: Rgba): number {
 interface Layers {
   base: Map<string, string>
   theme: Record<Theme, Map<string, string>>
+  // @media (prefers-contrast: more) :root, for both themes: its values are var()s of the theme's own tokens.
+  more: Map<string, string>
   vision: Record<Theme, Record<Exclude<Vision, 'default'>, Map<string, string>>>
 }
 
@@ -147,15 +151,17 @@ function readLayers(source: string): Layers {
   const layers: Layers = {
     base: new Map(),
     theme: { dark: new Map(), light: new Map() },
+    more: new Map(),
     vision: { dark: { 'protanopia-deuteranopia': new Map(), tritanopia: new Map() }, light: { 'protanopia-deuteranopia': new Map(), tritanopia: new Map() } }
   }
   postcss.parse(source, { from: TOKENS }).walkDecls(/^--/, (decl) => {
     const rule = decl.parent as Rule
     const media = rule.parent?.type === 'atrule' ? (rule.parent as AtRule) : undefined
     const scheme = media && /^\(prefers-color-scheme:\s*(dark|light)\)$/.exec(media.params.trim())?.[1]
+    const more = media && /^\(prefers-contrast:\s*more\)$/.test(media.params.trim())
     const vision = /^\[data-color-vision='(protanopia-deuteranopia|tritanopia)'\]$/.exec(rule.selector.trim())?.[1] as Exclude<Vision, 'default'> | undefined
     let target: Map<string, string> | undefined
-    if (rule.type === 'rule' && rule.selector.trim() === ':root') target = media ? (scheme ? layers.theme[scheme as Theme] : undefined) : layers.base
+    if (rule.type === 'rule' && rule.selector.trim() === ':root') target = media ? (scheme ? layers.theme[scheme as Theme] : more ? layers.more : undefined) : layers.base
     else if (vision && scheme) target = layers.vision[scheme as Theme][vision]
     if (!target) throw new Error(`${decl.prop} is set where this test can't place it (${media ? `@media ${media.params} ` : ''}${rule.selector})`)
     target.set(decl.prop, decl.value)
@@ -163,10 +169,10 @@ function readLayers(source: string): Layers {
   return layers
 }
 
-/** Every token as the cascade gives it to <html> in one theme and colour-vision mode, var() resolved. */
-function tokensFor(layers: Layers, theme: Theme, vision: Vision): (name: string) => string {
+/** Every token as the cascade gives it to <html> in one theme, colour-vision mode and contrast, var() resolved. */
+function tokensFor(layers: Layers, theme: Theme, vision: Vision, more = false): (name: string) => string {
   // Later layers win: they come later in the file with the same specificity, and a dark :root layer stands for the default.
-  const declared = new Map([...layers.base, ...layers.theme[theme], ...(vision === 'default' ? [] : layers.vision[theme][vision])])
+  const declared = new Map([...layers.base, ...layers.theme[theme], ...(more ? layers.more : []), ...(vision === 'default' ? [] : layers.vision[theme][vision])])
   const resolve = (name: string, seen: string[] = []): string => {
     if (seen.includes(name)) throw new Error(`var() cycle: ${[...seen, name].join(' → ')}`)
     const value = declared.get(name)
@@ -179,7 +185,10 @@ function tokensFor(layers: Layers, theme: Theme, vision: Vision): (name: string)
 }
 
 const layers = readLayers(readFileSync(TOKENS, 'utf8'))
-const MODES = THEMES.flatMap((theme) => VISIONS.map((vision) => ({ theme, vision, label: `${theme}, ${vision}` })))
+// Every pair below holds with Increase Contrast on too: the block only ever raises contrast.
+const MODES = THEMES.flatMap((theme) =>
+  VISIONS.flatMap((vision) => CONTRASTS.map((more) => ({ theme, vision, more, label: `${theme}, ${vision}${more ? ', increased contrast' : ''}` })))
+)
 
 function colourOf(get: (name: string) => string, name: string): Rgba {
   try {
@@ -214,15 +223,15 @@ describe('contrast helpers', () => {
 })
 
 describe('design tokens (ui/tokens.css)', () => {
-  it.each(MODES)('every colour token evaluates ($label)', ({ theme, vision }) => {
-    const get = tokensFor(layers, theme, vision)
+  it.each(MODES)('every colour token evaluates ($label)', ({ theme, vision, more }) => {
+    const get = tokensFor(layers, theme, vision, more)
     const names = new Set([...layers.base.keys(), ...layers.theme[theme].keys()])
     for (const name of names) if (!NOT_COLOUR.test(name)) colourOf(get, name)
     for (const name of SURFACES) expect(colourOf(get, name).a, `${name} is opaque`).toBe(1)
   })
 
-  it.each(MODES)('text is 4.5:1 and control borders 3:1 on every surface ($label)', ({ theme, vision }) => {
-    const get = tokensFor(layers, theme, vision)
+  it.each(MODES)('text is 4.5:1 and control borders 3:1 on every surface ($label)', ({ theme, vision, more }) => {
+    const get = tokensFor(layers, theme, vision, more)
     const failures: string[] = []
     for (const surface of SURFACES) {
       const bg = colourOf(get, surface)
@@ -236,8 +245,8 @@ describe('design tokens (ui/tokens.css)', () => {
     expect(failures).toEqual([])
   })
 
-  it.each(MODES)('tag text is 4.5:1 on its tint over every surface ($label)', ({ theme, vision }) => {
-    const get = tokensFor(layers, theme, vision)
+  it.each(MODES)('tag text is 4.5:1 on its tint over every surface ($label)', ({ theme, vision, more }) => {
+    const get = tokensFor(layers, theme, vision, more)
     const failures: string[] = []
     for (const surface of SURFACES) {
       const bg = colourOf(get, surface)
@@ -250,8 +259,8 @@ describe('design tokens (ui/tokens.css)', () => {
     expect(failures).toEqual([])
   })
 
-  it.each(MODES)('button text is 4.5:1 on its fill ($label)', ({ theme, vision }) => {
-    const get = tokensFor(layers, theme, vision)
+  it.each(MODES)('button text is 4.5:1 on its fill ($label)', ({ theme, vision, more }) => {
+    const get = tokensFor(layers, theme, vision, more)
     const failures: string[] = []
     for (const [text, fill] of FILLS) {
       const bg = colourOf(get, fill)
@@ -262,8 +271,8 @@ describe('design tokens (ui/tokens.css)', () => {
     expect(failures).toEqual([])
   })
 
-  it.each(MODES)('every syntax colour is 4.5:1 on --code-bg ($label)', ({ theme, vision }) => {
-    const get = tokensFor(layers, theme, vision)
+  it.each(MODES)('every syntax colour is 4.5:1 on --code-bg ($label)', ({ theme, vision, more }) => {
+    const get = tokensFor(layers, theme, vision, more)
     const bg = colourOf(get, '--code-bg')
     const names = [...new Set([...layers.base.keys(), ...layers.theme[theme].keys()])].filter((n) => n.startsWith('--code-') && n !== '--code-bg' && !NOT_COLOUR.test(n))
     expect(names.length).toBeGreaterThan(10)
@@ -272,8 +281,8 @@ describe('design tokens (ui/tokens.css)', () => {
   })
 
   // ui/css/meter.css: the fill carries the value, so it needs 3:1 against the track it sits in.
-  it.each(MODES)('a meter fill is 3:1 on its track ($label)', ({ theme, vision }) => {
-    const get = tokensFor(layers, theme, vision)
+  it.each(MODES)('a meter fill is 3:1 on its track ($label)', ({ theme, vision, more }) => {
+    const get = tokensFor(layers, theme, vision, more)
     const track = colourOf(get, '--bg-raised')
     const failures = ['--green', '--amber', '--red']
       .map((fill) => [fill, contrast(over(colourOf(get, fill), track), track)] as const)
@@ -283,8 +292,8 @@ describe('design tokens (ui/tokens.css)', () => {
   })
 
   // ui/css/callout.css: body text is --text-soft and the title --text, on the tone's tint over any surface.
-  it.each(MODES)('callout text is 4.5:1 on every tone over every surface ($label)', ({ theme, vision }) => {
-    const get = tokensFor(layers, theme, vision)
+  it.each(MODES)('callout text is 4.5:1 on every tone over every surface ($label)', ({ theme, vision, more }) => {
+    const get = tokensFor(layers, theme, vision, more)
     const failures: string[] = []
     for (const surface of SURFACES) {
       const bg = colourOf(get, surface)
@@ -302,8 +311,8 @@ describe('design tokens (ui/tokens.css)', () => {
   // The focus ring is blue, and every state that used to wear the accent (selected, chosen, current, checked) is neutral:
   // the accent is ~10 delta-E from --red, so it made "you're here" read as an error. Each mark below is a non-text
   // indicator (WCAG 1.4.11), so it needs 3:1 against everything it sits on.
-  it.each(MODES)('the focus ring is blue and 3:1 on every surface ($label)', ({ theme, vision }) => {
-    const get = tokensFor(layers, theme, vision)
+  it.each(MODES)('the focus ring is blue and 3:1 on every surface ($label)', ({ theme, vision, more }) => {
+    const get = tokensFor(layers, theme, vision, more)
     expect(get('--focus-ring'), '--focus-ring is --blue').toBe(get('--blue'))
     const failures: string[] = []
     for (const surface of EDGE_SURFACES) {
@@ -316,8 +325,8 @@ describe('design tokens (ui/tokens.css)', () => {
 
   // The state marks (ui/Glyph) are non-text indicators too: 3:1 on every surface, so in light mode they can be brighter
   // than the text colours, which need 4.5:1.
-  it.each(MODES)('each state mark is 3:1 on every surface ($label)', ({ theme, vision }) => {
-    const get = tokensFor(layers, theme, vision)
+  it.each(MODES)('each state mark is 3:1 on every surface ($label)', ({ theme, vision, more }) => {
+    const get = tokensFor(layers, theme, vision, more)
     const failures: string[] = []
     for (const surface of [...EDGE_SURFACES, '--selected-bg']) {
       const bg = colourOf(get, surface)
@@ -329,8 +338,8 @@ describe('design tokens (ui/tokens.css)', () => {
     expect(failures).toEqual([])
   })
 
-  it.each(MODES)('a selected edge and mark are 3:1 on every surface, a check is 3:1 on its fill ($label)', ({ theme, vision }) => {
-    const get = tokensFor(layers, theme, vision)
+  it.each(MODES)('a selected edge and mark are 3:1 on every surface, a check is 3:1 on its fill ($label)', ({ theme, vision, more }) => {
+    const get = tokensFor(layers, theme, vision, more)
     const failures: string[] = []
     for (const surface of [...EDGE_SURFACES, '--selected-bg']) {
       const bg = colourOf(get, surface)
@@ -345,8 +354,8 @@ describe('design tokens (ui/tokens.css)', () => {
     expect(failures).toEqual([])
   })
 
-  it.each(MODES)('text is 4.5:1 on a selected fill and on the see-through tint ($label)', ({ theme, vision }) => {
-    const get = tokensFor(layers, theme, vision)
+  it.each(MODES)('text is 4.5:1 on a selected fill and on the see-through tint ($label)', ({ theme, vision, more }) => {
+    const get = tokensFor(layers, theme, vision, more)
     const failures: string[] = []
     // The fill is opaque; the tint lies over whatever the thing sits on.
     const fill = colourOf(get, '--selected-bg')
@@ -368,8 +377,8 @@ describe('design tokens (ui/tokens.css)', () => {
     expect(failures).toEqual([])
   })
 
-  it.each(MODES)('no state token is the accent ($label)', ({ theme, vision }) => {
-    const get = tokensFor(layers, theme, vision)
+  it.each(MODES)('no state token is the accent ($label)', ({ theme, vision, more }) => {
+    const get = tokensFor(layers, theme, vision, more)
     for (const name of ['--focus-ring', '--selected-bg', '--selected-border', '--selected-mark', '--selected-tint']) {
       expect(get(name), `${name} is not the accent`).not.toContain(get('--accent'))
     }
@@ -381,9 +390,43 @@ describe('design tokens (ui/tokens.css)', () => {
     expect(layers.base.size).toBeGreaterThan(40)
   })
 
+  // Increase Contrast: the pane, bar and card edges reach the control edge's 3:1, and secondary text 7:1 (WCAG AAA).
+  it.each(MODES.filter((m) => m.more))('increased contrast lifts edges to 3:1 and secondary text to 7:1 ($label)', ({ theme, vision, more }) => {
+    const get = tokensFor(layers, theme, vision, more)
+    const failures: string[] = []
+    for (const surface of EDGE_SURFACES) {
+      const bg = colourOf(get, surface)
+      for (const edge of ['--border', '--border-strong']) {
+        const ratio = contrast(over(colourOf(get, edge), bg), bg)
+        if (ratio < 3) failures.push(`${edge} on ${surface}: ${ratio.toFixed(2)}`)
+      }
+    }
+    for (const surface of SURFACES) {
+      const bg = colourOf(get, surface)
+      for (const text of ['--text-muted', '--text-faint']) {
+        const ratio = contrast(over(colourOf(get, text), bg), bg)
+        if (ratio < 7) failures.push(`${text} on ${surface}: ${ratio.toFixed(2)}`)
+      }
+    }
+    expect(failures).toEqual([])
+  })
+
+  it('increased contrast is its own layer, for both themes, and changes only edges and secondary text', () => {
+    expect([...layers.more.keys()].sort()).toEqual(['--border', '--border-strong', '--text-muted'])
+    for (const theme of THEMES) {
+      const normal = tokensFor(layers, theme, 'default')
+      const more = tokensFor(layers, theme, 'default', true)
+      expect(more('--border'), theme).toBe(normal('--border-control'))
+      expect(more('--border-strong'), theme).toBe(normal('--border-control'))
+      expect(more('--text-muted'), theme).toBe(normal('--text-soft'))
+      expect(normal('--border'), theme).not.toBe(normal('--border-control'))
+    }
+    expect(readLayers('@media (prefers-contrast: more) { :root { --x: #fff; } }').more.get('--x')).toBe('#fff')
+  })
+
   it('--text-faint is --text-muted', () => {
-    for (const { theme, vision } of MODES) {
-      const get = tokensFor(layers, theme, vision)
+    for (const { theme, vision, more } of MODES) {
+      const get = tokensFor(layers, theme, vision, more)
       expect(get('--text-faint')).toBe(get('--text-muted'))
     }
   })

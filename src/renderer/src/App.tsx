@@ -25,8 +25,6 @@ import { ReportProblemDialog } from './components/ReportProblemDialog'
 import { DropFolder } from './components/DropFolder'
 import { Sidebar } from './components/Sidebar'
 import { Home } from './components/Home'
-import { sidebarOrder } from './triage'
-import { workView } from './sidebarModes'
 import { WorkspaceView } from './components/WorkspaceView'
 import { TilesView } from './components/tiles/TilesView'
 import { EditorViews } from './components/editor/EditorViews'
@@ -39,7 +37,7 @@ import { AddToForemanDialog, CloneRepoDialog, MakeRepoDialog, QuickStartDialog }
 import { CreateOrganizationDialog } from './components/spaces/CreateOrganizationDialog'
 import { MemoryView } from './components/spaces/MemoryView'
 import { EmployeesView } from './components/employees/EmployeesView'
-import { newWorkspaceTarget, snapshotInSpace } from '../../shared/organizations'
+import { newWorkspaceTarget } from '../../shared/organizations'
 import { Overlays } from './components/Overlays'
 import { Announcer, ToastHost } from './components/Announcer'
 import { Tour } from './components/Tour'
@@ -47,10 +45,10 @@ import { tourStartsOnLaunch } from '../../shared/tour'
 import { sendSetupSelectionToChat } from './components/SetupLog'
 import { equipLoadout } from './components/composer/AgentPicker'
 import { runGitAction } from './components/GitPanel'
-import { dispatchShortcut, platformOf, type ShortcutActions } from './shortcuts'
+import { dispatchShortcut, type ShortcutActions } from './shortcuts'
+import { shortcutContext, useMenuBar } from './menuBar'
 import { t } from './i18n'
 import {
-  activeSessionId,
   addRepository,
   api,
   openReportProblem,
@@ -65,6 +63,7 @@ import {
   newChat,
   openNewWorkspace,
   openOverlay,
+  openSettings,
   openSettingsPage,
   recordMilestone,
   reopenChat,
@@ -101,7 +100,7 @@ export const shortcutActions: ShortcutActions = {
   toggleRightPanel,
   toggleBottomPanel,
   toggleZen,
-  toggleSettings: () => openSettingsPage(getState().settingsPage ? null : { section: 'quick' }),
+  toggleSettings: () => openSettings(!getState().settingsPage),
   reportProblem: () => openReportProblem(true),
   toggleAssistant,
   toggleTerminalFullscreen,
@@ -139,28 +138,10 @@ function useShortcuts() {
       // Every dispatched chord includes Ctrl or Cmd; bare keys belong to the control that has focus.
       if (!e.ctrlKey && !e.metaKey) return
       const state = getState()
-      const { snapshot } = state
-      if (!snapshot) return
       // The New workspace dialog handles its own keys, and the tour its own.
       if (state.newWorkspaceRepo || state.tour) return
-      const ws = snapshot.workspaces.find((w) => w.id === state.selectedWorkspaceId && w.state !== 'archived')
-      const sessionId = ws ? activeSessionId(state, ws.id) : undefined
-      dispatchShortcut(
-        e,
-        {
-          event: e,
-          state,
-          snapshot,
-          platform: platformOf(snapshot.platform),
-          ws,
-          session: snapshot.sessions.find((s) => s.id === sessionId),
-          // The sidebar's own order: the space it shows (docs/ai-employees.md §3), as Work lists it (its rows' Ctrl+1–9),
-          // whichever mode is picked.
-          order: () => sidebarOrder({ ...state, snapshot: snapshotInSpace(snapshot, state.space) }, workView(state.sidebarView)),
-          actions: shortcutActions
-        },
-        capture
-      )
+      const ctx = shortcutContext(e, shortcutActions, state)
+      if (ctx) dispatchShortcut(e, ctx, capture)
     }
     const onKey = listener(false)
     const onCapture = listener(true)
@@ -228,6 +209,8 @@ export function App() {
   const [opened, setOpened] = useState<string[]>([])
   if (selectedId && !opened.includes(selectedId)) setOpened([...opened, selectedId])
   useShortcuts()
+  // The menu bar: its clicks run here, and main hears what applies (menuBar.ts).
+  useMenuBar(shortcutActions)
   // A first launch opens the welcome tour once (in the window, not a browser); finishing or skipping it sets tourSeen.
   const tourPending = snapshot ? tourStartsOnLaunch(snapshot.settings, clientKind) : false
   useEffect(() => {

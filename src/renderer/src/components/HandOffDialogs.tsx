@@ -7,7 +7,7 @@ import { useT } from '../i18n'
 import { api, attempt, openHandOffTo, openPairDialog, openReconcile, selectWorkspace, timeWaited, useStore } from '../store'
 import { Button, Callout, Dialog, CardButton, Field, LinkButton, Select, Spinner, Tag, TextInput } from '../ui'
 
-/** Settings → Data & devices → Pair a Mac. One Mac shows a code, the other types it. */
+/** Settings → Connections → Computers → Pair a computer. One Mac shows a code, the other types it. */
 export function PairDialog({ kind }: { kind: 'show' | 'enter' }) {
   const close = () => {
     if (kind === 'show') void api.cancelPairingCode().catch(() => undefined)

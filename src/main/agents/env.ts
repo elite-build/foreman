@@ -1,5 +1,5 @@
 // Builds each agent's environment. Credentials from the user's shell are
-// stripped; keys saved in Settings → Environment come back only where the
+// stripped; keys saved in Settings → Advanced → Environment come back only where the
 // agent's sign-in method allows, so a stray key in .zshrc never overrides a
 // deliberate choice. #22: each agent's own API key (saved per agent) and the
 // provider keys ticked for it are added here, and nowhere else.
@@ -41,7 +41,7 @@ export function usesApiKey(agent: string, settings: Settings, instance?: AgentIn
 
 /**
  * @param agent a catalog id: a Full or Chat agent, or a Terminal agent for its terminal tab
- * @param vars the layered variables from Settings → Environment
+ * @param vars the layered variables from Settings → Advanced → Environment
  * @param providerKeys the shared provider keys (env var → key); OpenCode gets all, others only those ticked for them
  * @param own the agent's own saved keys (#22), passed only to it and only in API-key mode; for an account, that account's
  * @param instance #130: an account other than the agent's default one
@@ -71,7 +71,7 @@ export function agentEnv(
   // #22: the agent's own key, saved for it alone, also underneath the user's variables.
   const keyVar = info?.auth.confirmed ? info.auth.apiKey?.envVar : undefined
   if (apiKey && keyVar && own[keyVar]) env[keyVar] = own[keyVar]
-  // #130: an account's own key and folder win over Settings → Environment, so a key or folder set there for everything
+  // #130: an account's own key and folder win over Settings → Advanced → Environment, so a key or folder set there for everything
   // never runs a turn as another account. An account without a folder of its own shares the default one.
   const fields = instance && takesInstances(agent) ? INSTANCE_FIELDS[agent] : undefined
   if (fields && apiKey) for (const name of [fields.keyEnv, ...fields.alsoKeys]) delete layered[name]

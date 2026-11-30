@@ -6,18 +6,12 @@
   width: 100%;
   margin: 0 auto;
 }
+/* The box is TextArea's frame (ui/): it draws the field's edge, background and focus ring; this is its layout. */
 .composer-box {
   position: relative;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-lg);
-  background: var(--bg-input);
   padding: 10px 10px 8px 14px;
   cursor: text;
 }
-.composer-box.focused {
-  border-color: var(--focus-border);
-}
-/* The box draws the border and shows focus; the TextArea is bare. */
 .composer-box > .ui-textarea {
   display: block;
   width: 100%;

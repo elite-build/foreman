@@ -172,26 +172,41 @@
   min-width: 0;
   min-height: 130px;
 }
-/* One line: the tabs keep their size (ui/Tabs), and the source menu and the refresh button are what give way, in a
-   narrow panel, rather than wrapping onto a second row. */
-.panel-tabs-root > .ui-tablist {
-  flex-wrap: nowrap;
-  align-items: center;
-  gap: 0;
+/* One line of tabs only (ui/Tabs overflow): the ones that don't fit fold into its +N menu. The source menu and refresh
+   are on the open view's first row (.view-head). */
+.panel-tabs-root > .ui-tabstrip {
   padding: 0 6px;
 }
-.panel-tabs-root > .ui-tablist .ui-tab__button {
+.panel-tabs-root > .ui-tabstrip > .ui-tablist {
+  gap: 0;
+}
+.panel-tabs-root .ui-tab__button {
   padding-right: 8px;
   padding-left: 8px;
 }
-.panel-tabs-root > .ui-tablist .diff-source {
-  flex: 0 1 auto;
+/* A side panel view's first row: what it says on the left, the view's actions (source menu, refresh) at the end. */
+.view-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
   min-width: 0;
 }
-.panel-tabs-root > .ui-tablist .diff-source > .ui-btn {
+.view-head > :first-child {
+  flex: 1 1 auto;
   min-width: 0;
-  padding-right: 4px;
-  padding-left: 6px;
+}
+.view-head--end > :first-child {
+  flex: none;
+  margin-left: auto;
+}
+.view-head > .changes-viewed,
+.view-head > .changes-note,
+.view-head > .commits-head {
+  padding-bottom: 0;
+}
+.view-head .diff-source {
+  flex: 0 1 auto;
+  min-width: 0;
 }
 .panel-changes {
   flex: 1;

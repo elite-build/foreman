@@ -1,4 +1,4 @@
-// Settings → Agents → OpenCode.
+// Settings → Agents & models → OpenCode.
 import { RefreshCw } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { PROVIDER_KEYS } from '../../../../shared/providers'

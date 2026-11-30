@@ -80,8 +80,26 @@
   display: flex;
   flex-direction: column;
   min-height: 0;
+}
+/* Docked beside the page; folded (a narrow window, 200% zoom) the same menu opens from the header's Menu button. */
+.set-nav-docked {
   border-right: 1px solid var(--border);
   background: var(--bg-panel);
+}
+.set-nav-popover {
+  width: 288px;
+  height: min(560px, 70vh);
+}
+.set-nav-popover .set-nav {
+  flex: 1;
+  width: auto;
+  padding-top: 8px;
+}
+.set-header-start {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
 }
 .set-nav-top {
   display: flex;
@@ -244,6 +262,19 @@
   margin: 0 0 8px;
   font-size: var(--text-md);
   font-weight: 600;
+}
+/* A page's headings stay in view while their rows scroll under them (a nested section's scroll away with it). */
+.set-section > h2 {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  margin-top: -6px;
+  margin-bottom: 2px;
+  padding: 6px 0;
+  background: var(--bg);
+}
+.set-section .set-section > h2 {
+  position: static;
 }
 .set-section-desc {
   margin: -2px 0 10px;
@@ -518,14 +549,8 @@ label.set-label {
   }
 }
 
-/* ---- one page at a time: Previous and Next, and search results ---- */
+/* ---- search results ---- */
 
-.set-pager {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  margin-top: 32px;
-}
 /* A callout under a card it is about (Storage's foreman.db warning). */
 .set-after-card {
   margin-top: 12px;
@@ -868,15 +893,6 @@ textarea.tpl-body {
   flex: 0 0 40%;
   font-family: var(--mono);
 }
-
-/* Settings → General → Language (O13): a popover with a listbox, so each language can show its own name and how much is translated. */
-.lang-anchor { display: inline-block; }
-.lang-trigger { width: 220px; justify-content: flex-start; text-align: left; }
-.lang-trigger span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lang-panel { width: 280px; }
-.lang-head { padding: 8px 12px 2px; }
-.lang-pct { margin-left: auto; font-size: var(--text-xs); color: var(--text-faint); font-variant-numeric: tabular-nums; }
-.lang-foot { padding: 4px 12px 8px; }
 
 /* Settings → General → Terminal → Shell (O4): a listbox menu, so each shell can show the executable Foreman found. */
 .shell-anchor { position: relative; }

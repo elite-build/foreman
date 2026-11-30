@@ -1,4 +1,4 @@
-import { ChevronDown, Languages, Volume2 } from 'lucide-react'
+import { Volume2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { completeness, LOCALES, localeName, resolveSystemLocale, type LanguageSetting, type PlainKey } from '../../../../shared/i18n'
 import type { Settings, SoundSetting } from '../../../../shared/types'
@@ -6,10 +6,9 @@ import { systemLanguages, t as tNow, useT, type RendererT } from '../../i18n'
 import { playSound } from '../../sound'
 import { api, attempt, showToast, startTour, useStore } from '../../store'
 import { KeepAwakeOptions } from './KeepAwakeOptions'
-import { TerminalShellSection } from './ShellSettings'
 import { OpenInSection } from './OpenInSettings'
 import { UpdatesSection } from './UpdatesSection'
-import { Button, Listbox, Popover, Select, Status, type ListboxOption } from '../../ui'
+import { Button, Select, Status, type SelectOption, type SelectProps } from '../../ui'
 import { CONTROL_WIDTH, Page, Part, resetSettings, Row, saveSettings, Section, ToggleRow, useSettings } from './controls'
 
 const DEFAULTS = {
@@ -71,8 +70,8 @@ export function GeneralPage() {
   return (
     <Page title={t('settings.general.title')}>
       <Section part="language" title={t('settings.general.section.language')} description={t('settings.general.section.languageDesc')}>
-        <Row id="language" label={languageRowLabel(t)} help={t('settings.language.help')} onReset={reset('language')}>
-          <LanguagePicker value={settings.language} onChange={(language) => void saveSettings({ language })} />
+        <Row id="language" label={languageRowLabel(t)} help={t('settings.language.help')} detail={t('settings.language.fallbackNote')} onReset={reset('language')}>
+          {(control) => <LanguagePicker {...control} value={settings.language} onChange={(language) => void saveSettings({ language })} />}
         </Row>
       </Section>
 
@@ -236,19 +235,13 @@ export function GeneralPage() {
         />
       </Section>
 
-      <Part id="updates" lead>
+      <Part id="updates">
         <UpdatesSection />
       </Part>
 
-      <Part id="open-in" lead>
+      <Part id="open-in">
         <OpenInSection />
       </Part>
-
-      {platform === 'win32' && (
-        <Part id="terminal" lead>
-          <TerminalShellSection />
-        </Part>
-      )}
     </Page>
   )
 }
@@ -261,62 +254,23 @@ export function languageRowLabel(t: RendererT): string {
 
 /**
  * Language picker: System (and what it resolves to), English, then the other languages in their own names with how
- * much of Foreman each translates. A popover holding a listbox, so the arrow keys, Home, End and typing a name all work.
+ * much of Foreman each translates. The native select every list choice in Settings uses, so typing a name jumps to it.
+ * Name it with the row's field binding or `label`.
  */
-export function LanguagePicker({ value, onChange, portal }: { value: LanguageSetting; onChange: (value: LanguageSetting) => void; portal?: boolean }) {
+export function LanguagePicker({ value, onChange, ...rest }: { value: LanguageSetting; onChange: (value: LanguageSetting) => void } & Omit<SelectProps<LanguageSetting>, 'value' | 'onChange' | 'options' | 'width'>) {
   const t = useT()
-  const [open, setOpen] = useState(false)
   const system = localeName(resolveSystemLocale(systemLanguages()))
-  const systemLabel = t('settings.language.system', { language: system })
   const percent = new Intl.NumberFormat(t.locale, { style: 'percent' })
-  const options: ListboxOption<LanguageSetting>[] = [
-    { value: 'system', label: systemLabel },
+  const options: SelectOption<LanguageSetting>[] = [
+    { value: 'system', label: t('settings.language.system', { language: system }) },
     ...LOCALES.map((l) => ({
       value: l.code as LanguageSetting,
-      label: l.name,
+      label: l.code === 'en' ? l.name : `${l.name} · ${percent.format(completeness(l.code) / 100)}`,
       // Each language's own name is in its own language; tell screen readers which.
-      lang: l.code,
-      trailing: l.code === 'en' ? undefined : <span className="lang-pct">{percent.format(completeness(l.code) / 100)}</span>
+      lang: l.code
     }))
   ]
-  const current = options.find((o) => o.value === value) ?? options[0]
-  const pick = (next: LanguageSetting) => {
-    setOpen(false)
-    if (next !== value) onChange(next)
-  }
-
-  return (
-    <Popover
-      className="lang-anchor"
-      panelClassName="lang-panel"
-      open={open}
-      onOpenChange={setOpen}
-      side="bottom"
-      portal={portal}
-      label={t('settings.language.menuLabel')}
-      trigger={(popover) => (
-        <Button
-          {...popover}
-          className="lang-trigger"
-          aria-label={`${t('settings.language.label')}: ${current.label}`}
-          onKeyDown={(e) => {
-            if (e.key === 'ArrowDown' && !open) {
-              e.preventDefault()
-              setOpen(true)
-            }
-          }}
-        >
-          <Languages size={14} aria-hidden />
-          <span>{current.label}</span>
-          <ChevronDown size={14} className="faint" aria-hidden />
-        </Button>
-      )}
-    >
-      <div className="lang-head faint small">{t('settings.language.menuLabel')}</div>
-      <Listbox label={t('settings.language.menuLabel')} options={options} value={value} onChange={pick} />
-      <div className="lang-foot faint small">{t('settings.language.fallbackNote')}</div>
-    </Popover>
-  )
+  return <Select {...rest} width={CONTROL_WIDTH} value={value} options={options} onChange={(next) => next !== value && onChange(next)} />
 }
 
 /** macOS only: whether the app has Full Disk Access, checked while it doesn't. */

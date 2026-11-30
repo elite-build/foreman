@@ -3,15 +3,15 @@
 // (§15). It reads the employees in full through the service (the snapshot carries only their summaries) whenever the
 // memory repository's head or an employee's lifecycle moves. An archived project isn't in the snapshot: its channel is
 // read through the service.
-import { ArrowLeft, Users, X } from 'lucide-react'
+import { ArrowLeft, ChevronRight, Hash, Users, X } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { EmployeeView } from '../../../../shared/employees'
-import { channelSlug, type Project } from '../../../../shared/projects'
+import type { Project } from '../../../../shared/projects'
 import { useT } from '../../i18n'
-import { api, closeEmployees, openEmployees, openSettingsPage, useStore, type EmployeesRoute } from '../../store'
+import { api, backEmployees, closeEmployees, openEmployees, openSettingsPage, useStore, type EmployeesRoute } from '../../store'
 import { Callout, IconButton, LinkButton, Spinner } from '../../ui'
 import { ChannelsPage } from './ChannelsPage'
-import { projectsPulse } from './projectWords'
+import { channelName, orgChannelSlug, projectChannel, projectsPulse } from './projectWords'
 import { EmployeePage } from './EmployeePage'
 import { NewEmployeePage } from './NewEmployeePage'
 import { OrgChannel } from './OrgChannel'
@@ -114,33 +114,57 @@ export function EmployeesView({ route }: { route: EmployeesRoute }) {
     if (!opened || !el || !main) return
     el.scrollTop += main.getBoundingClientRect().bottom - el.getBoundingClientRect().bottom + parseFloat(getComputedStyle(el).paddingBottom || '0')
   }, [opened])
-  const title =
-    route.page === 'team'
-      ? t('employees.view.team', { organization: name })
-      : route.page === 'new'
-        ? t('employees.view.new', { organization: name })
-        : route.page === 'project'
-          ? t('projects.view.title', { title: project ? channelSlug(project) : '', organization: name })
-          : route.page === 'channel'
-            ? t('projects.view.channel', { organization: name })
-            : route.page === 'channels'
-              ? t('projects.view.all', { organization: name })
-              : t('employees.view.employee', { name: employee?.name || (route.page === 'employee' ? route.id : ''), organization: name })
+  // Where this page is, as Automations says it: the organization, the section (Team or Channels, a link unless it is
+  // this page) and the page, under the section's own icon. Back goes to the page opened before this one, by its name.
+  const projects = useStore((s) => s.snapshot!.projects?.[route.orgId])
+  const placeName = (place: EmployeesRoute): string => {
+    switch (place.page) {
+      case 'team':
+        return t('employees.team.heading')
+      case 'channels':
+        return t('projects.heading')
+      case 'new':
+        return t('employees.page.new')
+      case 'channel':
+        return channelName(orgChannelSlug(name))
+      case 'project': {
+        const p = route.page === 'project' && place.id === route.id && project ? project : projects?.find((x) => x.id === place.id)
+        return p ? projectChannel(p) : place.id
+      }
+      case 'employee':
+        return employees?.find((e) => e.id === place.id)?.name || roster?.employees.find((e) => e.id === place.id)?.name || place.id
+    }
+  }
+  const inChannels = route.page === 'channels' || route.page === 'channel' || route.page === 'project'
+  const section: EmployeesRoute = inChannels ? { orgId: route.orgId, page: 'channels' } : { orgId: route.orgId, page: 'team' }
+  const here = route.page === 'project' && !project ? '' : placeName(route)
+  const back = useStore((s) => s.employeesBack?.at(-1))
   const data: EmployeesData = { employees, error, reload }
 
   return (
     <div className="employees-view" ref={view}>
       <header className="titlebar drag employees-head">
-        {route.page !== 'team' && (
-          <IconButton label={t('employees.view.back')} onClick={() => openEmployees({ orgId: route.orgId, page: 'team' })}>
+        {back && (
+          <IconButton label={t('employees.view.backTo', { place: placeName(back) })} onClick={backEmployees}>
             <ArrowLeft size={15} />
           </IconButton>
         )}
-        <span className="employees-title" role="heading" aria-level={1}>
-          <Users size={15} aria-hidden /> {title}
-        </span>
+        <nav className="employees-crumbs" aria-label={t('employees.view.where')}>
+          {inChannels ? <Hash size={15} aria-hidden /> : <Users size={15} aria-hidden />}
+          <span>{name}</span>
+          <ChevronRight size={12} aria-hidden />
+          {route.page !== section.page && (
+            <>
+              <LinkButton onClick={() => openEmployees(section)}>{placeName(section)}</LinkButton>
+              <ChevronRight size={12} aria-hidden />
+            </>
+          )}
+          <span className="employees-crumb-here" role="heading" aria-level={1} aria-current="page">
+            {here}
+          </span>
+        </nav>
         <span className="employees-head-end">
-          <IconButton label={t('employees.view.close')} onClick={closeEmployees}>
+          <IconButton label={t('common.close')} onClick={closeEmployees}>
             <X size={15} />
           </IconButton>
         </span>

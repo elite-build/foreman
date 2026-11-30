@@ -1,4 +1,4 @@
-// #130: Settings → Agents → Claude Code, Codex and Cursor: the agent's other accounts ("Claude work" beside the default
+// #130: Settings → Agents & models → Claude Code, Codex and Cursor: the agent's other accounts ("Claude work" beside the default
 // sign-in), each with its own config folder, sign-in, key, binary and launch flags, and the rule for moving a chat from
 // one account to another. Main checks and saves every field (saveAgentInstance).
 import { FolderOpen, KeyRound, LogIn, MoreHorizontal, Plus } from 'lucide-react'

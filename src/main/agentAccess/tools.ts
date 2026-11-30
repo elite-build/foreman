@@ -28,7 +28,7 @@ export interface OutsideToolsDeps {
   workspace(id: string): Workspace | undefined
   // Records the answer as this outside agent's, by name (Core.answerAsOutside; the Api's respondApproval can't).
   answerQuestion(id: string, response: ApprovalResponse, name: string): Promise<void>
-  // Settings → Experimental → Flows: get_flow_status is offered only while it is on.
+  // Settings → Advanced → Experimental → Flows: get_flow_status is offered only while it is on.
   flowsOn(): boolean
   // list_schedules and schedule_task (docs/agent-access.md §7).
   schedules: OutsideScheduleDeps

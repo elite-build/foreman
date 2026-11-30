@@ -150,7 +150,7 @@ export class BrowserLink {
     const { name, allowed } = this.identity(id)
     const live = this.connections.get(id)
     if (!live) return Promise.reject(new Error(`${name} isn't connected. Open it, or check Foreman for Chrome is installed.`))
-    if (!allowed) return Promise.reject(new Error(`${name} isn't allowed for Foreman yet. Allow it in Settings → Browser.`))
+    if (!allowed) return Promise.reject(new Error(`${name} isn't allowed for Foreman yet. Allow it in Settings → Connections → Browser.`))
     const requestId = this.nextRequest++
     const request: BrowserRequest = { type: 'request', id: requestId, method, params }
     return new Promise((resolve, reject) => {

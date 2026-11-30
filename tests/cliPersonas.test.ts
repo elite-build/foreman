@@ -1,4 +1,4 @@
-// `foreman persona list | show | add | remove`: the command table, the app's side (behind Settings → Experimental →
+// `foreman persona list | show | add | remove`: the command table, the app's side (behind Settings → Advanced → Experimental →
 // Flows, personal personas only for add and remove, a name meaning the persona a step would run as), and the flow
 // commands naming each persona with where it comes from.
 import path from 'node:path'

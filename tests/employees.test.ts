@@ -62,7 +62,7 @@ function max(overrides: Partial<EmployeeDefinition> = {}): EmployeeDefinition {
 }
 
 describe('employees: the definition', () => {
-  it('offers the same twelve hat colours, in the same order, as ui/HardHat draws', () => {
+  it('offers the same eleven hat colours, in the same order, as ui/HardHat offers (slate is neither)', () => {
     expect([...HAT_COLOURS]).toEqual([...hardHatColours])
   })
 
@@ -721,7 +721,7 @@ describe('employees: adding a job template (docs/ai-employees.md §5.3, §16)', 
     expect((await employees.addTemplate('o1', 'software-engineer')).employee.colour).toBe('blue')
   })
 
-  it('repeats the least-worn colour once all twelve are worn', async () => {
+  it('repeats the least-worn colour once all eleven are worn', async () => {
     const { employees } = await ready()
     const ids: string[] = []
     const team = HAT_COLOURS.map((colour, i) => {

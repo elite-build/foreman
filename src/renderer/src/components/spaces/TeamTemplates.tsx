@@ -123,6 +123,7 @@ export function CompareJobs({ picked, onToggle, firstRef, holders }: { picked: P
             key={template.id}
             ref={i === 0 ? firstRef : undefined}
             className="space-compare-card"
+            padding="sm"
             selected={on}
             aria-pressed={on}
             aria-labelledby={titleId}

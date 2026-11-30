@@ -14,7 +14,7 @@ import { historyAgentLabel } from './retiredAgents'
 /** How the next agent was given the chat (docs/agents.md 5.3). */
 export type HandOffStrategy = 'native-fork' | 'resume-delta' | 'inject' | 'prompt-delta' | 'prompt-full'
 
-/** Settings → Default models: how much of a chat the next agent is given, in estimated tokens. */
+/** Settings → Agents & models → Default models: how much of a chat the next agent is given, in estimated tokens. */
 export const HAND_OFF_BUDGET = { default: 16_000, min: 1_024, max: 64_000 } as const
 /** The newest turns go in full until this share of the budget; older ones are condensed until the whole budget. */
 export const HAND_OFF_FULL_SHARE = 0.6

@@ -1,3 +1,4 @@
+import { AGENTS } from '../../../../shared/agents'
 import type { Settings } from '../../../../shared/types'
 import { useT } from '../../i18n'
 import { openSettingsPage, useStore } from '../../store'
@@ -31,10 +32,10 @@ export function ExperimentalPage() {
           detail={
             settings.requireToolApprovals
               ? undefined
-              : t.rich('settings.experimental.autoPermission.detail', {
-                  account: (
-                    <LinkButton key="account" onClick={() => openSettingsPage({ section: 'account', scrollTo: 'claude-tool-approvals' })}>
-                      {t('settings.page.account')}
+              : t.rich('settings.experimental.autoPermission.detailAgent', {
+                  agent: (
+                    <LinkButton key="agent" underline onClick={() => openSettingsPage({ section: 'agents', agent: 'claude', scrollTo: 'claude-tool-approvals' })}>
+                      {AGENTS.claude.label}
                     </LinkButton>
                   )
                 })

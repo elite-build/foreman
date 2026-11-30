@@ -62,7 +62,7 @@ export function mirrorGap(f: MirrorFacts, t: TFunction = enT): string | null {
   return missing.length ? t('claudeMirror.gap.missing', { count: missing.length }) : null
 }
 
-/** "3 sessions · 0 mirror errors", as Settings → Data shows it. */
+/** "3 sessions · 0 mirror errors", as Settings → Data & usage shows it. */
 export const mirrorSummary = (s: MirrorSummary, t: TFunction = enT) =>
   [t('claudeMirror.sessions', { count: s.sessions }), t('claudeMirror.errors', { count: s.errors }), s.partial ? t('claudeMirror.partial', { count: s.partial }) : ''].filter(Boolean).join(' · ')
 

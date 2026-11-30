@@ -1,5 +1,5 @@
 // Automations: a library of prompt templates and saved commands (and flows and personas, each with its own tab, while
-// Settings → Experimental → Flows is on; then the page opens on Flows). Each template card says when it runs and how its
+// Settings → Advanced → Experimental → Flows is on; then the page opens on Flows). Each template card says when it runs and how its
 // last run went; the Schedules tab lists the schedules, or the selected schedule. A template opens as its own page in place of
 // the library, with breadcrumbs back. Covers the workspace area like Settings, so open workspaces stay mounted.
 import { ArrowLeft, CalendarClock, ChevronRight, Play, Plus, RotateCcw, Zap } from 'lucide-react'
@@ -234,7 +234,9 @@ function TemplateShelf({ query }: { query: string }) {
   return (
     <section aria-label={t('automations.templates')}>
       <div className="auto-side-head">
-        <span>{t('automations.templates')}</span>
+        <span>
+          {t('automations.templates')} <span className="auto-side-count">· {mine.length + shared.reduce((n, g) => n + g.list.length, 0)}</span>
+        </span>
         <span className="auto-side-tools">
           {missingDefaults.length > 0 && (
             <IconButton label={t('automations.restoreDefaults', { names: missingDefaults.map((d) => templateName(d, t)).join(', ') })} onClick={() => void saveSettings({ promptTemplates: [...templates, ...missingDefaults] })}>
@@ -260,7 +262,11 @@ function TemplateShelf({ query }: { query: string }) {
       )}
       {shared.map(({ repo, list }) => (
         <div key={repo.id}>
-          <div className="auto-side-head sub">{t('automations.fromRepo', { repo: repo.name })}</div>
+          <div className="auto-side-head sub">
+            <span>
+              {t('automations.fromRepo', { repo: repo.name })} <span className="auto-side-count">· {list.length}</span>
+            </span>
+          </div>
           <div className="auto-cards">
             {list.map((x) => (
               <TemplateCard key={x.id} template={x} title={qualifiedName(x, templates)} />

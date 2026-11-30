@@ -28,7 +28,7 @@ export const READ_CHAT_HISTORY_TOOL = {
 } as const
 
 /**
- * Past chat search (Settings → Experimental, off by default; docs/ai-memory.md, D): find turns of this repository's earlier
+ * Past chat search (Settings → Advanced → Experimental, off by default; docs/ai-memory.md, D): find turns of this repository's earlier
  * chats, then read one. The descriptions carry when to use them and how far to trust them, since they are all an agent
  * is told about the tools.
  */

@@ -1,5 +1,5 @@
 // The browser agents use (Foreman for Chrome, shared/browserLink.ts), as items in the workspace header's name menu:
-// which of the user's allowed browsers this workspace's agents use. Shown only when Settings → Browser is on; the
+// which of the user's allowed browsers this workspace's agents use. Shown only when Settings → Connections → Browser is on; the
 // workspace view offers it for local workspaces only. Choosing writes Workspace.browser; 'none' keeps agents here off
 // any browser.
 import { browserFor } from '../../../shared/browserLink'

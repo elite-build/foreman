@@ -17,6 +17,10 @@ import { Spinner } from './Spinner'
 //
 // The zoom toolbar floats over the viewport's bottom-right corner, or (`bar`) sits in a bar above it with what the
 // caller puts at the bar's start, so nothing covers the drawing; `bar.grow` makes the viewport as tall as the graph.
+//
+// Titles are in the code font on one line (a flow's step ids), or (`titleFont="text"`) in the UI font, wrapping to a
+// second line where the node is tall enough for it. `connections` adds a visually hidden list of every edge in words
+// after the graph, so a screen reader hears what each edge means whether or not edges are selectable.
 
 export type GraphSide = 'left' | 'right' | 'top' | 'bottom'
 export type GraphShape = 'card' | 'pill' | 'gate' | 'square'
@@ -35,7 +39,8 @@ export type GraphNode = {
   height: number
   // card (rounded, the default), pill (start and end), gate (chamfered corners), square (square corners: checks).
   shape?: GraphShape
-  // The step's name, in the code font. A pill shows only this.
+  // The step's name: in the code font on one line, or with titleFont="text" in the UI font on up to two. A pill shows
+  // only this.
   title: string
   // The line above the title: an icon (12px or so) and the kind of step, small and muted.
   kicker?: ReactNode
@@ -107,6 +112,14 @@ export type GraphLabels = {
   fullScreen?: string
 }
 
+// A visually hidden list of the edges after the graph, in words. The caller words each one, because ui/ never translates.
+export type GraphConnections = {
+  // The list's name ("How the steps connect").
+  label: string
+  // One edge, from the titles of its two ends and its label with its mark's words: "checks: failed, to fix".
+  describe: (edge: { from: string; to: string; label?: string }) => string
+}
+
 // A bar of its own above the viewport for the toolbar, so nothing is drawn over the graph.
 export type GraphBar = {
   // At the bar's start: what explains the graph without being part of it (a flow's loops, as Tags). Not interactive
@@ -144,6 +157,11 @@ export type GraphProps = Omit<HTMLAttributes<HTMLDivElement>, 'children' | 'onSe
   // Puts the toolbar in a bar above the viewport instead of floating it over the drawing's corner. Ignored by a thumbnail.
   bar?: GraphBar
   thumbnail?: boolean
+  // code (the default): titles in the code font on one line, for ids (a flow's steps, a file name). text: the UI font,
+  // wrapping to two lines in a node tall enough for them (the layout decides), for sentences (a task, a chat's name).
+  titleFont?: 'code' | 'text'
+  // A visually hidden list of every edge after the graph (not on a thumbnail). An edge's `name` is its item, when set.
+  connections?: GraphConnections
   // Drawn in the viewport, over the graph and outside the scaled layer (a popover's anchor). The scrolled canvas is the
   // containing block, with --ui-graph-scale set to the zoom, so left: calc(var(--x) * var(--ui-graph-scale) * 1px) works.
   children?: ReactNode
@@ -164,6 +182,20 @@ const clampZoom = (z: number) => Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z))
 const round = (z: number) => Math.round(z * 100) / 100
 // How long Ctrl + wheel zooming rests before the new zoom is announced, so a gesture is said once, not at every step.
 const SAY_AFTER_WHEEL = 500
+
+// A title's line, and the room a node's other lines take: 6px padding above and below; a kicker or a detail is 15px
+// with a 1px gap (graph.css).
+const TITLE_LINE = 18
+const PAD_Y = 12
+const LINE_ROOM = 16
+
+// How many lines a text title may take: two when the node is tall enough for them beside its kicker and detail, else
+// one, so a layout that gave too little room gets an ellipsis, never an overlap.
+function titleLines(n: GraphNode, shape: GraphShape): 1 | 2 {
+  const pill = shape === 'pill'
+  const others = pill ? 0 : PAD_Y + (n.kicker !== undefined ? LINE_ROOM : 0) + (n.detail ? LINE_ROOM : 0)
+  return n.height >= others + TITLE_LINE * 2 ? 2 : 1
+}
 
 const GLYPHS: Record<Exclude<GraphTone, 'running'>, GlyphName> = { ok: 'ok', waiting: 'warn', error: 'error', off: 'off' }
 
@@ -263,6 +295,8 @@ export function Graph({
   onFullScreen,
   bar,
   thumbnail = false,
+  titleFont = 'code',
+  connections,
   className,
   children,
   ref,
@@ -530,7 +564,9 @@ export function Graph({
         {!thumbnail && (
           <>
             {shape !== 'pill' && n.kicker !== undefined && <span className="ui-graph__kicker">{n.kicker}</span>}
-            <span className="ui-graph__title">{n.title}</span>
+            <span className="ui-graph__title" data-lines={titleFont === 'text' && titleLines(n, shape) === 2 ? 2 : undefined}>
+              {n.title}
+            </span>
             {shape !== 'pill' && n.detail && <span className="ui-graph__detail">{n.detail}</span>}
             {n.tone && (
               <span className="ui-graph__status" data-tone={n.tone}>
@@ -665,6 +701,7 @@ export function Graph({
       data-interactive={interactive || undefined}
       data-tools={(showTools && !inBar) || undefined}
       data-grow={grow || undefined}
+      data-title-font={titleFont === 'text' ? 'text' : undefined}
       aria-hidden={rest['aria-hidden'] ?? (thumbnail ? true : undefined)}
     >
       {inBar && (bar?.start !== undefined || showTools) && (
@@ -760,6 +797,13 @@ export function Graph({
         </div>
       </div>
       {!inBar && tools}
+      {connections && !thumbnail && drawn.length > 0 && (
+        <ul className="ui-graph__connections" aria-label={connections.label}>
+          {drawn.map(({ edge: e, from, to }) => (
+            <li key={e.id}>{e.name ?? connections.describe({ from: from.title, to: to.title, label: [e.label, e.markLabel].filter(Boolean).join(', ') || undefined })}</li>
+          ))}
+        </ul>
+      )}
     </div>
   )
 }

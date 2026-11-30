@@ -103,8 +103,15 @@
 .phone-setup-intro {
   margin: -4px 0 14px;
 }
-.phone-setup-modal .set-section {
-  margin-top: 20px;
+/* The Anywhere row's folded "tailscale serve" command and its Copy. */
+.phone-publish-help {
+  margin: 4px 0 6px;
+}
+.phone-publish {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 /* The dialog is a standard width now (640): the old 260px floor under a row's text pushed the Wi-Fi and publish controls
    under their help text. A lower floor lets those two sit beside it again; the long Tailscale row still stacks. */

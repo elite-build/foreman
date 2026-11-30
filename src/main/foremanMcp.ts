@@ -26,11 +26,11 @@ interface Deps {
   session(id: string): Session | undefined
   launch(): { command: string; args: string[]; env: Record<string, string> } | null
   socket(): string | null
-  // Settings → Experimental → Flows: off, the flow delegation tools aren't offered at all.
+  // Settings → Advanced → Experimental → Flows: off, the flow delegation tools aren't offered at all.
   flowsOn?(): boolean
   // `read_chat_history`: the turns of a session's own chat. Not offered where this isn't given.
   chatHistory?(sessionId: string, args: ReadHistoryArgs): Promise<ReadHistoryResult>
-  // Settings → Experimental → Past chat search (src/main/pastChats.ts): off, neither tool is offered; read as each turn's
+  // Settings → Advanced → Experimental → Past chat search (src/main/pastChats.ts): off, neither tool is offered; read as each turn's
   // server is made, so a change reaches the next turn.
   pastChats?: {
     on(): boolean

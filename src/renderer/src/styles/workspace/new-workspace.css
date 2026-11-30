@@ -16,6 +16,13 @@
 .nw-modal .ui-dialog__head {
   padding-bottom: 14px;
 }
+/* "Draft kept 4m ago · Discard", at the header's end. */
+.nw-draft {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
 .nw-body {
   flex: 1;
   min-height: 0;

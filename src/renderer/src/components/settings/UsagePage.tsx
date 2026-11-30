@@ -12,7 +12,7 @@ import { Page, Part, resetSettings, Row, saveSettings, Section, useSettings } fr
 
 const RANGES = [7, 30, 90]
 
-/** Settings → Usage: what was reported, by repo and by model. Unknown stays unknown. */
+/** Settings → Data & usage: what was reported, by repo and by model. Unknown stays unknown. */
 export function UsagePage() {
   const t = useT()
   const settings = useSettings()
@@ -63,7 +63,7 @@ export function UsagePage() {
 
   return (
     <Page title={t('settings.page.usage')} description={t('settings.usage.desc')}>
-      <Part id="limits" lead>
+      <Part id="limits">
         <LimitsSection />
       </Part>
       <Section part="limits">

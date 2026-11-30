@@ -4,7 +4,7 @@ import type { ColorVision, PaneSide, Settings, TerminalPlacement, ThemeSetting, 
 import { useT } from '../../i18n'
 import { resetPanelSizes } from '../resize'
 import { useStore } from '../../store'
-import { Button, Range, Select, TextInput, type SelectOption } from '../../ui'
+import { Button, Range, Segmented, Select, TextInput, type SegmentOption, type SelectOption } from '../../ui'
 import { CONTROL_WIDTH, Page, Part, resetSettings, Row, saveSettings, Section, ToggleRow, useDraft, useSettings } from './controls'
 import { HomeSection } from './HomeSection'
 
@@ -22,6 +22,13 @@ const DEFAULTS = {
   sidePanelSide: 'right',
   terminalPlacement: 'panel-bottom'
 } satisfies Partial<Settings>
+
+// Three short choices that change the view at once: a segmented control here and on Quick's tile.
+export const themeOptions = (t: TFunction): SegmentOption<ThemeSetting>[] => [
+  { value: 'light', label: t('settings.appearance.theme.light') },
+  { value: 'dark', label: t('settings.appearance.theme.dark') },
+  { value: 'system', label: t('settings.appearance.theme.system') }
+]
 
 const windowLayouts = (t: TFunction): SelectOption<WindowLayout>[] => [
   { value: 'panes', label: t('settings.appearance.windowLayout.panes') },
@@ -67,17 +74,7 @@ export function AppearancePage() {
     <Page title={t('settings.appearance.title')}>
       <Section part="interface" title={t('settings.appearance.section.interface')}>
         <Row id="theme" label={t('settings.appearance.theme')} help={t('settings.appearance.theme.help')} detail={t('settings.appearance.theme.toggle', { keys: mac ? '⌘⌥T' : 'Ctrl+Alt+T' })} onReset={reset('theme')}>
-          <Select<ThemeSetting>
-            label={t('settings.appearance.theme')}
-            width={CONTROL_WIDTH}
-            value={settings.theme}
-            options={[
-              { value: 'light', label: t('settings.appearance.theme.light') },
-              { value: 'dark', label: t('settings.appearance.theme.dark') },
-              { value: 'system', label: t('settings.appearance.theme.system') }
-            ]}
-            onChange={(theme) => void saveSettings({ theme })}
-          />
+          {(control) => <Segmented<ThemeSetting> {...control} label={t('settings.appearance.theme')} value={settings.theme} options={themeOptions(t)} onChange={(theme) => void saveSettings({ theme })} />}
         </Row>
         <Row id="zoom" label={t('settings.appearance.zoom')} help={t('settings.appearance.zoom.help')} onReset={reset('zoom')}>
           <Select
@@ -112,7 +109,7 @@ export function AppearancePage() {
       </Section>
 
       {/* #21 */}
-      <Part id="home" lead>
+      <Part id="home">
         <HomeSection />
       </Part>
 
@@ -160,7 +157,7 @@ export function AppearancePage() {
         </div>
       </Section>
 
-      <Section part="terminal" title={t('settings.appearance.section.terminal')}>
+      <Section part="terminal" title={t('settings.appearance.section.terminalText')}>
         <TerminalFontRow
           onReset={
             settings.terminalFont === DEFAULTS.terminalFont && settings.terminalFontSize === DEFAULTS.terminalFontSize

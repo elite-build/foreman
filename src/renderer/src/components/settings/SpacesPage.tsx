@@ -2,7 +2,7 @@
 // repositories, Rename and Delete for an organization, and per repository a "Move to" choice of spaces. An
 // organization's memory repository is never named or listed: its card says only whether the memory stays on this
 // computer or is linked to a remote (Link to GitHub…, Push now, Unlink), and opens the Memory view. Shown only while AI
-// employees are on (Settings → Experimental).
+// employees are on (Settings → Advanced → Experimental).
 import { Brain, MoreHorizontal, Plus } from 'lucide-react'
 import { useId, useState } from 'react'
 import { defaultMemoryName, moveRefusal, organizationNameProblem, reposInSpace, spaceIcon, workspaceRepos, type MemoryLinkInput, type Organization } from '../../../../shared/organizations'

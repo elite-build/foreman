@@ -82,7 +82,7 @@ interface Draft {
   hint?: string
 }
 
-// This Mac only, never read from settings.toml: a committed file can't switch them on.
+// This computer only, never read from settings.toml: a committed file can't switch them on.
 const LOCAL_ONLY: readonly string[] = ['teachAgents', 'agentsMayStart']
 
 /**

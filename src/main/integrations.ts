@@ -264,7 +264,7 @@ export class Integrations {
     const envToken = Boolean(env) && !(choice && choice !== 'off' && this.secret(choice) === env!.value)
     const resolved = resolveIntegration(this.state(), repo, service, { envToken })
     if (resolved.state === 'ready' && resolved.connection.auth.kind === 'token' && !this.secret(resolved.connection.id)) {
-      return { state: 'broken', source: resolved.source, reason: 'problem', connectionId: resolved.connection.id, connection: { ...resolved.connection, problem: 'The saved key is missing on this Mac. Replace it in Settings → Integrations.' } }
+      return { state: 'broken', source: resolved.source, reason: 'problem', connectionId: resolved.connection.id, connection: { ...resolved.connection, problem: 'The saved key is missing on this computer. Replace it in Settings → Connections → Integrations.' } }
     }
     return resolved
   }
@@ -279,8 +279,8 @@ export class Integrations {
     if (resolved.state !== 'ready') return resolved
     const c = resolved.connection
     const broken = (problem: string): Resolution => ({ state: 'broken', source: resolved.source, reason: 'problem', connectionId: c.id, connection: { ...c, problem } })
-    if (c.auth.kind === 'token' && !this.secret(c.id)) return broken('The saved token is missing on this Mac. Replace it in Settings → Integrations.')
-    if (service === 'vercel' && (!c.vercel?.teamId || !c.vercel.projectId)) return broken('This Vercel connection has no team or project. Edit it in Settings → Integrations.')
+    if (c.auth.kind === 'token' && !this.secret(c.id)) return broken('The saved token is missing on this computer. Replace it in Settings → Connections → Integrations.')
+    if (service === 'vercel' && (!c.vercel?.teamId || !c.vercel.projectId)) return broken('This Vercel connection has no team or project. Edit it in Settings → Connections → Integrations.')
     return resolved
   }
 
@@ -342,7 +342,7 @@ export class Integrations {
     const [kind, id] = [key.slice(0, key.indexOf(':')), key.slice(key.indexOf(':') + 1)]
     if (kind === 'token') {
       const token = this.secret(id)
-      return token ? { token } : { blocked: 'The GitHub connection’s token is missing. Replace it in Settings → Integrations.' }
+      return token ? { token } : { blocked: 'The GitHub connection’s token is missing. Replace it in Settings → Connections → Integrations.' }
     }
     if (kind === 'env') {
       const token = this.deps.repoGithubToken(id)?.value

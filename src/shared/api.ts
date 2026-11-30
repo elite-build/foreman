@@ -179,7 +179,7 @@ export const METHOD_SCOPES = {
   revealEnvVar: 'window', revealAgentKey: 'window', revealProviderKey: 'window'
 } as const satisfies Record<keyof Api, Scope>
 
-/** Terminal input is work in a workspace; the unread badge, the battery and raising the window are about this computer's window. */
+/** Terminal input is work in a workspace; the unread badge, the battery, raising the window and its menu bar's state are about this computer's window. */
 export const SIGNAL_SCOPES = {
   ptyWrite: 'operate',
   composerTyping: 'operate',
@@ -188,7 +188,8 @@ export const SIGNAL_SCOPES = {
   saveTerminals: 'operate',
   setUnread: 'window',
   setBattery: 'window',
-  showWindow: 'window'
+  showWindow: 'window',
+  setMenuState: 'window'
 } as const satisfies Record<keyof Signals, Scope>
 
 /** Whether a session holding `scopes` may do what needs `needed`. */
@@ -242,7 +243,7 @@ const EVENT_REACH = {
   'pty-data': 'terminal', 'pty-exit': 'terminal', 'pty-state': 'terminal', 'setup-log': 'terminal', 'cloud-build-log': 'terminal',
   'clone-progress': 'terminal', 'auto-run': 'terminal',
   'browser-open': 'window', 'browser-state': 'window', 'browser-links': 'window', 'browser-shortcut': 'window', 'show-workspace': 'window', 'show-setting': 'window',
-  'report-problem': 'window', tour: 'window', 'launch-folders': 'window', 'quit-requested': 'window', 'open-link': 'window',
+  'report-problem': 'window', tour: 'window', 'menu-command': 'window', 'launch-folders': 'window', 'quit-requested': 'window', 'open-link': 'window',
   navigate: 'window', 'stt-partial': 'window', 'stt-error': 'window', 'stt-model': 'window', 'window-visibility': 'window',
   computers: 'window', 'computer-notify': 'window', 'computer-left': 'window', 'langfuse-unreachable': 'window'
 } as const satisfies Record<MainEvent['type'], Reach>

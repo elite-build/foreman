@@ -5,7 +5,7 @@
 import './domShims'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import * as store from '../src/renderer/src/store'
 import { CommandPalette, NewList } from '../src/renderer/src/components/Overlays'
 import { Sidebar } from '../src/renderer/src/components/Sidebar'
@@ -506,17 +506,63 @@ describe('New', () => {
 })
 
 describe('the rail’s foot and the list’s footer', () => {
-  it('has Automations, the palette, shortcuts, report a problem, the tour and Quick settings on the rail, each named with its key', () => {
+  it('is a foot of three, pinned under the spaces and modes: Automations, the Assistant and Quick settings', () => {
     render(<Sidebar />)
-    const tools = document.querySelector('.rail-tools') as HTMLElement
+    const rail = document.querySelector('.sidebar-rail') as HTMLElement
+    const tools = rail.querySelector('.rail-tools') as HTMLElement
+    // The foot is outside the part that scrolls, so the gear never scrolls away.
+    expect(tools.parentElement).toBe(rail)
+    expect(rail.querySelector('.rail-scroll')?.contains(tools)).toBe(false)
+    expect(within(tools).getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual([expect.stringMatching(/^Automations/), expect.stringMatching(/^Assistant/), 'Quick settings'])
     expect(within(tools).getByRole('button', { name: /^Automations/ }).getAttribute('data-tour')).toBe('automations')
-    expect(within(tools).getByRole('button', { name: /^Command palette \(/ })).toBeTruthy()
-    expect(within(tools).getByRole('button', { name: /^Keyboard shortcuts/ })).toBeTruthy()
-    expect(within(tools).getByRole('button', { name: /^Report a problem/ })).toBeTruthy()
-    expect(within(tools).getByRole('button', { name: 'Welcome tour' }).getAttribute('data-tour')).toBe('help')
     const gear = within(tools).getByRole('button', { name: 'Quick settings' })
     expect(gear.getAttribute('data-tour')).toBe('settings')
     expect(gear.getAttribute('aria-haspopup')).toBe('dialog')
+    // The tour's help step points at the gear, where Help now is.
+    expect(gear.closest('[data-tour="help"]')).toBeTruthy()
+    for (const name of [/^Command palette/, /^Keyboard shortcuts/, /^Report a problem/, /^Welcome tour/]) expect(screen.queryByRole('button', { name })).toBeNull()
+  })
+
+  it('reaches the palette, shortcuts, report a problem and the tour by keyboard from Quick settings, each named with its key', async () => {
+    const user = userEvent.setup()
+    const settings = fakeState.snapshot.settings
+    fakeState.snapshot.settings = { ...settings, theme: 'system', zoom: 1, notifications: true, defaultPlanMode: false, agentInstances: [], reviewModel: { agent: 'claude', model: 'claude-opus-5-5[1m]', effort: 'high', fast: false } }
+    onTestFinished(() => {
+      fakeState.snapshot.settings = settings
+    })
+    render(<Sidebar />)
+    const gear = screen.getByRole('button', { name: 'Quick settings' })
+    gear.focus()
+    await user.keyboard('{Enter}')
+    const pop = screen.getByRole('dialog', { name: 'Quick settings' })
+    const help = within(pop).getByRole('group', { name: 'Help' })
+    // Each keeps the rail icon's name, its key included (the test store's modKey is a bare Ctrl).
+    expect(within(help).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual([
+      expect.stringMatching(/^Command palette \(Ctrl\+?K\)$/),
+      'Keyboard shortcuts (Ctrl+Alt+/)',
+      'Report a problem (Ctrl+Alt+R)',
+      'Welcome tour'
+    ])
+    const palette = within(help).getByRole('button', { name: /^Command palette/ })
+    for (let i = 0; i < 80 && document.activeElement !== palette; i++) await user.tab()
+    expect(document.activeElement).toBe(palette)
+    await user.keyboard('{Enter}')
+    expect(spy('openOverlay')).toHaveBeenCalledWith('palette')
+    expect(screen.queryByRole('dialog', { name: 'Quick settings' })).toBeNull()
+
+    const run: [RegExp, () => void][] = [
+      [/^Keyboard shortcuts/, () => expect(spy('openOverlay')).toHaveBeenCalledWith('shortcuts')],
+      [/^Report a problem/, () => expect(spy('openReportProblem')).toHaveBeenCalledWith(true)],
+      [/^Welcome tour/, () => expect(spy('startTour')).toHaveBeenCalled()]
+    ]
+    for (const [name, check] of run) {
+      await user.click(screen.getByRole('button', { name: 'Quick settings' }))
+      const tool = within(screen.getByRole('group', { name: 'Help' })).getByRole('button', { name })
+      tool.focus()
+      await user.keyboard('{Enter}')
+      check()
+      expect(screen.queryByRole('dialog', { name: 'Quick settings' })).toBeNull()
+    }
   })
 
   it('the gear opens the first six Quick tiles over the work, and All settings opens Settings on Quick', async () => {
@@ -535,7 +581,7 @@ describe('the rail’s foot and the list’s footer', () => {
       render(<Sidebar />)
       await user.click(screen.getByRole('button', { name: 'Quick settings' }))
       const pop = screen.getByRole('dialog', { name: 'Quick settings' })
-      expect(within(pop).getAllByRole('group').map((g) => g.getAttribute('aria-label'))).toEqual(['New chats use', 'Theme', 'App zoom', 'Agent notifications', 'Plan first', 'Review model'])
+      expect(within(pop.querySelector('.qt-grid') as HTMLElement).getAllByRole('group').map((g) => g.getAttribute('aria-label'))).toEqual(['New chats use', 'Theme', 'App zoom', 'Agent notifications', 'Plan first', 'Review model'])
       expect(within(pop).getByText('6 of 10 tiles')).toBeTruthy()
       await user.click(within(pop).getByRole('button', { name: /^All settings/ }))
       expect(spy('openSettingsPage')).toHaveBeenCalledWith({ section: 'quick' })
@@ -873,9 +919,9 @@ describe('the sidebar’s heading, rows and counts', () => {
     expect(screen.getByText('Nothing needs you in Personal.')).toBeTruthy()
   })
 
-  it('in Work, a line above the repositories says how much waits in Inbox, and goes there', async () => {
+  it('in Work, a line above the repositories says how much waits in the space, and goes to Inbox', async () => {
     render(<Sidebar />)
-    await userEvent.setup().click(screen.getByRole('button', { name: '3 need you in Inbox' }))
+    await userEvent.setup().click(screen.getByRole('button', { name: '3 need you in Acme' }))
     expect(spy('setSidebarMode')).toHaveBeenCalledWith('inbox')
   })
 

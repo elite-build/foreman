@@ -1,4 +1,4 @@
-// The Data & devices page: what foreman.db is, backups of it, and the legacy
+// Settings → Data & usage: what foreman.db is, backups of it, and the legacy
 // files kept after the migration.
 import { mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { existsSync, statSync } from 'node:fs'

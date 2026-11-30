@@ -1,5 +1,5 @@
 // Foreman with no window (docs/server.md, "Headless"): started with --headless or by the background service, or kept
-// running when the last window closes because Settings → Data & devices → Keep running without a window is on. Pure, so the rule is tested without
+// running when the last window closes because Settings → Connections → Computers → Keep running without a window is on. Pure, so the rule is tested without
 // Electron; src/main/index.ts reads the facts and acts on the answers.
 
 export interface HeadlessFacts {
@@ -8,7 +8,7 @@ export interface HeadlessFacts {
   headless: boolean
   // Started by the background service (service.ts), or brought back by it after an update, window or not.
   service: boolean
-  // Settings → Data & devices → Keep running without a window.
+  // Settings → Connections → Computers → Keep running without a window.
   keepRunning: boolean
   // Phone access on, over Tailscale or the local network.
   phoneAccess: boolean

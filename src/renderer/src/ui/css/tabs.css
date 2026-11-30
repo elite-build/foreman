@@ -2,7 +2,8 @@
    A tab keeps its size (flex: none): when the list is too narrow (a narrow window, 200% zoom) the tabs wrap onto another
    row instead of shrinking onto each other. Wrapping rather than scrolling because the list may hold more than tabs (a
    menu button, a refresh button) whose menus and focus rings a scrolling box would clip, and because every tab stays
-   visible. The chat variant is the exception: browser-style tabs that close and pile up scroll in one row instead. */
+   visible. The chat variant is the exception: browser-style tabs that close and pile up scroll in one row instead.
+   A TabList with `overflow` keeps one row of whole tabs in any variant and folds the rest into a "+N" menu. */
 .ui-tablist {
   display: flex;
   flex-wrap: wrap;
@@ -51,6 +52,34 @@
 .ui-tabpanel[hidden] {
   display: none;
 }
+/* A strip: the tablist and, beside it, what isn't a tab (the overflow menu, New chat), so the list owns only tabs. */
+.ui-tabstrip {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.ui-tabstrip > .ui-tablist {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.ui-tabstrip__more,
+.ui-tabstrip__end {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+}
+/* Overflow: one row of whole tabs, the list as wide as they are so the menu and the end controls follow the last one.
+   A tab that doesn't fit is folded (taken out of the row) and listed in the menu; nothing is clipped, so focus rings
+   show whole. */
+.ui-tabstrip--overflow > .ui-tablist {
+  flex: 0 1 auto;
+  flex-wrap: nowrap;
+}
+.ui-tab[data-folded] {
+  display: none;
+}
 /* Vertical: a column of full-width tabs (a side rail). Long names ellipsise on their own span rather than wrap. */
 .ui-tablist[aria-orientation='vertical'] {
   flex-direction: column;
@@ -67,7 +96,8 @@
 }
 
 /* underline */
-.ui-tabs--underline > .ui-tablist {
+.ui-tabs--underline > .ui-tablist,
+.ui-tabs--underline > .ui-tabstrip {
   border-bottom: 1px solid var(--border);
 }
 .ui-tabs--underline .ui-tab__button {
@@ -97,7 +127,7 @@
   justify-content: center;
   padding: 3px 4px;
   border-radius: var(--radius-md);
-  font-size: var(--text-sm);
+  font-size: var(--text-md);
 }
 .ui-tabs--pill .ui-tab__button[aria-selected='true'] {
   background: var(--bg-selected);
@@ -114,6 +144,22 @@
   border-bottom: 1px solid var(--border);
   overflow-x: auto;
   scrollbar-width: none;
+}
+/* In a strip, the strip draws the padding and edge; the list scrolls unless it folds instead (overflow). */
+.ui-tabs--chat > .ui-tabstrip {
+  gap: 2px;
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--border);
+}
+.ui-tabs--chat > .ui-tabstrip > .ui-tablist {
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.ui-tabs--chat > .ui-tabstrip--overflow > .ui-tablist {
+  overflow: visible;
 }
 .ui-tabs--chat .ui-tab {
   flex: none;
@@ -169,7 +215,7 @@
   gap: 3px;
   padding: 6px 2px 5px;
   border-radius: var(--radius-md);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   line-height: 1.2;
   color: var(--text-soft);
   text-align: center;

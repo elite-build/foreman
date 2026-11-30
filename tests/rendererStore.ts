@@ -57,7 +57,7 @@ const api = new Proxy(fakeApi, {
 
 const known: Record<string, unknown> = {
   api,
-  bridge: { pathForFile: () => '', onEvent: () => () => undefined, send: { composerTyping: () => undefined } },
+  bridge: { pathForFile: () => '', onEvent: () => () => undefined, send: { composerTyping: () => undefined, setMenuState: () => undefined } },
   // The desktop window unless a test says otherwise (a browser's socket bridge: bridge.ts).
   clientKind: 'window',
   getState: () => fakeState,
@@ -70,6 +70,8 @@ const known: Record<string, unknown> = {
   modKey: () => 'Ctrl',
   availableAgents: () => ({ claude: true, codex: true, cursor: true, opencode: true }),
   onUiCommand: () => () => undefined,
+  // The menu bar's watch on the store (menuBar.ts) hears nothing here.
+  subscribeLive: () => () => undefined,
   takeComposerFill: () => null,
   showToast: vi.fn(),
   showError: vi.fn()

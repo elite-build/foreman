@@ -5,6 +5,7 @@ import { api, openSettingsPage } from '../../store'
 import { LinkButton, RadioList, Select, TextInput } from '../../ui'
 import { CONTROL_WIDTH, Page, Part, resetSettings, Row, saveSettings, Section, ToggleRow, useDraft, useSettings } from './controls'
 import { useT } from '../../i18n'
+import { GithubSection } from './AccountPage'
 import { ScmAccounts } from './ScmAccounts'
 
 const DEFAULTS = {
@@ -49,8 +50,12 @@ export function GitPage() {
   return (
     <Page title="Git">
       {/* O2: GitHub and GitLab hosts, one row each. */}
-      <Part id="accounts" lead>
+      <Part id="accounts">
         <ScmAccounts />
+      </Part>
+      {/* How Foreman signs in to GitHub on this computer (the gh CLI). */}
+      <Part id="github">
+        <GithubSection />
       </Part>
       <Section part="branches" title={t('settings.git.section.branches')}>
         <BranchPrefixRow
@@ -208,7 +213,7 @@ function BranchPrefixRow({ onReset }: { onReset?: () => void }) {
         type === 'github' && github.checked && !github.user ? (
           <>
             {t('settings.git.branchPrefix.notSignedIn')}{' '}
-            <LinkButton onClick={() => openSettingsPage({ section: 'account', scrollTo: 'github' })}>
+            <LinkButton onClick={() => openSettingsPage({ section: 'git', scrollTo: 'github' })}>
               {t('settings.git.branchPrefix.setUpGithub')}
             </LinkButton>
           </>

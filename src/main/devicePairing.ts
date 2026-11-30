@@ -1,7 +1,7 @@
-// Pairing two Macs, and the encrypted channel they use afterwards. Local network only; no
+// Pairing two computers, and the encrypted channel they use afterwards. Local network only; no
 // third-party server and no certificates to manage.
 //
-// Pairing: one Mac shows a 6-digit code, the other enters it. Both sides make an ephemeral X25519
+// Pairing: one computer shows a 6-digit code, the other enters it. Both sides make an ephemeral X25519
 // key and prove they know the code by sending an HMAC under the shared secret that covers both
 // public keys. A passive listener can't compute the shared secret, so it can't test guesses of
 // the code; someone in the middle gets exactly one guess (the code is spent by the first
@@ -17,7 +17,7 @@ export const PAIRING_TTL_MS = 2 * 60_000
 export interface PairingPeer {
   deviceId: string
   name: string
-  // Where this Mac listens for hand-offs, so the other one can dial it later.
+  // Where this computer listens for hand-offs, so the other one can dial it later.
   port?: number
 }
 
@@ -53,7 +53,7 @@ function mac(secret: Buffer, role: 'guest' | 'host', code: string, guestPub: str
 
 const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b))
 
-/** The Mac that shows the code and waits. One guest, one confirmation; the code is spent after that. */
+/** The computer that shows the code and waits. One guest, one confirmation; the code is spent after that. */
 export class PairingHost {
   private spent = false
   private guest?: { peer: PairingPeer; secret: Buffer; guestPub: string; hostPub: string }
@@ -103,7 +103,7 @@ export class PairingHost {
   }
 }
 
-/** The Mac that types the code in. */
+/** The computer that types the code in. */
 export class PairingGuest {
   private mine = ephemeral()
   private host?: { peer: PairingPeer; secret: Buffer; hostPub: string }
@@ -125,7 +125,7 @@ export class PairingGuest {
     try {
       secret = diffieHellman({ privateKey: this.mine.priv, publicKey: publicFrom(Buffer.from(reply.pub, 'base64')) })
     } catch {
-      throw new Error('The other Mac sent an invalid key.')
+      throw new Error('The other computer sent an invalid key.')
     }
     this.host = { peer: { deviceId: reply.deviceId, name: reply.name, port: reply.port }, secret, hostPub: reply.pub }
     return { t: 'pair-confirm', mac: mac(secret, 'guest', this.code, this.mine.pub.toString('base64'), reply.pub) }
@@ -136,7 +136,7 @@ export class PairingGuest {
     if (reply.t === 'pair-error') throw new Error(reply.error)
     if (reply.t !== 'pair-confirm' || !this.host) throw new Error('Unexpected pairing reply.')
     const h = this.host
-    if (!same(reply.mac, mac(h.secret, 'host', this.code, this.mine.pub.toString('base64'), h.hostPub))) throw new Error('The other Mac did not know the code.')
+    if (!same(reply.mac, mac(h.secret, 'host', this.code, this.mine.pub.toString('base64'), h.hostPub))) throw new Error('The other computer did not know the code.')
     return { peer: h.peer, key: kdf(h.secret, 'foreman-pair-key').toString('hex') }
   }
 }

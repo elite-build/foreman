@@ -1,17 +1,17 @@
-// The settings menu: a search box over two trees, the settings (category → page, or agent → its parts; pages.ts) and
-// the repositories (repository → its pages). One tab stop per tree: ↑ ↓ move, → opens a group (and its first page),
-// ← closes it, Enter opens a page. Only the open page's groups stay open. While searching, the results fill the page
-// (SearchResults.tsx) and each category here says how many it has.
+// The settings menu: a search box over two trees, the categories (each one page; pages.ts) and the repositories
+// (repository → its pages). One tab stop per tree: ↑ ↓ move, Enter opens a page; in the repositories → opens a
+// repository (and its page), ← closes it. While searching, the results fill the page (SearchResults.tsx) and each
+// category here says how many it has. Docked beside the page, or, in a narrow window, in the header's Menu popover.
 import { ArrowLeft, ChevronRight, Search, X } from 'lucide-react'
-import { useEffect, useMemo, useState, type ReactNode, type RefObject } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { workspaceRepos } from '../../../../shared/organizations'
 import type { Repo } from '../../../../shared/types'
 import { useT } from '../../i18n'
 import { openSettingsPage, useStore, type RepoSection, type SettingsPage } from '../../store'
 import { Button, IconButton, Kbd, TextInput, Tree, TreeItem, type TreeNodeRow } from '../../ui'
 import { lucideIcon } from './RepoIcon'
-import { firstPage, linkTo, pageNode, pathTo, settingsTree, type SettingsNode } from './pages'
-import { categoryOf, REPO_TAB_LABELS, SETTINGS, type SettingsCategory } from './registry'
+import { linkTo, pageNode, pageOf, settingsTree, type SettingsNode } from './pages'
+import { categoryOf, REPO_TAB_LABELS, SETTINGS } from './registry'
 import { categoryIcon, type SearchItem } from './searchIndex'
 
 const REPO_TABS = Object.keys(REPO_TAB_LABELS) as RepoSection[]
@@ -36,9 +36,13 @@ interface Props {
   inputRef: RefObject<HTMLInputElement | null>
   // ↓ in the search box: into the results.
   onResults: () => void
+  // Beside the page (the default), or in the header's Menu popover, where focus starts on the open page.
+  docked?: boolean
+  // A page was opened from here (the popover closes).
+  onNavigate?: () => void
 }
 
-export function SettingsNav({ page, repoTab, onClose, query, onQuery, results, inputRef, onResults }: Props) {
+export function SettingsNav({ page, repoTab, onClose, query, onQuery, results, inputRef, onResults, docked = true, onNavigate }: Props) {
   const t = useT()
   // Code repositories only: an organization's memory repository is never listed (Settings → Spaces links it).
   const allRepos = useStore((s) => s.snapshot!.repos)
@@ -52,16 +56,21 @@ export function SettingsNav({ page, repoTab, onClose, query, onQuery, results, i
   const tree = useSettingsTree(page)
   const searching = query.trim() !== ''
 
-  // The open page's node, and the groups above it: those are open unless closed by hand.
-  const current = page.section === 'repo' ? undefined : pageNode(tree, page)
-  const currentPath = useMemo(() => (current ? pathTo(tree, current.id) : []), [tree, current])
+  // The open page's category (an agent's page is on Agents & models), and the open repository, open unless closed by hand.
+  const landing = page.section === 'repo' ? undefined : pageNode(tree, page)
+  const current = landing && pageOf(tree, landing).category
   const repoId = page.section === 'repo' ? page.repoId : undefined
   const currentTab = page.section === 'repo' ? (page.tab ?? repoTab(page.repoId)) : undefined
-  const pageKey = current?.id ?? `repo:${repoId}/${currentTab}`
+  const pageKey = landing ? pageOf(tree, landing).id : `repo:${repoId}/${currentTab}`
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set())
   useEffect(() => setClosed(new Set()), [pageKey])
-  const ancestors = useMemo(() => new Set([...currentPath.slice(0, -1).map((n) => n.id), ...(repoId ? [`repo:${repoId}`] : [])]), [currentPath, repoId])
-  const isOpen = (id: string) => ancestors.has(id) && !closed.has(id)
+  const isOpen = (id: string) => id === `repo:${repoId}` && !closed.has(id)
+
+  // In the Menu popover, focus starts on the open page.
+  const root = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (!docked) root.current?.querySelector<HTMLElement>('[role="treeitem"][aria-selected="true"]')?.focus()
+  }, [docked])
 
   // ⌘F (Ctrl+F) focuses the search box.
   useEffect(() => {
@@ -81,30 +90,19 @@ export function SettingsNav({ page, repoTab, onClose, query, onQuery, results, i
   const open = (target: SettingsPage) => {
     onQuery('')
     openSettingsPage(target)
+    onNavigate?.()
   }
 
-  // Opening a closed group: back open when the page is in it, else its first page (whose group then opens).
-  const toggle = (id: string, first: () => SettingsPage | undefined) => {
+  // Opening a closed repository: back open when its page is open, else its page.
+  const toggle = (id: string, first: () => SettingsPage) => {
     if (isOpen(id)) return setClosed(new Set([...closed, id]))
-    if (ancestors.has(id)) return setClosed(new Set([...closed].filter((c) => c !== id)))
-    const target = first()
-    if (target) open(target)
+    if (id === `repo:${repoId}`) return setClosed(new Set([...closed].filter((c) => c !== id)))
+    open(first())
   }
 
-  // ---- the settings tree ----
-  const byId = useMemo(() => new Map(flatten(tree).map((n) => [n.id, n])), [tree])
-  const rows: TreeNodeRow[] = []
-  const add = (nodes: SettingsNode[], depth: number) => {
-    for (const node of nodes) {
-      const dir = Boolean(node.children)
-      const expanded = dir && isOpen(node.id)
-      rows.push({ path: node.id, dir, depth, expanded, label: node.label })
-      if (expanded) add(node.children!, depth + 1)
-    }
-  }
-  add(tree, 0)
-  // The selected row: the open page, or the closed group it is hidden in.
-  const selected = currentPath.find((n) => n.children && !isOpen(n.id))?.id ?? current?.id
+  // ---- the categories: one page each ----
+  const byId = useMemo(() => new Map(tree.map((n) => [n.id, n])), [tree])
+  const rows: TreeNodeRow[] = tree.map((node) => ({ path: node.id, dir: false, depth: 0, label: node.label }))
 
   const counts = useMemo(() => {
     const out = new Map<string, number>()
@@ -127,8 +125,8 @@ export function SettingsNav({ page, repoTab, onClose, query, onQuery, results, i
   const repoSelected = repoId ? (isOpen(`repo:${repoId}`) ? `repo:${repoId}/${currentTab}` : `repo:${repoId}`) : undefined
 
   return (
-    <nav className="set-nav" aria-label={t('settings.nav.label')}>
-      <div className="titlebar drag set-nav-top">
+    <nav ref={root} className={docked ? 'set-nav set-nav-docked' : 'set-nav'} aria-label={t('settings.nav.label')}>
+      <div className={docked ? 'titlebar drag set-nav-top' : 'set-nav-top'}>
         <Button size="sm" variant="ghost" icon={<ArrowLeft size={13} />} title="Esc" onClick={onClose}>
           {t('common.back')}
         </Button>
@@ -178,26 +176,15 @@ export function SettingsNav({ page, repoTab, onClose, query, onQuery, results, i
         </span>
       </div>
       <div className="set-nav-scroll">
-        <Tree
-          label={t('settings.nav.label')}
-          className="set-nav-tree"
-          rows={rows}
-          onToggle={(id) => toggle(id, () => {
-            const first = firstPage(byId.get(id)!)
-            return first && linkTo(first)
-          })}
-          onOpen={(id) => open(linkTo(byId.get(id)!))}
-        >
-          {rows.map((row) => {
-            const node = byId.get(row.path)!
-            const top = row.depth === 0
-            const Icon = categoryIcon(node.category as SettingsCategory)
+        <Tree label={t('settings.nav.label')} className="set-nav-tree" rows={rows} onToggle={() => undefined} onOpen={(id) => open(linkTo(byId.get(id)!))}>
+          {tree.map((node) => {
+            const Icon = categoryIcon(node.category)
+            const here = node.id === current
             return (
-              <TreeItem key={row.path} path={row.path} selected={row.path === selected} aria-current={row.path === current?.id ? 'page' : undefined} className="set-nav-item">
-                <NavChevron dir={row.dir} open={Boolean(row.expanded)} />
-                {top && <Icon size={14} aria-hidden className="set-nav-icon" />}
-                <span className="set-nav-text">{row.label}</span>
-                {top && countOf(node.category)}
+              <TreeItem key={node.id} path={node.id} selected={here} aria-current={here ? 'page' : undefined} className="set-nav-item">
+                <Icon size={14} aria-hidden className="set-nav-icon" />
+                <span className="set-nav-text">{node.label}</span>
+                {countOf(node.category)}
               </TreeItem>
             )
           })}
@@ -236,8 +223,6 @@ export function SettingsNav({ page, repoTab, onClose, query, onQuery, results, i
     </nav>
   )
 }
-
-const flatten = (nodes: SettingsNode[]): SettingsNode[] => nodes.flatMap((n) => [n, ...flatten(n.children ?? [])])
 
 /** A group's open/closed mark (the tree says it in words: aria-expanded); a page gets the same room, empty. */
 function NavChevron({ dir, open }: { dir: boolean; open: boolean }) {

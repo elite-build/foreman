@@ -10,7 +10,7 @@
 }
 .ui-field__label {
   color: var(--text-soft);
-  font-size: var(--text-sm);
+  font-size: var(--text-md);
   font-weight: 500;
 }
 .ui-field__label[data-hidden] {

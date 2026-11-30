@@ -1,4 +1,4 @@
-// Settings → Agents → an agent → Capabilities (docs/agents.md, 2.6): the capability record drawn as a list, in groups, each line
+// Settings → Agents & models → an agent → Capabilities (docs/agents.md, 2.6): the capability record drawn as a list, in groups, each line
 // "Works", "Works with a fallback" (and what Foreman does instead) or "Not offered" (and why), with who enforces the rules and
 // what the record was tested against. Used by a Full agent's page and a Chat agent's page, so both say the same thing.
 // The words are a shape and a word (Status), never colour alone; each group is a Disclosure that starts closed when everything
