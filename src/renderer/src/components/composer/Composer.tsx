@@ -21,6 +21,8 @@ import { useStoreMemo } from '../../storeMemo'
 import { ActionRow, Button, Callout, ChipButton, IconButton, Kbd, LinkButton, Listbox, MenuButton, MenuGroup, MenuItem, MenuLabel, MenuRadioItem, MenuSeparator, SplitButton, Tag, TextArea } from '../../ui'
 import { AgentPicker } from './AgentPicker'
 import { ContextWheel } from './ContextWheel'
+import { DictateButton } from './DictateButton'
+import { useStt } from '../../stt'
 import { newChatHint } from '../../../../shared/startModel'
 import { TemplatePicker } from './TemplatePicker'
 import { TerminalDraft } from './TerminalDraft'
@@ -106,6 +108,10 @@ export function toBase64(buffer: ArrayBuffer | Uint8Array): string {
   for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
   return btoa(binary)
 }
+
+// The words heard so far, shown under the box while it is dictated into: the newest ones when there are many.
+const HEARD_TAIL = 200
+const heardTail = (text: string) => (text.length > HEARD_TAIL ? `…${text.slice(-HEARD_TAIL).trimStart()}` : text)
 
 /** "Pasted text.txt", then "Pasted text 2.txt", … skipping names already used. */
 function pastedTextName(taken: Set<string>): string {
@@ -590,7 +596,13 @@ export function Composer({
     stop: formatChord('Escape', platform)
   }
   const other = oppositeMode(followUp, canInterrupt)
-  const keyLine: [MessageKey, string][] = pendingPlan
+  // Dictation (stt.ts) is the window's own: a browser has no microphone path. While this box is the one being dictated
+  // into, the line says how to finish; otherwise, with the caret here, it names the keys, so they can be found.
+  const canDictate = clientKind === 'window'
+  const dictation = useStt()
+  const dictating = canDictate && dictation.state !== 'idle' && dictation.field !== null && dictation.field === input.current
+  const talkKey = shortcutHint('stt.pushToTalk', platform) ?? ''
+  const usualKeys: [MessageKey, string][] = pendingPlan
     ? [['composer.keys.sendChanges', keys.send], ['composer.keys.approve', keys.approve], ['composer.keys.newLine', keys.newLine]]
     : running
       ? [
@@ -601,7 +613,19 @@ export function Composer({
         ]
       : !focused && !hasDraft
         ? [['composer.focusHint', shortcutHint('composer.focus', platform) ?? ''], ['composer.keys.send', keys.send]]
-        : [['composer.keys.send', keys.send], ['composer.keys.newLine', keys.newLine], ['composer.keys.file', '@'], ['composer.keys.command', '/']]
+        : [
+            ['composer.keys.send', keys.send],
+            ['composer.keys.newLine', keys.newLine],
+            ['composer.keys.file', '@'],
+            ['composer.keys.command', '/'],
+            // Only with the caret here: from anywhere else the words would go to Ask Foreman, not this box.
+            ...(focused && canDictate ? ([[settings.pushToTalk === 'toggle' ? 'composer.keys.talkToggle' : 'composer.keys.talk', talkKey]] as [MessageKey, string][]) : [])
+          ]
+  const keyLine: [MessageKey, string][] = !dictating
+    ? usualKeys
+    : dictation.state === 'transcribing'
+      ? [['stt.chip.transcribing', '']]
+      : [[dictation.held ? 'composer.keys.listeningHold' : 'composer.keys.listeningToggle', talkKey], ['composer.keys.discard', keys.stop]]
   const actionTitle =
     action === 'sendChanges'
       ? t('composer.action.sendChangesTitle', { key: keys.send })
@@ -805,6 +829,7 @@ export function Composer({
           onKeyDown={onKeyDown}
           onPaste={(e) => void onPaste(e)}
         />
+        {dictating && dictation.partial && <div className="composer-heard faint small">{heardTail(dictation.partial)}</div>}
         <div className="composer-toolbar" onClick={(e) => e.stopPropagation()}>
           <div className="composer-group">
             <AgentPicker session={session} hasHistory={hasHistory} open={pickerOpen} onOpenChange={setPickerOpen} />
@@ -872,6 +897,7 @@ export function Composer({
                 onCompact={canCompact && !disabled ? () => void compactNow() : undefined}
               />
             )}
+            {canDictate && <DictateButton field={input} disabled={disabled} active={active} />}
             {running && stopShown && (
               <IconButton variant="framed" label={t('composer.action.stopTitle', { key: keys.stop })} aria-keyshortcuts="Escape" onClick={cancel}>
                 <Square size={10} fill="currentColor" />

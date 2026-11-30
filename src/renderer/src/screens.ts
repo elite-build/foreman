@@ -207,6 +207,16 @@ const SCREENS: Record<string, (f: Fixture) => Promise<string | null> | string | 
     return '.context-pop'
   },
   'composer-queue': (f) => (openWorkspace(f, f.queueChatId), '.composer .queued, .queued'),
+  // The composer's microphone pressed with the speech model not downloaded (the fixture never has it): the setup panel
+  // beside it. The button at rest is on `workspace-chat`.
+  'composer-dictate-setup': async (f) => {
+    openWorkspace(f)
+    // Not disabled, and asking for a panel: the model's state has arrived and it is missing.
+    const mic = await waitFor(element('.composer-send .ui-popover .ui-icon-btn[aria-haspopup]:not(:disabled)'))
+    if (!mic) return null
+    mic.click()
+    return '.dictate-pop'
+  },
   // The terminal panel with no run script and nothing open: the Run tab's launcher.
   'run-launcher': (f) => (openWorkspace(f), showBottomPanel(true), '.bottom-panel .run-launch'),
   terminal: async (f) => {
