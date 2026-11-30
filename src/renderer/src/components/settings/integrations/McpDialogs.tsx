@@ -176,7 +176,8 @@ function McpReplaceKeyDialog({ server, onClose }: { server: HostedMcpServerView;
 /** Remove: which repositories lose it first. Foreman forgets the sign-in and asks the service to end it where it can. */
 function McpRemoveDialog({ server, onClose }: { server: HostedMcpServerView; onClose: () => void }) {
   const t = useT()
-  const repos = useStore((s) => s.snapshot!.repos).filter((r) => r.integrations?.mcp?.includes(server.id))
+  const all = useStore((s) => s.snapshot!.repos)
+  const repos = useMemo(() => all.filter((r) => r.integrations?.mcp?.includes(server.id)), [all, server.id])
   const [busy, setBusy] = useState(false)
   const remove = async () => {
     setBusy(true)

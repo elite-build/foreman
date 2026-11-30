@@ -3,7 +3,7 @@
 // changed tools flagged until looked at, the repositories that use it, and its recent agent activity. Settings here apply
 // to every repository; a repository can only turn the server off.
 import { ArrowLeft, Eye, KeyRound, LogIn, Pencil, RefreshCw } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { mcpAgentTools, mcpToolSetting, type BridgeActivity, type HostedMcpPatch, type HostedMcpServerView, type HostedMcpTool, type McpAccess, type McpToolSetting } from '../../../../../shared/integrations'
 import { formatClock, formatCompact, formatNumber, timeAgo } from '../../../../../shared/i18n/time'
 import { useT } from '../../../i18n'
@@ -230,7 +230,8 @@ function ToolRow({ tool, server, isNew, isChanged, onChange }: { tool: HostedMcp
 /** The repositories that have it on, and Use in repositories… to change them. */
 function UsedIn({ server, onChange }: { server: HostedMcpServerView; onChange: () => void }) {
   const t = useT()
-  const repos = useStore((s) => s.snapshot!.repos).filter((r) => r.integrations?.mcp?.includes(server.id))
+  const all = useStore((s) => s.snapshot!.repos)
+  const repos = useMemo(() => all.filter((r) => r.integrations?.mcp?.includes(server.id)), [all, server.id])
   return (
     <Section title={t('integrations.mcp.page.usedIn')} plain>
       <div className="int-row wrap">
