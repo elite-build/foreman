@@ -697,3 +697,40 @@ button.tool-row {
   flex-wrap: wrap;
   gap: 6px;
 }
+
+/* The log and what floats over it: the rail of the reader's messages (ui/ScrollMarks) and the buttons back to the
+   latest output and to the latest message, shown while the reader is scrolled up. */
+.chat-log {
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.chat-jump {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 12px;
+  z-index: 3;
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  pointer-events: none;
+}
+.chat-jump > * {
+  pointer-events: auto;
+}
+.chat-mark-peek {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.chat-mark-peek-text {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  color: var(--text);
+}

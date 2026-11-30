@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Bot, Eye, ListChecks, Repeat, UserCheck } from 'lucide-react'
 import type { ReactNode } from 'react'
+import { Checkbox } from '../Checkbox'
 import { Combobox } from '../Combobox'
 import { Dialog, Sheet } from '../Dialog'
 import { Graph } from '../Graph'
@@ -10,6 +11,7 @@ import { Listbox } from '../Listbox'
 import type { ListboxOption } from '../Listbox'
 import { Popover } from '../Popover'
 import { Resizer } from '../Resizer'
+import { ScrollMarks } from '../ScrollMarks'
 import { Tag } from '../Tag'
 import { Tree, TreeItem } from '../Tree'
 import type { TreeNodeRow } from '../Tree'
@@ -349,6 +351,44 @@ function ResizerDemo() {
   )
 }
 
+const PROMPTS = [
+  'Add a retry with backoff to the GitHub poller',
+  'Cap it at 5 attempts and log each retry',
+  'Why does the test still time out on CI?',
+  'Use fake timers instead of real waits',
+  'Show me the diff for the poller only',
+  'Rename backoffMs to retryDelayMs everywhere'
+]
+
+function ScrollMarksDemo() {
+  const log = useRef<HTMLDivElement>(null)
+  const [fresh, setFresh] = useState(false)
+  return (
+    <div style={stack}>
+      <div style={{ position: 'relative', width: 520, height: 260, border: '1px solid var(--border)', borderRadius: 'var(--radius-lg)' }}>
+        <div ref={log} id="gallery-scroll-marks" style={{ height: '100%', overflowY: 'auto', padding: '8px 28px 8px 12px' }}>
+          {PROMPTS.map((prompt, i) => (
+            <section key={prompt} data-scroll-mark={String(i)} style={{ minHeight: 120 + (i % 3) * 90, borderBottom: '1px solid var(--border)', paddingTop: 8 }}>
+              <strong>{prompt}</strong>
+              <p className="faint">The answer to prompt {i + 1}.</p>
+            </section>
+          ))}
+        </div>
+        <ScrollMarks
+          target={log}
+          label="Prompts in this chat"
+          marks={PROMPTS.map((_, i) => ({ id: String(i), label: `Prompt ${i + 1} of ${PROMPTS.length}` }))}
+          peek={(id) => PROMPTS[Number(id)]}
+          newFrom={fresh ? (log.current?.scrollHeight ?? 0) - 300 : null}
+        />
+      </div>
+      <Checkbox checked={fresh} onChange={(e) => setFresh(e.target.checked)}>
+        Mark the last 300px as new
+      </Checkbox>
+    </div>
+  )
+}
+
 export function Gallery2d() {
   const [lang, setLang] = useState('es')
   return (
@@ -408,6 +448,10 @@ export function Gallery2d() {
 
       <Section title="Resizer (arrow keys, drag, double-click to reset)">
         <ResizerDemo />
+      </Section>
+
+      <Section title="ScrollMarks (hover the right edge, click a mark, drag; focus it and use ↑ ↓)">
+        <ScrollMarksDemo />
       </Section>
     </div>
   )
