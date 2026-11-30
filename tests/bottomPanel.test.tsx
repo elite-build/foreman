@@ -39,7 +39,6 @@ vi.mock('../src/renderer/src/components/TerminalView', () => ({
   }
 }))
 vi.mock('../src/renderer/src/components/SetupLog', () => ({ SetupLog: () => <div>setup log</div> }))
-vi.mock('../src/renderer/src/components/Sidebar', () => ({ lucideIcon: () => undefined }))
 
 const workspace = { id: 'w1', repoId: 'r1', state: 'ready', portBase: 3000, direct: false, cloud: false } as never
 const store = storeModule as Record<string, Mock>

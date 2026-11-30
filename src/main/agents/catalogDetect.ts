@@ -3,7 +3,7 @@
 // steps take their PATH, file check and runner as arguments so tests can
 // inject them.
 import { execFile } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, readdirSync } from 'node:fs'
 import path from 'node:path'
 import type { AgentDetection, CatalogAgent } from '../../shared/agentCatalog'
 
@@ -38,9 +38,36 @@ export function realDetectDeps(env: Record<string, string> = process.env as Reco
     path: env.PATH ?? env.Path ?? '',
     platform: process.platform,
     pathExt: env.PATHEXT,
-    exists: existsSync,
+    exists: listingExists(process.platform),
     run: (file, args, runEnv) => runProgram(file, args, runEnv),
     env
+  }
+}
+
+/**
+ * existsSync, with a miss answered from the folder's listing, read once. Looking for every agent asks about each PATH
+ * folder × PATHEXT extension × name: about 12,000 checks on one Windows PATH, half a second with the main thread
+ * blocked, where the folders number a few dozen. A name the listing has is confirmed with existsSync (a case-sensitive
+ * disk, a broken link). For one detection pass (realDetectDeps): an agent installed since shows on the next.
+ */
+export function listingExists(platform: NodeJS.Platform, list: (dir: string) => string[] = (dir) => readdirSync(dir), exists: (file: string) => boolean = existsSync): (file: string) => boolean {
+  const p = pathApi(platform)
+  const listings = new Map<string, Set<string> | null>()
+  return (file) => {
+    const dir = p.dirname(file)
+    const key = dir.toLowerCase()
+    let names = listings.get(key)
+    if (names === undefined) {
+      try {
+        names = new Set(list(dir).map((name) => name.toLowerCase()))
+      } catch {
+        // Not a folder we can list (missing, no access): asked directly instead.
+        names = null
+      }
+      listings.set(key, names)
+    }
+    if (names && !names.has(p.basename(file).toLowerCase())) return false
+    return exists(file)
   }
 }
 

@@ -3,8 +3,9 @@
 // started: a workspace created with a task has its first message straight away, so an empty-chat greeting never shows.
 import './domShims'
 import { cleanup, render, screen } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ChatView } from '../src/renderer/src/components/ChatView'
+import { loadWorkspacePeople } from '../src/renderer/src/workspacePeople'
 import { fakeState, resetFake } from './rendererStore'
 
 vi.mock('../src/renderer/src/store', async () => (await import('./rendererStore')).storeModule)
@@ -26,7 +27,19 @@ afterEach(cleanup)
 
 const divider = (container: HTMLElement) => container.querySelector('.chat-namesake')
 
+// First in the file, before anything has loaded the list of names (renderer/src/workspacePeople.ts).
+describe('the namesake divider, before the list of names has loaded', () => {
+  it('comes once the list has, for a chat already on screen', async () => {
+    const { container } = render(<ChatView session={session} workspace={workspace({ namesake: 'curie' })} active />)
+    expect(divider(container)).toBeNull()
+    expect(await screen.findByRole('button', { name: 'Marie Curie' })).toBeTruthy()
+  })
+})
+
 describe('the namesake divider', () => {
+  // As the window has it a moment after its first paint.
+  beforeAll(() => loadWorkspacePeople())
+
   it('shows above the first message of a chat that has started', () => {
     fakeState.chats = { s1: [{ kind: 'user', id: 'u1', turnId: 't1', text: 'Add retry with backoff', at }] }
     const { container } = render(<ChatView session={session} workspace={workspace({ namesake: 'curie' })} active />)

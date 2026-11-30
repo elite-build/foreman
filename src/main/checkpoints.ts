@@ -8,7 +8,7 @@
 //
 // A cloud workspace's checkpoints are the same commits, made inside its sandbox: snapshot and save
 // run as one bash script each (one round trip, the temporary index under /tmp), the rest as git.
-import { copyFile, mkdtemp, realpath, rm, stat, utimes } from 'node:fs/promises'
+import { copyFile, mkdtemp, readFile, realpath, rm, stat, utimes } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { busyOperation, git, gitOut, hasUnmergedPaths, revParse, worktreeGeneration, worktreeKey, type GitTarget } from './git'
@@ -41,6 +41,25 @@ async function assertWorktreeRoot(dir: GitTarget): Promise<void> {
   const fold = (p: string) => (process.platform === 'linux' ? path.normalize(p) : path.normalize(p).toLowerCase())
   if (fold(a) !== fold(b)) {
     throw new Error(`Refusing to touch ${a}: it is not the workspace root ${b}`)
+  }
+}
+
+/**
+ * Where the index of the worktree at `dir` is, as `git rev-parse --git-path index` says, read from its .git without
+ * starting git: a folder (the repository's own checkout), or a file naming the worktree's git folder. Every snapshot
+ * needs it, and it's the first of the scan's processes run one after another. Null for anything else (a folder inside
+ * the worktree, GIT_DIR or GIT_INDEX_FILE set), which asks git. A wrong answer can't spoil a snapshot: the copy fails
+ * and the scan starts from HEAD.
+ */
+export async function indexFile(dir: string): Promise<string | null> {
+  if (process.env.GIT_DIR || process.env.GIT_INDEX_FILE || process.env.GIT_WORK_TREE) return null
+  const dotGit = path.join(dir, '.git')
+  try {
+    if ((await stat(dotGit)).isDirectory()) return path.join(dotGit, 'index')
+    const named = /^gitdir:\s*(.+?)\s*$/m.exec(await readFile(dotGit, 'utf8'))
+    return named ? path.resolve(dir, named[1], 'index') : null
+  } catch {
+    return null
   }
 }
 
@@ -133,7 +152,7 @@ async function scanWorkingTree(dir: string): Promise<string> {
     // skip unchanged files (seeding from HEAD re-hashed every file, which took
     // seconds per message in large repos). Tracked files that match .gitignore
     // stay included either way.
-    const realIndex = path.resolve(dir, await gitOut(dir, ['rev-parse', '--git-path', 'index']))
+    const realIndex = (await indexFile(dir)) ?? path.resolve(dir, await gitOut(dir, ['rev-parse', '--git-path', 'index']))
     const copied = await copyIndex(realIndex, env.GIT_INDEX_FILE)
     if (!copied && (await revParse(dir, 'HEAD'))) await git(dir, ['read-tree', 'HEAD'], { env })
     await git(dir, ['add', '-A', '--', '.'], { env })

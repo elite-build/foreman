@@ -49,6 +49,8 @@ import { registerDemoAgents, startDemoRun } from './demoRun'
 import { bindDemoEmployees, playDemoChannels, startDemoDirector } from './demoEmployees'
 import { configureReplay } from './agents/fixtures/replayDriver'
 import { perf } from './perf'
+import { answer } from './viewReads'
+import { WindowStates } from './windowState'
 import { RemoteRouter, type WindowRoute } from './remote/router'
 import { electronUpdateInstaller, type ElectronUpdateInstaller } from './updateInstaller'
 import { DAY_MS, sweepForemanTemp } from './tempSweep'
@@ -146,6 +148,16 @@ function migrateFromSwitchyard(): void {
 // sockets (api/socket.ts) send each session what its view lets through.
 const eventListeners = new Set<(event: MainEvent) => void>()
 
+// What each window was last sent of the state, so the next goes as what changed (windowState.ts).
+const windowStates = new WindowStates()
+
+/** One event to one window: a state event as a patch on what that window last got. */
+function sendEvent(win: BrowserWindow, event: MainEvent): void {
+  if (win.isDestroyed() || win.webContents.isDestroyed()) return
+  const out = windowStates.event(win.webContents.id, event)
+  if (out) win.webContents.send('foreman:event', out)
+}
+
 function broadcast(event: MainEvent): void {
   // Every event the window is sent, by type (`event.chat-append`, `event.state`): docs/telemetry.md.
   perf.count(`event.${event.type}`)
@@ -155,7 +167,7 @@ function broadcast(event: MainEvent): void {
   }
   const route: WindowRoute = router ? router.toWindow(event) : { send: event }
   if ('leave' in route) void core?.remote.view(null, route.leave.workspaceId || route.leave.project ? route.leave : undefined)
-  else if ('send' in route) for (const win of BrowserWindow.getAllWindows()) win.webContents.send('foreman:event', route.send)
+  else if ('send' in route) for (const win of BrowserWindow.getAllWindows()) sendEvent(win, route.send)
   for (const listener of eventListeners) {
     try {
       listener(event)
@@ -172,7 +184,7 @@ function sendToWindow(event: MainEvent): void {
   const route: WindowRoute = router ? router.toWindow(event) : { send: event }
   if ('leave' in route) return void core?.remote.view(null, route.leave.workspaceId || route.leave.project ? route.leave : undefined)
   if (!('send' in route)) return
-  const send = () => win.webContents.send('foreman:event', route.send)
+  const send = () => sendEvent(win, route.send)
   if (win.webContents.isLoading()) win.webContents.once('did-finish-load', send)
   else send()
 }
@@ -342,9 +354,10 @@ function createWindow(): BrowserWindow {
 
   workspaceBrowsers.set(win.webContents.id, new WorkspaceBrowser(win))
   const contentsId = win.webContents.id
+  win.webContents.once('destroyed', () => windowStates.forget(contentsId))
   // Other computers: what the window is told once it has loaded again after switching (where to go, or why it came back).
   win.webContents.on('did-finish-load', () => {
-    for (const event of afterLoad.splice(0)) win.webContents.send('foreman:event', event)
+    for (const event of afterLoad.splice(0)) sendEvent(win, event)
   })
   // Electron grants every permission request when nothing handles it. The only change here is the microphone
   // (speech to text): audio alone, from this window's own page. Camera and screen capture requests are refused.
@@ -575,7 +588,7 @@ async function main(): Promise<void> {
     },
     afterReload: (event) => void afterLoad.push(event),
     showRemoteEvent: (event) => {
-      for (const win of BrowserWindow.getAllWindows()) win.webContents.send('foreman:event', event)
+      for (const win of BrowserWindow.getAllWindows()) sendEvent(win, event)
     },
     applyTheme: (theme) => {
       nativeTheme.themeSource = theme
@@ -794,11 +807,14 @@ async function main(): Promise<void> {
   ipcMain.handle('foreman:invoke', (event, method: keyof Api, args: unknown[]) => {
     desktopSender(event)
     if (!API_METHODS.includes(method)) throw new Error('Unknown API method')
+    // The window takes the whole state itself (starting, or after a patch it couldn't apply): patches start from the next.
+    if (method === 'getSnapshot') windowStates.forget(event.sender.id)
     const fn = api[method]
     if (typeof fn !== 'function') throw new Error(`Unknown method ${String(method)}`)
     // Every call from the window, by method, with how long main took to answer (`ipc.getDiff`, `ipc.gitStatus`).
     // While the window shows another computer, most go there (remote/router.ts).
-    return perf.timed(`ipc.${method}`, () => routes.invoke(method, args))
+    // A read of what the window shows gets git slots ahead of background work (viewReads.ts).
+    return perf.timed(`ipc.${method}`, () => answer(method, () => routes.invoke(method, args)))
   })
   ipcMain.on('foreman:send', (event, method: keyof Signals, args: unknown[]) => {
     if (!workspaceBrowsers.has(event.sender.id) || event.senderFrame !== event.sender.mainFrame) return

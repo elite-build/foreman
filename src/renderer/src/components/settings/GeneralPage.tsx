@@ -2,7 +2,7 @@ import { ChevronDown, Languages, Volume2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { completeness, LOCALES, localeName, resolveSystemLocale, type LanguageSetting, type PlainKey } from '../../../../shared/i18n'
 import type { Settings, SoundSetting } from '../../../../shared/types'
-import { systemLanguages, t as tNow, useT, type RendererT } from '../../i18n'
+import { systemLanguages, t as tNow, useAllLocales, useT, type RendererT } from '../../i18n'
 import { playSound } from '../../sound'
 import { api, attempt, showToast, startTour, useStore } from '../../store'
 import { KeepAwakeOptions } from './KeepAwakeOptions'
@@ -259,12 +259,19 @@ export function languageRowLabel(t: RendererT): string {
   return label === 'Language' ? label : `${label} · Language`
 }
 
+/** How much of a language is translated; nothing until its catalogue has loaded. */
+function LanguagePercent({ value, format }: { value: number | null; format: Intl.NumberFormat }) {
+  return value === null ? null : <span className="lang-pct">{format.format(value / 100)}</span>
+}
+
 /**
  * Language picker: System (and what it resolves to), English, then the other languages in their own names with how
  * much of Foreman each translates. A popover holding a listbox, so the arrow keys, Home, End and typing a name all work.
  */
 export function LanguagePicker({ value, onChange, portal }: { value: LanguageSetting; onChange: (value: LanguageSetting) => void; portal?: boolean }) {
   const t = useT()
+  // How much of each language is translated needs its catalogue; they load here, the first time the picker shows.
+  useAllLocales()
   const [open, setOpen] = useState(false)
   const system = localeName(resolveSystemLocale(systemLanguages()))
   const systemLabel = t('settings.language.system', { language: system })
@@ -276,7 +283,7 @@ export function LanguagePicker({ value, onChange, portal }: { value: LanguageSet
       label: l.name,
       // Each language's own name is in its own language; tell screen readers which.
       lang: l.code,
-      trailing: l.code === 'en' ? undefined : <span className="lang-pct">{percent.format(completeness(l.code) / 100)}</span>
+      trailing: l.code === 'en' ? undefined : <LanguagePercent value={completeness(l.code)} format={percent} />
     }))
   ]
   const current = options.find((o) => o.value === value) ?? options[0]

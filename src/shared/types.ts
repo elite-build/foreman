@@ -2385,7 +2385,10 @@ export type MainEvent =
   | { type: 'browser-open'; workspaceId: string; url: string }
   | { type: 'browser-state'; workspaceId: string; state: import('./browser').BrowserState }
   | { type: 'browser-shortcut'; workspaceId: string; action: 'address' | 'close' }
-  | { type: 'state'; snapshot: AppSnapshot }
+  // The whole state. To a window (main/windowState.ts) it carries a number, which the next patch names as its base.
+  | { type: 'state'; snapshot: AppSnapshot; seq?: number }
+  // What changed since state `base`, as the window's state `seq` (shared/statePatch.ts). Only to a window.
+  | { type: 'state-patch'; base: number; seq: number; patch: import('./statePatch').StatePatch }
   | { type: 'chat-item'; sessionId: string; item: ChatItem }
   // A streaming preview grew: its text from `from` on is now `text` (see shared/chatAppend.ts). A window that doesn't hold
   // exactly `from` characters of it ignores this; the preview is sent whole again every few seconds and when it's done.

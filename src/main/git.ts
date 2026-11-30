@@ -1,6 +1,7 @@
 // Thin wrapper over the git CLI. Always argv arrays, never a shell, so the
 // same calls work unchanged on Windows. A call runs in a folder here (a path)
 // or wherever a WorkspaceRuntime says.
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import os from 'node:os'
@@ -63,7 +64,22 @@ function subcommand(args: string[]): string {
 }
 
 let running = 0
+// Two queues for the slots: what the window is waiting to show goes first (forView), then everything else in order.
+const waitingForView: (() => void)[] = []
 const waiting: (() => void)[] = []
+
+/**
+ * Git called while answering the window's read of something it shows (the diff, git status, branches, memory): main
+ * marks the call (index.ts, VIEW_READS), and every git process it starts, however deep, waits for the next free slot
+ * ahead of background work. While agents work, checkpoints, diff stats and memory reads used to hold the window's
+ * reads for one to three seconds.
+ */
+const viewLane = new AsyncLocalStorage<true>()
+
+/** Run `fn` with its git calls ahead of background ones when slots are short (see viewLane). */
+export function forView<T>(fn: () => T): T {
+  return viewLane.run(true, fn)
+}
 
 /**
  * Start a process once a slot is free. A slot is held only while its process runs (`start` calls `done` when it
@@ -75,7 +91,7 @@ function withSlot(start: (done: () => void) => void): void {
     start(() => {
       if (!held) return
       held = false
-      const next = waiting.shift()
+      const next = waitingForView.shift() ?? waiting.shift()
       if (next) next()
       else running--
     })
@@ -84,9 +100,17 @@ function withSlot(start: (done: () => void) => void): void {
     running++
     run()
   } else {
-    waiting.push(run)
+    // How long a call waited for a slot, apart from how long its process ran (`git.<command>`): in the window's lane or not.
+    const view = viewLane.getStore() === true
+    const queued = performance.now()
+    const timed = () => {
+      perf.time(view ? 'git.wait.view' : 'git.wait', performance.now() - queued)
+      run()
+    }
+    if (view) waitingForView.push(timed)
+    else waiting.push(timed)
     // The deepest the queue got since the gauge was last read: git calls waiting on the limit.
-    perf.gauge('git.queue', waiting.length)
+    perf.gauge('git.queue', waitingForView.length + waiting.length)
   }
 }
 
