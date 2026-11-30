@@ -1,4 +1,4 @@
-import { ArrowRight, Copy, FolderPlus, GitBranch, History, Lock, MessageSquare, MoreHorizontal, Pencil, Plus, RotateCcw, Settings, Sparkles, Undo2, Users } from 'lucide-react'
+import { ArrowDown, ArrowRight, ArrowUp, Copy, FolderPlus, GitBranch, History, Lock, MessageSquare, MoreHorizontal, Pencil, Plus, RotateCcw, Settings, Sparkles, Undo2, Users } from 'lucide-react'
 import { Activity, memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react'
 import { isFallback } from '../../../shared/agentCapabilities'
 import { AGENTS, modelInfo } from '../../../shared/agents'
@@ -18,7 +18,7 @@ import { announce } from '../announce'
 import { spokenSnippet } from '../agentStatus'
 import { reduceMotion } from '../theme'
 import { formatClock, formatNumber } from '../../../shared/i18n/time'
-import { Button, Callout, Card, Checkbox, ChipButton, Dialog, Disclosure, flash, LinkButton, MenuButton, MenuItem, MenuLabel, MenuSeparator, Pressable, SplitButton, Spinner, Status, Tag, type StatusTone } from '../ui'
+import { Button, Callout, Card, Checkbox, ChipButton, Dialog, Disclosure, flash, LinkButton, MenuButton, MenuItem, MenuLabel, MenuSeparator, Pressable, ScrollMarks, SplitButton, Spinner, Status, Tag, type ScrollMark, type StatusTone } from '../ui'
 import { hasNote } from '../../../shared/note'
 import { formatDuration } from './turnResult'
 import { NeedsYouDock } from './ApprovalPanel'
@@ -203,7 +203,7 @@ const OUTCOME_WORD = { completed: 'a11y.turn.outcome.finished', error: 'a11y.tur
 function TurnArticle({ turn, agent, live, level, children }: { turn: TurnGroup; agent: AgentKind; live: boolean; level: number; children: ReactNode }) {
   const id = useId()
   return (
-    <article className="chat-turn" style={TURN_LAYOUT} aria-labelledby={id} data-turn>
+    <article className="chat-turn" style={TURN_LAYOUT} aria-labelledby={id} data-turn data-scroll-mark={turn.user.id}>
       <Hidden level={level} id={id} focusable data-turn-heading>
         <TurnTitle turn={turn} agent={agent} live={live} />
       </Hidden>
@@ -412,11 +412,56 @@ function ChatViewBody({ session, workspace, active, headingLevel = 2, hidden = f
   // Where the reader had scrolled to, put back when the chat is shown again: a log hidden with display: none can come back
   // at the top. Scroll events while it has no height (being hidden) say nothing about where the reader was.
   const scrolledTo = useRef<number | null>(null)
+  // Where the reader left the bottom (the log's height and its item count then): the buttons back show while it is set,
+  // and what arrived since is counted on them and marked on the rail.
+  const [away, setAway] = useState<{ height: number; items: number } | null>(null)
+  const itemCount = useRef(items.length)
+  itemCount.current = items.length
   const onScroll = () => {
     const el = scroller.current
     if (!el || el.clientHeight === 0) return
     pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80
     scrolledTo.current = el.scrollTop
+    if (pinned.current) setAway(null)
+    else setAway((was) => was ?? { height: el.scrollHeight, items: itemCount.current })
+  }
+  const missed = away ? Math.max(0, items.length - away.items) : 0
+  // Said once each time output starts arriving below a reader who scrolled up, not for every row.
+  useEffect(() => {
+    if (missed > 0 && active) announce(t('a11y.chat.newBelow'), 'chat:new-below')
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [missed > 0])
+  // The rail's marks are the turns' messages; beside one, its first lines and when it was sent.
+  const logId = useId()
+  const markTurns = useMemo(() => turns.filter(isTurn), [turns])
+  const marks = useMemo<ScrollMark[]>(() => markTurns.map((turn) => ({ id: turn.user.id, label: t('chat.marks.mark', { n: turn.number, count: markTurns.length }) })), [markTurns, t])
+  const peekMark = useCallback(
+    (id: string) => {
+      const turn = markTurns.find((m) => m.user.id === id)
+      if (!turn) return null
+      return (
+        <span className="chat-mark-peek">
+          <span className="faint small">{`${t('chat.marks.mark', { n: turn.number, count: markTurns.length })} · ${formatClock(turn.user.at, t.locale)}`}</span>
+          <span className="chat-mark-peek-text">{turn.user.text}</span>
+        </span>
+      )
+    },
+    [markTurns, t]
+  )
+  // Back to the start of the latest turn: its heading takes focus, as with the jump keys.
+  const toLastMessage = () => {
+    const heading = scroller.current ? [...scroller.current.querySelectorAll<HTMLElement>('[data-turn-heading]')].at(-1) : undefined
+    if (!heading) return
+    heading.focus({ preventScroll: true })
+    pinned.current = false
+    ;(heading.closest('[data-turn]') ?? heading).scrollIntoView({ block: 'start', behavior: reduceMotion() ? 'auto' : 'smooth' })
+  }
+  const toLatest = () => {
+    const el = scroller.current
+    if (!el) return
+    pinned.current = true
+    setAway(null)
+    el.scrollTop = el.scrollHeight
   }
   useLayoutEffect(() => {
     const el = scroller.current
@@ -582,7 +627,8 @@ function ChatViewBody({ session, workspace, active, headingLevel = 2, hidden = f
       <ChatSearch root={scroller} items={items} active={active} workspaceId={workspace.id} query={query} onQuery={setQuery} />
       {/* The messages are a labelled region of articles, each headed with who wrote it and when. It is not a live region:
           answers are announced once they are finished (above), and a live log would speak every tool call and every token. */}
-      <div className="chat-scroll" ref={scroller} onScroll={onScroll} role="region" aria-labelledby={headingId}>
+      <div className="chat-log">
+      <div className="chat-scroll" id={logId} ref={scroller} onScroll={onScroll} role="region" aria-labelledby={headingId}>
         <Hidden level={headingLevel} id={headingId} focusable ref={logHeading}>
           {t('chat.log.heading', { title })}
         </Hidden>
@@ -620,6 +666,28 @@ function ChatViewBody({ session, workspace, active, headingLevel = 2, hidden = f
             {running && !finished && pending.length === 0 && background.length === 0 && lastUser?.kind === 'user' && <LiveTimer since={lastUser.at} />}
           </div>
         </Activity>
+      </div>
+      {/* The scrollbar is a map of the reader's messages; output that arrived while they were scrolled up is marked on it. */}
+      <ScrollMarks
+        target={scroller}
+        label={t('chat.marks.label')}
+        marks={marks}
+        peek={peekMark}
+        newFrom={away && missed > 0 ? away.height : null}
+        onJump={() => (pinned.current = false)}
+      />
+      {away && (
+        <div className="chat-jump">
+          {marks.length > 0 && (
+            <Button size="sm" icon={<ArrowUp size={13} />} onClick={toLastMessage}>
+              {t('chat.jump.mine')}
+            </Button>
+          )}
+          <Button size="sm" icon={<ArrowDown size={13} />} onClick={toLatest}>
+            {missed > 0 ? t('chat.jump.latestNew', { count: missed }) : t('chat.jump.latest')}
+          </Button>
+        </div>
+      )}
       </div>
       <Activity mode={mode}>
         {background.length > 0 && (
