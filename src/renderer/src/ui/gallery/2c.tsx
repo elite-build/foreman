@@ -82,6 +82,8 @@ function TabsDemo() {
   const [disabled, setDisabled] = useState('general')
   const [rail, setRail] = useState('dev')
   const [modes, setModes] = useState('work')
+  const [many, setMany] = useState('c1')
+  const [views, setViews] = useState('changes')
   return (
     <Section title="Tabs">
       <div style={{ ...stack, maxWidth: 560 }}>
@@ -132,6 +134,37 @@ function TabsDemo() {
             </button>
           </TabList>
         </Tabs>
+        <div style={{ width: 380 }}>
+          <Tabs value={many} onChange={setMany} variant="chat">
+            <TabList
+              label="Chat, overflow (380px): whole tabs only, the rest in +N; New chat outside the tablist"
+              overflow={{ label: 'All chats', count: (n) => `All chats, ${n} not shown`, notShown: 'Not in the strip' }}
+              end={
+                <button className="ui-icon-btn" aria-label="New chat" title="New chat">
+                  {PlusIcon}
+                </button>
+              }
+            >
+              {['Rate limit the API', 'Rate limit the public API', 'Review · review', 'Fix the flaky test'].map((title, i) => (
+                <Tab key={title} value={`c${i + 1}`} menuLabel={title} menuDetail="Opus">
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{title}</span>
+                </Tab>
+              ))}
+            </TabList>
+          </Tabs>
+        </div>
+        <div style={{ width: 300 }}>
+          <Tabs value={views} onChange={setViews}>
+            <TabList label="Underline, overflow (300px)" overflow={{ label: 'All views', count: (n) => `All views, ${n} not shown` }}>
+              <Tab value="changes">Changes</Tab>
+              <Tab value="commits">Commits</Tab>
+              <Tab value="files">Files</Tab>
+              <Tab value="checks">Checks</Tab>
+              <Tab value="flow">Flow</Tab>
+              <Tab value="lineage">Lineage</Tab>
+            </TabList>
+          </Tabs>
+        </div>
         <Tabs value={rail} onChange={setRail} variant="chat">
           <div style={{ display: 'flex', gap: 16 }}>
             <div style={{ width: 160 }}>

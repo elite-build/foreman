@@ -118,7 +118,7 @@ export function useCloudStatusPoll(ws: Workspace | undefined, active: boolean): 
 
 /**
  * PLAN §5 "wake on open": opening a sleeping cloud workspace wakes its sandbox, once per opening, so the waking
- * banner shows and then the files. Settings → Cloud workspaces can turn it off. Only `sleeping`: a sandbox that
+ * banner shows and then the files. Settings → Remote workspaces can turn it off. Only `sleeping`: a sandbox that
  * stopped at the session limit, isn't answering or is gone keeps its banner and manual action. Quiet on failure:
  * at the running limit it stays asleep, and the banner's Wake says why.
  */

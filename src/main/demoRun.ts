@@ -589,7 +589,7 @@ async function clearEarlierRuns(core: Core, store: Store): Promise<void> {
 
 /** After the flow engine started (and marked the last launch's runs uncertain): start this launch's runs. */
 export async function startDemoRun(core: Core, store: Store): Promise<void> {
-  if (!store.state.settings.flows) return console.log('[demo] Flows are off (Settings → Experimental), so no flow run starts.')
+  if (!store.state.settings.flows) return console.log('[demo] Flows are off (Settings → Advanced → Experimental), so no flow run starts.')
   await prepareChecks(store, 'repo-atlas', { '.foreman/settings.toml': CHECKS_TOML, 'scripts/test.mjs': TEST_SCRIPT, 'scripts/typecheck.mjs': TYPECHECK_SCRIPT }, ['npm test', 'npm run typecheck'], {
     test: 'node scripts/test.mjs',
     typecheck: 'node scripts/typecheck.mjs'

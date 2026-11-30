@@ -300,7 +300,7 @@ function Timeline({ orgId, project, names, roster, pmName, live }: { orgId: stri
         at: step.endedAt,
         key: `end:${step.taskId}`,
         node: (
-          <Post id={stepDomId(project.id, step.taskId, 'end')} who={who(step.employeeId)} colour={e?.colour} role={e?.role} at={step.endedAt}>
+          <Post id={stepDomId(project.id, step.taskId, 'end')} who={who(step.employeeId)} colour={e?.colour ?? ''} role={e?.role} at={step.endedAt}>
             {step.state === 'stuck' && <StepEnd step={step} />}
             {step.changedRepo && <Callout tone="warn">{t(step.changedRepo === 'shared' ? 'projects.step.changedRepoShared' : 'projects.step.changedRepo')}</Callout>}
             {step.summary && <StepSummary step={step} />}
@@ -939,7 +939,7 @@ function WaitCard({ orgId, project, wait, names, roster, pmName, onStop }: { org
   }
   const you = (
     <span className="channel-owner">
-      <HardHat colour="slate" size={16} /> {t('projects.you')}
+      <HardHat person={t('projects.you')} size={16} /> {t('projects.you')}
     </span>
   )
   const age = timeAgo(wait.since, t.locale)

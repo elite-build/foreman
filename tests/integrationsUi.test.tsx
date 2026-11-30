@@ -221,9 +221,9 @@ describe('Slack rules', () => {
 
   it('an agent event offers "only when away"; choosing Send automatically saves it as auto', async () => {
     const user = await open()
-    expect(screen.queryByRole('checkbox', { name: /away from this Mac/ })).toBeNull()
+    expect(screen.queryByRole('checkbox', { name: /away from this computer/ })).toBeNull()
     await user.selectOptions(screen.getByRole('combobox', { name: 'When' }), 'agent-needs-me')
-    const away = screen.getByRole('checkbox', { name: /away from this Mac/ }) as HTMLInputElement
+    const away = screen.getByRole('checkbox', { name: /away from this computer/ }) as HTMLInputElement
     await user.click(away)
     expect(away.checked).toBe(true)
     // An agent event can only message me, which sends without asking: no mode choice.

@@ -237,7 +237,7 @@ export class SlackRules {
     let delivery: SlackDelivery
     if (rule.recipient === 'me') {
       const me = connection.slack?.me
-      delivery = me ? make(me.id, me.name, c.values, { status: 'queued' }) : make('', 'you', c.values, { status: 'failed', error: 'Pick who you are in this Slack workspace (Settings → Integrations).' })
+      delivery = me ? make(me.id, me.name, c.values, { status: 'queued' }) : make('', 'you', c.values, { status: 'failed', error: 'Pick who you are in this Slack workspace (Settings → Connections → Integrations).' })
     } else if (rule.recipient === 'channel') {
       if (!rule.channel) return
       delivery = make(rule.channel.id, `#${rule.channel.name}`, c.values)

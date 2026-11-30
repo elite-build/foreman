@@ -53,6 +53,7 @@ beforeEach(() => {
     transfers: [],
     schedules: []
   })
+  fakeState.newWorkspaceDrafts = {}
   fakeState.snapshot.settings.autoRenameBranches = true
   fakeState.snapshot.settings.privacyMode = false
   fakeState.snapshot.settings.loadouts = [{ agent: 'claude', model: 'claude-sonnet-4-5', fast: false }]
@@ -639,5 +640,121 @@ describe('Write a full prompt', () => {
     await user.click(write())
     await waitFor(() => expect(storeModule.showToast).toHaveBeenCalledWith(expect.stringContaining('No agent here can write a prompt'), 'error'))
     expect(((await message()) as HTMLTextAreaElement).value).toBe('fix it')
+  })
+})
+
+describe('the draft (closing keeps what was typed)', () => {
+  const message = () => screen.findByRole('textbox', { name: /First message/ }) as Promise<HTMLTextAreaElement>
+  const kept = () => fakeState.newWorkspaceDrafts as Record<string, Record<string, unknown>>
+  const ago = () => storeModule.timeAgo as ReturnType<typeof vi.fn>
+  const questions = [
+    { question: 'Which of these is it?', options: ['The login window', 'The session token'] },
+    { question: 'What must not change?', options: ['The idle timer', 'Nothing in particular'] }
+  ]
+  beforeEach(() => {
+    // The store's own keeping, on the fake state: per repository, `from` moved away, null drops it.
+    storeModule.keepNewWorkspaceDraft = vi.fn((repoId: string, draft: unknown, from?: string) => {
+      const next = { ...fakeState.newWorkspaceDrafts }
+      if (from) delete next[from]
+      if (draft) next[repoId] = draft
+      else delete next[repoId]
+      fakeState.newWorkspaceDrafts = next
+    })
+    ago().mockReturnValue('4m ago')
+  })
+  afterEach(() => ago().mockReset())
+
+  it('Escape keeps the message, the answers and the branch name, and reopening brings them back with Draft kept · Discard', async () => {
+    const user = userEvent.setup()
+    fakeApi.writePrompt = vi.fn(async () => ({ status: 'ask', questions }))
+    const first = render(<NewWorkspaceDialog repoId="r1" />)
+    await user.type(await screen.findByRole('textbox', { name: 'Branch name' }), 'fix/login')
+    await user.type(await message(), 'Fix the login window')
+    await user.click(screen.getByRole('button', { name: 'Write a full prompt' }))
+    const which = await screen.findByRole('group', { name: 'Which of these is it?' })
+    await user.click(within(which).getByRole('radio', { name: 'The session token' }))
+    await user.keyboard('{Escape}')
+    expect(closed()).toHaveBeenCalledWith(null)
+    expect(kept().r1).toMatchObject({ prompt: 'Fix the login window', newName: 'fix/login', picks: { 0: ['1'] } })
+    first.unmount()
+
+    render(<NewWorkspaceDialog repoId="r1" />)
+    const dialog = await screen.findByRole('dialog', { name: 'New workspace' })
+    expect(within(dialog).getByText(/Draft kept 4m ago/)).toBeTruthy()
+    expect(ago()).toHaveBeenCalledWith(kept().r1.at)
+    // The questions are back where they were, the answer given still picked; Edit shows the message.
+    const again = await screen.findByRole('group', { name: 'Which of these is it?' })
+    expect((within(again).getByRole('radio', { name: 'The session token' }) as HTMLInputElement).checked).toBe(true)
+    expect((screen.getByRole('textbox', { name: 'Branch name' }) as HTMLInputElement).value).toBe('fix/login')
+    await user.click(screen.getByRole('button', { name: 'Edit' }))
+    expect((await message()).value).toBe('Fix the login window')
+  })
+
+  it('Cancel keeps it too; with nothing typed, nothing is kept and no note shows', async () => {
+    const user = userEvent.setup()
+    const first = render(<NewWorkspaceDialog repoId="r1" />)
+    await user.type(await message(), 'add a test first')
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(kept().r1).toMatchObject({ prompt: 'add a test first' })
+    first.unmount()
+    const second = render(<NewWorkspaceDialog repoId="r1" />)
+    expect((await message()).value).toBe('add a test first')
+    // Emptied and closed again: the draft goes.
+    await user.clear(await message())
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(kept().r1).toBeUndefined()
+    second.unmount()
+    render(<NewWorkspaceDialog repoId="r1" />)
+    await message()
+    expect(screen.queryByRole('button', { name: 'Discard' })).toBeNull()
+  })
+
+  it('a click on the backdrop does not close it', async () => {
+    render(<NewWorkspaceDialog repoId="r1" />)
+    const dialog = await screen.findByRole('dialog', { name: 'New workspace' })
+    fireEvent.mouseDown(dialog.parentElement!)
+    expect(closed()).not.toHaveBeenCalled()
+  })
+
+  it('Discard drops the draft and empties the form, with focus in the empty message', async () => {
+    const user = userEvent.setup()
+    fakeState.newWorkspaceDrafts = {
+      r1: { prompt: 'Fix the login window', startWith: 'message', linkText: '', files: [], asked: null, picks: {}, ownWords: {}, branchKind: 'new', newName: 'fix/login', existing: '', at: '2026-11-30T10:00:00.000Z' }
+    }
+    render(<NewWorkspaceDialog repoId="r1" />)
+    expect((await message()).value).toBe('Fix the login window')
+    // Discard sits in the header, before every field.
+    await user.click(screen.getByRole('button', { name: 'Discard' }))
+    expect(kept().r1).toBeUndefined()
+    expect(screen.queryByText(/Draft kept/)).toBeNull()
+    expect((await message()).value).toBe('')
+    expect((screen.getByRole('textbox', { name: 'Branch name' }) as HTMLInputElement).value).toBe('')
+    await waitFor(async () => expect(document.activeElement).toBe(await message()))
+  })
+
+  it('starting the workspace drops the draft', async () => {
+    const user = userEvent.setup()
+    storeModule.createWorkspace = vi.fn(async () => true)
+    fakeState.newWorkspaceDrafts = {
+      r1: { prompt: 'Fix the login window', startWith: 'message', linkText: '', files: [], asked: null, picks: {}, ownWords: {}, branchKind: 'new', newName: '', existing: '', at: '2026-11-30T10:00:00.000Z' }
+    }
+    render(<NewWorkspaceDialog repoId="r1" />)
+    await message()
+    await user.click(screen.getByRole('button', { name: /Create workspace/ }))
+    await waitFor(() => expect(storeModule.createWorkspace).toHaveBeenCalled())
+    expect((storeModule.createWorkspace as ReturnType<typeof vi.fn>).mock.calls[0][1].prompt).toBe('Fix the login window')
+    await waitFor(() => expect(closed()).toHaveBeenCalledWith(null))
+    expect(kept().r1).toBeUndefined()
+  })
+
+  it('a prompt passed in wins, and the draft waits for the next plain New workspace', async () => {
+    const user = userEvent.setup()
+    const waiting = { prompt: 'my own words', startWith: 'message', linkText: '', files: [], asked: null, picks: {}, ownWords: {}, branchKind: 'new', newName: '', existing: '', at: '2026-11-30T10:00:00.000Z' }
+    fakeState.newWorkspaceDrafts = { r1: waiting }
+    render(<NewWorkspaceDialog repoId="r1" initialPrompt="Explain how the session works" />)
+    expect((await message()).value).toBe('Explain how the session works')
+    expect(screen.queryByText(/Draft kept/)).toBeNull()
+    await user.keyboard('{Escape}')
+    expect(kept().r1).toBe(waiting)
   })
 })

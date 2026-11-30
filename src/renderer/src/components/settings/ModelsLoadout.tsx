@@ -1,4 +1,4 @@
-// Settings → Default models → Loadout: five slots of favourite models (slot 1
+// Settings → Agents & models → Default models → Loadout: five slots of favourite models (slot 1
 // is the default for new chats) and each agent's models to drag into them.
 import { Check, GripVertical, RefreshCw, TriangleAlert, X, Zap } from 'lucide-react'
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'

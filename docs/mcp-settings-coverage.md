@@ -24,7 +24,7 @@ decide step chose; it is registered only for that step's turn, reads and writes 
 setting, and is covered by its own handler tests in `tests/foremanMcp.test.ts`.
 The delegation tools `start_flow` and `get_flow_status` start and read flow runs
 (docs/loops-and-graphs.md) under `start_task`'s scope rules; they read and write no
-setting, are offered only while Settings → Experimental → Flows is on, and are
+setting, are offered only while Settings → Advanced → Experimental → Flows is on, and are
 covered by `tests/foremanDelegation.test.ts` and `tests/foremanMcp.test.ts`.
 `list_delegation_options` lists the runnable flows beside the loadouts while
 Flows are on, which adds no settings coverage.

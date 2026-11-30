@@ -514,4 +514,44 @@ describe('Graph', () => {
     expect(screen.getByTestId('g')).toBe(el)
     expect(el!.className).toBe('ui-graph flow-canvas')
   })
+
+  it('titleFont: code by default; text marks the root and lets a title wrap to two lines only in a node tall enough', () => {
+    const { container, rerender } = render(<Graph label="G" width={600} height={210} nodes={NODES} edges={EDGES} />)
+    expect(container.querySelector('.ui-graph')!.hasAttribute('data-title-font')).toBe(false)
+    expect(container.querySelectorAll('.ui-graph__title[data-lines]')).toHaveLength(0)
+    const nodes: GraphNode[] = [
+      // A kicker, a title and a detail: two title lines need 6 + 16 + 36 + 16 + 6 = 80.
+      { id: 'tall', x: 0, y: 0, width: 180, height: 80, kicker: 'Ada', title: 'Check against requirements', detail: 'review.md' },
+      { id: 'short', x: 200, y: 0, width: 180, height: 62, kicker: 'Ada', title: 'List what changed in Atlas since 2.3', detail: 'notes.md' },
+      { id: 'bare', x: 400, y: 0, width: 180, height: 48, title: 'Push of max/launch-2.4' }
+    ]
+    rerender(<Graph label="G" width={600} height={100} nodes={nodes} edges={[]} titleFont="text" />)
+    expect(container.querySelector<HTMLElement>('.ui-graph')!.dataset.titleFont).toBe('text')
+    const lines = (title: string) => within(container).getByText(title).getAttribute('data-lines')
+    expect(lines('Check against requirements')).toBe('2')
+    // Too short for a second line: it keeps to one and ends in an ellipsis, never overlapping its detail.
+    expect(lines('List what changed in Atlas since 2.3')).toBeNull()
+    // No kicker or detail: 12 + 36 fits in 48.
+    expect(lines('Push of max/launch-2.4')).toBe('2')
+  })
+
+  it('connections: a visually hidden list after the graph of every edge in the caller’s words, selectable or not', () => {
+    const connections = { label: 'How the steps connect', describe: ({ from, to, label }: { from: string; to: string; label?: string }) => (label ? `${from}: ${label}, to ${to}` : `${from}, then ${to}`) }
+    const { container, rerender } = render(<Graph label="Fix until green" width={600} height={210} nodes={NODES} edges={EDGES} connections={connections} />)
+    const list = screen.getByRole('list', { name: 'How the steps connect' })
+    expect(list.className).toBe('ui-graph__connections')
+    // Outside the picture (role="img" hides what is inside it), after the drawing.
+    expect(screen.getByRole('img', { name: 'Fix until green' }).contains(list)).toBe(false)
+    expect(list.parentElement).toBe(container.querySelector('.ui-graph'))
+    const items = () => within(screen.getByRole('list', { name: 'How the steps connect' })).getAllByRole('listitem').map((li) => li.textContent)
+    expect(items()).toEqual(['Start, then plan', 'plan, then checks', 'checks: passed, to Done', 'checks: failed, new, to fix', 'fix, then checks'])
+    // Interactive with selectable edges too, and an edge's own name wins.
+    rerender(<Graph label="Fix until green" width={600} height={210} nodes={NODES} edges={EDGES.map((e) => (e.id === 'e5' ? { ...e, name: 'fix goes back to checks' } : e))} connections={connections} onSelect={() => {}} selectableEdges />)
+    expect(items().at(-1)).toBe('fix goes back to checks')
+    // None without connections, and none on a thumbnail.
+    rerender(<Graph label="G" width={600} height={210} nodes={NODES} edges={EDGES} />)
+    expect(screen.queryByRole('list')).toBeNull()
+    rerender(<Graph label="G" width={600} height={210} nodes={NODES} edges={EDGES} connections={connections} thumbnail />)
+    expect(container.querySelector('.ui-graph__connections')).toBeNull()
+  })
 })

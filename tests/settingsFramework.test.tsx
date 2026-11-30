@@ -31,54 +31,55 @@ function Nav({ page, onClose }: { page: SettingsPage; onClose: () => void }) {
 const nav = (onClose = vi.fn(), page: SettingsPage = { section: 'general' }) => render(<Nav page={page} onClose={onClose} />)
 
 describe('SettingsNav', () => {
-  it('is a tree: the open page’s category is open, the others closed, and the open page is current', () => {
+  it('lists the categories, one level, the open page’s current', () => {
     nav(vi.fn(), { section: 'general', part: 'chat' })
     const tree = screen.getByRole('tree', { name: 'Settings' })
+    const items = within(tree).getAllByRole('treeitem')
+    expect(items.map((i) => i.querySelector('.set-nav-text')?.textContent)).toEqual([
+      'Quick',
+      'General',
+      'Appearance',
+      'Accessibility',
+      'Agents & models',
+      'Remote workspaces',
+      'Git',
+      'Connections',
+      'Data & usage',
+      'Advanced',
+      'Spaces'
+    ])
+    // No groups to open: a heading on a page is not a menu entry.
+    expect(items.every((i) => i.getAttribute('aria-expanded') === null && i.getAttribute('aria-level') === '1')).toBe(true)
     const general = within(tree).getByRole('treeitem', { name: /^General/ })
-    expect(general.getAttribute('aria-expanded')).toBe('true')
-    expect(within(tree).getByRole('treeitem', { name: /^Appearance/ }).getAttribute('aria-expanded')).toBe('false')
-    // General's parts, in page order, under it.
-    const chat = within(tree).getByRole('treeitem', { name: 'Chat' })
-    expect(chat.getAttribute('aria-current')).toBe('page')
-    expect(chat.getAttribute('aria-selected')).toBe('true')
-    const names = within(tree).getAllByRole('treeitem').map((i) => i.textContent)
-    expect(names.indexOf('Language')).toBeLessThan(names.indexOf('Chat'))
-    expect(names.indexOf('Chat')).toBeLessThan(names.indexOf('Notifications'))
+    expect(general.getAttribute('aria-current')).toBe('page')
+    expect(general.getAttribute('aria-selected')).toBe('true')
   })
 
-  it('opening a closed category opens its first page; ← closes the open one and selects it', async () => {
+  it('a category opens with a click or Enter', async () => {
     const user = userEvent.setup()
     nav()
     const tree = screen.getByRole('tree', { name: 'Settings' })
     await user.click(within(tree).getByRole('treeitem', { name: /^Appearance/ }))
-    expect(openSettingsPage).toHaveBeenCalledWith({ section: 'appearance', part: 'interface' })
-    const general = within(tree).getByRole('treeitem', { name: /^General/ })
-    general.focus()
-    await user.keyboard('{ArrowLeft}')
-    expect(general.getAttribute('aria-expanded')).toBe('false')
-    // The open page is hidden in it now, so the category carries the selection.
-    expect(general.getAttribute('aria-selected')).toBe('true')
-    await user.keyboard('{ArrowRight}')
-    expect(general.getAttribute('aria-expanded')).toBe('true')
-  })
-
-  it('a page opens with Enter', async () => {
-    const user = userEvent.setup()
-    nav()
-    const notifications = screen.getByRole('treeitem', { name: 'Notifications' })
-    notifications.focus()
+    expect(openSettingsPage).toHaveBeenLastCalledWith({ section: 'appearance' })
+    within(tree).getByRole('treeitem', { name: /^Data & usage/ }).focus()
     await user.keyboard('{Enter}')
-    expect(openSettingsPage).toHaveBeenCalledWith({ section: 'general', part: 'notifications' })
+    expect(openSettingsPage).toHaveBeenLastCalledWith({ section: 'data' })
+    within(tree).getByRole('treeitem', { name: /^Agents & models/ }).focus()
+    await user.keyboard('{Enter}')
+    expect(openSettingsPage).toHaveBeenLastCalledWith({ section: 'models' })
   })
 
-  it('Agents & models lists the agents, each with its own pages', async () => {
+  it("on an agent's page (opened from the agent list) Agents & models is current, and no agent is listed", () => {
     nav(vi.fn(), { section: 'agents', agent: 'claude', part: 'accounts' })
     const tree = screen.getByRole('tree', { name: 'Settings' })
-    const claude = within(tree).getByRole('treeitem', { name: 'Claude Code' })
-    expect(claude.getAttribute('aria-expanded')).toBe('true')
-    expect(within(tree).getByRole('treeitem', { name: 'Accounts' }).getAttribute('aria-current')).toBe('page')
-    expect(within(tree).getByRole('treeitem', { name: 'Codex' }).getAttribute('aria-expanded')).toBe('false')
-    expect(within(tree).getByRole('treeitem', { name: 'Default models' })).toBeTruthy()
+    expect(within(tree).getByRole('treeitem', { name: /^Agents & models/ }).getAttribute('aria-current')).toBe('page')
+    expect(within(tree).queryByRole('treeitem', { name: 'Claude Code' })).toBeNull()
+    expect(within(tree).queryByRole('treeitem', { name: 'Accounts' })).toBeNull()
+  })
+
+  it('pages that moved into a category mark it current: Integrations, Browser and Devices are Connections', () => {
+    nav(vi.fn(), { section: 'browser' })
+    expect(screen.getByRole('treeitem', { name: /^Connections/ }).getAttribute('aria-current')).toBe('page')
   })
 
   it('the repository opens its page and marks itself current when it is the page', async () => {

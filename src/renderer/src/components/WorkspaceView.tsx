@@ -54,6 +54,7 @@ import { ChatView } from './ChatView'
 import { ChangesList, FileDiffView } from './Changes'
 import { CommitFileView, CommitsView, type CommitFile } from './CommitsView'
 import { DiffSourceMenu } from './DiffSourceMenu'
+import { branchTitle } from '../../../shared/branchTitle'
 import { useDiffSource } from './diffSourcePref'
 import { useWorkspaceDiff } from './workspaceDiff'
 import { toggleUncommitted } from '../../../shared/diffSource'
@@ -163,8 +164,6 @@ function OpenMenu({ ws }: { ws: Workspace }) {
   // #14: the default app's icon and name; with none (or one that's gone) the button shows the menu.
   const fallback = useDefaultLabel()
 
-  const run = (action: () => Promise<unknown>) => void attempt(action)
-
   return (
     <>
       <SplitButton
@@ -187,14 +186,8 @@ function OpenMenu({ ws }: { ws: Workspace }) {
         title={fallback.id ? `${t('openIn.buttonTitle', { app: fallback.name })} · ${t('openIn.setDefault.hint')}` : t('openIn.setDefault.hint')}
       >
         <RefreshOpenInApps />
+        {/* Apps only: Copy path and Archive are the workspace's, in the menu its name opens (docs/decisions.md, 2026-11-27: a workspace's actions live there). */}
         <OpenInMenuItems heading={t('openIn.menu.title', { name: ws.name })} target={{ folder: wsPath(ws) }} onDone={() => undefined} shortcut />
-        <MenuItem icon={<Copy size={14} />} onSelect={() => run(() => navigator.clipboard.writeText(wsPath(ws)))}>
-          {t('openIn.copyPath')}
-        </MenuItem>
-        <MenuSeparator />
-        <MenuItem variant="danger" icon={<Archive size={14} />} onSelect={() => openArchiveDialog(ws.id)}>
-          {t('workspaceView.archive')}
-        </MenuItem>
       </SplitButton>
       {defaultMenu && <DefaultAppMenu {...defaultMenu} dismiss={() => setDefaultMenu(null)} />}
     </>
@@ -256,11 +249,14 @@ export function ChatTab({
     onRenameDone()
     if (title.trim() !== (session.title ?? '')) void attempt(() => api.updateSession(session.id, { title }))
   }
+  const shownTitle = session.title ? (session.forkedFrom ? forkTabTitle(session.title) : session.title) : t('workspaceView.tab.newChat')
 
   return (
     <Tab
       value={session.id}
       title={tip}
+      menuLabel={shownTitle}
+      menuDetail={showModel ? compactModelLabel(session.agent, session.model) : undefined}
       onMouseEnter={loadUsage}
       onDoubleClick={() => {
         if (fixed) return
@@ -317,7 +313,7 @@ export function ChatTab({
       {session.forkedFrom && <GitBranch size={11} className="faint tab-fork" aria-label={t('workspaceView.tab.fork')} />}
       {/* #17: a read-only auto reviewer. */}
       <AutoReviewTabMark session={session} />
-      <span className="chat-tab-title">{session.title ? (session.forkedFrom ? forkTabTitle(session.title) : session.title) : t('workspaceView.tab.newChat')}</span>
+      <span className="chat-tab-title">{shownTitle}</span>
       {showModel && <span className="tab-model">{compactModelLabel(session.agent, session.model)}</span>}
     </Tab>
   )
@@ -435,7 +431,7 @@ export const WorkspaceView = memo(function WorkspaceView({ workspaceId, hidden }
   const [commitFile, setCommitFile] = useState<CommitFile | null>(null)
   const [commitsReload, setCommitsReload] = useState(0)
   // 'flow': the Flow tab, shown beside the others only while the workspace belongs to a flow run (not in the Editor layout yet).
-  // 'lineage': the Lineage tab, shown while Flows are on (Settings → Experimental), not in the Editor layout yet either.
+  // 'lineage': the Lineage tab, shown while Flows are on (Settings → Advanced → Experimental), not in the Editor layout yet either.
   // 'chat': the chat, first in the panel while the terminal or the Flow tab's run is in the middle (O3).
   const [panelTab, setPanelTab] = useState<PanelTab>('changes')
   const flowRun = useWorkspaceFlowRun(workspaceId)
@@ -658,12 +654,24 @@ export const WorkspaceView = memo(function WorkspaceView({ workspaceId, hidden }
   const file: DiffFile | undefined = diff?.files.find((f) => f.path === openFile)
   const liveMounted = mounted.filter((id) => sessions.some((s) => s.id === id))
 
-  let panelTitle = t('workspaceView.panel.noChanges')
-  if (!diff && hasGit) panelTitle = t('workspaceView.panel.loading')
-  if (diff?.files.length) panelTitle = t('workspaceView.panel.filesChanged', { count: diff.files.length })
+  // The title says where the branch stands, in nouns; the button beside it keeps the verb. Blank while git loads (the
+  // Changes list says it's loading), and without git, how many files changed.
+  let panelTitle = ''
+  if (!hasGit) panelTitle = diff?.files.length ? t('workspaceView.panel.filesChanged', { count: diff.files.length }) : t('workspaceView.panel.noChanges')
+  if (git.status) {
+    const title = branchTitle(git.status)
+    if (title.kind === 'uncommitted') panelTitle = t('workspaceView.panel.title.uncommitted', { count: title.count })
+    else if (title.kind === 'behind') panelTitle = t('workspaceView.panel.title.behind', { count: title.count })
+    else if (title.kind === 'unpushed') panelTitle = t('workspaceView.panel.title.unpushed', { count: title.count })
+    else if (title.kind === 'noPr') panelTitle = t(git.status.scm?.kind === 'gitlab' ? 'workspaceView.panel.title.noMr' : 'workspaceView.panel.title.noPr')
+    else if (title.kind === 'committed') panelTitle = t('workspaceView.panel.title.committed')
+    else if (title.kind === 'clean') panelTitle = t('workspaceView.panel.noChanges')
+    // The pull request's state, beside its number; "Merge when ready" is the button's, so the title says checks run.
+    else panelTitle = git.status.primary.action === 'automerge' ? t('workspaceView.panel.title.checksRunning') : git.status.primary.label
+  }
   const statusWords = (
     <span className={`panel-status ${git.status?.primary.tone ?? ''}`}>
-      {running ? t('workspaceView.panel.working') : git.status && git.status.primary.label !== 'No changes' ? git.status.primary.label : panelTitle}
+      {running ? t('workspaceView.panel.working') : panelTitle}
     </span>
   )
   // The pull request is one click away from the moment it exists, not only once it merged.
@@ -699,17 +707,17 @@ export const WorkspaceView = memo(function WorkspaceView({ workspaceId, hidden }
   )
   // Editor: the activity bar shows the sidebar again, so the header doesn't. Folded to its rail (narrow), it shows the list.
   const sidebarToggle = (!leftPanelOpen || folded) && !editor && (
-    <IconButton label={folded ? t('workspaceView.showList', { key: keys('mod+KeyB') }) : t('workspaceView.showSidebar', { key: `${mod}B` })} onClick={toggleLeftPanel}>
+    <IconButton size="bar" label={folded ? t('workspaceView.showList', { key: keys('mod+KeyB') }) : t('workspaceView.showSidebar', { key: `${mod}B` })} onClick={toggleLeftPanel}>
       {sidebarSide === 'right' ? <PanelRight size={15} /> : <PanelLeft size={15} />}
     </IconButton>
   )
   // The side panel's toggle; in the Editor layout the right-hand panel is the chat, so it shows and hides that.
   const panelToggle = editor ? (
-    <IconButton label={t('editorLayout.chat.toggle', { key: keys('mod+alt+KeyB') })} pressed={rightPanelOpen} onClick={toggleRightPanel}>
+    <IconButton size="bar" label={t('editorLayout.chat.toggle', { key: keys('mod+alt+KeyB') })} pressed={rightPanelOpen} onClick={toggleRightPanel}>
       {panelLeft ? <PanelRight size={15} /> : <PanelLeft size={15} />}
     </IconButton>
   ) : (
-    <IconButton label={t('workspaceView.toggleSidePanel', { key: keys('mod+alt+KeyB') })} pressed={rightPanelOpen} onClick={toggleRightPanel}>
+    <IconButton size="bar" label={t('workspaceView.toggleSidePanel', { key: keys('mod+alt+KeyB') })} pressed={rightPanelOpen} onClick={toggleRightPanel}>
       {panelLeft ? <PanelLeft size={15} /> : <PanelRight size={15} />}
     </IconButton>
   )
@@ -832,6 +840,7 @@ export const WorkspaceView = memo(function WorkspaceView({ workspaceId, hidden }
       )}
     </>
   )
+  const chatOverflow = { label: t('workspaceView.tabs.all'), count: (count: number) => t('workspaceView.tabs.notShownCount', { count }), notShown: t('workspaceView.tabs.notShown') }
   const previewButton = hasWorktree && !browser && <IconButton label={t('browser.open')} onClick={() => void attempt(() => api.openPreview(workspaceId))}><Globe size={14} /></IconButton>
   const chatButtons = (
     <>
@@ -918,34 +927,42 @@ export const WorkspaceView = memo(function WorkspaceView({ workspaceId, hidden }
   )
 
   // The side panel's views, shown as tabs in Three panes and Tiles, or as the one the activity bar picked.
+  // The source menu acts on Changes and refresh on the open view, so they sit on that view's own first row (the Editor
+  // layout's head row there), never in the tab strip.
+  const sourceMenu = activeTab === 'changes' && hasGit && (
+    <DiffSourceMenu
+      workspaceId={workspaceId}
+      choice={source}
+      onChange={(next) => setSource((s) => ({ ...s, scope: next }))}
+      onPick={() => {
+        showPanelTab('commits')
+        setPicking(true)
+      }}
+    />
+  )
+  const refreshButton = (
+    <IconButton
+      label={t('common.refresh')}
+      onClick={() => {
+        void refresh()
+        void git.refresh()
+        if (activeTab === 'files') setFilesReload((n) => n + 1)
+        if (activeTab === 'files' && !workingTree) void treeDiff.refresh()
+        if (activeTab === 'commits') setCommitsReload((n) => n + 1)
+      }}
+      disabled={loading || !hasWorktree}
+    >
+      {loading ? <Spinner size={13} /> : <RefreshCw size={13} />}
+    </IconButton>
+  )
   const panelActions = (
     <>
-      {activeTab === 'changes' && hasGit && (
-        <DiffSourceMenu
-          workspaceId={workspaceId}
-          choice={source}
-          onChange={(next) => setSource((s) => ({ ...s, scope: next }))}
-          onPick={() => {
-            showPanelTab('commits')
-            setPicking(true)
-          }}
-        />
-      )}
-      <IconButton
-        label={t('common.refresh')}
-        onClick={() => {
-          void refresh()
-          void git.refresh()
-          if (activeTab === 'files') setFilesReload((n) => n + 1)
-          if (activeTab === 'files' && !workingTree) void treeDiff.refresh()
-          if (activeTab === 'commits') setCommitsReload((n) => n + 1)
-        }}
-        disabled={loading || !hasWorktree}
-      >
-        {loading ? <Spinner size={13} /> : <RefreshCw size={13} />}
-      </IconButton>
+      {sourceMenu}
+      {refreshButton}
     </>
   )
+  // Three panes and Tiles: on the first row of the view itself.
+  const viewActions = editor ? undefined : panelActions
   const noGit = plain && hasWorktree && (
     <div className="panel-empty">
       <Callout tone="info" title={t('workspaceView.noGit.title')}>
@@ -953,11 +970,12 @@ export const WorkspaceView = memo(function WorkspaceView({ workspaceId, hidden }
       </Callout>
     </div>
   )
-  const changesView = noGit || (diff && (
+  const changesView = noGit || (diff ? (
     <ChangesList
       workspace={ws}
       diff={diff}
       selected={openFile}
+      actions={viewActions}
       onOpen={(path) => {
         leaveSheet()
         selectBrowserTab(workspaceId, false)
@@ -967,10 +985,21 @@ export const WorkspaceView = memo(function WorkspaceView({ workspaceId, hidden }
       }}
       onBackToAll={() => setSource((s) => ({ ...s, scope: 'all' }))}
     />
+  ) : (
+    // While git loads, the list's first row says so, the spinner in refresh's place.
+    hasGit && viewActions && (
+      <div className="changes">
+        <div className="view-head">
+          <span className="faint small">{t('workspaceView.panel.loading')}</span>
+          {viewActions}
+        </div>
+      </div>
+    )
   ))
   const commitsView = noGit || (hasGit && (
     <CommitsView
       workspaceId={workspaceId}
+      actions={viewActions}
       reloadKey={`${running}:${commitsReload}`}
       selected={commitFile}
       picking={picking}
@@ -997,6 +1026,7 @@ export const WorkspaceView = memo(function WorkspaceView({ workspaceId, hidden }
   const filesView = surfaces.local && filesSeen && (
     <FilesTree
       workspaceId={workspaceId}
+      actions={viewActions}
       diff={workingTree ? diff : treeDiff.diff}
       selected={viewFile?.path ?? openFile}
       reloadKey={filesReload}
@@ -1069,7 +1099,7 @@ export const WorkspaceView = memo(function WorkspaceView({ workspaceId, hidden }
           </div>
           <div className="header-actions">
             {zoomed && (
-              <IconButton label={t('tiles.back')} onClick={() => zoomTile(null)}>
+              <IconButton size="bar" label={t('tiles.back')} onClick={() => zoomTile(null)}>
                 <LayoutGrid size={15} />
               </IconButton>
             )}
@@ -1091,12 +1121,12 @@ export const WorkspaceView = memo(function WorkspaceView({ workspaceId, hidden }
             {/* Open in opens the computer's apps: the window's alone, not a browser's, and a cloud workspace has no folder here. */}
             {surfaces.local && clientKind === 'window' && <OpenMenu ws={ws} />}
             {surfaces.terminal && (
-              <IconButton label={t('workspaceView.toggleTerminal', { key: keys('mod+alt+KeyJ') })} pressed={terminalShown} onClick={toggleBottomPanel}>
+              <IconButton size="bar" label={t('workspaceView.toggleTerminal', { key: keys('mod+alt+KeyJ') })} pressed={terminalShown} onClick={toggleBottomPanel}>
                 <PanelBottom size={15} />
               </IconButton>
             )}
             {focus === 'flow' && (
-              <IconButton label={t('flowRun.panel.exitFullScreen', { key: keys('mod+shift+KeyK') })} onClick={() => setWorkspaceFocus(workspaceId, null)}>
+              <IconButton size="bar" label={t('flowRun.panel.exitFullScreen', { key: keys('mod+shift+KeyK') })} onClick={() => setWorkspaceFocus(workspaceId, null)}>
                 <Minimize2 size={15} />
               </IconButton>
             )}
@@ -1116,10 +1146,9 @@ export const WorkspaceView = memo(function WorkspaceView({ workspaceId, hidden }
           <>
             {hasWorktree && (
               <Tabs className="chat-tabs" variant="chat" value={fileTabValue} onChange={onTab}>
-                <TabList label={t('editorLayout.files.label')}>
+                <TabList label={t('editorLayout.files.label')} end={previewButton || undefined}>
                   {browserTab}
                   {fileTabs}
-                  {previewButton}
                 </TabList>
               </Tabs>
             )}
@@ -1199,26 +1228,25 @@ export const WorkspaceView = memo(function WorkspaceView({ workspaceId, hidden }
               </section>
             ) : (
               <Tabs className="panel-tabs-root" variant="underline" value={activeTab} onChange={(v) => setPanelTab(v as PanelTab)}>
-                <TabList label={t('workspaceView.panel.tabs')}>
+                {/* Tabs only; when they don't fit (Chat, Flow and Lineage at 380px) the last ones fold into +N. */}
+                <TabList label={t('workspaceView.panel.tabs')} overflow={{ label: t('workspaceView.panel.allViews'), count: (count) => t('workspaceView.panel.viewsNotShown', { count }), notShown: t('workspaceView.tabs.notShown') }}>
                   {chatAside && <Tab value="chat">{t('workspaceView.panel.chat')}</Tab>}
-                  <Tab value="changes">
+                  <Tab value="changes" menuLabel={t('workspaceView.panel.changes')} menuDetail={diff?.files.length ? String(diff.files.length) : undefined}>
                     {t('workspaceView.panel.changes')} {diff?.files.length ? <span className="faint">{diff.files.length}</span> : null}
                   </Tab>
                   {hasWorktree && (
-                    <Tab value="commits">
+                    <Tab value="commits" menuLabel={t('commits.tab')} menuDetail={commitCount?.count ? `${commitCount.count}${commitCount.more ? '+' : ''}` : undefined}>
                       {t('commits.tab')} {commitCount?.count ? <span className="faint">{commitCount.count}{commitCount.more ? '+' : ''}</span> : null}
                     </Tab>
                   )}
                   {surfaces.local && <Tab value="files">{t('files.tab')}</Tab>}
-                  <Tab value="checks">
+                  <Tab value="checks" menuLabel={t('workspaceView.panel.checks')}>
                     {t('workspaceView.panel.checks')}
                     {git.status?.pr?.checks.some((c) => c.state === 'failure') && <Status compact tone="error" label={t('workspaceView.panel.checksFailing')} />}
                     {git.status?.pr?.checks.some((c) => c.state === 'pending') && <Status compact tone="warn" label={t('workspaceView.panel.checksPending')} />}
                   </Tab>
                   {flowRun && focus !== 'flow' && <Tab value="flow">{t('flowRun.panel.tab')}</Tab>}
                   {lineageOn && <Tab value="lineage">{t('lineage.tab')}</Tab>}
-                  <span className="spacer" />
-                  {panelActions}
                 </TabList>
                 <div className={activeTab === 'chat' ? 'panel-changes panel-changes-chat' : 'panel-changes'}>
                   {chatAside && <TabPanel value="chat" keepMounted className="panel-chat" ref={placeChat} />}
@@ -1262,10 +1290,9 @@ export const WorkspaceView = memo(function WorkspaceView({ workspaceId, hidden }
           </header>
           {hasChat && (
             <Tabs className="chat-tabs" variant="chat" value={chatTabValue} onChange={onTab}>
-              <TabList label={t('workspaceView.tabs.label')}>
+              <TabList label={t('workspaceView.tabs.label')} overflow={chatOverflow} end={chatButtons}>
                 {chatTabs}
                 {agentTabs}
-                {chatButtons}
               </TabList>
             </Tabs>
           )}
@@ -1283,13 +1310,21 @@ export const WorkspaceView = memo(function WorkspaceView({ workspaceId, hidden }
           <>
             {hasChat && (
               <Tabs className="chat-tabs" variant="chat" value={tabValue} onChange={onTab}>
-                <TabList label={t('workspaceView.tabs.label')}>
+                {/* Open browser and New chat stay pinned after the tabs, outside the tablist; chats past the edge fold into +N. */}
+                <TabList
+                  label={t('workspaceView.tabs.label')}
+                  overflow={chatOverflow}
+                  end={
+                    <>
+                      {previewButton}
+                      {chatButtons}
+                    </>
+                  }
+                >
                   {chatTabs}
                   {browserTab}
                   {agentTabs}
                   {fileTabs}
-                  {previewButton}
-                  {chatButtons}
                 </TabList>
               </Tabs>
             )}

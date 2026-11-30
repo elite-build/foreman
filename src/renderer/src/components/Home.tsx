@@ -2,9 +2,10 @@
 // AI employees' questions, held actions and proposals), then what runs and what was active lately, then Get started
 // folded to one row. It shows every space unless its Space filter (or the rail) narrows it.
 import { IntegrationsHome } from './IntegrationsHome'
-import { Fragment, useId, useState, type ReactNode } from 'react'
-import { api, attempt, markWorkspaceUnread, modKey, openFixCi, openHandOffDialog, openResolveBase, selectWorkspace, sendUnseenReviews, setHomeSpace, timeWaited, useStore } from '../store'
+import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { api, attempt, markWorkspaceUnread, openFixCi, openHandOffDialog, openResolveBase, selectWorkspace, sendUnseenReviews, setHomeSpace, timeWaited, useStore } from '../store'
 import { useClock } from '../clock'
+import { announce } from '../announce'
 import { BUCKET_LABEL, listsWorkspace, liveRepo, projectWorkspaceIds, triageAll, type Triage } from '../triage'
 import { currentSpace, snapshotInSpace, spacesOn } from '../../../shared/organizations'
 import { itemsInSpace, type NeedsYouItem } from '../../../shared/needsYou'
@@ -77,13 +78,19 @@ function openReviewRequest(t: Triage): void {
 /** A row's pill says its state in shape as well as colour. */
 const PILL_TONE: Record<string, TagTone> = { amber: 'warn', red: 'error', green: 'ok', blue: 'info', accent: 'info' }
 
-/** The space a row belongs to, as a tag, while Home shows every space. */
-function SpaceTag({ name }: { name?: string }) {
-  return name ? (
-    <Tag tone="outline" className="home-row-space">
-      {name}
-    </Tag>
-  ) : null
+/** A row's end: the space it belongs to (while Home shows every space) as plain text, then how long it has waited: "Acme · 42m". */
+function SpaceAge({ space, since }: { space?: string; since: string }) {
+  return (
+    <span className="home-row-age">
+      {space && (
+        <>
+          <span className="home-row-space">{space}</span>
+          {' · '}
+        </>
+      )}
+      {waited(since)}
+    </span>
+  )
 }
 
 /** An employee's hat before a title or a line: identity only (the row's tag says the state). */
@@ -186,10 +193,6 @@ function HomeRow({ t, repoName, space }: { t: Triage; repoName?: string; space?:
           {narration}
         </span>
       )}
-      <Tag tone={PILL_TONE[t.tone ?? ''] ?? 'neutral'} className="home-pill">
-        {t.spinning && <Spinner size={11} />}
-        {autoReview?.label ?? t.label ?? tr('home.row.idle')}
-      </Tag>
       <span className="home-row-main">
         <span className="home-row-title">
           <CloudGlyph ws={t.ws} size={12} />
@@ -202,12 +205,19 @@ function HomeRow({ t, repoName, space }: { t: Triage; repoName?: string; space?:
           )}
           {autoReview?.stale && <AutoReviewStaleTag />}
         </span>
-        {sub && (
-          <span className="home-row-sub">
-            {employee && runOf && <Hat colour={employee.colour} />}
-            {sub}
-          </span>
-        )}
+        {/* The state tag leads the detail line, under the name, so every name starts at the row's edge. */}
+        <span className="home-row-detail">
+          <Tag tone={PILL_TONE[t.tone ?? ''] ?? 'neutral'} className="home-pill">
+            {t.spinning && <Spinner size={11} />}
+            {autoReview?.label ?? t.label ?? tr('home.row.idle')}
+          </Tag>
+          {sub && (
+            <span className="home-row-sub">
+              {employee && runOf && <Hat colour={employee.colour} />}
+              {sub}
+            </span>
+          )}
+        </span>
       </span>
       <span className="home-row-meta">
         {t.extra ? (
@@ -215,8 +225,7 @@ function HomeRow({ t, repoName, space }: { t: Triage; repoName?: string; space?:
             {tr('home.row.more', { count: t.extra })}
           </span>
         ) : null}
-        <SpaceTag name={space} />
-        <span className="home-row-age">{waited(t.since)}</span>
+        <SpaceAge space={space} since={t.since} />
       </span>
     </ActionRow>
   )
@@ -256,19 +265,20 @@ function EmployeeHomeRow({ item, repoName, space }: { item: NeedsYouItem; repoNa
         </div>
       }
     >
-      <Tag tone={tag?.tone ?? 'warn'} className="home-pill">
-        {tag?.label}
-      </Tag>
       <span className="home-row-main">
         <span className="home-row-title">
           {employee && <Hat colour={employee.colour} />}
           <span className="home-row-name">{itemTitle(item, snapshot, t)}</span>
         </span>
-        {sub && <span className="home-row-sub">{sub}</span>}
+        <span className="home-row-detail">
+          <Tag tone={tag?.tone ?? 'warn'} className="home-pill">
+            {tag?.label}
+          </Tag>
+          {sub && <span className="home-row-sub">{sub}</span>}
+        </span>
       </span>
       <span className="home-row-meta">
-        <SpaceTag name={space} />
-        <span className="home-row-age">{waited(item.since)}</span>
+        <SpaceAge space={space} since={item.since} />
       </span>
     </ActionRow>
   )
@@ -292,11 +302,12 @@ function HomeCard({ title, hint, items, repoNames, spaceOf }: { title: string; h
 }
 
 /**
- * Home's one needs-you block: how many need you (in which spaces, while showing all of them) and how long the oldest
- * has waited, with Next; then every item, oldest first, each tagged with its kind (and its space). With nothing
- * waiting, it is the all-clear line.
+ * Home's one needs-you block: a Card with the warn stripe, headed like Home's other cards: how many need you and how long
+ * the oldest has waited, with Next; then every item, oldest first, the kind under its name (and its space by its age). With
+ * nothing waiting, it is the all-clear line. Neither is a live region: the block re-renders as the ages tick, and a
+ * status region would read itself out again each time. A change in the count is said once, by `useNeedsYouAnnouncement`.
  */
-function NeedsYouBlock({ items, working, repoNames, spaceOf, spaceName, bySpace, quip }: { items: NeedsYouItem[]; working: number; repoNames?: Map<string, string>; spaceOf?: (repoId: string) => string | undefined; spaceName?: (space: string | null) => string | undefined; bySpace?: [string, number][]; quip: PlainKey }) {
+function NeedsYouBlock({ items, working, repoNames, spaceOf, spaceName, quip }: { items: NeedsYouItem[]; working: number; repoNames?: Map<string, string>; spaceOf?: (repoId: string) => string | undefined; spaceName?: (space: string | null) => string | undefined; quip: PlainKey }) {
   const t = useT()
   const platform = useStore((s) => s.snapshot!.platform)
   const titleId = useId()
@@ -304,49 +315,55 @@ function NeedsYouBlock({ items, working, repoNames, spaceOf, spaceName, bySpace,
   const busy = working > 0 ? ` · ${t('triage.agentsWorking', { count: working })}` : ''
   if (!items.length) {
     return (
-      <Callout tone={working ? 'info' : 'neutral'} role="status" className="home-banner">
+      <Callout tone={working ? 'info' : 'neutral'} className="home-banner">
         <strong>{t(quip)}</strong>
         {busy}
       </Callout>
     )
   }
   const open = (item: NeedsYouItem) => (item.triage && !isEmployeeItem(item) ? openTriaged(item.triage) : openEmployeeItem(item))
-  const where = bySpace && bySpace.length ? ` · ${bySpace.map(([space, n]) => t('needsYou.inSpace', { count: n, space })).join(t('needsYou.separator'))}` : ''
   return (
-    <Callout
-      tone="warn"
-      role="status"
-      className="home-banner home-needs"
-      aria-labelledby={titleId}
-      title={
-        <span id={titleId}>
-          <strong>{t('home.banner.needYou', { count: items.length })}</strong>
-          {where} · {t('attention.tray.oldest', { age: waited(items[0].since) })}
+    <Card role="note" stripe="warn" className="home-needs" aria-labelledby={titleId}>
+      <header className="home-card-head home-needs-head">
+        <Glyph name="warn" className="home-needs-glyph" />
+        <span id={titleId} className="home-needs-title" role="heading" aria-level={2}>
+          <strong>{t('home.banner.needYou', { count: items.length })}</strong> · {t('attention.tray.oldest', { age: waited(items[0].since) })}
           {busy}
         </span>
-      }
-      actions={
-        <Button onClick={() => open(items[0])} title={key ? t('home.banner.nextTitle', { key }) : undefined} aria-keyshortcuts={platform === 'darwin' ? 'Meta+Alt+L' : 'Control+Alt+L'}>
+        <Button size="sm" onClick={() => open(items[0])} title={key ? t('home.banner.nextTitle', { key }) : undefined} aria-keyshortcuts={platform === 'darwin' ? 'Meta+Alt+L' : 'Control+Alt+L'}>
           {t('home.banner.next')}
           {key && <Kbd aria-hidden>{key}</Kbd>}
         </Button>
-      }
-    >
-      <Card className="home-needs-list">
-        <div role="list" aria-labelledby={titleId}>
-          {items.map((item) => {
-            const space = spaceName?.(item.space)
-            const repoName = item.repoId ? repoNames?.get(item.repoId) : undefined
-            return item.triage && !isEmployeeItem(item) ? (
-              <HomeRow key={item.id} t={item.triage} repoName={repoName} space={item.repoId ? spaceOf?.(item.repoId) : space} />
-            ) : (
-              <EmployeeHomeRow key={item.id} item={item} repoName={repoName} space={space} />
-            )
-          })}
-        </div>
-      </Card>
-    </Callout>
+      </header>
+      <div role="list" aria-labelledby={titleId}>
+        {items.map((item) => {
+          const space = spaceName?.(item.space)
+          const repoName = item.repoId ? repoNames?.get(item.repoId) : undefined
+          return item.triage && !isEmployeeItem(item) ? (
+            <HomeRow key={item.id} t={item.triage} repoName={repoName} space={item.repoId ? spaceOf?.(item.repoId) : space} />
+          ) : (
+            <EmployeeHomeRow key={item.id} item={item} repoName={repoName} space={space} />
+          )
+        })}
+      </div>
+    </Card>
   )
+}
+
+/**
+ * Says a change in how much needs you, once per change ("Needs you: 5, was 4"), through the window's one polite region
+ * (the Announcer), keyed so a burst of changes says the last count. Nothing on the first render, on a clock tick (the
+ * count doesn't move) or when the person narrows Home to another space or repository (`scope`): they asked for that.
+ */
+function useNeedsYouAnnouncement(count: number, scope: string): void {
+  const t = useT()
+  const last = useRef<{ count: number; scope: string } | null>(null)
+  useEffect(() => {
+    const was = last.current
+    last.current = { count, scope }
+    if (!was || was.scope !== scope || was.count === count) return
+    announce(t('home.needs.changed', { count, was: was.count }), 'home:needs-you')
+  }, [count, scope, t])
 }
 
 /** "Personal ▲1": a space in the filter, with how much waits in it in shape and number, and in words for a screen reader. */
@@ -384,7 +401,6 @@ export function Home() {
   const shown = allSpaces ? snapshot : snapshotInSpace(snapshot, space)
   const repoId = useStore((s) => liveRepo(s.snapshot!, s.sidebarView.repo))
   const repo = snapshot.repos.find((r) => r.id === repoId)
-  const mod = modKey(snapshot.platform)
   const scoped = { ...input, snapshot: shown }
   const all = triageAll(scoped, repoId)
   // Put away for later: out of Home and the board until its day (a Later section can still show them). A project's
@@ -410,8 +426,8 @@ export function Home() {
   const spaceName = tagSpaces ? (id: string | null) => spaceLabel(snapshot, id, t) : undefined
   const repoSpace = new Map(snapshot.repos.map((r) => [r.id, r.spaceId && organizations.some((o) => o.id === r.spaceId) ? r.spaceId : null]))
   const spaceOf = spaceName ? (id: string) => spaceName(repoSpace.get(id) ?? null) : undefined
-  // "1 in Personal, 3 in Acme": only while showing every space and more than one has something.
-  const bySpace = tagSpaces ? [null, ...organizations.map((o) => o.id)].flatMap((id) => (need.counts.bySpace.get(id) ? [[spaceLabel(snapshot, id, t), need.counts.bySpace.get(id)!] as [string, number]] : [])) : undefined
+  // A change in the count is said once; narrowing Home to another space or repository isn't news.
+  useNeedsYouAnnouncement(needs.length, `${allSpaces ? 'all' : (space ?? 'personal')}/${repoId ?? ''}`)
   // #21: the board replaces the list below the header when it's on and picked.
   const { enabled: boardEnabled, layout } = useHomeLayout()
   const board = layout === 'board' && snapshot.repos.length > 0
@@ -503,7 +519,7 @@ export function Home() {
               {/* G3 · O18: Docker containers an archive couldn't remove. */}
               <DockerLeftLines />
               {/* What needs you, first: one block, every kind. */}
-              <NeedsYouBlock items={needs} working={working.length} repoNames={repoNames} spaceOf={spaceOf} spaceName={spaceName} bySpace={bySpace && bySpace.length > 1 ? bySpace : undefined} quip={ALL_CLEAR_MESSAGES[allClearIndex]} />
+              <NeedsYouBlock items={needs} working={working.length} repoNames={repoNames} spaceOf={spaceOf} spaceName={spaceName} quip={ALL_CLEAR_MESSAGES[allClearIndex]} />
               <PendingHandOffs repoId={repoId ?? undefined} />
               {/* Integrations: Slack messages waiting for Send or Skip, connections that need attention. */}
               <IntegrationsHome repoId={repoId ?? undefined} />
@@ -522,9 +538,8 @@ export function Home() {
               {/* #3: what happened, as history; it never resolves anything above, so it comes after the work. */}
               <RecentCard repoId={repoId} repoNames={repoNames} />
               {items.length === 0 && attention.length === 0 && <p className="faint home-hint">{t('home.empty.noWorkspaces')}</p>}
-              {/* Get started, folded to one row under the work (⌘K brings it back once hidden). */}
+              {/* Get started, folded to one row under the work (⌘K brings it back once hidden). The shortcuts are in the menu bar. */}
               <GetStarted />
-              <p className="faint small home-hint">{t('home.shortcuts', { mod, nextKey: shortcutHint('workspace.nextAttention', snapshot.platform) ?? '' })}</p>
             </>
           )}
         </div>

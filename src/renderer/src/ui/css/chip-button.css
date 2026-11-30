@@ -10,7 +10,7 @@
   border-radius: var(--radius-md);
   color: var(--text-muted);
   font: inherit;
-  font-size: var(--text-sm);
+  font-size: var(--text-md);
   white-space: nowrap;
   cursor: pointer;
 }

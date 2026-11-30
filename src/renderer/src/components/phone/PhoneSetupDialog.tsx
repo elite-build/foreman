@@ -1,12 +1,12 @@
-// Phone pill → Network setup…: pairing, plus how the phone reaches this computer (same Wi-Fi
-// address, private HTTPS through Tailscale).
+// Device chip → Connect phone: pairing, and how the phone reaches this computer. The cards choose the mode (same Wi-Fi
+// address, or private HTTPS through Tailscale); only that mode's settings appear, under them, so it is asked once.
 import { useState } from 'react'
 import type { MobileInfo } from '../../../../shared/mobile'
 import { useT } from '../../i18n'
 import { api, attempt, openPhoneSetup, showToast } from '../../store'
-import { Button, Dialog, Select, TextInput } from '../../ui'
-import { Row, Section } from '../settings/controls'
-import { PairPanel } from './PairPanel'
+import { Button, Dialog, Disclosure, Select, Status, TextInput } from '../../ui'
+import { Row } from '../settings/controls'
+import { PairPanel, type Mode } from './PairPanel'
 import { useMobileInfo } from './useMobileInfo'
 import '../settings/settings.css'
 import './phone.css'
@@ -21,77 +21,93 @@ export function PhoneSetupDialog() {
       <p className="muted phone-setup-intro">
         {t('phone.setup.intro')}
       </p>
-      <PairPanel info={info} onInfo={setInfo} />
-      {info && <Connection key={info.url + info.lan.address} info={info} onInfo={setInfo} />}
+      <PairPanel info={info} onInfo={setInfo} connection={(mode) => info && <Connection key={`${mode} ${info.url} ${info.lan.address}`} mode={mode} info={info} onInfo={setInfo} />} />
     </Dialog>
   )
 }
 
-function Connection({ info, onInfo }: { info: MobileInfo; onInfo: (next: MobileInfo) => void }) {
+/** The chosen mode's one row: its address, its state in words, and one Turn on / Turn off. */
+function Connection({ mode, info, onInfo }: { mode: Mode; info: MobileInfo; onInfo: (next: MobileInfo) => void }) {
   const t = useT()
   const [url, setUrl] = useState(info.url)
   const [lanAddress, setLanAddress] = useState(
     info.lan.candidates.find((c) => c.address === info.lan.address)?.address || info.lan.candidates[0]?.address || ''
   )
   const [busy, setBusy] = useState(false)
-  const configure = async (enabled: boolean, mode: 'private' | 'lan') => {
+  const configure = async (enabled: boolean) => {
     setBusy(true)
     const next = await attempt(() => (mode === 'private' ? api.mobileConfigure(enabled, url) : api.mobileConfigureLan(enabled, lanAddress)))
     setBusy(false)
     if (next) onInfo(next)
   }
+  const on = mode === 'private' ? info.enabled : info.lan.enabled
+  const state = <Status tone={on ? 'ok' : 'off'} label={on ? t('common.on') : t('common.off')} />
+  // In a frame of its own, as the settings pages draw their rows.
+  if (mode === 'lan') {
+    return (
+      <div className="set-card">
+        <Row label={t('phone.setup.lan')} help={t('phone.setup.lanHelp')}>
+          {(control) => (
+            <>
+              <Select
+                {...control}
+                width={220}
+                value={lanAddress}
+                onChange={setLanAddress}
+                disabled={busy || !info.lan.candidates.length}
+                options={
+                  info.lan.candidates.length
+                    ? info.lan.candidates.map((c) => ({ value: c.address, label: `${c.name} · ${c.address}` }))
+                    : [{ value: '', label: t('phone.setup.noIpv4') }]
+                }
+              />
+              {state}
+              {on && lanAddress !== info.lan.address && (
+                <Button size="sm" disabled={busy} onClick={() => void configure(true)}>
+                  {t('phone.setup.updateAddress')}
+                </Button>
+              )}
+              <Button size="sm" disabled={busy || (!on && !lanAddress)} onClick={() => void configure(!on)}>
+                {on ? t('phone.setup.turnOff') : t('phone.setup.turnOn')}
+              </Button>
+            </>
+          )}
+        </Row>
+      </div>
+    )
+  }
   return (
-    <Section title={t('phone.setup.connection')}>
+    <div className="set-card">
       <Row
-        label={t('phone.mode.lan')}
-        help={t('phone.setup.lanHelp')}
+        label={t('phone.setup.private')}
+        help={t('phone.setup.privateHelp')}
+        below={
+          <Disclosure label={t('phone.setup.publish')}>
+            <p className="muted small phone-publish-help">{t('phone.setup.publishHelp')}</p>
+            <div className="phone-publish">
+              <code>{SERVE_COMMAND}</code>
+              <Button size="sm" onClick={() => void navigator.clipboard.writeText(SERVE_COMMAND).then(() => showToast(t('phone.setup.copied')))}>
+                {t('common.copy')}
+              </Button>
+            </div>
+          </Disclosure>
+        }
       >
         {(control) => (
           <>
-            <Select
-              {...control}
-              width={220}
-              value={lanAddress}
-              onChange={setLanAddress}
-              disabled={busy || !info.lan.candidates.length}
-              options={
-                info.lan.candidates.length
-                  ? info.lan.candidates.map((c) => ({ value: c.address, label: `${c.name} · ${c.address}` }))
-                  : [{ value: '', label: t('phone.setup.noIpv4') }]
-              }
-            />
-            {info.lan.enabled && lanAddress !== info.lan.address && (
-              <Button size="sm" disabled={busy} onClick={() => void configure(true, 'lan')}>
-                {t('phone.setup.updateAddress')}
-              </Button>
-            )}
-            <Button size="sm" disabled={busy || (!info.lan.enabled && !lanAddress)} onClick={() => void configure(!info.lan.enabled, 'lan')}>
-              {info.lan.enabled ? t('phone.setup.turnOff') : t('phone.setup.turnOn')}
-            </Button>
-          </>
-        )}
-      </Row>
-      <Row label={t('phone.setup.private')} help={t('phone.setup.privateHelp')}>
-        {(control) => (
-          <>
             <TextInput {...control} width={260} value={url} placeholder="https://computer.tailnet.ts.net" onChange={(e) => setUrl(e.target.value)} />
-            {info.enabled && url.trim().replace(/\/$/, '') !== info.url && (
-              <Button size="sm" disabled={busy} onClick={() => void configure(true, 'private')}>
+            {state}
+            {on && url.trim().replace(/\/$/, '') !== info.url && (
+              <Button size="sm" disabled={busy} onClick={() => void configure(true)}>
                 {t('phone.setup.updateAddress')}
               </Button>
             )}
-            <Button size="sm" disabled={busy || (!info.enabled && !url.trim())} onClick={() => void configure(!info.enabled, 'private')}>
-              {info.enabled ? t('phone.setup.turnOff') : t('phone.setup.turnOn')}
+            <Button size="sm" disabled={busy || (!on && !url.trim())} onClick={() => void configure(!on)}>
+              {on ? t('phone.setup.turnOff') : t('phone.setup.turnOn')}
             </Button>
           </>
         )}
       </Row>
-      <Row label={t('phone.setup.publish')} help={t('phone.setup.publishHelp')}>
-        <code>{SERVE_COMMAND}</code>
-        <Button size="sm" onClick={() => void navigator.clipboard.writeText(SERVE_COMMAND).then(() => showToast(t('phone.setup.copied')))}>
-          {t('common.copy')}
-        </Button>
-      </Row>
-    </Section>
+    </div>
   )
 }

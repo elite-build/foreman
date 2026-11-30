@@ -12,7 +12,7 @@ import {
   type EmployeeStatus,
   type PersonalityTrait
 } from '../../../../shared/employees'
-import { ACTION_NEEDS_PERSON, type EmployeeActionPayload, type EmployeeActionState } from '../../../../shared/employeeActions'
+import { ACTION_NEEDS_PERSON, CANT_UNDO, isActionKind, type EmployeeActionPayload, type EmployeeActionState } from '../../../../shared/employeeActions'
 import { needsPerson, type EmployeeActivity, type EmployeeClosureReason, type EmployeeRunState, type EmployeeTask, type EmployeeWorkView } from '../../../../shared/employeeWork'
 import { parseCron } from '../../../../shared/cron'
 import {
@@ -517,6 +517,33 @@ const PLAN_ACTION: Record<'allowed' | 'never' | 'held', Record<string, PlainKey>
   held: { push: 'employees.plan.held.push', 'pull-request': 'employees.plan.held.pullRequest', 'slack-post': 'employees.plan.held.slack', linear: 'employees.plan.held.linear' }
 }
 
+// What an employee does without asking you that leaves this computer, in the words its "Leaves this computer" group uses.
+const LEAVES_ACTION: Record<string, (repos: string, t: RendererT) => string> = {
+  push: (repos, t) => t('employees.plan.leaves.push', { repos }),
+  'pull-request': (repos, t) => t('employees.plan.leaves.pullRequest', { repos }),
+  'slack-post': (_, t) => t('employees.plan.leaves.slack'),
+  linear: (_, t) => t('employees.plan.leaves.linear')
+}
+
+/** One thing an employee sends off this computer without asking, and whether it can be taken back. */
+export interface LeavesLine {
+  text: string
+  cantUndo: boolean
+}
+
+/**
+ * The actions a definition allows without asking (each leaves this computer): pushes and pull requests on the
+ * repositories it writes, and Slack or Linear when they are allowed. They are the "Leaves this computer" group at hire
+ * and on the approve page, in the held push's words, rather than lines under Can.
+ */
+export function leavesText(groups: PlanGroups, t: RendererT): LeavesLine[] {
+  const writes = groups.can.find((line) => line.kind === 'write')
+  const repos = join(writes?.kind === 'write' ? writes.repos : [], t)
+  return groups.can.flatMap((line) =>
+    line.kind === 'action' ? [{ text: (LEAVES_ACTION[line.action] ?? LEAVES_ACTION.push)(repos, t), cantUndo: isActionKind(line.action) ? CANT_UNDO[line.action] : true }] : []
+  )
+}
+
 export interface PlanContext {
   memory: string
   organization: string
@@ -525,9 +552,9 @@ export interface PlanContext {
 
 /**
  * A definition's plan in words, grouped Can / Can't / Asks you first, each line with why where that helps ("It has Read
- * access to site only.").
+ * access to site only."), and what leaves this computer without asking (taken out of Can: see leavesText).
  */
-export function planText(groups: PlanGroups, ctx: PlanContext, t: RendererT): Record<keyof PlanGroups, { text: string; detail?: string }[]> {
+export function planText(groups: PlanGroups, ctx: PlanContext, t: RendererT): Record<keyof PlanGroups, { text: string; detail?: string }[]> & { leaves: LeavesLine[] } {
   const scopes = (list: string[]) => join(list.map((s) => (MEMORY_SCOPE_LABEL[s] ? t(MEMORY_SCOPE_LABEL[s]) : s)), t)
   const one = (line: PlanLine, group: keyof PlanGroups): { text: string; detail?: string } => {
     switch (line.kind) {
@@ -559,8 +586,8 @@ export function planText(groups: PlanGroups, ctx: PlanContext, t: RendererT): Re
         return { text: t('employees.plan.sharedMemory', { organization: ctx.organization }), detail: t('employees.plan.sharedMemoryWhy') }
     }
   }
-  const words = (group: keyof PlanGroups) => groups[group].map((line) => one(line, group))
-  return { can: words('can'), cant: words('cant'), asks: words('asks') }
+  const words = (group: keyof PlanGroups) => groups[group].filter((line) => group !== 'can' || line.kind !== 'action').map((line) => one(line, group))
+  return { can: words('can'), cant: words('cant'), asks: words('asks'), leaves: leavesText(groups, t) }
 }
 
 /** When it runs, in one line, and whether anyone watches (§5.1, §9); no employee has limits. */

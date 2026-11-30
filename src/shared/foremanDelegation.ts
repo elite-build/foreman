@@ -45,7 +45,7 @@ export const DELEGATION_TOOLS = {
 
 export type DelegationToolName = keyof typeof DELEGATION_TOOLS
 
-/** The flow tools: offered only while Settings → Experimental → Flows is on (off, they aren't there at all). */
+/** The flow tools: offered only while Settings → Advanced → Experimental → Flows is on (off, they aren't there at all). */
 export const FLOW_DELEGATION_TOOLS: readonly DelegationToolName[] = ['start_flow', 'get_flow_status']
 
 /** The delegation tools to offer, with or without the flow ones. */

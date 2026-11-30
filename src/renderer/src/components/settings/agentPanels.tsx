@@ -1,4 +1,4 @@
-// Settings → Agents → a Full agent: its own panel (sign-in, key, executable, config file). A map keyed by the agent's id is data,
+// Settings → Agents & models → a Full agent: its own panel (sign-in, key, executable, config file). A map keyed by the agent's id is data,
 // not a branch on it (docs/agents.md, 2.4); the page looks its panel up here and knows no agent by name. What differs in
 // words or defaults between agents comes from the catalog (`auth.cards`, `auth.apiKey`, `readiness`), not from here.
 import type { ComponentType } from 'react'

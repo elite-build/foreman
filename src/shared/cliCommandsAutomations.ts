@@ -14,7 +14,7 @@ const RECURRENCES = ['once', 'hourly', 'daily', 'weekly', 'monthly'] as const
 
 // ---- loadouts, review model, models, agents (section 6.3) ----
 
-const LOADOUT_DETAILS = `Settings → Default models holds up to five loadouts. Slot 1 is the default for new chats; the others are what
+const LOADOUT_DETAILS = `Settings → Agents & models → Default models holds up to five loadouts. Slot 1 is the default for new chats; the others are what
 \`foreman run --loadout n\` and the new-chat picker offer. The agent and model are checked against the agent
 catalog and the model list Foreman has: \`foreman models\` prints the ids to copy. Without --effort the model's
 default effort is used, as the picker does; changing only the effort or fast mode of a slot that already has
@@ -105,7 +105,7 @@ export const AGENT_COMMANDS: CommandSpec[] = [
     ],
     options: LOADOUT_OPTIONS,
     examples: ['foreman review-model', 'foreman review-model set claude claude-opus-5-5 --effort high'],
-    details: 'The review model is what auto review and `foreman git review` use (Settings → Default models). Printing it is a read; `set` changes setup, so it is refused from inside an agent turn.',
+    details: 'The review model is what auto review and `foreman git review` use (Settings → Agents & models → Default models). Printing it is a read; `set` changes setup, so it is refused from inside an agent turn.',
     tier: 'admin'
   },
   {
@@ -130,7 +130,7 @@ export const AGENT_COMMANDS: CommandSpec[] = [
     ],
     options: {},
     examples: ['foreman models hide claude claude-haiku-4-5'],
-    details: 'Settings → Agents → Hidden models. A hidden model that a loadout or a template still uses keeps working; the command says which.',
+    details: 'Settings → Agents & models → an agent → Models. A hidden model that a loadout or a template still uses keeps working; the command says which.',
     tier: 'admin'
   },
   {
@@ -421,7 +421,7 @@ skipped, never replayed; two failed runs in a row pause the schedule.
 A scheduled run can't ask for values, so the template must have no {{placeholders}}: \`foreman templates edit\` writes
 them out. \`schedules add\` takes no values for that reason.
 
-With Flows on (Settings → Experimental → Flows), --flow <flow> schedules a flow instead of a template: each run starts it
+With Flows on (Settings → Advanced → Experimental → Flows), --flow <flow> schedules a flow instead of a template: each run starts it
 from the base branch as \`foreman flow run\` does, and saving approves what a run of it approves (the flow file and its
 revision, its templates and personas, the commands its script steps run, the setup, checks and MCP servers), so a change
 to any of them pauses the schedule. Give every input it asks for with --input key=value. Its turn steps must be on
@@ -555,7 +555,7 @@ ${FINGERPRINT_SAMPLE}`,
 
 // ---- flows (docs/loops-and-graphs.md) ----
 
-const FLOWS_OFF_NOTE = 'Flows are experimental: every flow command answers “Flows are off” until Settings → Experimental → Flows is on (`foreman settings set experimental.flows on`).'
+const FLOWS_OFF_NOTE = 'Flows are experimental: every flow command answers “Flows are off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`).'
 const FLOW_REF = { name: 'flow', required: true, help: 'A flow’s name, id, built-in id (fix-until-green) or file name (`foreman flow list` lists them)' }
 const RUN_REF = { name: 'run', required: true, help: 'A run’s id from `foreman flow runs` (four characters or more)' }
 
@@ -825,7 +825,7 @@ export const INTEGRATION_COMMANDS: CommandSpec[] = [
     args: [{ name: 'list', help: 'Optional: listing is what the command does', choices: ['list'] }],
     options: {},
     examples: ['foreman connections', 'foreman connections --json'],
-    details: 'Settings → Integrations. The id (or its first characters, or the name) is what the other connection commands take.',
+    details: 'Settings → Connections → Integrations. The id (or its first characters, or the name) is what the other connection commands take.',
     tier: 'read'
   },
   {
@@ -943,7 +943,7 @@ export const INTEGRATION_COMMANDS: CommandSpec[] = [
       repos: { type: 'string', value: '<a,b>', help: 'add: repository names, comma separated', default: 'every repository that uses the connection' },
       template: { type: 'string', value: '<text>', help: 'add: the message text', default: 'the event’s default message' },
       mode: { type: 'string', value: '<mode>', choices: ['ask', 'auto'], help: 'add: ask before sending, or send (auto is kept only for messages to yourself, or after `consent`)', default: 'ask' },
-      'away-only': { type: 'boolean', help: 'add, agent events: only while you are away from this Mac' },
+      'away-only': { type: 'boolean', help: 'add, agent events: only while you are away from this computer' },
       disabled: { type: 'boolean', help: 'add: save it switched off' }
     },
     examples: ['foreman slack rules', 'foreman slack rules add --event pr-ready --recipient channel --channel eng-reviews --repos api', 'foreman slack rules consent 3fa91c2b'],

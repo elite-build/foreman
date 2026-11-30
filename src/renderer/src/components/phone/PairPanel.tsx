@@ -1,15 +1,15 @@
 // Pair a phone or sign a browser in: choose how it reaches this computer, scan the QR code (a phone) or open the link
 // (a browser), confirm the code and what it may do.
 import { Check, Copy, Globe, Monitor, QrCode, Smartphone, Wifi } from 'lucide-react'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { timeAgo } from '../../../../shared/i18n/time'
 import { deviceAccess, type MobileAccess, type MobileInfo } from '../../../../shared/mobile'
 import { useT } from '../../i18n'
-import { api, attempt, openPhoneSetup } from '../../store'
+import { api, attempt } from '../../store'
 import { Button, IconButton, LinkButton, RadioCards, RadioList, Segmented, Spinner, Tag, TextInput } from '../../ui'
 import { phoneStatus } from './status'
 
-type Mode = 'lan' | 'private'
+export type Mode = 'lan' | 'private'
 type Client = 'phone' | 'browser'
 
 /**
@@ -22,7 +22,11 @@ export function browserLink(pairingUrl: string): string {
   return url.toString()
 }
 
-export function PairPanel({ info, onInfo, compact }: { info: MobileInfo | null; onInfo: (next: MobileInfo) => void; compact?: boolean }) {
+/**
+ * `connection`: the settings of the mode the cards picked (its address and Turn on), drawn right under them, so the mode
+ * is chosen once (the setup dialog passes it).
+ */
+export function PairPanel({ info, onInfo, compact, connection }: { info: MobileInfo | null; onInfo: (next: MobileInfo) => void; compact?: boolean; connection?: (mode: Mode) => ReactNode }) {
   const t = useT()
   const [mode, setMode] = useState<Mode>(() => (info?.enabled && !info.lan.enabled ? 'private' : 'lan'))
   const [busy, setBusy] = useState(false)
@@ -31,7 +35,7 @@ export function PairPanel({ info, onInfo, compact }: { info: MobileInfo | null; 
   const [client, setClient] = useState<Client>('phone')
   const [copied, setCopied] = useState(false)
   const lanAddress = info?.lan.address || info?.lan.candidates[0]?.address || ''
-  // Private access needs its Tailscale address first, which the setup dialog asks for.
+  // Private access needs its Tailscale address turned on first, in the Anywhere settings under the cards.
   const needsSetup = mode === 'private' && !info?.enabled
 
   const showQr = async () => {
@@ -85,6 +89,7 @@ export function PairPanel({ info, onInfo, compact }: { info: MobileInfo | null; 
           { value: 'private', icon: <Globe size={15} />, label: t('phone.mode.private'), description: compact ? undefined : t('phone.mode.privateDesc') }
         ]}
       />
+      {connection?.(mode)}
 
       <div className="phone-qr-box">
         {info?.pairing && info.pairing.mode === mode ? (
@@ -138,8 +143,8 @@ export function PairPanel({ info, onInfo, compact }: { info: MobileInfo | null; 
             <>
               <strong>{t('phone.setupPrivate')}</strong>
               <p className="muted small">{t('phone.setupPrivateHelp')}</p>
-              <Button size="sm" onClick={() => openPhoneSetup(true)}>
-                {t('phone.setUp')}
+              <Button size="sm" variant="primary" icon={<QrCode size={13} />} disabled>
+                {client === 'browser' ? t('phone.browser.show') : t('phone.showQr')}
               </Button>
             </>
           ) : (

@@ -1,5 +1,5 @@
 // The optional cloud engine: the session's audio is kept in memory, wrapped as a WAV when the dictation stops and
-// sent once to OpenAI's transcription endpoint with the user's own key (Settings > Agents > Provider keys, saved
+// sent once to OpenAI's transcription endpoint with the user's own key (Settings > Agents & models > Provider keys, saved
 // as OPENAI_API_KEY in the SecretStore). No partial results, nothing is written to disk, and nothing is sent while
 // Privacy mode is on: that is checked when the dictation starts and again just before the upload.
 import { pcmToWav, STT_BYTES_PER_SECOND, STT_MAX_SECONDS, type SttProvider, type SttSession, type SttStartOptions } from './provider'
@@ -16,7 +16,7 @@ export interface OpenAiProviderOptions {
 }
 
 const PRIVACY = 'Privacy mode is on, so Foreman will not send audio to OpenAI. Turn Privacy mode off, or use the speech model on this computer.'
-const NO_KEY = 'No OpenAI key is saved. Add one under Settings, Agents, Provider keys, or use the speech model on this computer.'
+const NO_KEY = 'No OpenAI key is saved. Add one under Settings, Agents & models, Provider keys, or use the speech model on this computer.'
 
 export class OpenAiProvider implements SttProvider {
   readonly name = 'openai' as const

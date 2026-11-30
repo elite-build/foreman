@@ -37,7 +37,7 @@ import { ACTION_KEEPS_WORKSPACE } from '../shared/employeeActions'
 import { proposedDefinition } from '../shared/employeeTeams'
 import { MAX_TASK_BODY, repoAccess, RUN_ACTIVE, type EmployeeTask } from '../shared/employeeWork'
 import { memoryArtifacts } from '../shared/memory'
-import { employeeStatus, HAT_COLOURS, newEmployeeId, type EmployeeDefinition } from '../shared/employees'
+import { employeeStatus, freeHatColour, HAT_COLOURS, newEmployeeId, type EmployeeDefinition } from '../shared/employees'
 import { canRunUnattended } from '../shared/agentCatalog'
 import { reposInSpace, type Organization } from '../shared/organizations'
 import {
@@ -661,7 +661,7 @@ export class ProjectService implements EmployeeProjectHooks {
         const definitions: EmployeeDefinition[] = result.proposed.map((p) => {
           const id = newEmployeeId(taken)
           taken.push(id)
-          const colour = HAT_COLOURS.find((c) => !worn.has(c) && c !== 'teal' && c !== 'slate') ?? 'slate'
+          const colour = HAT_COLOURS.find((c) => !worn.has(c) && c !== 'teal') ?? freeHatColour([...worn])
           worn.add(colour)
           proposedIds[p.key] = id
           return proposedDefinition({ id, colour, name: p.name, role: p.role, description: p.description, responsibilities: p.responsibilities, instructions: p.instructions, repos: p.repos, loadouts: this.host.loadouts?.() ?? this.state.settings.loadouts })

@@ -3,9 +3,10 @@
 // folder when its repositories are kept together (then Clone and Quick start start there while the organization is
 // showing). Linking it to GitHub is in Settings → Spaces. Its team (§15) is always the person and Priya, its program
 // manager, made and approved with it (her definition is fixed), and any starting templates (§16) the person picks with
-// the chips or Compare jobs, approved with her. One dialog, one call: main makes the memory repository (one commit), the
-// team (one more), and moves the ticked repositories with their workspaces and chats.
-import { useEffect, useId, useRef, useState } from 'react'
+// the chips (each chip's hover card says what the job does), approved with her. Two short steps, so each fits without
+// scrolling: 1 the name, the repositories and the folder; 2 the people. One call at Create: main makes the memory
+// repository (one commit), the team (one more), and moves the ticked repositories with their workspaces and chats.
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import { EMPLOYEE_TEMPLATES, type EmployeeTemplateId } from '../../../../shared/employeeTemplates'
 import { defaultOrganizationFolder, organizationNameProblem, reposInSpace, type Organization, type OrganizationMemory, type OrganizationNameProblem } from '../../../../shared/organizations'
 import type { PlainKey } from '../../../../shared/i18n'
@@ -13,9 +14,9 @@ import { PROGRAM_MANAGER_NAME } from '../../../../shared/projects'
 import type { Repo } from '../../../../shared/types'
 import { useT } from '../../i18n'
 import { api, openCreateOrganization, setSpace, showToast, useStore } from '../../store'
-import { Button, Callout, Card, Checkbox, Dialog, Field, HardHat, LinkButton, Tag, TextInput } from '../../ui'
+import { Button, Callout, Card, Checkbox, Dialog, Field, HardHat, Tag, TextInput } from '../../ui'
 import { LocationField } from '../AddRepository'
-import { CompareJobs, PickedWho, TemplateChips } from './TeamTemplates'
+import { PickedWho, TemplateChips } from './TeamTemplates'
 import './spaces.css'
 
 // One empty list, so a snapshot without organizations reads the same each time (useStore compares by identity).
@@ -38,11 +39,14 @@ export function CreateOrganizationDialog() {
   const repos = useStore((s) => s.snapshot!.repos)
   const organizations = useStore((s) => s.snapshot!.organizations ?? NO_ORGANIZATIONS)
   const cloneDirectory = useStore((s) => s.snapshot!.settings.cloneDirectory)
+  const mac = useStore((s) => s.snapshot!.platform) === 'darwin'
   // The repository the sidebar shows is the likeliest to belong in it: ticked to start with.
   const viewing = useStore((s) => s.sidebarView.repo)
   // Made from Settings → Spaces: the sidebar shows the new organization and Settings stays open; elsewhere, its Home opens.
   const inSettings = useStore((s) => Boolean(s.settingsPage))
   const workspaceCount = useWorkspaceCount()
+  // Step 1: the name, the repositories and the folder; step 2: the people. Back keeps everything.
+  const [step, setStep] = useState<1 | 2>(1)
   const [name, setName] = useState('')
   const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set(viewing && reposInSpace(repos, organizations, null).some((r) => r.id === viewing) ? [viewing] : []))
   // Its repositories in a folder of their own: the folder follows the name until one is typed or browsed to.
@@ -50,27 +54,22 @@ export function CreateOrganizationDialog() {
   const [folder, setFolder] = useState<string | null>(null)
   const [working, setWorking] = useState(false)
   const [error, setError] = useState('')
-  // The starting templates picked, and whether Compare jobs is showing them as cards instead of the form.
+  // The starting templates picked.
   const [templates, setTemplates] = useState<ReadonlySet<EmployeeTemplateId>>(() => new Set())
-  const [comparing, setComparing] = useState(false)
-  const firstCard = useRef<HTMLButtonElement>(null)
-  const compareLink = useRef<HTMLButtonElement>(null)
-  const comparedOnce = useRef(false)
+  const people = useRef<HTMLDivElement>(null)
   const headingId = useId()
   const teamHeadingId = useId()
   const addHeadingId = useId()
   const togetherHintId = useId()
 
-  // Into Compare jobs, focus goes to its first card; back out, to the link that opened it.
+  // Into People, focus goes to its first control that can change (a picked employee, else the first job chip). Back on
+  // step 1, the Name field takes it again (autoFocus).
   useEffect(() => {
-    if (comparing) {
-      comparedOnce.current = true
-      firstCard.current?.focus()
-    } else if (comparedOnce.current) compareLink.current?.focus()
-  }, [comparing])
+    if (step === 2) people.current?.querySelector<HTMLElement>('input:not(:disabled), button:not(:disabled)')?.focus()
+  }, [step])
 
   const close = () => !working && openCreateOrganization(false)
-  // Shown once something is typed: an empty name only keeps Create off.
+  // Shown once something is typed: an empty name only keeps Next and Create off.
   // Not while it is being made: the organization it is making already has the name.
   const problem = name.trim() && !working ? organizationNameProblem(name, organizations) : null
   const folderPath = folder ?? defaultOrganizationFolder(name, cloneDirectory, repos)
@@ -93,6 +92,10 @@ export function CreateOrganizationDialog() {
   }
   const hired = EMPLOYEE_TEMPLATES.filter((tpl) => templates.has(tpl.id))
   const names = (list: string[]) => new Intl.ListFormat(t.locale, { type: 'conjunction' }).format(list)
+
+  const goNext = () => {
+    if (ready) setStep(2)
+  }
 
   const submit = async () => {
     if (!ready) return
@@ -117,136 +120,136 @@ export function CreateOrganizationDialog() {
     }
   }
 
-  if (comparing)
-    return (
-      <Dialog
-        title={t('spaces.compare.title')}
-        description={t('spaces.compare.desc')}
-        size="lg"
-        closeLabel={t('common.back')}
-        onClose={() => setComparing(false)}
-        footer={
-          <div className="space-dialog-footer">
-            <span className="faint small">{hired.length ? t('spaces.compare.picked', { count: hired.length, names: names(hired.map((tpl) => tpl.name)) }) : t('spaces.compare.none')}</span>
-            <Button variant="primary" onClick={() => setComparing(false)}>
-              {t('common.done')}
-            </Button>
-          </div>
-        }
-      >
-        <CompareJobs picked={templates} onToggle={toggleTemplate} firstRef={firstCard} />
-      </Dialog>
-    )
+  // Step 1: Enter in a text field goes on to People. Step 2: Ctrl+Enter (⌘↵ on a Mac) creates.
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== 'Enter' || e.nativeEvent.isComposing || e.defaultPrevented) return
+    const target = e.target as HTMLElement
+    if (step === 1 && target.tagName === 'INPUT' && (target as HTMLInputElement).type === 'text') {
+      e.preventDefault()
+      goNext()
+    } else if (step === 2 && (mac ? e.metaKey : e.ctrlKey) && !e.altKey && !e.shiftKey) {
+      e.preventDefault()
+      void submit()
+    }
+  }
+
+  const errorCallout = error ? (
+    <Callout tone="error" role="alert">
+      {error}
+    </Callout>
+  ) : null
 
   return (
     <Dialog
       title={t('spaces.create.title')}
-      description={t('spaces.create.desc')}
+      description={step === 1 ? t('spaces.create.desc') : t('spaces.create.peopleDesc', { name: name.trim() })}
+      headerExtra={<span className="faint small">{t('spaces.create.step', { step, total: 2 })}</span>}
       size="md"
       closeLabel={t('common.close')}
       onClose={close}
       footer={
-        <div className="space-dialog-footer">
-          <span className="faint small">
-            {hired.length ? t('spaces.team.approvesMany', { names: names([PROGRAM_MANAGER_NAME, ...hired.map((tpl) => tpl.name)]) }) : t('spaces.team.approves', { name: PROGRAM_MANAGER_NAME })}
-          </span>
-          <Button onClick={close} disabled={working}>
-            {t('common.cancel')}
-          </Button>
-          <Button variant="primary" onClick={() => void submit()} disabled={!ready}>
-            {working ? t('spaces.create.working') : t('spaces.create.submit')}
-          </Button>
-        </div>
+        step === 1 ? (
+          <div className="space-dialog-footer">
+            <span className="faint small">{t('spaces.create.nextHint')}</span>
+            <Button onClick={close} disabled={working}>
+              {t('common.cancel')}
+            </Button>
+            <Button variant="primary" onClick={goNext} disabled={!ready}>
+              {t('spaces.create.next')}
+            </Button>
+          </div>
+        ) : (
+          <div className="space-dialog-footer">
+            <span className="faint small">
+              {hired.length ? t('spaces.team.approvesMany', { names: names([PROGRAM_MANAGER_NAME, ...hired.map((tpl) => tpl.name)]) }) : t('spaces.team.approves', { name: PROGRAM_MANAGER_NAME })}
+            </span>
+            <Button onClick={() => setStep(1)} disabled={working}>
+              {t('common.back')}
+            </Button>
+            <Button variant="primary" onClick={() => void submit()} disabled={!ready}>
+              {working ? t('spaces.create.working') : t('spaces.create.submit')}
+            </Button>
+          </div>
+        )
       }
     >
-      <div
-        className="space-dialog-body"
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' && (e.target as HTMLElement).tagName === 'INPUT' && (e.target as HTMLInputElement).type === 'text') {
-            e.preventDefault()
-            void submit()
-          }
-        }}
-      >
-        <Field label={t('spaces.name.label')} error={problem ? t(NAME_PROBLEM[problem]) : undefined}>
-          {(control) => <TextInput {...control} autoFocus value={name} placeholder={t('spaces.name.placeholder')} onChange={(e) => setName(e.target.value)} />}
-        </Field>
-        {personal.length > 0 && (
-          <div className="space-bring" role="group" aria-labelledby={headingId}>
-            <div id={headingId} className="space-heading">
-              {t('spaces.bring.heading')}
+      {step === 1 ? (
+        <div className="space-dialog-body" onKeyDown={onKeyDown}>
+          <Field label={t('spaces.name.label')} error={problem ? t(NAME_PROBLEM[problem]) : undefined}>
+            {(control) => <TextInput {...control} autoFocus value={name} placeholder={t('spaces.name.placeholder')} onChange={(e) => setName(e.target.value)} />}
+          </Field>
+          {personal.length > 0 && (
+            <div className="space-bring" role="group" aria-labelledby={headingId}>
+              <div id={headingId} className="space-heading">
+                {t('spaces.bring.heading')}
+              </div>
+              <Card className="space-bring-list">
+                {personal.map((repo) => (
+                  <Checkbox key={repo.id} className="space-bring-row" checked={picked.has(repo.id)} onChange={(e) => toggle(repo.id, e.target.checked)}>
+                    <span className="space-bring-name">{repo.name}</span>
+                    <span className="faint small">{t('spaces.repo.workspaces', { count: workspaceCount(repo) })}</span>
+                  </Checkbox>
+                ))}
+              </Card>
             </div>
-            <Card className="space-bring-list">
-              {personal.map((repo) => (
-                <Checkbox key={repo.id} className="space-bring-row" checked={picked.has(repo.id)} onChange={(e) => toggle(repo.id, e.target.checked)}>
-                  <span className="space-bring-name">{repo.name}</span>
-                  <span className="faint small">{t('spaces.repo.workspaces', { count: workspaceCount(repo) })}</span>
+          )}
+          <div className="space-together">
+            <Checkbox checked={together} onChange={(e) => setTogether(e.target.checked)} aria-describedby={togetherHintId}>
+              {t('spaces.create.together')}
+            </Checkbox>
+            <p id={togetherHintId} className="faint small space-together-hint">
+              {t('spaces.create.togetherHint', { name: name.trim() || t('spaces.memory.thisOrganization') })}
+            </p>
+            {together && (
+              <div className="space-together-extra">
+                <LocationField value={folderPath} onChange={setFolder} title={t('spaces.create.folderTitle')} />
+              </div>
+            )}
+          </div>
+          {errorCallout}
+        </div>
+      ) : (
+        <div ref={people} className="space-dialog-body" onKeyDown={onKeyDown}>
+          <div className="space-bring" role="group" aria-labelledby={teamHeadingId}>
+            <div className="space-heading space-team-heading">
+              <span id={teamHeadingId}>{t('spaces.team.heading')}</span>
+              <span className="faint small">{t('spaces.team.count', { count: 2 + hired.length })}</span>
+            </div>
+            <Card className="space-bring-list space-team-list">
+              <Checkbox className="space-bring-row" checked disabled>
+                <span className="space-team-who">
+                  <HardHat colour="slate" size={18} />
+                  <span className="space-bring-name">
+                    {t('projects.you')} <span className="faint small">{t('spaces.team.you')}</span>
+                  </span>
+                  <Tag>{t('spaces.team.always')}</Tag>
+                </span>
+              </Checkbox>
+              <Checkbox className="space-bring-row" checked disabled>
+                <span className="space-team-who">
+                  <HardHat colour="teal" size={18} />
+                  <span className="space-bring-name">
+                    {PROGRAM_MANAGER_NAME} <span className="faint small">{t('spaces.team.pm')}</span>
+                  </span>
+                  <Tag>{t('spaces.team.always')}</Tag>
+                </span>
+              </Checkbox>
+              {hired.map((tpl) => (
+                <Checkbox key={tpl.id} className="space-bring-row" checked onChange={(e) => toggleTemplate(tpl.id, e.target.checked)}>
+                  <PickedWho template={tpl} />
                 </Checkbox>
               ))}
             </Card>
-          </div>
-        )}
-        <div className="space-bring" role="group" aria-labelledby={teamHeadingId}>
-          <div className="space-heading space-team-heading">
-            <span id={teamHeadingId}>{t('spaces.team.heading')}</span>
-            <span className="faint small">{t('spaces.team.count', { count: 2 + hired.length })}</span>
-          </div>
-          <Card className="space-bring-list space-team-list">
-            <Checkbox className="space-bring-row" checked disabled>
-              <span className="space-team-who">
-                <HardHat colour="slate" size={18} />
-                <span className="space-bring-name">
-                  {t('projects.you')} <span className="faint small">{t('spaces.team.you')}</span>
-                </span>
-                <Tag>{t('spaces.team.always')}</Tag>
-              </span>
-            </Checkbox>
-            <Checkbox className="space-bring-row" checked disabled>
-              <span className="space-team-who">
-                <HardHat colour="teal" size={18} />
-                <span className="space-bring-name">
-                  {PROGRAM_MANAGER_NAME} <span className="faint small">{t('spaces.team.pm')}</span>
-                </span>
-                <Tag>{t('spaces.team.always')}</Tag>
-              </span>
-            </Checkbox>
-            {hired.map((tpl) => (
-              <Checkbox key={tpl.id} className="space-bring-row" checked onChange={(e) => toggleTemplate(tpl.id, e.target.checked)}>
-                <PickedWho template={tpl} />
-              </Checkbox>
-            ))}
-          </Card>
-          <div className="space-team-heading">
             <span id={addHeadingId} className="space-heading">
               {t('spaces.team.add')}
             </span>
-            <LinkButton ref={compareLink} onClick={() => setComparing(true)}>
-              {t('spaces.team.compare')}
-            </LinkButton>
+            {/* What each job does is in its chip's hover card, which opens on keyboard focus too: no Compare jobs here. */}
+            <TemplateChips picked={templates} onToggle={toggleTemplate} labelledBy={addHeadingId} />
+            <p className="faint small space-team-note">{t('spaces.team.proposes', { name: PROGRAM_MANAGER_NAME })}</p>
           </div>
-          <TemplateChips picked={templates} onToggle={toggleTemplate} labelledBy={addHeadingId} />
-          <p className="faint small space-team-note">{t('spaces.team.addNote')}</p>
-          <p className="faint small space-team-note">{t('spaces.team.proposes', { name: PROGRAM_MANAGER_NAME })}</p>
+          {errorCallout}
         </div>
-        <div className="space-together">
-          <Checkbox checked={together} onChange={(e) => setTogether(e.target.checked)} aria-describedby={togetherHintId}>
-            {t('spaces.create.together')}
-          </Checkbox>
-          <p id={togetherHintId} className="faint small space-together-hint">
-            {t('spaces.create.togetherHint', { name: name.trim() || t('spaces.memory.thisOrganization') })}
-          </p>
-          {together && (
-            <div className="space-together-extra">
-              <LocationField value={folderPath} onChange={setFolder} title={t('spaces.create.folderTitle')} />
-            </div>
-          )}
-        </div>
-        {error && (
-          <Callout tone="error" role="alert">
-            {error}
-          </Callout>
-        )}
-      </div>
+      )}
     </Dialog>
   )
 }

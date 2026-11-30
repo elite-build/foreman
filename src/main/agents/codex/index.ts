@@ -1488,7 +1488,7 @@ export const codexDriver: AgentDriver = {
   // In a cloud sandbox Codex signs in with an API key only.
   cloudEnv({ env: base, vars, secrets }) {
     const key = secrets.agentKey('codex', 'CODEX_API_KEY') ?? vars.CODEX_API_KEY
-    if (!key) throw new Error('Codex in cloud workspaces needs an API key. Add one in Settings → Agents → Codex.')
+    if (!key) throw new Error('Codex in cloud workspaces needs an API key. Add one in Settings → Agents & models → Codex.')
     // `codex exec` reads either name.
     return { ...base, CODEX_API_KEY: key, OPENAI_API_KEY: key }
   },

@@ -73,6 +73,18 @@
   --ui-hard-hat-brim: var(--hat-slate-shade);
 }
 
+/* The person (person prop): their initial on a neutral disc with a control's edge. No hat and no colour, so a person
+   is told from an AI employee by shape. */
+.ui-hard-hat__disc {
+  fill: var(--bg-raised);
+  stroke: var(--border-control);
+}
+.ui-hard-hat__initial {
+  fill: var(--text);
+  font-family: inherit;
+  font-weight: 600;
+}
+
 /* Forced colours: keep the hat's colour (it is who this is, and the name is beside it or is the label), and draw the
    outline in the text colour so the figure stays visible on a black or a white canvas. */
 @media (forced-colors: active) {
@@ -82,5 +94,12 @@
   .ui-hard-hat__outline {
     fill: CanvasText;
     stroke: CanvasText;
+  }
+  .ui-hard-hat__disc {
+    fill: Canvas;
+    stroke: CanvasText;
+  }
+  .ui-hard-hat__initial {
+    fill: CanvasText;
   }
 }

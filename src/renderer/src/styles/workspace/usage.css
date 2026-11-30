@@ -1,4 +1,4 @@
-/* Settings → Usage */
+/* Settings → Data & usage */
 .usage-range { margin: 6px 0 14px; }
 .usage-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
 .usage-stat { border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; }

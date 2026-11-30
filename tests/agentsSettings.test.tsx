@@ -475,7 +475,7 @@ describe('#130: an agent’s other accounts', () => {
   })
 })
 
-describe('Settings → Agents → an agent', () => {
+describe('Settings → Agents & models → an agent', () => {
   it('a Full agent’s page shows its own panel and then its Capabilities', async () => {
     const { AgentsPage } = await import('../src/renderer/src/components/settings/AgentsPage')
     render(<AgentsPage agent="cursor" />)

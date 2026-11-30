@@ -163,19 +163,25 @@ export function readSettings(settings: Settings, keys?: string[]): { values: Par
 
 // ---- settings search ----
 
+// The menu's category each page is drawn on (settingsRegistry CATEGORIES), in English.
 const PAGE_NAMES: Record<string, string> = {
   general: 'General',
-  account: 'Account',
   appearance: 'Appearance',
-  models: 'Models',
+  accessibility: 'Accessibility',
+  models: 'Agents & models',
+  account: 'Agents & models',
+  agents: 'Agents & models',
+  cloud: 'Remote workspaces',
   git: 'Git',
-  environment: 'Environment',
-  experimental: 'Experimental',
+  integrations: 'Connections',
+  browser: 'Connections',
+  devices: 'Connections',
+  data: 'Data & usage',
+  usage: 'Data & usage',
   advanced: 'Advanced',
-  usage: 'Usage',
-  data: 'Data',
-  devices: 'Devices',
-  agents: 'Agents'
+  environment: 'Advanced',
+  experimental: 'Advanced',
+  spaces: 'Spaces'
 }
 
 const REPO_TAB_NAMES: Record<string, string> = { git: 'Git', environment: 'Environment', scripts: 'Scripts', actions: 'Actions', misc: 'Repository' }
@@ -187,7 +193,7 @@ export function settingPath(entry: SettingEntry): string {
     page.section === 'repo'
       ? `Repository settings › ${REPO_TAB_NAMES[page.tab] ?? page.tab}`
       : page.section === 'agents'
-        ? `Settings › Agents${page.agent && page.agent !== 'catalog' ? ` › ${agentName(page.agent)}` : ''}`
+        ? `Settings › Agents & models${page.agent && !['catalog', 'signin', 'keys'].includes(page.agent) ? ` › ${agentName(page.agent)}` : ''}`
         : `Settings › ${PAGE_NAMES[page.section] ?? page.section}`
   return `${where} › ${entry.title}`
 }

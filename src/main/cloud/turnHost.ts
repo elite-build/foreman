@@ -43,7 +43,7 @@ export interface CloudTurnHostDeps {
   store: Store
   sandboxes: SandboxManager
   secrets: SecretStore
-  // Settings → Environment for a repository: the user's and the repository's own variables.
+  // Settings → Advanced → Environment for a repository: the user's and the repository's own variables.
   vars(repoId: string): Record<string, string>
   // The repository's GitHub token, as GH_TOKEN for the agent's git and gh.
   githubToken(repoId: string): string | undefined
@@ -348,7 +348,7 @@ export class CloudTurnHost implements TurnHost {
   private turnEnv(agent: AgentKind, ws: Workspace, base: Record<string, string>): Record<string, string> {
     const { secrets } = this.deps
     const vars = this.deps.vars(ws.repoId)
-    // Lowest first: Settings → Environment, the turn's own; the driver puts its credentials over them (OpenCode: its provider keys under).
+    // Lowest first: Settings → Advanced → Environment, the turn's own; the driver puts its credentials over them (OpenCode: its provider keys under).
     let env: Record<string, string> = { ...vars, ...base }
     const driver = driverFor(agent)
     if (driver.cloudEnv) env = driver.cloudEnv({ env, vars, secrets, cloud: cloudSettings(this.deps.store.state.settings) })
@@ -361,7 +361,7 @@ export class CloudTurnHost implements TurnHost {
     const gh = this.deps.githubToken(ws.repoId)
     if (gh) env.GH_TOKEN = gh
     // Last, so nothing above can put them back: the Vercel token makes and deletes sandboxes, and integration
-    // secrets are Foreman's own. Neither belongs in an agent's environment, whatever Settings → Environment says.
+    // secrets are Foreman's own. Neither belongs in an agent's environment, whatever Settings → Advanced → Environment says.
     for (const key of Object.keys(env)) if (key === 'VERCEL_TOKEN' || key.startsWith('integration:')) delete env[key]
     return env
   }

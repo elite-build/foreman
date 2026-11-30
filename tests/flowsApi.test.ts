@@ -1,4 +1,4 @@
-// The flow API behind Settings → Experimental → Flows: off, every method refuses and nothing is read; on, the list
+// The flow API behind Settings → Advanced → Experimental → Flows: off, every method refuses and nothing is read; on, the list
 // combines built-in, repository and personal flows, and a personal flow is saved only when it parses.
 import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -39,7 +39,7 @@ describe('the flow API', () => {
   it('is off by default, and every method refuses while it is off', async () => {
     const { core, store } = await setup()
     expect(store.state.settings.flows).toBe(false)
-    await expect(core.api.listFlows()).rejects.toThrow('Flows are off; turn them on in Settings → Experimental.')
+    await expect(core.api.listFlows()).rejects.toThrow('Flows are off; turn them on in Settings → Advanced → Experimental.')
     await expect(core.api.savePersonalFlow({ toml: GOOD })).rejects.toThrow('Flows are off')
     await expect(core.api.deletePersonalFlow('x')).rejects.toThrow('Flows are off')
     await expect(core.api.flowRunPreview({ flowId: 'built-in:fix-until-green', repoId: 'r', baseBranch: 'main' })).rejects.toThrow('Flows are off')

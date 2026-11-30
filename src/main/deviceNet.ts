@@ -86,13 +86,13 @@ const parse = <T>(buf: Buffer): T => JSON.parse(buf.toString('utf8')) as T
 
 export interface DeviceNetDeps {
   self(): PairingPeer
-  /** The shared key of a paired Mac (hex), if this id is paired. */
+  /** The shared key of a paired computer (hex), if this id is paired. */
   keyFor(deviceId: string): string | undefined
-  /** Where to dial a paired Mac. */
+  /** Where to dial a paired computer. */
   addressOf(deviceId: string): { host: string; port: number } | undefined
-  /** A paired Mac just talked to us. */
+  /** A paired computer just talked to us. */
   seen(deviceId: string): void
-  /** A request from a paired Mac. */
+  /** A request from a paired computer. */
   onRequest(from: string, request: PeerRequest, file?: Buffer): Promise<PeerResponse>
   /** A paired computer wants a lasting channel to control this one: the welcome to send, and what takes the channel. */
   onRemote?(from: string, hello: RemoteHello): { welcome: RemoteWelcome; attach?: (channel: Channel) => void }
@@ -175,7 +175,7 @@ export class DeviceNet implements PeerTransport {
   private async servePairing(frames: Frames, hello: PairingMessage, socket: net.Socket): Promise<void> {
     const host = this.deps.pairingHost()
     if (!host) {
-      frames.write(json({ t: 'pair-error', error: 'This Mac isn’t showing a pairing code.' } satisfies PairingMessage))
+      frames.write(json({ t: 'pair-error', error: 'This computer isn’t showing a pairing code.' } satisfies PairingMessage))
       return void socket.end()
     }
     const first = host.receive(hello)
@@ -188,7 +188,7 @@ export class DeviceNet implements PeerTransport {
   }
 
   private async readFile(frames: Frames, keys: SessionKeys, bytes: number): Promise<Buffer> {
-    if (bytes > MAX_TRANSFER_BYTES) throw new Error('That file is larger than this Mac will accept.')
+    if (bytes > MAX_TRANSFER_BYTES) throw new Error('That file is larger than this computer will accept.')
     const parts: Buffer[] = []
     let got = 0
     while (got < bytes) {
@@ -223,7 +223,7 @@ export class DeviceNet implements PeerTransport {
   async send(peerId: string, request: PeerRequest, file?: Buffer, options: { timeoutMs?: number } = {}): Promise<PeerResponse> {
     const key = this.deps.keyFor(peerId)
     const address = this.deps.addressOf(peerId)
-    if (!key || !address) throw new Error('That Mac isn’t paired, or its address isn’t known.')
+    if (!key || !address) throw new Error('That computer isn’t paired, or its address isn’t known.')
     if (file && file.length > MAX_TRANSFER_BYTES) throw new Error('That is larger than a hand-off can carry.')
     const socket = await this.connect(address.host, address.port)
     socket.setTimeout(options.timeoutMs ?? REQUEST_MS)
@@ -232,7 +232,7 @@ export class DeviceNet implements PeerTransport {
       const clientNonce = newNonce()
       frames.write(json({ t: 'hello', deviceId: this.deps.self().deviceId, nonce: clientNonce.toString('hex') }))
       const reply = parse<{ t: string; deviceId: string; nonce: string }>(await frames.next())
-      if (reply.t !== 'hello' || reply.deviceId !== peerId) throw new Error('That Mac isn’t the one that was paired.')
+      if (reply.t !== 'hello' || reply.deviceId !== peerId) throw new Error('That computer isn’t the one that was paired.')
       const keys = sessionKeys(key, clientNonce, Buffer.from(reply.nonce, 'hex'), true)
       frames.write(keys.seal(json({ request, fileBytes: file?.length })))
       if (file) for (let at = 0; at < file.length; at += CHUNK) frames.write(keys.seal(file.subarray(at, at + CHUNK)))
@@ -272,7 +272,7 @@ export class DeviceNet implements PeerTransport {
     }
   }
 
-  /** Pair with the Mac showing `code` at host:port. */
+  /** Pair with the computer showing `code` at host:port. */
   async pairWith(host: string, port: number, code: string): Promise<PairingResult> {
     const socket = await this.connect(host, port)
     socket.setTimeout(15_000)

@@ -35,7 +35,7 @@ export interface HostTools {
  */
 export interface AssistantTools {
   delegate?(name: import('../../shared/foremanDelegation').DelegationToolName, args: Record<string, unknown>): Promise<string>
-  // Settings → Experimental → Flows: off, the flow delegation tools (start_flow, get_flow_status) aren't offered.
+  // Settings → Advanced → Experimental → Flows: off, the flow delegation tools (start_flow, get_flow_status) aren't offered.
   flowsOn?: boolean
   foremanAction?(name: import('../../shared/foremanTools').ForemanToolName, workspaceId: string): Promise<string>
   searchSettings(query: string): string
@@ -126,7 +126,7 @@ export interface TurnRequest {
   sessionStore?: SessionStore
   // With `resume`: continue as a new session id (an import made as a copy), instead of the same one.
   forkOnResume?: boolean
-  // Repo-proposed MCP servers this Mac approved (#20: agents whose record offers `tools.mcp`), and Integrations' bridge
+  // Repo-proposed MCP servers this computer approved (#20: agents whose record offers `tools.mcp`), and Integrations' bridge
   // servers (`foreman-linear`). Never contains an unapproved one.
   mcpServers?: Record<string, McpLaunch>
   // MCP servers the app answers in its own process (Foreman's `foreman-app`), by name. Claude only, and only for
@@ -275,12 +275,12 @@ export interface DriverAccepts {
 
 /** What a driver needs to put its credentials into a cloud sandbox's turn environment (AgentDriver.cloudEnv). */
 export interface CloudCredentialInput {
-  // The turn's environment so far: Settings → Environment's variables under the turn's own.
+  // The turn's environment so far: Settings → Advanced → Environment's variables under the turn's own.
   env: Record<string, string>
-  // Settings → Environment's variables alone.
+  // Settings → Advanced → Environment's variables alone.
   vars: Record<string, string>
   secrets: Pick<SecretStore, 'agentKey' | 'providerKeys'>
-  // The cloud settings (Settings → Cloud workspaces): how Claude signs in there.
+  // The cloud settings (Settings → Remote workspaces): how Claude signs in there.
   cloud: CloudSettings
 }
 

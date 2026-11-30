@@ -1,4 +1,4 @@
-// #17 Auto review. Off by default: a repository opts in on this Mac through a
+// #17 Auto review. Off by default: a repository opts in on this computer through a
 // consent dialog (reviewer, exclusions, 6 a day, 10 minutes each, read-only).
 // After a worker's turn completes, Foreman waits for the workspace to sit idle,
 // then, if checks passed for exactly this tree (or none are configured), the tree
@@ -36,7 +36,7 @@ export interface AutoReviewDeps {
   newId(): string
   // The repository's Code review preferences (they go into the prompt, so a change asks for consent again).
   customPrompt(repo: Repo): string
-  // The reviewer the dialog starts with (Settings → Models → Review model when it can review).
+  // The reviewer the dialog starts with (Settings → Agents & models → Default models → Review model when it can review).
   defaultReviewer(): Loadout
   // A tab running, starting or queued; setup or checks running; or not ready.
   busy(ws: Workspace): boolean

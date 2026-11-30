@@ -41,7 +41,7 @@ export interface ApiKeyMethod {
 export interface AuthSpec {
   login?: LoginMethod
   apiKey?: ApiKeyMethod
-  // Takes provider keys (OPENAI_API_KEY, …) from Settings → Provider keys, only the ones ticked for it.
+  // Takes provider keys (OPENAI_API_KEY, …) from Settings → Agents & models → Provider keys, only the ones ticked for it.
   sharedKeys?: boolean
   // With `sharedKeys`: it always gets every provider key, and can't be unticked (OpenCode reads whichever its model needs).
   allProviderKeys?: boolean

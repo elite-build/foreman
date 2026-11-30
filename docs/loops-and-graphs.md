@@ -21,7 +21,7 @@ This guide is long. Find the row for the task, read that section, then start in 
 
 ## Status
 
-Built so far, all behind **Settings → Experimental → Flows** (off by default):
+Built so far, all behind **Settings → Advanced → Experimental → Flows** (off by default):
 
 1. **Flow files.** The TOML format and its checks, the built-in starters, a repository's `.foreman/flows/*.toml` and personal flows, listed on Automations with an editor that checks as you type.
 2. **Runs.** `turn`, `checks` and `gate` steps in a new workspace, loops with iteration and minute bounds, the run approval and its fingerprint, Stop, needs-you, uncertain after a crash, the Flow tab, and flow rows on Home and in the sidebar. A gate is an approval with Continue, Send back and Stop.
@@ -338,7 +338,7 @@ Every lens is drawn from records that exist for every workspace, flow or not: `f
 
 ## Switching it on
 
-Flows are off by default and switched on per computer in **Settings → Experimental → Flows**, the way the Home board was (#21). Off means nothing of this exists in the app: no Flows or Personas sections or tabs on Automations, no Flow choice in New workspace, no Lineage tab, no flow rows on Home, no `start_flow` in the delegation tools, no flow target in the Schedule dialog, and the `foreman flow` commands answer "Flows are off; turn them on in Settings → Experimental". Repository flow files are ignored while it is off, so a repo that ships flows adds nothing to a colleague's app until they choose it. Turning it off while a run is in progress stops that run as the user would (`stopped`, with the reason), never silently. The switch is an app setting, not a repo one: a repository can't turn it on for someone.
+Flows are off by default and switched on per computer in **Settings → Advanced → Experimental → Flows**, the way the Home board was (#21). Off means nothing of this exists in the app: no Flows or Personas sections or tabs on Automations, no Flow choice in New workspace, no Lineage tab, no flow rows on Home, no `start_flow` in the delegation tools, no flow target in the Schedule dialog, and the `foreman flow` commands answer "Flows are off; turn them on in Settings → Experimental". Repository flow files are ignored while it is off, so a repo that ships flows adds nothing to a colleague's app until they choose it. Turning it off while a run is in progress stops that run as the user would (`stopped`, with the reason), never silently. The switch is an app setting, not a repo one: a repository can't turn it on for someone.
 
 ## Policy
 

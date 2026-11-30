@@ -14,6 +14,7 @@ import {
 } from '../src/shared/repoSettingsSchema'
 import { SETTINGS } from '../src/shared/settingsRegistry'
 import {
+  KEPT_PAGES,
   NOT_A_SETTING,
   SETTINGS_SCHEMA,
   STRUCTURED_SETTINGS,
@@ -94,7 +95,8 @@ describe('settings schema: coverage', () => {
       }
       const row = SETTINGS.find((e) => e.id === s.registryId)
       expect(row, `${s.key} → ${s.registryId}`).toBeDefined()
-      expect(row!.page.section, s.key).toBe(s.page)
+      // A row that moved to another page in Settings keeps the key it had.
+      expect(KEPT_PAGES[s.registryId] ?? row!.page.section, s.key).toBe(s.page)
       expect(s.platform, s.key).toBe(row!.windows ? 'windows' : row!.mac ? 'mac' : undefined)
     }
   })

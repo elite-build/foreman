@@ -32,7 +32,7 @@ export interface SavedTerminalTab {
   name?: string
   // 1 is 100%; left out at 100%.
   zoom?: number
-  // A shell picked for this tab only (O4, Windows); left out when it follows Settings → Shell.
+  // A shell picked for this tab only (O4, Windows); left out when it follows Settings → Advanced → Terminal.
   shell?: ShellChoice
   cwd: string
   // When the output was captured (ms since the epoch).

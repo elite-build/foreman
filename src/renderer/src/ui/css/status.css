@@ -4,7 +4,7 @@
   align-items: center;
   gap: 6px;
   color: var(--text-soft);
-  font-size: var(--text-sm);
+  font-size: var(--text-md);
 }
 .ui-status--compact > .ui-status__label {
   position: absolute;

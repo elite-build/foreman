@@ -206,7 +206,7 @@ export interface PreviewUrl {
 
 /**
  * Everything a repository can configure for itself. Each value comes from the
- * first layer that sets it: this Mac's repo settings, then the repo's committed
+ * first layer that sets it: this computer's repo settings, then the repo's committed
  * .foreman/settings.toml, then the user's settings, then the default.
  */
 export interface RepoSettings {
@@ -250,16 +250,16 @@ export interface RepoSettings {
   // New workspaces default to working directly in the repository folder instead of a new worktree.
   workInRepoFolder: boolean
   envFiles: string[]
-  // #2: add instructions about `foreman report` / `review` to new chats' system prompt. Off by default; this Mac's layer only.
+  // #2: add instructions about `foreman report` / `review` to new chats' system prompt. Off by default; this computer's layer only.
   teachAgents: boolean
-  // #2: agents may use `foreman run` and `foreman send` (calls carrying a turn token are refused otherwise). Cooperative, off by default; this Mac's layer only.
+  // #2: agents may use `foreman run` and `foreman send` (calls carrying a turn token are refused otherwise). Cooperative, off by default; this computer's layer only.
   agentsMayStart: boolean
 }
 
 export type RepoSettingKey = Exclude<keyof RepoSettings, 'prompts'> | `prompts.${keyof CustomPrompts}`
 export type SettingSource = 'local' | 'shared' | 'user' | 'default'
 
-/** Values saved on this Mac for one repository; missing keys inherit. */
+/** Values saved on this computer for one repository; missing keys inherit. */
 export type RepoLocalSettings = Partial<Omit<RepoSettings, 'prompts'>> & { prompts?: Partial<CustomPrompts> }
 
 /** A patch to the local layer; null removes the value so it inherits again. */
@@ -271,7 +271,7 @@ export interface ResolvedRepoSettings {
   values: RepoSettings
   // Where each value came from; keys left at their default are omitted.
   sources: Partial<Record<RepoSettingKey, SettingSource>>
-  // Where the value would come from without this Mac's override (for "Overriding …" labels).
+  // Where the value would come from without this computer's override (for "Overriding …" labels).
   inherited: Partial<Record<RepoSettingKey, SettingSource>>
   // The committed settings file in use, if any (read-only in the app).
   sharedFile?: string
@@ -300,17 +300,17 @@ export interface Repo {
   // githubAccount was picked by Foreman (only one signed-in account could push), not by the user.
   githubAccountDetected?: boolean
   // Which GitHub, Linear and Slack connections this repository uses (Repository settings → Integrations).
-  // On this Mac only; never read from settings.toml, so a committed file can't choose accounts.
+  // On this computer only; never read from settings.toml, so a committed file can't choose accounts.
   integrations?: import('./integrations').RepoIntegrations
   icon?: RepoIcon
   // Foreman has looked for an icon itself (main/repoIcons.ts), once: an icon removed afterwards stays removed.
   iconChecked?: boolean
   // The "Set up this repo" hint was dismissed (or used) for this repo.
   setupHintDismissed?: boolean
-  // #17: auto review, approved on this Mac through its consent dialog. Absent means off (the default); never read from settings.toml.
+  // #17: auto review, approved on this computer through its consent dialog. Absent means off (the default); never read from settings.toml.
   autoReview?: AutoReviewConsent
   // Cloud workspaces on Vercel Sandbox: this repository's cloud settings and its base
-  // build. On this Mac only, like integrations; never read from settings.toml. Absent means never set up (cloudDefaults()).
+  // build. On this computer only, like integrations; never read from settings.toml. Absent means never set up (cloudDefaults()).
   cloud?: RepoCloud
   // The organization this repository belongs to (docs/ai-employees.md §3); absent means Personal. Set only through
   // createOrganization, moveRepoToSpace and setOrganizationMemory; on this computer only (state.json).
@@ -424,7 +424,7 @@ export interface RepoCloud {
   maxRunning?: number
 }
 
-/** Personal cloud settings (Settings → Cloud workspaces). Absent means the defaults (shared/cloud.ts cloudSettings). */
+/** Personal cloud settings (Settings → Remote workspaces). Absent means the defaults (shared/cloud.ts cloudSettings). */
 export interface CloudSettings {
   enabled: boolean
   claudeAuth: 'setup-token' | 'api-key'
@@ -616,7 +616,7 @@ export interface Workspace {
   // Workspaces started together by Compare models share this id (the source workspace included).
   compareId?: string
   compare?: CompareMember
-  // A hand-off to or from another Mac in progress or unresolved (P-4). While set to frozen, handed-off or staged, nothing is sent, checked or run here.
+  // A hand-off to or from another computer in progress or unresolved (P-4). While set to frozen, handed-off or staged, nothing is sent, checked or run here.
   transfer?: WorkspaceTransfer
   // Created by a schedule: which one, and the run's occurrence id.
   scheduled?: { scheduleId: string; occurrenceId: string }
@@ -1299,7 +1299,7 @@ export interface Settings {
   hiddenModels: HiddenModels
   // #22: per agent in the catalog (shared/agentCatalog.ts): enabled, Login or API key, executable path. Absent: the catalog's defaults.
   agentPrefs: AgentPrefs
-  // #130: more accounts for Claude, Codex and Cursor (Settings → Agents). Written only by saveAgentInstance and removeAgentInstance.
+  // #130: more accounts for Claude, Codex and Cursor (Settings → Agents & models). Written only by saveAgentInstance and removeAgentInstance.
   agentInstances: import('./agentInstances').AgentInstance[]
   // #22: provider key (env var) → the agents ticked to get it. OpenCode always gets every key.
   providerKeyAgents: ProviderKeyAgents
@@ -1317,7 +1317,7 @@ export interface Settings {
   // Past chat search (docs/ai-memory.md, D): off by default; on, every local turn's foreman-app server offers search_past_chats
   // and read_past_turn over the earlier chats of the same repository.
   pastChatSearch: boolean
-  // Development builds only (Settings → Experimental): Claude Code and Codex answer from recorded traffic instead of running
+  // Development builds only (Settings → Advanced → Experimental): Claude Code and Codex answer from recorded traffic instead of running
   // (docs/agents.md, 9.5). A packaged build ignores it.
   replayTraffic: boolean
   // Keep diagnostics (docs/telemetry.md): the event log, performance samples and crash dumps in the data folder.
@@ -1347,12 +1347,12 @@ export interface Settings {
   scriptShell: ScriptShellChoice
   // O9: your saved shell commands (Automations → Commands). The repo's own are in the snapshot's repoCommands.
   savedCommands: SavedCommand[]
-  // Data & devices: /clear and rewind keep only content-free receipts unless this is on.
+  // Settings → Data & usage: /clear and rewind keep only content-free receipts unless this is on.
   keepClearedHistory: boolean
   // One database backup a day, into backupFolder (empty: a backups folder in Foreman's data folder).
   dailyBackup: boolean
   backupFolder: string
-  // Hand off to another Mac (P-4): listen on the local network for paired Macs (off by default), and on which port.
+  // Hand off to another computer (P-4): listen on the local network for paired computers (off by default), and on which port.
   acceptHandOffs: boolean
   devicePort: number
   // Paired computers may control this one from their own window (off by default); and whether the person here is asked
@@ -1374,7 +1374,7 @@ export interface Settings {
   cloud?: CloudSettings
 }
 
-// API keys shown on the Agents page; they live in Settings → Environment.
+// API keys shown on the Agents page; they live in Settings → Advanced → Environment.
 export const AGENT_KEYS = ['ANTHROPIC_API_KEY', 'CODEX_API_KEY', 'CURSOR_API_KEY'] as const
 export type AgentKeyName = (typeof AGENT_KEYS)[number]
 
@@ -1607,7 +1607,7 @@ export interface LimitResume {
   failed?: string
   // docs/agent-access.md §4: the stopped turn's cap (lowered by the turn that armed it, if one did); the resume carries it.
   cap?: import('./agentAccess').TurnCap
-  // Foreman armed it itself (Settings → Usage → "Resume by itself"), not a click on the card.
+  // Foreman armed it itself (Settings → Data & usage → "Resume by itself"), not a click on the card.
   auto?: true
   // docs/agents.md 7.2: how the stopped turn was started, when it was unattended (a flow step, a schedule run): the resume starts the same way.
   unattended?: NonNullable<Session['unattended']>
@@ -2000,7 +2000,7 @@ export type MessageOrigin =
   | { kind: 'flow'; runId: string; step: string; iteration: number }
   | { kind: 'schedule'; scheduleId: string; occurrenceId: string }
   | { kind: 'limit-resume' }
-  // Foreman compacted an idle chat before its prompt cache expired (Settings → Agents → Claude Code → Compact idle chats).
+  // Foreman compacted an idle chat before its prompt cache expired (Settings → Agents & models → Claude Code → Compact idle chats).
   | { kind: 'idle-compact' }
   // docs/agent-access.md §7: an outside agent signed in to Foreman sent it (start_task's first message, send_task).
   | { kind: 'outside'; grantId: string; name: string }
@@ -2207,7 +2207,7 @@ export interface McpServerInfo {
   target?: string
   // Tool names, once connected.
   tools?: string[]
-  // Where Foreman got it, when it did: "from repo · approved on this Mac".
+  // Where Foreman got it, when it did: "from repo · approved on this computer".
   origin?: string
 }
 
@@ -2223,7 +2223,7 @@ export interface RepoMcpServer {
   scopes: McpScope[]
 }
 
-/** One proposed server as this Mac sees it for a workspace. */
+/** One proposed server as this computer sees it for a workspace. */
 export interface RepoMcpProposal {
   server: RepoMcpServer
   // What approval is tied to: command, args, env names, scopes and the content of any repo script it runs.
@@ -2238,7 +2238,7 @@ export interface RepoMcpProposal {
 
 export interface RepoMcpView {
   proposals: RepoMcpProposal[]
-  // Some proposal has never been put in front of the user on this Mac (new, or changed).
+  // Some proposal has never been put in front of the user on this computer (new, or changed).
   unseen: boolean
   // The settings file they came from.
   file?: string
@@ -2319,7 +2319,7 @@ export interface AppSnapshot {
   // Each employee trigger's firing state on this computer: its next planned time, off here, its last firings
   // (docs/ai-employees.md §8). Only while AI employees are on.
   employeeTriggers?: import('./employeeTriggers').EmployeeTriggerState[]
-  // Hand-offs to and from other Macs, including ones left unresolved (P-4).
+  // Hand-offs to and from other computers, including ones left unresolved (P-4).
   transfers: Transfer[]
   pairedDevices: PairedDevice[]
   platform: string
@@ -2423,6 +2423,9 @@ export type MainEvent =
   | { type: 'report-problem' }
   // Help → Welcome tour: start the tour.
   | { type: 'tour' }
+  // A menu bar command was clicked (shared/menuBar.ts): `id` is a shortcut registry id and `chord` the key the click stands
+  // for, or `id` is one of MENU_ACTIONS, which have no key.
+  | { type: 'menu-command'; id: string; chord?: string }
   // O21: a second launch named folders (dropped on the app's icon); fetch them with takeLaunchFolders.
   | { type: 'launch-folders' }
   // #1: Quit was asked for while something runs; show the Quit sheet.
@@ -2714,7 +2717,7 @@ export interface WorkspaceResourceUsage {
   kinds: { kind: ProcessRootKind; processes: number; memoryBytes: number }[]
 }
 
-/** Settings → Experimental → Show resource usage: Foreman's own processes, and per workspace what it started. */
+/** Settings → Advanced → Experimental → Show resource usage: Foreman's own processes, and per workspace what it started. */
 export interface ResourceUsage {
   // Foreman's own processes (Electron's app metrics), as before.
   cpuPercent: number
@@ -2910,16 +2913,16 @@ export interface Api {
   detectRepoIcon(repoId: string): Promise<string | null>
   // Opens .foreman/settings.toml (created if missing) in the editor.
   openRepoSettingsFile(repoId: string): Promise<void>
-  // Environment variables (Settings → Environment)
+  // Environment variables (Settings → Advanced → Environment)
   envView(scope: EnvScope): Promise<EnvView>
   setEnvVars(scope: EnvScope, changes: EnvChange[]): Promise<void>
   revealEnvVar(scope: EnvScope, key: string, layer?: 'own' | 'shared' | 'inherited'): Promise<string | null>
   setEnvFiles(scope: EnvScope, files: string[]): Promise<void>
-  // Copy an agent key from the user's shell into Settings → Environment.
+  // Copy an agent key from the user's shell into Settings → Advanced → Environment.
   importKeyFromShell(name: AgentKeyName): Promise<boolean>
   opencodeProviders(): Promise<OpencodeProvider[]>
   setProviderKey(envVar: string, value: string | null): Promise<void>
-  // Integrations (Settings → Integrations; Repository settings → Integrations)
+  // Integrations (Settings → Connections → Integrations; Repository settings → Integrations)
   addConnection(input: import('./integrations').NewConnection): Promise<import('./integrations').AddConnectionResult>
   updateConnection(id: string, patch: import('./integrations').ConnectionPatch): Promise<import('./integrations').AddConnectionResult>
   checkConnection(id: string): Promise<import('./integrations').ConnectionView>
@@ -3114,7 +3117,7 @@ export interface Api {
   slashCommands(sessionId: string): Promise<SlashCommandInfo[]>
   // MCP servers for this chat. `restart` re-reads the configuration and connects again.
   mcpStatus(sessionId: string, restart?: boolean): Promise<McpStatusResult>
-  // The MCP servers this repo proposes, and whether this Mac approved them. Nothing runs from here.
+  // The MCP servers this repo proposes, and whether this computer approved them. Nothing runs from here.
   repoMcp(workspaceId: string): Promise<RepoMcpView>
   // Approve exactly these servers (by name) as they are now; every other proposed server stays unapproved.
   // `shown` (name → fingerprint, as repoMcp listed them): refused when a named server is no longer what was shown.
@@ -3129,7 +3132,7 @@ export interface Api {
   resumeSchedule(id: string): Promise<void>
   deleteSchedule(id: string): Promise<void>
   stopScheduledRun(occurrenceId: string): Promise<void>
-  // Flows (docs/loops-and-graphs.md), behind Settings → Experimental → Flows: each refuses while it is off.
+  // Flows (docs/loops-and-graphs.md), behind Settings → Advanced → Experimental → Flows: each refuses while it is off.
   // Built-in starters, repository files (only `repoId`'s when given) and personal flows, each with its problems.
   listFlows(repoId?: string): Promise<FlowListing[]>
   // Saves the document as a personal flow (a new one without `id`); a flow with errors isn't saved and its problems come back.
@@ -3160,7 +3163,7 @@ export interface Api {
   // paused chat to another account of its agent and resume it there (`to`: null is the agent's default account).
   refreshLimits(): Promise<void>
   continueOnAccount(sessionId: string, to: string | null): Promise<void>
-  // Pairing and hand-off to another Mac (P-4).
+  // Pairing and hand-off to another computer (P-4).
   devicesInfo(): Promise<DevicesInfo>
   mobileInfo(): Promise<MobileInfo>
   mobileConfigure(enabled: boolean, url: string): Promise<MobileInfo>
@@ -3177,12 +3180,12 @@ export interface Api {
   agentAccessApprove(id: string, code: string, level: import('./agentAccess').AgentAccessLevel): Promise<import('./agentAccess').AgentAccessInfo>
   agentAccessDeny(id: string): Promise<import('./agentAccess').AgentAccessInfo>
   agentAccessRevoke(grantId: string): Promise<import('./agentAccess').AgentAccessInfo>
-  // Listen for hand-offs on this Mac (and on which port), or stop.
+  // Listen for hand-offs on this computer (and on which port), or stop.
   setAcceptHandOffs(on: boolean, port?: number): Promise<DevicesInfo>
   // Show a 6-digit code (valid for two minutes, one attempt).
   showPairingCode(): Promise<DevicesInfo>
   cancelPairingCode(): Promise<void>
-  // Enter the code another Mac shows, with the address it shows.
+  // Enter the code another computer shows, with the address it shows.
   pairWith(host: string, port: number, code: string): Promise<PairedDevice>
   unpairDevice(id: string): Promise<void>
   pingDevice(id: string): Promise<boolean>
@@ -3261,7 +3264,7 @@ export interface Api {
   resolveBaseMoved(workspaceId: string, sessionId: string | 'new' | undefined): Promise<string>
   // Is the run script's preview URL answering? One short request, localhost only.
   probePreview(workspaceId: string, scriptName: string): Promise<PreviewProbe>
-  // Whether this Mac's git can run the "Base moved" check (git 2.38 or later).
+  // Whether this computer's git can run the "Base moved" check (git 2.38 or later).
   baseWatchSupport(): Promise<{ ok: boolean; version?: string }>
   // The user has seen or dealt with the CI failure.
   ackCiFailure(workspaceId: string): Promise<void>
@@ -3288,7 +3291,7 @@ export interface Api {
   // `command` (kind 'command') is 'claude-login' | 'claude-setup-token' | 'codex-login' | 'gh-login' | 'claude-mcp'; workspaceId may be '' for the logins.
   // With kind 'run', `command` names the run script (default: the repo's default one).
   // With kind 'snippet', `command` is the Bash source explicitly selected with Run.
-  // With kind 'shell', `command` is a shell for this tab only (O4, Windows); omitted: Settings → Shell.
+  // With kind 'shell', `command` is a shell for this tab only (O4, Windows); omitted: Settings → Advanced → Terminal.
   // With kind 'saved' (O9), `command` is a saved command's id: the user's shell starts and the command is typed in.
   // G3 · O3: `options.cwd` starts a shell tab in that folder (a restored tab's last one) when it exists.
   ptySpawn(workspaceId: string, cols: number, rows: number, kind: PtyKind, command?: string, options?: { cwd?: string }): Promise<string>
@@ -3328,7 +3331,7 @@ export interface Api {
   agentSignInStatus(agent: string): Promise<{ signedIn: boolean; account?: string; output: string; source?: string } | null>
   // #22: copy a provider key from the shell into the shared store (ticked for no agent). Never replaces a saved one.
   importProviderKey(envVar: string): Promise<boolean>
-  // G1: a saved provider key's value, for Reveal and Copy on Settings → Provider keys.
+  // G1: a saved provider key's value, for Reveal and Copy on Settings → Agents & models → Provider keys.
   revealProviderKey(envVar: string): Promise<string | null>
   // #22: Terminal agents running (or exited, until their tab closes), for the sidebar and the tab.
   terminalAgentRuns(): Promise<TerminalAgentRun[]>
@@ -3340,7 +3343,7 @@ export interface Api {
   // Misc
   openPath(path: string): Promise<void>
   // A file named in the chat (a tool call's path): a page, picture, PDF, film or office file opens in the OS default app,
-  // text and code in the editor from Settings → Open in apps, and a program or archive is only shown in its folder
+  // text and code in the editor from Settings → General → Open in apps, and a program or archive is only shown in its folder
   // (shared/fileOpen.ts; main decides, so a click never runs a file). 'reveal' shows any file in its folder.
   openFile(path: string, how?: 'open' | 'reveal'): Promise<void>
   // Opens in the default app (#14); a file opens in the editor, terminals get its folder.
@@ -3420,6 +3423,8 @@ export interface Signals {
   // A click on one of the window's notifications: bring the window forward. The page can't: on Windows its own focus()
   // neither restores a minimized window nor raises it over other apps.
   showWindow(): void
+  // What the menu bar should grey, tick and list for this window (shared/menuBar.ts), sent when it changes.
+  setMenuState(state: import('./menuBar').MenuState): void
 }
 
 export interface Bridge {
@@ -3469,7 +3474,7 @@ export const API_METHODS = [
   'deleteSlackRule', 'linkPerson', 'unlinkPerson', 'slackDeliveries', 'answerSlackAsk', 'resendSlackDelivery', 'linearMyIssues', 'resolveLinearLink'
 ] as const satisfies readonly (keyof Api)[]
 
-export const SIGNAL_METHODS = ['ptyWrite', 'composerTyping', 'ptyResize', 'ptyKill', 'setUnread', 'saveTerminals', 'setBattery', 'showWindow'] as const satisfies readonly (keyof Signals)[]
+export const SIGNAL_METHODS = ['ptyWrite', 'composerTyping', 'ptyResize', 'ptyKill', 'setUnread', 'saveTerminals', 'setBattery', 'showWindow', 'setMenuState'] as const satisfies readonly (keyof Signals)[]
 
 type AssertNever<T extends never> = T
 export type _AllApiMethodsListed = AssertNever<Exclude<keyof Api, (typeof API_METHODS)[number]>>

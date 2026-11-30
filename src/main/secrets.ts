@@ -214,7 +214,7 @@ export class SecretStore {
   /**
    * Moves the Claude Code, Codex and Cursor keys out of the user variables, where every agent
    * saw them, into each agent's own keys. Runs once; a key the agent already has is kept, and
-   * a key added to Settings → Environment afterwards stays there. OpenCode used to read the
+   * a key added to Settings → Advanced → Environment afterwards stays there. OpenCode used to read the
    * Anthropic key from the user variables, so it's copied into the provider keys (where only
    * OpenCode gets it until other agents are ticked) unless one is saved there already.
    */

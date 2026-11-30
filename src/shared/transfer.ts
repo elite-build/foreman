@@ -1,4 +1,4 @@
-// Hand off to another Mac (P-4): the persisted transfer record, the messages the two Macs
+// Hand off to another computer (P-4): the persisted transfer record, the messages the two computers
 // exchange, and the pure rules the dialog and Home read.
 import { createT, type PlainKey, type TFunction } from './i18n'
 import type { RepoEvidence } from './portable'
@@ -33,14 +33,14 @@ export interface Transfer {
   error?: string
   // The state it was in when it was cancelled or taken back, for the progress list.
   failedAt?: TransferState
-  // Set in snapshots: this Mac is working on it right now (not left over from before a restart).
+  // Set in snapshots: this computer is working on it right now (not left over from before a restart).
   live?: boolean
 }
 
 /** What the workspace itself carries, so the chat and the composer can say why they are locked. */
 export interface WorkspaceTransfer {
   id: string
-  // frozen: this Mac gave the work up or is about to. handed-off: it is on the other Mac now. staged: arrived here, not active yet. diverged: a forced take; both Macs may have a copy.
+  // frozen: this computer gave the work up or is about to. handed-off: it is on the other computer now. staged: arrived here, not active yet. diverged: a forced take; both computers may have a copy.
   state: 'frozen' | 'handed-off' | 'staged' | 'diverged'
   peerName: string
 }
@@ -55,7 +55,7 @@ export function frozenReason(ws: Pick<Workspace, 'transfer'>, tr: TFunction = en
   return null
 }
 
-/** States in which the outcome is not known and a person has to say which Mac keeps the workspace. */
+/** States in which the outcome is not known and a person has to say which computer keeps the workspace. */
 export const PENDING_STATES: TransferState[] = ['frozen', 'exporting', 'sending', 'awaiting-ack', 'staged']
 
 export function isPending(t: Pick<Transfer, 'state'>): boolean {
@@ -73,7 +73,7 @@ export function pendingText(t: Transfer, tr: TFunction = enT): string {
     : tr('transfer.pending.destination', { peer: t.peerName })
 }
 
-// ---- what the two Macs say to each other ----
+// ---- what the two computers say to each other ----
 
 export type PeerRequest =
   // Step 1: can the destination take it?
@@ -98,7 +98,7 @@ export interface PeerResponse {
   state?: string
 }
 
-/** Moves one request to a paired Mac and brings its answer back. Rejects when the Mac can't be reached or the answer is lost. */
+/** Moves one request to a paired computer and brings its answer back. Rejects when the computer can't be reached or the answer is lost. */
 export interface PeerTransport {
   send(peerId: string, request: PeerRequest, file?: Buffer, options?: { timeoutMs?: number }): Promise<PeerResponse>
 }
@@ -173,7 +173,7 @@ export function transferHeadline(t: Transfer, tr: TFunction = enT): string {
 /** A key: show it with t(HAND_OFF_WARNING). */
 export const HAND_OFF_WARNING: PlainKey = 'transfer.warning'
 
-// ---- paired Macs ----
+// ---- paired computers ----
 
 export interface PairedDevice {
   id: string
@@ -192,7 +192,7 @@ export interface DevicesInfo {
   remoteControl: boolean
   remoteControlAsk: boolean
   port: number
-  // Addresses other Macs can try, most likely first.
+  // Addresses other computers can try, most likely first.
   addresses: string[]
   paired: PairedDevice[]
   // A code is being shown.

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Personas on Automations, on a tab beside Flows: absent (and never asked for) while Settings → Experimental → Flows is
+// Personas on Automations, on a tab beside Flows: absent (and never asked for) while Settings → Advanced → Experimental → Flows is
 // off; on, each persona is a row with its source and what it is, opening an editor that shows it as settings with the
 // instructions beneath. Built-in and repository personas are read-only with Copy to personal; a personal one saves as
 // markdown, checked as it is edited, and says how many flows' approvals a change touches.

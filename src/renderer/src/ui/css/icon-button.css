@@ -1,4 +1,4 @@
-/* IconButton: a bare icon with a 24px target; highlighted while pressed or while it has its menu open. */
+/* IconButton: a bare icon with a 24px target (28px with size="bar"); highlighted while pressed or while it has its menu open. */
 .ui-icon-btn {
   display: inline-flex;
   align-items: center;
@@ -38,6 +38,12 @@
 }
 .ui-icon-btn__icon {
   display: inline-flex;
+}
+/* Bar: the 28px target of an icon-only button in a bar (the rail's Quick settings, a header's panel toggles); the icon
+   keeps its size. Dense rows keep the 24px default. */
+.ui-icon-btn--bar {
+  min-width: var(--target-bar);
+  min-height: var(--target-bar);
 }
 /* Danger: reddens on hover and keyboard focus (delete). After the base hover rule: same specificity, so order decides. */
 .ui-icon-btn--danger:hover:not(:disabled),

@@ -1,4 +1,4 @@
-// Settings → Integrations → Docker, E2B and Daytona: the sandbox
+// Settings → Connections → Integrations → Docker, E2B and Daytona: the sandbox
 // services remote workspaces can run on besides Vercel (VercelCard keeps Vercel's team, project and plan).
 // A card says what the connection points at (a Docker context or host, an API URL), who it was checked as,
 // its limits as the provider reports them and how many of its sandboxes run now; a rejected key turns it

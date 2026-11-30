@@ -24,9 +24,11 @@
   min-width: 0;
   padding: 8px 10px 10px 12px;
 }
-/* A control as wide as its content, not the tile (the theme switch, the language picker). */
+/* A control at its own width, not the tile's: the theme switch, and the menus at Settings' control width, which give way
+   in a tile narrower than that. */
 .qt-fit {
   align-self: flex-start;
+  max-width: 100%;
 }
 .qt-tile--wide {
   grid-column: span 2;
@@ -115,6 +117,27 @@
   min-height: 0;
   overflow-y: auto;
   padding: 10px;
+}
+/* Help, from the rail (the palette, shortcuts, report a problem, the tour): ghost buttons two to a line, above the footer. */
+.qt-pop-help {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px 10px;
+  border-top: 1px solid var(--border);
+}
+.qt-pop-help-title {
+  padding: 0 2px;
+  font-weight: 600;
+}
+.qt-pop-help-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+}
+.qt-pop-help-grid > .ui-btn {
+  justify-content: flex-start;
 }
 .qt-pop-foot {
   display: flex;

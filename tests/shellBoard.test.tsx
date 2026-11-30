@@ -86,6 +86,24 @@ describe('Home board', () => {
     await waitFor(() => expect(fakeApi.updateWorkspace).toHaveBeenCalledWith('w1', { status: 'in-review' }))
   })
 
+  it('folds an empty lane to a strip that keeps its name and 0, and opens every lane while a card is dragged', () => {
+    render(<HomeBoard items={items} now={NOW} />)
+    const folded = screen.getAllByRole('region').filter((r) => r.classList.contains('folded'))
+    expect(folded.map((r) => r.getAttribute('aria-label'))).toEqual(['Working', 'Ready to merge', 'Done'])
+    expect(folded.map((r) => r.querySelector('.blane-count')?.textContent)).toEqual(['0', '0', '0'])
+    expect(lane(/needs/i).classList.contains('folded')).toBe(false)
+    // The 0 says it: no "Nothing here" in a strip.
+    expect(screen.queryByText('Nothing here')).toBeNull()
+    fireEvent.dragStart(card('fix-login').closest('.ui-action-row') as HTMLElement, { dataTransfer: { effectAllowed: '', dropEffect: '', setData: vi.fn() } })
+    expect(document.querySelectorAll('.blane.folded')).toHaveLength(0)
+  })
+
+  it('with every lane empty, folds none and says Nothing here in each', () => {
+    render(<HomeBoard items={[]} now={NOW} />)
+    expect(document.querySelectorAll('.blane.folded')).toHaveLength(0)
+    expect(screen.getAllByText('Nothing here')).toHaveLength(5)
+  })
+
   it('shows only the lanes Settings turns on, in its order', () => {
     fakeState.snapshot.settings.views = [
       { id: 'done', tab: false, lane: true, home: false },

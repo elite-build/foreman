@@ -6,7 +6,7 @@ import { rankItems } from '../../fuzzy'
 import { useT } from '../../i18n'
 import { api } from '../../store'
 import { Combobox, IconButton, LinkButton, Select, Spinner, Tag, type ListboxOption } from '../../ui'
-import { RepoToggleRow, Row, saveRepo, Section } from './controls'
+import { CONTROL_WIDTH, RepoToggleRow, Row, saveRepo, Section } from './controls'
 import { GithubAccountLink } from './GithubAccount'
 import { SensitivePathsRow } from './RepoChecks'
 
@@ -198,6 +198,7 @@ function RemoteRow({ repo }: { repo: Repo }) {
     >
       <Select
         label={t('repoSettings.remote.label')}
+        width={CONTROL_WIDTH}
         value={repo.remote}
         disabled={!remotes?.length}
         options={names.map((name) => ({ value: name, label: name }))}

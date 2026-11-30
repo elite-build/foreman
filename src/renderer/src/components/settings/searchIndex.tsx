@@ -2,19 +2,13 @@
 // pages, ranked, each with where it lives. The results page lists them by category (SearchResults.tsx).
 import {
   Accessibility,
-  BarChart3,
-  CircleUser,
   Cloud,
-  Cpu,
   Database,
   Ellipsis,
-  FlaskConical,
   GitBranch,
   HardDrive,
   KeyRound,
   LayoutGrid,
-  MonitorSmartphone,
-  Globe,
   Palette,
   Plug,
   Network,
@@ -30,30 +24,9 @@ import { AGENT_ORDER, AGENTS } from '../../../../shared/agents'
 import { createT, type TFunction } from '../../../../shared/i18n'
 import type { AgentKind, Repo } from '../../../../shared/types'
 import { fuzzyScore } from '../../fuzzy'
-import type { PersonalSection, RepoSection, SettingsPage } from '../../store'
-import { firstPage, linkTo, pageNode, pathTo, settingsTree, type SettingsNode } from './pages'
+import type { RepoSection, SettingsPage } from '../../store'
+import { allNodes, linkTo, pageNode, pathTo, settingsTree, type SettingsNode } from './pages'
 import { CATEGORIES, PAGE_KEYWORDS, REPO_TAB_LABELS, SETTINGS, type SettingEntry, type SettingsCategory } from './registry'
-
-export const PAGE_ICONS: Record<PersonalSection | 'agents', LucideIcon> = {
-  quick: LayoutGrid,
-  browser: Globe,
-  general: Settings2,
-  account: CircleUser,
-  integrations: Plug,
-  appearance: Palette,
-  accessibility: Accessibility,
-  models: Cpu,
-  git: GitBranch,
-  agents: Router,
-  environment: KeyRound,
-  experimental: FlaskConical,
-  advanced: HardDrive,
-  usage: BarChart3,
-  data: Database,
-  cloud: Cloud,
-  devices: MonitorSmartphone,
-  spaces: Network
-}
 
 export const REPO_TAB_ICONS: Record<RepoSection, LucideIcon> = {
   git: GitBranch,
@@ -109,14 +82,26 @@ const searchDescription = (row: SettingEntry, t: TFunction): string | undefined 
 /** A label in the UI language, plus its English words when they differ. */
 const bothWords = (label: string, english: string | undefined): string[] => (english === undefined || label === english ? words(label) : [...words(label), ...words(english)])
 
-/** The icon of a category: its first page's. */
-export const categoryIcon = (category: SettingsCategory): LucideIcon => PAGE_ICONS[CATEGORIES.find((c) => c.id === category)!.pages[0]]
+const CATEGORY_ICONS: Record<SettingsCategory, LucideIcon> = {
+  quick: LayoutGrid,
+  general: Settings2,
+  appearance: Palette,
+  accessibility: Accessibility,
+  agents: Router,
+  cloud: Cloud,
+  git: GitBranch,
+  connections: Plug,
+  data: Database,
+  advanced: HardDrive,
+  spaces: Network
+}
 
-const flatten = (nodes: SettingsNode[]): SettingsNode[] => nodes.flatMap((n) => [n, ...flatten(n.children ?? [])])
+/** The icon of a category in the menu and search. */
+export const categoryIcon = (category: SettingsCategory): LucideIcon => CATEGORY_ICONS[category]
 
-/** A Full agent's own entry in the menu ("agents/claude"), as the agent it is. */
+/** A Full agent's own page ("agents/claude"), as the agent it is. */
 const agentOfNode = (node: SettingsNode): AgentKind | undefined => {
-  const id = node.id.startsWith('agents/') && !node.page ? node.id.slice('agents/'.length) : ''
+  const id = node.id.startsWith('agents/') && node.page === node.id ? node.id.slice('agents/'.length) : ''
   return (AGENT_ORDER as string[]).includes(id) ? (id as AgentKind) : undefined
 }
 
@@ -124,39 +109,38 @@ const agentOfNode = (node: SettingsNode): AgentKind | undefined => {
 export function buildIndex(repos: Repo[], mac: boolean, t: TFunction, platform?: string, agentPrefs?: AgentPrefs): SearchItem[] {
   const items: SearchItem[] = []
   const tree = settingsTree({ t, platform: platform ?? '', agentPrefs })
-  const english = new Map(flatten(settingsTree({ t: enT, platform: platform ?? '', agentPrefs })).map((n) => [n.id, n]))
+  const english = new Map(allNodes(settingsTree({ t: enT, platform: platform ?? '', agentPrefs })).map((n) => [n.id, n]))
   const categoryLabel = (category: SettingsCategory) => tree.find((n) => n.category === category)!.label
   // The labels under the category down to the node: where it sits.
   const whereOf = (id: string) => pathTo(tree, id).slice(1).map((n) => n.label)
 
-  // The menu's entries: categories, agents, pages.
+  // The menu's categories, the headings on their pages, and the agents' pages.
   const visit = (node: SettingsNode, top: boolean) => {
-    const first = firstPage(node)
-    if (first) {
-      const en = english.get(node.id)
-      const agent = agentOfNode(node)
-      // The registry's row for a whole agent (e.g. "Claude Code") is folded into the agent's entry.
-      const agentRow = agent ? SETTINGS.find((r) => isAgentTabRow(r) && r.page.agent === agent) : undefined
-      const category = CATEGORIES.find((c) => c.id === node.category)!
-      items.push({
-        key: `node:${node.id}`,
-        label: top ? node.label : node.title,
-        where: top ? [] : whereOf(node.id).slice(0, -1),
-        group: categoryLabel(node.category),
-        groupKey: node.category,
-        description: agentRow && searchDescription(agentRow, t),
-        keywords: [
-          'settings',
-          ...bothWords(node.title, en?.title),
-          ...(node.label === node.title ? [] : bothWords(node.label, en?.label)),
-          ...(top ? category.pages.flatMap((page) => PAGE_KEYWORDS[page]) : []),
-          ...(agent ? ['harness', 'harnesses', 'provider', agent, ...(AGENT_KEYWORDS[agent] ?? []), ...(agentRow?.keywords ?? [])] : [])
-        ].join(' '),
-        icon: categoryIcon(node.category),
-        target: linkTo(first),
-        agent
-      })
-    }
+    const en = english.get(node.id)
+    const agent = agentOfNode(node)
+    // The registry's row for a whole agent (e.g. "Claude Code") is folded into the agent's entry.
+    const agentRow = agent ? SETTINGS.find((r) => isAgentTabRow(r) && r.page.agent === agent) : undefined
+    const category = CATEGORIES.find((c) => c.id === node.category)!
+    items.push({
+      key: `node:${node.id}`,
+      label: top ? node.label : node.title,
+      where: top ? [] : whereOf(node.id).slice(0, -1),
+      group: categoryLabel(node.category),
+      groupKey: node.category,
+      description: agentRow && searchDescription(agentRow, t),
+      keywords: [
+        'settings',
+        ...bothWords(node.title, en?.title),
+        ...(node.label === node.title ? [] : bothWords(node.label, en?.label)),
+        ...(top ? category.pages.flatMap((page) => PAGE_KEYWORDS[page]) : []),
+        // A page drawn on its category's page under its own title (Browser on Connections) is found by its words too.
+        ...(!top && !node.ref.part && node.ref.section !== 'agents' && node.page !== node.id ? PAGE_KEYWORDS[node.ref.section] : []),
+        ...(agent ? ['harness', 'harnesses', 'provider', agent, ...(AGENT_KEYWORDS[agent] ?? []), ...(agentRow?.keywords ?? [])] : [])
+      ].join(' '),
+      icon: categoryIcon(node.category),
+      target: linkTo(node),
+      agent
+    })
     for (const child of node.children ?? []) visit(child, false)
   }
   for (const node of tree) visit(node, true)

@@ -34,6 +34,26 @@ A heading with the date and the decision as a statement, then four short paragra
 
 Don't delete or rewrite an entry that no longer holds. Add a new entry, and put `**Superseded** by <new entry's heading>.` as the old entry's first line.
 
+## 2026-11-30: Every command is in the native menu bar, on macOS and Windows alike
+
+**Decision.** The menu bar lists every app command with its shortcut, built from the same table as the keys, with Settings… in the macOS app menu and in File on Windows. Items that don't apply are disabled, not hidden, and the bar stays visible on Windows. Every existing shortcut is kept, and Home no longer prints a line of them.
+
+**Why.** A review against Apple's guidelines found the menu bar held only Edit, View, Window and Help roles. None of the 55 commands could be found from it, and a Mac user had no Settings… where they look for it. Of two mocks the person picked full menus.
+
+**Turned down.** A lean menu of the dozen daily commands, with 29 shortcuts dropped to the palette (fewer keys to learn, but commands still hidden). Hiding the bar on Windows until Alt.
+
+**Revisit when.** Commands become per-window or per-pane enough that one menu can't say what applies.
+
+## 2026-11-30: Settings is one page per category and reopens where it was left
+
+**Decision.** The Settings menu lists about eleven categories, each one scrolling page of grouped rows with headings; search and links land on a row. Settings reopens on the last page used, and only a first open shows Quick. The rail's foot is Automations, the Assistant and the gear, pinned. The palette, keyboard shortcuts, Report a problem and the tour sit under the gear, in the Quick popover.
+
+**Why.** About 139 settings were spread over about 72 pages, three levels deep, with names repeated. Opening on Quick every time sent people back to where they had been. At 200% zoom, the rail's seven tools scrolled out of sight with Settings among them.
+
+**Turned down.** A two-level tree of 25 pages (still a long menu). A "Last time" link on Quick. A ⋯ menu at the rail's foot (four controls, and help still beside Settings).
+
+**Revisit when.** A category's page grows long enough that people scroll past what they came for.
+
 ## 2026-11-27: The whole suite runs only in CI, in four parts, and neither a PR nor a release runs it locally
 
 **Decision.** CI splits the suite across four Windows jobs behind the one **Tests and build** check. Before a PR an agent runs `typecheck`, `build` and only its branch's own test files; the whole suite runs locally only when the user asks. A release reads the latest Nightly, and CI tests the bump PR.
@@ -126,6 +146,8 @@ Don't delete or rewrite an entry that no longer holds. Add a new entry, and put 
 
 ## 2026-11-19: Settings opens on Quick, and the rail's gear shows its first six tiles
 
+**Superseded** for where Settings opens by 2026-11-30: Settings is one page per category and reopens where it was left.
+
 **Decision.** Settings › Quick is the first menu entry and where Settings (and Ctrl+,) opens: one ordered list of tiles (`shared/quickTiles.ts`), each a setting drawn with its own page's control. The rail's gear opens a popover of the first six with All settings; the order and which tiles show are chosen on the page and kept in the window's local storage.
 
 **Why.** Settings opened on General › Language, one row on an empty page, and what the person changes most (models, accounts, integrations) was three levels down. Of ten mocks they picked one list shown at two sizes (08).
@@ -175,6 +197,8 @@ Don't delete or rewrite an entry that no longer holds. Add a new entry, and put 
 **Revisit when.** People with colour-vision differences confuse the ring with ○ off at small sizes.
 
 ## 2026-11-18: The sidebar is a rail of spaces and modes beside the list of the mode picked
+
+**Superseded** for the rail's foot by 2026-11-30: Settings is one page per category and reopens where it was left.
 
 **Decision.** The rail shows every space as a tile with its name under it, the one shown selected and the others with ▲ and how much waits there; under them the modes are labelled tabs (`Tabs` variant `rail`): Inbox and Work, and in an organization Team and Channels. Beside the rail is the list of the mode picked, titled with the space and the mode. Inbox holds everything in the space that waits on the person and links to what waits in the other spaces; Work groups by repository (each with ⋯ for its menu) or, chosen in Group by, by state, under a line saying how much waits in Inbox. Automations, the Assistant, Settings and ⋯ (palette, shortcuts, report a problem, tour, Mark all as read, Archived, version) sit at the rail's foot. The repository rail, the space dropdown, the filter tabs and the footer line are gone.
 

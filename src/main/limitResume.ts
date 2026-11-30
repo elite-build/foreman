@@ -1,6 +1,6 @@
 // #11 Usage-limit resume. When a turn stopped at a plan limit and said when the limit resets (Claude's result error or
 // rate-limit event, Codex's rate-limit windows), the recovery card offers one resume at that time, unticked; ticking it arms it
-// here. With Settings → Usage → "Resume by itself" (the default, docs/agents.md 7.2) Foreman arms it with no click, for a
+// here. With Settings → Data & usage → "Resume by itself" (the default, docs/agents.md 7.2) Foreman arms it with no click, for a
 // reset time it knows; an unknown time is always an offer, and nothing retries blindly.
 // A timer, not a daemon (like schedules.ts). The rules, in the order they matter:
 //  - armed by the human, or by Foreman for a known reset time under "Resume by itself", for the tab's latest turn, at most
@@ -25,7 +25,7 @@ export interface LimitResumeDeps {
    * same way (and refuses when the run it belonged to has ended).
    */
   send(sessionId: string, text: string, origin: MessageOrigin, cap?: TurnCap, unattended?: NonNullable<Session['unattended']>): Promise<unknown>
-  /** Settings → Usage → "When a limit pauses a chat". */
+  /** Settings → Data & usage → "When a limit pauses a chat". */
   resumeAfterLimit?(): 'auto' | 'ask'
   /** The chat's account becomes `to` (null: the agent's default), as its agent's move rule allows; throws when it doesn't. */
   moveAccount?(sessionId: string, to: string | null): Promise<void>

@@ -216,3 +216,23 @@ describe('layoutFlowGraph, compact', () => {
     expect(layoutFlowGraph(graph, { direction: 'tall', compact: true })).toEqual(layoutFlowGraph(graph, { direction: 'tall' }))
   })
 })
+
+describe('layoutFlowGraph, titles in the UI font', () => {
+  const graph = research()
+  const long = { ...graph, nodes: graph.nodes.map((n) => (n.id === 'step:plan' ? { ...n, label: 'Plan the change against the requirements' } : n)) }
+
+  it('leaves a graph whose titles fit one line as it is', () => {
+    expect(layoutFlowGraph(graph, { direction: 'tall', textTitles: true })).toEqual(layoutFlowGraph(graph, { direction: 'tall' }))
+  })
+
+  it('grows every step by a line, and the grid with it, when a title needs two', () => {
+    for (const direction of ['tall', 'wide'] as const) {
+      const plain = layoutFlowGraph(long, { direction })
+      const grown = layoutFlowGraph(long, { direction, textTitles: true })
+      expect(node(grown, 'step:plan').height).toBe(node(plain, 'step:plan').height + 18)
+      expect(node(grown, 'step:checks').height).toBe(node(plain, 'step:checks').height + 18)
+      expect(grown.height).toBeGreaterThan(plain.height)
+      expectNoOverlap(grown)
+    }
+  })
+})

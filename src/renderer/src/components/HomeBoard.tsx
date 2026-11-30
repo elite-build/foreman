@@ -568,6 +568,9 @@ export function HomeBoard({ items, needs = [], repoNames, spaceOf, spaceName, no
     }
   })
 
+  // An empty lane folds to a narrow labelled strip while another lane has cards, so those lanes get the width; every lane
+  // opens again while a card is dragged, so the drop slot and "can't drop here" fit.
+  const anyCards = shown.some((lane) => board.lanes[lane].length > 0 || (lane === 'needs-you' && needs.length > 0))
   return (
     <>
       <div className={`board ${drag ? 'dragging' : ''}`}>
@@ -580,8 +583,9 @@ export function HomeBoard({ items, needs = [], repoNames, spaceOf, spaceName, no
           const count = cards.length + decisions.length
           const dropClass = !drag ? '' : !canDrop(lane) ? 'drop-no' : over === lane ? 'drop-ok' : 'drop-maybe'
           const hint = lane === 'done' ? t('home.board.hint.done', { count: doneDays }) : t(`home.board.hint.${lane}`)
+          const folded = !count && anyCards && !drag
           return (
-            <section key={lane} className={`blane ${dropClass}`} aria-label={t(`home.board.lane.${lane}`)} {...laneProps(lane)}>
+            <section key={lane} className={['blane', dropClass, folded && 'folded'].filter(Boolean).join(' ')} aria-label={t(`home.board.lane.${lane}`)} {...laneProps(lane)}>
               <header className="blane-head">
                 <Status compact aria-hidden tone={LANE_TONE[LANE_DOT[lane]]} label={t(`home.board.lane.${lane}`)} className="blane-dot" />
                 <span className="blane-title">{t(`home.board.lane.${lane}`)}</span>
@@ -621,7 +625,8 @@ export function HomeBoard({ items, needs = [], repoNames, spaceOf, spaceName, no
                     item && <NeedsCard key={item.id} item={item} repoName={item.repoId ? repoNames?.get(item.repoId) : undefined} space={spaceName?.(item.space)} />
                   )
                 )}
-                {!count && !drag && <div className="blane-empty">{t('home.board.empty')}</div>}
+                {/* A folded lane's 0 already says it; "Nothing here" only when every lane is empty. */}
+                {!count && !drag && !folded && <div className="blane-empty">{t('home.board.empty')}</div>}
               </div>
             </section>
           )

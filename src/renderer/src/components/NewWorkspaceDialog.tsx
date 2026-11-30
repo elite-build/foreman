@@ -1,4 +1,4 @@
-import { ChevronDown, CircleDot, FolderGit2, FolderOpen, FolderRoot, GitBranch, GitPullRequest, Paperclip, Pencil, Undo2, Wand } from 'lucide-react'
+import { ChevronDown, CircleDot, FolderGit2, FolderOpen, FolderRoot, GitBranch, GitPullRequest, History, Paperclip, Pencil, Undo2, Wand } from 'lucide-react'
 import { useEffect, useId, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { AGENTS, DEFAULT_MODEL, isSameModel, modelInfo, modelsFor, type AgentKind, type Loadout } from '../../../shared/agents'
 import { catalogAgent, chosenModels, enabledAgentIds } from '../../../shared/agentCatalog'
@@ -11,7 +11,7 @@ import { templateById } from '../../../shared/repoTemplates'
 import { chooseStartLoadout } from '../../../shared/startModel'
 import type { Attachment, BranchInfo, Repo, WorktreeInfo } from '../../../shared/types'
 import { rankItems } from '../fuzzy'
-import { adoptWorktree, api, attempt, availableAgents, bridge, createWorkspace, fillComposer, getState, newChat, openFlowRun, openNewWorkspace, openSettingsPage, selectWorkspace, showToast, timeAgo, useStore } from '../store'
+import { adoptWorktree, api, attempt, availableAgents, bridge, createWorkspace, fillComposer, getState, keepNewWorkspaceDraft, newChat, openFlowRun, openNewWorkspace, openSettingsPage, selectWorkspace, showToast, timeAgo, useStore, type NewWorkspaceDraft } from '../store'
 import { useAgentStatuses } from '../agentReadiness'
 import { agentReadiness } from '../../../shared/agentReadiness'
 import { openTerminalAgent } from './agents/TerminalAgents'
@@ -379,7 +379,7 @@ function WorkspaceModelSelect({
   note?: string
   terminalAgent?: string | null
   onTerminalAgent?: (id: string) => void
-  // Open Settings → Agents for an agent whose sign-in is missing.
+  // Open Settings → Agents & models for an agent whose sign-in is missing.
   onSignIn?: (agent: AgentKind) => void
 }) {
   const t = useT()
@@ -474,6 +474,10 @@ export function NewWorkspaceDialog({ repoId: initialRepoId, initialPrompt, initi
   const settings = useStore((s) => s.snapshot!.settings)
   const home = useStore((s) => s.snapshot!.homeDir)
   const platform = useStore((s) => s.snapshot!.platform)
+  // The draft kept when the dialog last closed on this repository without starting (Escape, Cancel) comes back with
+  // what was typed, unless the dialog opened with a prompt of its own (a template's, an issue's): then the draft waits
+  // for the next plain New workspace. Discard drops it.
+  const [draft, setDraft] = useState<NewWorkspaceDraft | undefined>(() => (initialPrompt ? undefined : getState().newWorkspaceDrafts[initialRepoId]))
   const [repoId, setRepoId] = useState(initialRepoId)
   const repo = repos.find((r) => r.id === repoId)
   const defaultMode = (id: string): Mode => (repoSettings[id]?.values.workInRepoFolder ? 'folder' : 'new')
@@ -484,31 +488,31 @@ export function NewWorkspaceDialog({ repoId: initialRepoId, initialPrompt, initi
   const inCloud = location === 'cloud' && Boolean(readiness?.offer) && !blocksChoice(readiness?.block)
   // Always the repository's base branch when the dialog opens.
   const [base, setBase] = useState(repo?.defaultBranch ?? '')
-  const [branchKind, setBranchKind] = useState<'new' | 'existing'>('new')
-  const [newName, setNewName] = useState('')
-  const [existing, setExisting] = useState('')
+  const [branchKind, setBranchKind] = useState<'new' | 'existing'>(draft?.branchKind ?? 'new')
+  const [newName, setNewName] = useState(draft?.newName ?? '')
+  const [existing, setExisting] = useState(draft?.existing ?? '')
   // The branch to work on in the repository folder; '' until we know what it has checked out.
   const [direct, setDirect] = useState('')
   const directTaken = useStore((s) => s.snapshot!.workspaces.find((w) => w.repoId === repoId && w.direct && w.state !== 'archived'))
   const workspaces = useStore((s) => s.snapshot!.workspaces)
-  const [prompt, setPrompt] = useState(initialPrompt ?? '')
+  const [prompt, setPrompt] = useState(draft?.prompt ?? initialPrompt ?? '')
   // Start with (Flows on): Message and Template are today's first message; Flow picks a flow and opens the Run a flow page for it, this repository and base branch.
   const flowsOn = Boolean(settings.flows)
-  const [startWith, setStartWith] = useState<StartWith>('message')
+  const [startWith, setStartWith] = useState<StartWith>(draft?.startWith ?? 'message')
   const startsFlow = flowsOn && startWith === 'flow'
-  const [linkText, setLinkText] = useState('')
+  const [linkText, setLinkText] = useState(draft?.linkText ?? '')
   const [flowId, setFlowId] = useState<string | undefined>()
   // The template the message was written from; kept while it is edited, dropped when it is cleared.
-  const [templateId, setTemplateId] = useState<string | undefined>(initialTemplateId)
+  const [templateId, setTemplateId] = useState<string | undefined>(draft ? draft.templateId : initialTemplateId)
   const promptInput = useRef<HTMLTextAreaElement>(null)
   const promptId = useId()
   // Write a full prompt (docs/prompt-writer.md): the call in flight, the questions the agent asked about the message
   // with the person's picks (an option's index or 'own') and own words, and the message as it was, for Undo. An answer
   // about words that have since changed is dropped.
   const [writing, setWriting] = useState(false)
-  const [asked, setAsked] = useState<{ request: string; writer: Pick<Loadout, 'agent' | 'model' | 'instance'>; questions: PromptQuestion[] } | null>(null)
-  const [picks, setPicks] = useState<Record<number, string[]>>({})
-  const [ownWords, setOwnWords] = useState<Record<number, string>>({})
+  const [asked, setAsked] = useState<{ request: string; writer: Pick<Loadout, 'agent' | 'model' | 'instance'>; questions: PromptQuestion[] } | null>(draft?.asked ?? null)
+  const [picks, setPicks] = useState<Record<number, string[]>>(draft?.picks ?? {})
+  const [ownWords, setOwnWords] = useState<Record<number, string>>(draft?.ownWords ?? {})
   const [written, setWritten] = useState<{ before: string; after: string } | null>(null)
   const writeCall = useRef(0)
   const promptNow = useRef(prompt)
@@ -534,7 +538,7 @@ export function NewWorkspaceDialog({ repoId: initialRepoId, initialPrompt, initi
   // A folder picked with Browse that isn't in the list.
   const [browsed, setBrowsed] = useState<string | null>(null)
   const [working, setWorking] = useState(false)
-  const [files, setFiles] = useState<PendingFile[]>([])
+  const [files, setFiles] = useState<PendingFile[]>(draft?.files ?? [])
   const [dragging, setDragging] = useState(false)
   const branches = useBranches(repo)
   const flows = useRunnableFlows(repoId, startsFlow)
@@ -572,7 +576,43 @@ export function NewWorkspaceDialog({ repoId: initialRepoId, initialPrompt, initi
     if (checksOutPr && resolved?.baseRef) setBase(resolved.baseRef)
   }, [checksOutPr, resolved?.baseRef])
   const mac = platform === 'darwin'
-  const close = () => openNewWorkspace(null)
+  // Closing without starting (Escape, Cancel, or going to Settings or a flow's page) keeps what was typed as this
+  // repository's draft, or drops the draft when nothing is; a draft that waited while a prompt of the dialog's own was
+  // shown stays as it was. Starting the workspace drops it.
+  const restoredFrom = draft ? initialRepoId : undefined
+  const close = () => {
+    const id = repo?.id ?? repoId
+    if (!(initialPrompt && getState().newWorkspaceDrafts[id])) {
+      const typed = Boolean(prompt.trim() || linkText.trim() || newName.trim() || files.length || asked)
+      const kept: NewWorkspaceDraft | null = typed
+        ? { prompt, templateId, startWith, linkText, files, asked, picks, ownWords, branchKind, newName, existing, at: new Date().toISOString() }
+        : null
+      keepNewWorkspaceDraft(id, kept, restoredFrom !== id ? restoredFrom : undefined)
+    }
+    openNewWorkspace(null)
+  }
+  const finish = () => {
+    if (!initialPrompt) keepNewWorkspaceDraft(repo?.id ?? repoId, null, restoredFrom)
+    openNewWorkspace(null)
+  }
+  // Discard: the draft goes, and the form with it; focus goes to the empty message.
+  const discardDraft = () => {
+    keepNewWorkspaceDraft(repo?.id ?? repoId, null, restoredFrom)
+    setDraft(undefined)
+    setPrompt('')
+    setTemplateId(undefined)
+    setStartWith('message')
+    setLinkText('')
+    setFiles([])
+    setAsked(null)
+    setPicks({})
+    setOwnWords({})
+    setWritten(null)
+    setBranchKind('new')
+    setNewName('')
+    setExisting('')
+    requestAnimationFrame(() => promptInput.current?.focus())
+  }
 
   const loadTrees = async (id: string): Promise<WorktreeInfo[] | null> => {
     try {
@@ -598,9 +638,9 @@ export function NewWorkspaceDialog({ repoId: initialRepoId, initialPrompt, initi
     if (!direct && branches.list && repo) setDirect(rootBranch?.name ?? repo.defaultBranch)
   }, [branches.list, direct, repo, rootBranch])
 
-  // The repository was removed while the dialog was open.
+  // The repository was removed while the dialog was open: nothing to keep a draft for.
   useEffect(() => {
-    if (!repo) close()
+    if (!repo) openNewWorkspace(null)
   }, [repo])
 
   if (!repo) return null
@@ -805,7 +845,7 @@ export function NewWorkspaceDialog({ repoId: initialRepoId, initialPrompt, initi
     const created = getState().selectedWorkspaceId
     if (ok && terminalAgent && created) openTerminalAgent(created, terminalAgent)
     // On failure the store shows why; keep the dialog so nothing is lost.
-    if (ok) close()
+    if (ok) finish()
     else setWorking(false)
   }
 
@@ -852,7 +892,25 @@ export function NewWorkspaceDialog({ repoId: initialRepoId, initialPrompt, initi
   const treeList = !(treesError && !others) && others !== null && !(others.length === 0 && !browsed)
 
   return (
-    <Dialog title={t('palette.newWorkspace')} className="nw-modal" onClose={close}>
+    <Dialog
+      title={t('palette.newWorkspace')}
+      className="nw-modal"
+      onClose={close}
+      // A click beside it would close it by accident; Escape and Cancel keep the draft.
+      closeOnBackdrop={false}
+      headerExtra={
+        draft && (
+          <span className="nw-draft small faint">
+            <History size={12} aria-hidden />
+            {t('newWorkspace.draft.kept', { age: timeAgo(draft.at) })}
+            <span aria-hidden>·</span>
+            <LinkButton underline onClick={discardDraft}>
+              {t('newWorkspace.draft.discard')}
+            </LinkButton>
+          </span>
+        )
+      }
+    >
       <div className="nw-body" onKeyDown={onKeyDown}>
         <div className="nw-settings">
           <RepoField repos={repos} repo={repo} home={home} onChange={changeRepo} />

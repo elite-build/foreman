@@ -1,11 +1,12 @@
 import { ExternalLink, RefreshCw } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ComponentType } from 'react'
+import type { FullAgentId } from '../../../../shared/agentCatalog'
 import type { PlainKey } from '../../../../shared/i18n'
 import type { GithubStatus, Settings } from '../../../../shared/types'
 import { useT } from '../../i18n'
 import { api, attempt, openSettingsPage } from '../../store'
 import { Button, LinkButton, Select, Spinner, Status, type StatusTone } from '../../ui'
-import { CONTROL_WIDTH, Page, Part, resetSettings, rowDomId, Row, saveSettings, Section, ToggleRow, useSettings } from './controls'
+import { CONTROL_WIDTH, Page, resetSettings, rowDomId, Row, saveSettings, Section, ToggleRow, useSettings } from './controls'
 import { LoginTerminal } from './LoginTerminal'
 
 const DEFAULTS = {
@@ -22,49 +23,72 @@ const CODEX_HELP: Record<Settings['codexApprovals'], PlainKey> = {
   always: 'settings.account.codexApprovals.helpAlways'
 }
 
+// Account's page went (pages.ts): privacy mode is drawn on Agents & models, GitHub's sign-in on Git and each agent's
+// tool approvals on its own page.
+
+/** Privacy mode, on Agents & models. */
 export function AccountPage() {
   const t = useT()
   const settings = useSettings()
-  const reset = (key: keyof typeof DEFAULTS) => (settings[key] === DEFAULTS[key] ? undefined : () => void resetSettings([key]))
-
   return (
     <Page title={t('settings.page.account')}>
-      <Part id="github" lead>
-        <GithubSection />
-      </Part>
-
-      <Section part="privacy" title={t('settings.account.privacy')}>
+      <Section part="privacy" title={t('settings.account.privacyMode')}>
         <ToggleRow
           id="privacy-mode"
           label={t('settings.account.privacyMode')}
           help={t('settings.account.privacyMode.help')}
           checked={settings.privacyMode}
           onChange={(privacyMode) => void saveSettings({ privacyMode })}
-          onReset={reset('privacyMode')}
+          onReset={settings.privacyMode === DEFAULTS.privacyMode ? undefined : () => void resetSettings(['privacyMode'])}
         />
-        <ToggleRow
-          id="claude-tool-approvals"
-          label={t('settings.account.claudeApprovals')}
-          help={t('settings.account.claudeApprovals.help')}
-          checked={settings.requireToolApprovals}
-          onChange={(requireToolApprovals) => void saveSettings({ requireToolApprovals })}
-          onReset={reset('requireToolApprovals')}
-        />
-        <Row id="codex-tool-approvals" label={t('settings.account.codexApprovals')} help={t(CODEX_HELP[settings.codexApprovals])} onReset={reset('codexApprovals')}>
-          <Select<Settings['codexApprovals']>
-            label={t('settings.account.codexApprovals')}
-            width={CONTROL_WIDTH}
-            value={settings.codexApprovals}
-            options={[
-              { value: 'always', label: t('settings.account.codexApprovals.always') },
-              { value: 'sandboxed', label: t('settings.account.codexApprovals.sandboxed') }
-            ]}
-            onChange={(codexApprovals) => void saveSettings({ codexApprovals })}
-          />
-        </Row>
       </Section>
     </Page>
   )
+}
+
+function ClaudeApprovals() {
+  const t = useT()
+  const settings = useSettings()
+  return (
+    <ToggleRow
+      id="claude-tool-approvals"
+      label={t('settings.account.claudeApprovals')}
+      help={t('settings.account.claudeApprovals.help')}
+      checked={settings.requireToolApprovals}
+      onChange={(requireToolApprovals) => void saveSettings({ requireToolApprovals })}
+      onReset={settings.requireToolApprovals === DEFAULTS.requireToolApprovals ? undefined : () => void resetSettings(['requireToolApprovals'])}
+    />
+  )
+}
+
+function CodexApprovals() {
+  const t = useT()
+  const settings = useSettings()
+  return (
+    <Row
+      id="codex-tool-approvals"
+      label={t('settings.account.codexApprovals')}
+      help={t(CODEX_HELP[settings.codexApprovals])}
+      onReset={settings.codexApprovals === DEFAULTS.codexApprovals ? undefined : () => void resetSettings(['codexApprovals'])}
+    >
+      <Select<Settings['codexApprovals']>
+        label={t('settings.account.codexApprovals')}
+        width={CONTROL_WIDTH}
+        value={settings.codexApprovals}
+        options={[
+          { value: 'always', label: t('settings.account.codexApprovals.always') },
+          { value: 'sandboxed', label: t('settings.account.codexApprovals.sandboxed') }
+        ]}
+        onChange={(codexApprovals) => void saveSettings({ codexApprovals })}
+      />
+    </Row>
+  )
+}
+
+/** The tool-approval row of each agent whose approvals Foreman sets, on the agent's page (pages.ts agentParts). */
+export const TOOL_APPROVALS: Partial<Record<FullAgentId, ComponentType>> = {
+  claude: ClaudeApprovals,
+  codex: CodexApprovals
 }
 
 function useGithubStatus() {
@@ -96,7 +120,8 @@ function useGithubStatus() {
   return { status, loading, error, refresh }
 }
 
-function GithubSection() {
+/** GitHub's sign-in through the gh CLI, on Git. */
+export function GithubSection() {
   const t = useT()
   const github = useGithubStatus()
   const { status, refresh } = github
@@ -116,7 +141,7 @@ function GithubSection() {
         ) : null}
         <p className="set-help">
           {t('settings.account.github.integrations')}{' '}
-          <LinkButton size="sm" onClick={() => openSettingsPage({ section: 'integrations' })}>
+          <LinkButton size="sm" underline onClick={() => openSettingsPage({ section: 'integrations' })}>
             {t('integrations.repo.openIntegrations')}
           </LinkButton>
         </p>

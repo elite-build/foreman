@@ -613,7 +613,7 @@ export function gateError(gate: AssistantGate): string {
     case 'checking':
       return 'Still checking your agents. Try again in a moment.'
     case 'none':
-      return 'The assistant needs a signed-in AI agent. Set one up in Settings › Agents.'
+      return 'The assistant needs a signed-in AI agent. Set one up in Settings › Agents & models.'
     case 'signed-out':
       return `Your default agent, ${agentName(gate.agent)}, isn’t signed in.`
     case 'unsupported':

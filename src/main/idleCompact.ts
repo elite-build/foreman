@@ -1,6 +1,6 @@
 // Idle compaction (docs/agents.md 3, Claude Code): a chat left alone with a large context is compacted just before its
 // prompt cache expires, so the next message re-sends a summary instead of the whole context. It spends usage (a respawn, a
-// resume and one full-context call), which is why it is opt-in (Settings → Agents → Claude Code → Compact idle chats).
+// resume and one full-context call), which is why it is opt-in (Settings → Agents & models → Claude Code → Compact idle chats).
 //
 // This is the timer and its rules. What the compaction is (a `/compact` sent as a message) and whether the tab is still
 // eligible when the timer fires are the session service's, passed in.

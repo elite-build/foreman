@@ -1,4 +1,4 @@
-// Flows on Automations (docs/loops-and-graphs.md, "Finding a flow"), shown only while Settings → Experimental → Flows is
+// Flows on Automations (docs/loops-and-graphs.md, "Finding a flow"), shown only while Settings → Advanced → Experimental → Flows is
 // on. It asks "I want to…" and answers with the flows that do the job picked (flowJobs.ts), each a card that says when to
 // choose it, what it does, how often it stops for you and how its last run went, beside the flow drawn whole, big enough
 // to read; then the latest runs of those flows. All flows lists every one, those that name no job too. Open shows a flow
@@ -144,7 +144,9 @@ function FlowList({ query, show }: { query: string; show: FlowsShow }) {
       {show !== 'personas' && (show === 'flows' || !needle || shown.length > 0) && (
         <section aria-label={t('automations.flows')} className="flow-jobs">
           <div className="auto-side-head">
-            <span>{t('automations.flows')}</span>
+            <span>
+              {t('automations.flows')} <span className="auto-side-count">· {shown.length}</span>
+            </span>
             <span className="auto-side-tools">
               <Segmented<'flows' | 'runs'>
                 small

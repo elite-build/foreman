@@ -18,9 +18,10 @@ const enT = createT('en')
 
 /**
  * The hat colours, in the order a picker offers them: the same list as `hardHatColours` in ui/HardHat.tsx, which the
- * renderer draws (tests/employees.test.ts holds the two equal). Kept here because main reads it too.
+ * renderer draws (tests/employees.test.ts holds the two equal). Kept here because main reads it too. Slate isn't one: it
+ * is the hat drawn for a colour this build doesn't know, so no new employee gets it (one stored with it keeps it).
  */
-export const HAT_COLOURS = ['orange', 'pink', 'teal', 'blue', 'green', 'purple', 'yellow', 'red', 'cyan', 'lime', 'brown', 'slate'] as const
+export const HAT_COLOURS = ['orange', 'pink', 'teal', 'blue', 'green', 'purple', 'yellow', 'red', 'cyan', 'lime', 'brown'] as const
 export type HatColour = (typeof HAT_COLOURS)[number]
 
 /** What an employee may do in one of the organization's repositories (§9): None, Read or Write. */
@@ -499,7 +500,7 @@ function wornCounts(worn: readonly string[]): Map<HatColour, number> {
   return counts
 }
 
-/** The first colour nobody in the organization wears; once all twelve are worn, the first of the least worn (a 13th repeats). */
+/** The first colour nobody in the organization wears; once all eleven are worn, the first of the least worn (a 12th repeats). */
 export function freeHatColour(worn: readonly string[]): HatColour {
   const counts = wornCounts(worn)
   const least = Math.min(...counts.values())
@@ -531,7 +532,7 @@ export interface EmployeeDefaultsInput {
   colour: string
   // The organization's repository names (its memory repository left out): each starts at Read.
   repos: readonly string[]
-  // Settings → Models: the first loadout is the person's default agent and model.
+  // Settings → Agents & models → Default models: the first loadout is the person's default agent and model.
   loadouts: readonly Pick<Loadout, 'agent' | 'model' | 'effort'>[]
   text?: Partial<EmployeeDraftText>
 }

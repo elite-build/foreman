@@ -2,7 +2,7 @@
 // tooltip and menu from it, and main decides from it again (never trusting the renderer) what a click may do.
 //
 // Things to look at (a page, a picture, a PDF, a film, an office file) open in the OS default app. Text and code open
-// in the editor from Settings → Open in apps: the OS default for those is often wrong (on Windows `.ts` is a video),
+// in the editor from Settings → General → Open in apps: the OS default for those is often wrong (on Windows `.ts` is a video),
 // and for a script (`.bat`, `.ps1`, `.sh`, `.js` on Windows) it runs the script. An editor never runs what it opens.
 // Programs, installers, bundles, shortcuts and archives are only shown in File Explorer or Finder. An agent can
 // write any file, so nothing but the kinds in opensInDefaultApp ever reaches the OS's own open.

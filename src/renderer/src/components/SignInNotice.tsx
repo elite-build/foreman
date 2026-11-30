@@ -1,4 +1,4 @@
-// The in-chat card for a turn that failed because the agent isn't signed in. It opens Settings → Agents; once the agent's
+// The in-chat card for a turn that failed because the agent isn't signed in. It opens Settings → Agents & models; once the agent's
 // status turns ready (Settings re-checks after a sign-in, and the window re-checks when it is focused again) the card says
 // so and offers Retry for the message that failed. Agents Foreman can't check from outside a turn keep the plain button.
 import { LogIn, RotateCcw } from 'lucide-react'

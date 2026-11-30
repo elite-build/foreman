@@ -1,4 +1,4 @@
-// Per-workspace resource usage (Settings → Experimental → Show resource usage): one look at every process on the system,
+// Per-workspace resource usage (Settings → Advanced → Experimental → Show resource usage): one look at every process on the system,
 // then each workspace's process trees (processRoots.ts) summed and grouped by executable name. Most of what parallel
 // agents cost runs outside Foreman's own processes: each Claude Code turn, the user's MCP servers it starts, and their
 // hooks, a chain of shells and node per tool call.

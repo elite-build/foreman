@@ -1,4 +1,4 @@
-// `foreman connections | slack | linear`: Settings → Integrations from the command line. Every handler calls the service
+// `foreman connections | slack | linear`: Settings → Connections → Integrations from the command line. Every handler calls the service
 // method the window calls, so a token is checked against its service before anything is saved, a removal says what it
 // affects first, and a Slack rule only sends to other people without asking after the user's consent. A token arrives in the
 // request's parameters (the command reads it from stdin) and is never written to a result, a message or a log: at most its last
@@ -329,7 +329,7 @@ const slackRules: MethodDef = {
         const wanted = textParam(p, 'channel', { optional: true })?.replace(/^#/, '').trim()
         const options = c.slack?.destinations ?? []
         channel = options.find((d) => d.id === wanted || d.name.toLowerCase() === wanted?.toLowerCase())
-        if (!channel) throw invalid(wanted ? `“${wanted}” isn’t a channel this connection may post to.` : 'Name the channel to post to (--channel).', options.length ? `Allowed: ${options.map((d) => d.name).join(', ')}.` : 'Choose its channels in Settings → Integrations first.')
+        if (!channel) throw invalid(wanted ? `“${wanted}” isn’t a channel this connection may post to.` : 'Name the channel to post to (--channel).', options.length ? `Allowed: ${options.map((d) => d.name).join(', ')}.` : 'Choose its channels in Settings → Connections → Integrations first.')
       } else if (textParam(p, 'channel', { optional: true })) throw invalid('A channel is only for a rule that posts to a channel.')
       const awayOnly = flagParam(p, 'awayOnly')
       if (awayOnly && !event.startsWith('agent-')) throw invalid('Only agent events (agent-needs-me, agent-finished) can wait until you are away.')

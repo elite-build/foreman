@@ -503,10 +503,10 @@ describe('the toolbar', () => {
     renderComposer({ status: 'running' })
     await user.type(box(), 'and the tests')
     const toolbar = document.querySelector('.composer-toolbar')!
-    // jsdom can't measure, so the structure: [model · Plan] [Add] spacer [context · microphone · Stop · send], and the
+    // jsdom can't measure, so the structure: [model · Plan] [Add] [context · microphone · Stop · send], and the
     // CSS that keeps context and send together at the right.
-    expect(Array.from(toolbar.children).map((el) => el.className)).toEqual(['composer-group', 'composer-group', 'spacer', 'composer-group composer-send'])
-    const [how, add, , send] = Array.from(toolbar.children) as HTMLElement[]
+    expect(Array.from(toolbar.children).map((el) => el.className)).toEqual(['composer-group', 'composer-group', 'composer-group composer-send'])
+    const [how, add, send] = Array.from(toolbar.children) as HTMLElement[]
     expect(within(how).getByRole('button', { name: /Plan/ })).toBeTruthy()
     expect(within(add).getByRole('button', { name: /^Add/ }).getAttribute('aria-haspopup')).toBe('menu')
     expect(within(send).getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual(['Dictate (Ctrl+Alt+V)', 'Stop the agent (Esc)', 'Queue', 'More ways to send'])

@@ -33,7 +33,7 @@ function card(items: ChatItem[] = [user, notice], running = false) {
 }
 
 describe('the in-chat sign-in card', () => {
-  it('opens Settings → Agents for that agent', async () => {
+  it('opens Settings → Agents & models for that agent', async () => {
     const u = userEvent.setup()
     render(card())
     await u.click(await screen.findByRole('button', { name: 'Sign in to Claude Code' }))

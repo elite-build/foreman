@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Settings → Agents → Codex: the ChatGPT sign-in button, its waiting state, Cancel and the ways it ends.
+// Settings → Agents & models → Codex: the ChatGPT sign-in button, its waiting state, Cancel and the ways it ends.
 import './domShims'
 import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'

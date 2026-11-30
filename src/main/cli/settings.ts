@@ -61,6 +61,25 @@ const PAGE_TITLES: Record<SettingsPage, string> = {
   browser: 'Browser'
 }
 
+/** Where each page is drawn in the settings menu (settingsRegistry CATEGORIES): its category, then its heading there if it has one. */
+const PAGE_PATHS: Record<SettingsPage, string> = {
+  general: 'General',
+  account: 'Agents & models',
+  appearance: 'Appearance',
+  accessibility: 'Accessibility',
+  models: 'Agents & models › Default models',
+  agents: 'Agents & models',
+  git: 'Git',
+  environment: 'Advanced › Environment',
+  experimental: 'Advanced › Experimental',
+  advanced: 'Advanced',
+  usage: 'Data & usage',
+  data: 'Data & usage',
+  devices: 'Connections',
+  cloud: 'Remote workspaces',
+  browser: 'Connections › Browser'
+}
+
 const READABLE_FIELDS = new Set<string>(READABLE_SETTINGS)
 
 /** A request from inside an agent turn may only read what the assistant may (PLAN §13 item 22). */
@@ -72,7 +91,7 @@ const OMITTED_NOTE = 'Some settings are not shown here: paths, commands, shells,
 function pathOf(spec: SettingSpec): string {
   const entry = registryRowOf(spec)
   if (entry) return settingPath(entry).replace('Settings › cloud ›', 'Settings › Remote workspaces ›')
-  return `Settings › ${PAGE_TITLES[spec.page]}`
+  return `Settings › ${PAGE_PATHS[spec.page]}`
 }
 
 const PLATFORM_NAMES = { mac: 'macOS', windows: 'Windows' } as const

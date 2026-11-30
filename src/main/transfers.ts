@@ -1,4 +1,4 @@
-// Hand off to another Mac (P-4): the two state machines, one on each Mac.
+// Hand off to another computer (P-4): the two state machines, one on each computer.
 //
 //   source                                         destination
 //   1 validate ───────────────────────────────────▶ repo here? git recent enough? Claude signed in?
@@ -11,7 +11,7 @@
 // Both sides persist before they act on the next step, and every step that can't be undone happens
 // only after the other side said it holds the work. A definite refusal (validation, a bad file)
 // unfreezes the source. If the acknowledgement is lost, nobody knows who has it: both sides stay
-// locked and a person picks which Mac keeps it (reconcile). Taking it back while the other Mac may
+// locked and a person picks which computer keeps it (reconcile). Taking it back while the other computer may
 // still hold a copy is allowed, and says so: the two have diverged.
 import { createHash, randomBytes } from 'node:crypto'
 import type { RepoEvidence } from '../shared/portable'
@@ -66,7 +66,7 @@ const KEEP_FINISHED = 30
 const sha = (data: Buffer) => createHash('sha256').update(data).digest('hex')
 
 export class TransferService {
-  // Hand-offs this Mac is working on right now, as opposed to ones left over from before a restart.
+  // Hand-offs this computer is working on right now, as opposed to ones left over from before a restart.
   private liveIds = new Set<string>()
   private runs = new Map<string, Promise<void>>()
   private cancelRequested = new Set<string>()
@@ -134,7 +134,7 @@ export class TransferService {
       } else if (t.role === 'source' && ['frozen', 'exporting', 'sending'].includes(t.state)) {
         // Not known whether the file arrived.
         t.state = 'awaiting-ack'
-        t.error = 'Foreman closed during the hand-off, so it isn’t known whether the other Mac received it.'
+        t.error = 'Foreman closed during the hand-off, so it isn’t known whether the other computer received it.'
         t.updatedAt = this.now
         any = true
       }
@@ -178,7 +178,7 @@ export class TransferService {
     return t.id
   }
 
-  /** Resolves when the work this Mac is doing on a hand-off has stopped (done, failed or waiting for a person). */
+  /** Resolves when the work this computer is doing on a hand-off has stopped (done, failed or waiting for a person). */
   settled(id: string): Promise<void> {
     return this.runs.get(id) ?? Promise.resolve()
   }
@@ -245,7 +245,7 @@ export class TransferService {
       // A definite no: nothing moved.
       if (!ack.ok) return this.cancel(t, ack.error ?? `${peer} refused it.`)
 
-      // 6. The other Mac holds it: give it up, persisted before the next step.
+      // 6. The other computer holds it: give it up, persisted before the next step.
       this.relinquish(t)
 
       // 7. Tell it to activate. If this fails the work is safely staged there; it can activate from its own Home.
@@ -269,7 +269,7 @@ export class TransferService {
 
   // ---- the destination ----
 
-  /** A request from a paired Mac. `from` is the id the channel authenticated. */
+  /** A request from a paired computer. `from` is the id the channel authenticated. */
   async handle(from: string, request: PeerRequest, file?: Buffer): Promise<PeerResponse> {
     switch (request.type) {
       case 'validate':
@@ -293,7 +293,7 @@ export class TransferService {
 
   private async validate(request: Extract<PeerRequest, { type: 'validate' }>): Promise<PeerResponse> {
     const problems: string[] = []
-    if (!(await this.deps.local.findRepo(request.repo))) problems.push(`The repository “${request.repo.name}” isn’t added on this Mac (no repository here has the same remote or root commit).`)
+    if (!(await this.deps.local.findRepo(request.repo))) problems.push(`The repository “${request.repo.name}” isn’t added on this computer (no repository here has the same remote or root commit).`)
     problems.push(...(await this.deps.local.validate(request.workspace.hasClaude)))
     return problems.length ? { ok: false, problems } : { ok: true }
   }
@@ -302,7 +302,7 @@ export class TransferService {
     const existing = this.find(request.transferId)
     // The same offer again (the acknowledgement was lost and the sender retried): answer as before.
     if (existing) {
-      if (existing.peerId !== from || existing.role !== 'destination') return { ok: false, error: 'That hand-off belongs to another Mac.' }
+      if (existing.peerId !== from || existing.role !== 'destination') return { ok: false, error: 'That hand-off belongs to another computer.' }
       if (existing.state === 'staged' || existing.state === 'completed') return { ok: true, stagedWorkspaceId: existing.stagedWorkspaceId }
       return { ok: false, error: 'That hand-off was already cancelled here.' }
     }
@@ -385,18 +385,18 @@ export class TransferService {
 
   private lateAck(from: string, id: string): PeerResponse {
     const t = this.mine(from, id)
-    if (!t || t.role !== 'source') return { ok: false, error: 'This Mac has no such hand-off.' }
+    if (!t || t.role !== 'source') return { ok: false, error: 'This computer has no such hand-off.' }
     if (['frozen', 'exporting', 'sending', 'awaiting-ack'].includes(t.state)) {
       this.relinquish(t)
       return { ok: true, state: t.state }
     }
     if (t.state === 'relinquished' || t.state === 'completed') return { ok: true, state: t.state }
-    return { ok: false, error: `This Mac already ${t.state === 'diverged' ? 'took the workspace back' : 'cancelled the hand-off'}.`, state: t.state }
+    return { ok: false, error: `This computer already ${t.state === 'diverged' ? 'took the workspace back' : 'cancelled the hand-off'}.`, state: t.state }
   }
 
   private declined(from: string, id: string): PeerResponse {
     const t = this.mine(from, id)
-    if (!t || t.role !== 'source') return { ok: false, error: 'This Mac has no such hand-off.' }
+    if (!t || t.role !== 'source') return { ok: false, error: 'This computer has no such hand-off.' }
     if (isPending(t)) this.cancel(t, `${t.peerName} declined it.`)
     return { ok: true, state: t.state }
   }
@@ -404,7 +404,7 @@ export class TransferService {
   // ---- reconcile ----
 
   /**
-   * The acknowledgement was lost, so both Macs are locked. Pick which one keeps the workspace.
+   * The acknowledgement was lost, so both computers are locked. Pick which one keeps the workspace.
    * "keep-here" on the source takes it back; on the destination it activates the staged copy.
    */
   async reconcile(id: string, choice: 'keep-here' | 'other-keeps'): Promise<void> {
@@ -436,7 +436,7 @@ export class TransferService {
     await this.deps.local.notice(t.workspaceId, `You took this workspace back from a hand-off to ${t.peerName} (${reason}). ${t.peerName} may also have a copy: the two have diverged.`).catch(() => undefined)
   }
 
-  /** Source: the other Mac keeps it. Only when it says it has the work. */
+  /** Source: the other computer keeps it. Only when it says it has the work. */
   private async letGo(t: Transfer): Promise<void> {
     const status = await this.deps.transport.send(t.peerId, { type: 'status', transferId: t.id }, undefined, { timeoutMs: 15_000 }).catch(() => null)
     if (!status) throw new Error(`${t.peerName} isn’t reachable, so Foreman can’t check that it has the work. Try again when it is online, or take it back here.`)
@@ -460,6 +460,6 @@ export class TransferService {
   private async declineStaged(t: Transfer): Promise<void> {
     await this.deps.transport.send(t.peerId, { type: 'declined', transferId: t.id }, undefined, { timeoutMs: 15_000 }).catch(() => undefined)
     await this.deps.local.discard(t.workspaceId)
-    this.cancel(t, 'Discarded here; the other Mac keeps it.')
+    this.cancel(t, 'Discarded here; the other computer keeps it.')
   }
 }

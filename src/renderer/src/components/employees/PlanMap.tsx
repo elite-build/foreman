@@ -11,7 +11,7 @@ import { layoutPlan, type PlanLayoutForm } from '../../../../shared/planLayout'
 import { ownerId, ownerName, planDiff, type PartStatus, type PlanPart, type Project, type ProjectPlan } from '../../../../shared/projects'
 import { useT, type RendererT } from '../../i18n'
 import { Dialog, Graph, HardHat, Tag, type GraphEdge, type GraphNode, type GraphTone, type HardHatColour } from '../../ui'
-import { useGraphLabels } from '../FlowDiagram'
+import { useGraphConnections, useGraphLabels } from '../FlowDiagram'
 import { PART_STATUS, partLook, type PartLook } from './projectWords'
 import './employees.css'
 
@@ -155,6 +155,7 @@ export function PlanMap({ project, plan, names, roster, label, selected, onSelec
   const t = useT()
   const graph = usePlanGraph(project, plan, 'compact', names, roster, t)
   const labels = useGraphLabels()
+  const connections = useGraphConnections()
   const [zoom, setZoom] = useState<number | 'fit'>('fit')
   const [full, setFull] = useState(false)
   return (
@@ -172,6 +173,7 @@ export function PlanMap({ project, plan, names, roster, label, selected, onSelec
         onZoomChange={setZoom}
         onFullScreen={() => setFull(true)}
         bar={{ start: <PlanTags tags={graph.tags} />, grow: true }}
+        connections={connections}
         className="plan-map-graph"
       />
       {full && (
@@ -195,12 +197,13 @@ function PlanTags({ tags }: { tags: ReactNode[] }) {
   )
 }
 
-/** Full screen: the map wide, with each part's title and the files on the edges. */
+/** Full screen: the map wide, with each part's title (in the UI font, wrapping) and the files on the edges. */
 function PlanMapFull({ project, plan, names, roster, label, selected, onSelect }: PlanMapProps) {
   const t = useT()
   const graph = usePlanGraph(project, plan, 'wide', names, roster, t)
   const labels = useGraphLabels()
-  return <Graph label={label} width={graph.width} height={graph.height} nodes={graph.nodes} edges={graph.edges} selected={selected} onSelect={onSelect} labels={labels} bar={{ start: <PlanTags tags={graph.tags} /> }} className="plan-map-full" />
+  const connections = useGraphConnections()
+  return <Graph label={label} width={graph.width} height={graph.height} nodes={graph.nodes} edges={graph.edges} selected={selected} onSelect={onSelect} labels={labels} bar={{ start: <PlanTags tags={graph.tags} /> }} titleFont="text" connections={connections} className="plan-map-full" />
 }
 
 /** A choice kept on this computer (like the diff's layout): which way a plan or its parts are shown. */

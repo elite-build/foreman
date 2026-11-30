@@ -4,15 +4,17 @@
 // when one asks, with Next; a Space filter (All spaces / Personal / each organization); Get started folded to one row
 // under the work; and one primary New workspace (the sidebar's). The board's Needs you lane holds the same items.
 import './domShims'
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { act, cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as store from '../src/renderer/src/store'
 import { Home } from '../src/renderer/src/components/Home'
 import { chooseHomeLayout } from '../src/renderer/src/components/HomeBoard'
+import { announce } from '../src/renderer/src/announce'
 import { fakeApi, fakeState, resetFake } from './rendererStore'
 
 vi.mock('../src/renderer/src/store', async () => (await import('./rendererStore')).storeModule)
+vi.mock('../src/renderer/src/announce', async (importOriginal) => ({ ...(await importOriginal<object>()), announce: vi.fn() }))
 
 const spy = (name: string) => (store as unknown as Record<string, ReturnType<typeof vi.fn>>)[name]
 const original = fakeState.snapshot
@@ -78,9 +80,17 @@ const block = () => document.querySelector('.home-needs') as HTMLElement
 const rows = () => within(within(block()).getByRole('list')).getAllByRole('listitem')
 
 describe('Home’s needs-you block', () => {
-  it('leads with every kind from the shared list: 4 = 1 in Personal + 3 in Acme, oldest first, each tagged with its kind and space', () => {
+  it('leads with every kind from the shared list, oldest first, each with its kind under its name and its space by its age', () => {
     render(<Home />)
-    expect(block().querySelector('.ui-callout__title')?.textContent).toMatch(/^4 need you · 1 in Personal, 3 in Acme · the oldest has waited/)
+    // One Card with the warn stripe; its heading is the count and the oldest's wait (the Space filter says each space's share).
+    expect(block().classList.contains('ui-card')).toBe(true)
+    expect(block().getAttribute('data-stripe')).toBe('warn')
+    expect(within(block()).getByRole('heading', { level: 2 }).textContent).toMatch(/^4 need you · the oldest has waited/)
+    expect(block().querySelector('.ui-callout, .ui-card .ui-card')).toBeNull()
+    // The kind is on the line under the name; the space is plain text before the age ("Acme · 42m"), never a tag.
+    expect(rows()[1].querySelector('.home-row-main .home-row-detail .home-pill')).not.toBeNull()
+    expect(rows()[1].querySelector('.home-row-age')?.textContent).toMatch(/^Acme · /)
+    expect(rows().some((r) => r.querySelector('.home-row-space')?.closest('.ui-tag'))).toBe(false)
     const tags = rows().map((r) => [r.querySelector('.home-pill')?.textContent, r.querySelector('.home-row-space')?.textContent])
     expect(tags).toEqual([
       ['Turn failed', 'Personal'],
@@ -127,16 +137,60 @@ describe('Home’s needs-you block', () => {
   it('narrowed to one space, lists only its items, untagged', () => {
     Object.assign(fakeState, { homeScope: 'space', space: 'o1' })
     render(<Home />)
-    expect(block().querySelector('.ui-callout__title')?.textContent).toMatch(/^3 need you · the oldest/)
+    expect(within(block()).getByRole('heading', { level: 2 }).textContent).toMatch(/^3 need you · the oldest/)
     expect(rows().every((r) => !r.querySelector('.home-row-space'))).toBe(true)
     expect(screen.getByText(/^Acme · \d+ workspaces?$/)).toBeTruthy()
   })
 
-  it('says all clear with nothing waiting', () => {
+  it('says all clear with nothing waiting, as a note', () => {
     Object.assign(fakeState.snapshot, { organizations: [], employeeWork: undefined, workspaces: [ws('lisbon', 'atlas')] })
     render(<Home />)
     expect(document.querySelector('.home-needs')).toBeNull()
+    expect(document.querySelector('.home-banner')?.getAttribute('role')).toBe('note')
     expect(screen.queryByRole('radiogroup', { name: 'Space' })).toBeNull()
+  })
+})
+
+describe('what Home says aloud', () => {
+  const said = () => vi.mocked(announce).mock.calls.filter(([, key]) => key === 'home:needs-you')
+  const live = () => [...document.querySelectorAll('[role="status"], [role="alert"], [aria-live]')].filter((el) => !el.closest('.announcer'))
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('has no live region of its own: the block is a note headed by its count, and its list is plain', () => {
+    render(<Home />)
+    expect(block().getAttribute('role')).toBe('note')
+    expect(block().getAttribute('aria-labelledby')).toBe(within(block()).getByRole('heading', { level: 2 }).id)
+    expect(live().filter((el) => el.querySelector('button'))).toEqual([])
+    expect(block().closest('[role="status"], [aria-live]')).toBeNull()
+  })
+
+  it('says nothing when it opens or as the ages tick, and a change in the count once', () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
+    const { rerender } = render(<Home />)
+    act(() => {
+      vi.advanceTimersByTime(5 * 60_000)
+    })
+    rerender(<Home />)
+    expect(said()).toEqual([])
+    // Ada's proposal is decided: 4 → 3, said once, however often Home renders after.
+    fakeState.snapshot = { ...fakeState.snapshot, employeeWork: { o1: { ...fakeState.snapshot.employeeWork.o1, proposals: [] } } }
+    rerender(<Home />)
+    act(() => {
+      vi.advanceTimersByTime(60_000)
+    })
+    rerender(<Home />)
+    expect(said()).toEqual([['Needs you: 3, was 4', 'home:needs-you']])
+  })
+
+  it('says nothing when the person narrows Home to one space', () => {
+    const { rerender } = render(<Home />)
+    Object.assign(fakeState, { homeScope: 'space', space: 'o1' })
+    rerender(<Home />)
+    expect(block().querySelectorAll('[role="listitem"]')).toHaveLength(3)
+    expect(said()).toEqual([])
   })
 })
 

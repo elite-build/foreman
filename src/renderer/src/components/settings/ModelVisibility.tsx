@@ -1,4 +1,4 @@
-// O8: Settings → Agents → <agent> → Models. One eye per model to show or hide
+// O8: Settings → Agents & models → <agent> → Models. One eye per model to show or hide
 // it in the model picker, its context window when known, and "Show all" as the
 // only reset. Hidden models stay usable from loadouts and templates; tags say so.
 import { Eye, EyeOff, Info, RefreshCw } from 'lucide-react'
@@ -17,7 +17,7 @@ import {
 import { useT } from '../../i18n'
 import { api, attempt, timeAgo, useStore } from '../../store'
 import { Button, IconButton, LinkButton, Tag } from '../../ui'
-import { saveSettings, useLeadPart } from './controls'
+import { saveSettings } from './controls'
 
 const NO_HIDDEN: HiddenModels = {}
 
@@ -34,15 +34,13 @@ export function ModelVisibility({ agent }: { agent: AgentKind }) {
   const templates = useMemo(() => [...personal, ...Object.values(repoTemplates).flat()], [personal, repoTemplates])
   const count = hiddenCount(models, hidden)
   const label = AGENTS[agent].label
-  // As the agent's Models page in Settings, the page heading names it.
-  const lead = useLeadPart()
 
   const save = (next: HiddenModels) => void saveSettings({ hiddenModels: next })
 
   return (
-    <section className="set-section" id={`setting-models-${agent}`} data-lead={lead || undefined}>
+    <section className="set-section" id={`setting-models-${agent}`}>
       <div className="mv-head">
-        {!lead && <h2>{t('models.visibility.title')}</h2>}
+        <h2>{t('models.visibility.title')}</h2>
         <span className="mv-count">
           {count ? t('models.visibility.count', { shown: models.length - count, hidden: count }) : t('models.visibility.allShown', { count: models.length })}
         </span>

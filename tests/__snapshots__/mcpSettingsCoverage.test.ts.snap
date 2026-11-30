@@ -336,7 +336,7 @@ exports[`MCP settings coverage review > requires review when defaults, structure
     "openInApps": "Which apps Open in found on this computer is a read-only system fact (shown by \`foreman doctor\`).",
     "paneSizes": "Lives in the window’s localStorage; reset from Settings → Appearance.",
     "panelAndTabLayout": "The window’s panel and tab layout lives in the window’s localStorage.",
-    "replayTraffic": "Development builds only, from Settings → Experimental: Claude Code and Codex answer from recorded traffic. A packaged build ignores it, so it has no CLI setting.",
+    "replayTraffic": "Development builds only, from Settings → Advanced → Experimental: Claude Code and Codex answer from recorded traffic. A packaged build ignores it, so it has no CLI setting.",
   },
   "personalDefaults": [
     "{"field":"acceptHandOffs","value":false}",

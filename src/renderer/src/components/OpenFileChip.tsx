@@ -87,7 +87,7 @@ export function OpenFileChip({ path, label, access }: { path: string; label: str
               {t('toolRow.open.preview')}
             </MenuItem>
           )}
-          {/* A page's source is worth reading too; the editor is the one from Settings → Open in apps. */}
+          {/* A page's source is worth reading too; the editor is the one from Settings → General → Open in apps. */}
           {kind === 'browser' && (
             <MenuItem icon={<Code2 size={14} aria-hidden />} onSelect={() => void attempt(() => api.openInEditor(path))}>
               {openLabel('editor', editor, reveal, t)}

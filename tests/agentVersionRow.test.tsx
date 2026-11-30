@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Settings → Agents: the version has its word next to it (tested, untested, degraded, broken) and, where the agent has an
+// Settings → Agents & models: the version has its word next to it (tested, untested, degraded, broken) and, where the agent has an
 // update command and runs from the user's own copy, an Update button that opens a terminal for it (docs/agents.md, 4.1).
 import './domShims'
 import { cleanup, render, screen } from '@testing-library/react'

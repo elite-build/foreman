@@ -143,7 +143,7 @@ function rig(over: { settings?: Partial<Settings>; personal?: PersonalFlow[]; ru
   const calls: [string, ...unknown[]][] = []
   const api = fakeApi({
     listFlows: async () => {
-      if (!settings.flows) throw new Error('Flows are off; turn them on in Settings → Experimental.')
+      if (!settings.flows) throw new Error('Flows are off; turn them on in Settings → Advanced → Experimental.')
       return listFlows([], flows)
     },
     listFlowRuns: async () => runs,
@@ -264,7 +264,7 @@ describe('flow methods', () => {
       const err = await failure(call(method, { flow: 'tidy', run: 'run1', cwd: root, toml: TIDY }))
       expect(err.code, method).toBe('refused')
       expect(err.message, method).toBe(FLOWS_OFF)
-      expect(err.message).toContain('Settings → Experimental → Flows')
+      expect(err.message).toContain('Settings → Advanced → Experimental → Flows')
     }
     expect(ERROR_EXIT.refused).toBe(7)
   })

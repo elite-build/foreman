@@ -4,7 +4,7 @@
 // starts with (she plans its channels), Ravi, Uma, Quinn, Kai and Iris. The fixture's single sign-on project goes on from
 // where the fixture left it: its two running parts start again when the demo opens (projects.recover), so its channel
 // moves. Then Lumen, a second, smaller organization (demoLumen.ts), and what the accounts last said about their usage
-// (Settings → Usage). Seeded after the fixture's organization, so the screenshot fixture and the tests that read it stay
+// (Settings → Data & usage). Seeded after the fixture's organization, so the screenshot fixture and the tests that read it stay
 // as they are.
 import path from 'node:path'
 import type { ForemanDb } from './db'
@@ -164,7 +164,7 @@ async function seedTeam(seed: OrganizationSeed): Promise<void> {
   org.icon = DEMO_ORGANIZATION_ICON
 }
 
-/** What the accounts last said about their usage (Settings → Usage). */
+/** What the accounts last said about their usage (Settings → Data & usage). */
 function seedUsage(seed: OrganizationSeed): void {
   const { store, minutesAgo: at } = seed
   const inMinutes = (minutes: number) => at(-minutes)

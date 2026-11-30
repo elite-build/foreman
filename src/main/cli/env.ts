@@ -1,5 +1,5 @@
 // `foreman env|keys|github|gitlab|cloud token|agents key`: environment variables and the vault's secrets, through the
-// Api calls Settings → Environment and the account pages make. Values go in and are
+// Api calls Settings → Advanced → Environment and the account pages make. Values go in and are
 // never printed; a list shows names, origins and at most four characters. Revealing one is refused from inside an
 // agent turn, whatever the tier says.
 import { AGENT_CATALOG, keyAgents, takesSharedKeys, toggleKeyAgent } from '../../shared/agentCatalog'

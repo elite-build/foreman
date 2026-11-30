@@ -15,17 +15,38 @@
 }
 
 /* The rail: the spaces (a CardButton tile each, its name under it), the modes (ui/Tabs, rail) and the tools at its foot.
-   It scrolls when a short window can't hold it all. (editorLayout.ts's RAIL_WIDTH is its width plus the sidebar's edge.) */
+   The spaces and modes scroll when a short window (or 200% zoom) can't hold them; the foot is pinned under them, so the
+   gear never scrolls away. (editorLayout.ts's RAIL_WIDTH is its width plus the sidebar's edge.) */
 .sidebar-rail {
   flex: none;
   width: 70px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
+  min-height: 0;
   padding: 6px 0 10px;
+}
+/* A thin scrollbar, and a fade at whichever edge has more beyond it, so what's out of sight shows it's there. The mask's
+   colour is only its opacity. */
+.rail-scroll {
+  flex: 0 1 auto;
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
   overflow-y: auto;
-  scrollbar-width: none;
+  scrollbar-width: thin;
+}
+.rail-scroll[data-more-above] {
+  mask-image: linear-gradient(to bottom, transparent, var(--text) 32px);
+}
+.rail-scroll[data-more-below] {
+  mask-image: linear-gradient(to top, transparent, var(--text) 32px);
+}
+.rail-scroll[data-more-above][data-more-below] {
+  mask-image: linear-gradient(to bottom, transparent, var(--text) 32px, var(--text) calc(100% - 32px), transparent);
 }
 .rail-spaces {
   display: flex;
@@ -119,14 +140,19 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* At the rail's foot, below however many spaces. */
+/* At the rail's foot, below however many spaces: Automations, the Assistant and the gear, 8px apart. */
 .rail-tools {
+  flex: none;
   margin-top: auto;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 2px;
-  padding-top: 6px;
+  gap: 8px;
+  padding-top: 8px;
+}
+/* The tour's help step points here: the gear, where Help is. */
+.rail-help {
+  display: inline-flex;
 }
 /* What needs you, as a count on a space's tile or Inbox's icon: a soft filled pill (the badge alone means needs you;
    its number is the count), ringed in the rail's colour so it sits clear of the tile. */
@@ -575,10 +601,10 @@
   grid-column: 1 / -1;
   grid-row: 1 / span 2;
 }
-/* Weight says what matters, as Slack's does: a name is regular, and bold while it needs you, is unread or is open. */
+/* Weight says what matters, as Slack's does: a name is regular, and bold while it needs you or is unread. The open row
+   is marked by ActionRow's selected bar and fill, not by weight. */
 .ws-row.attention .ws-title,
-.ws-row.unread .ws-title,
-.ws-row.selected .ws-title {
+.ws-row.unread .ws-title {
   font-weight: 600;
 }
 .ws-row.finished .ws-title,

@@ -22,7 +22,7 @@ export interface SettingEntry {
   // Where it lives.
   // #22: `agent` may also be one of the Agents pages ('catalog', 'signin', 'keys') or any catalog agent.
   page: { section: PersonalSection } | { section: 'agents'; agent: AgentKind | string } | { section: 'repo'; tab: RepoSection }
-  // The part of the page it sits in: each menu entry opens one part of a page (settings/pages.ts). None: the page is one part.
+  // The part of the page it sits in, under its heading (settings/pages.ts): what a link to the part scrolls to. None: the page has no parts.
   part?: string
   // Only on macOS.
   mac?: boolean
@@ -57,30 +57,28 @@ export const PAGE_LABELS: Record<PersonalSection | 'agents', PlainKey> = {
   browser: 'settings.page.browser'
 }
 
-export type SettingsCategory = 'quick' | 'general' | 'appearance' | 'accessibility' | 'agents' | 'account' | 'integrations' | 'browser' | 'git' | 'environment' | 'data' | 'advanced' | 'devices' | 'cloud' | 'spaces'
+export type SettingsCategory = 'quick' | 'general' | 'appearance' | 'accessibility' | 'agents' | 'cloud' | 'git' | 'connections' | 'data' | 'advanced' | 'spaces'
 
 /**
- * The categories of the settings menu, each with its pages. Every page is split into short parts, one per menu entry
- * (renderer settings/pages.ts); a category opens on its first. Settings opens on Quick. Prompt templates live in Automations and phone pairing
- * on the sidebar's phone pill, not here.
+ * The categories of the settings menu, each with the pages it draws, top to bottom, on one scrolling page (renderer
+ * settings/pages.ts). The first page opens the category. Settings opens on the page used last, Quick the first time.
+ * Prompt templates live in Automations and phone pairing on the sidebar's phone pill, not here.
  */
 export const CATEGORIES: { id: SettingsCategory; label: PlainKey; pages: (PersonalSection | 'agents')[] }[] = [
   { id: 'quick', label: 'settings.page.quick', pages: ['quick'] },
   { id: 'general', label: 'settings.general.title', pages: ['general'] },
   { id: 'appearance', label: 'settings.appearance.title', pages: ['appearance'] },
   { id: 'accessibility', label: 'settings.page.accessibility', pages: ['accessibility'] },
-  { id: 'agents', label: 'settings.category.agents', pages: ['agents', 'models'] },
+  // Default models, privacy mode, sign-in, provider keys and the agent list; each agent's own page opens from the list.
+  { id: 'agents', label: 'settings.category.agents', pages: ['models', 'account', 'agents'] },
   // Remote workspaces sit beside the agents they run.
   { id: 'cloud', label: 'settings.page.cloud', pages: ['cloud'] },
-  { id: 'account', label: 'settings.category.account', pages: ['account'] },
-  { id: 'integrations', label: 'settings.page.integrations', pages: ['integrations'] },
-  { id: 'browser', label: 'settings.page.browser', pages: ['browser'] },
+  // GitHub's sign-in sits with the GitHub and GitLab accounts.
   { id: 'git', label: 'settings.page.git', pages: ['git'] },
-  { id: 'environment', label: 'settings.page.environment', pages: ['environment'] },
+  // Everything Foreman connects to: integrations, browsers, paired computers and agents on this computer.
+  { id: 'connections', label: 'settings.category.connections', pages: ['integrations', 'browser', 'devices'] },
   { id: 'data', label: 'settings.category.data', pages: ['data', 'usage'] },
-  { id: 'advanced', label: 'settings.page.advanced', pages: ['advanced', 'experimental'] },
-  // Hand-offs, control from another computer, pairing, and agents on this computer.
-  { id: 'devices', label: 'settings.data.devices', pages: ['devices'] },
+  { id: 'advanced', label: 'settings.page.advanced', pages: ['advanced', 'environment', 'experimental'] },
   // Personal and organizations.
   { id: 'spaces', label: 'spaces.page.title', pages: ['spaces'] }
 ]
@@ -169,14 +167,13 @@ export const SETTINGS: SettingEntry[] = [
     descriptionKey: 'settings.row.openInApps.desc',
     keywords: ['editor command', 'custom command', 'open in editor', 'vscode', 'vs code', 'cursor', 'zed', 'windsurf', 'intellij', 'jetbrains', 'sublime', 'terminal', 'iterm', 'ghostty', 'finder', 'explorer']
   },
-  { id: 'terminal-shell', page: p('general'), part: 'terminal', titleKey: 'settings.terminal.shell.label', title: 'Shell', description: 'The shell new terminal tabs start: PowerShell 7, Windows PowerShell, Git Bash, Command Prompt, WSL or a custom one.', descriptionKey: 'settings.row.terminalShell.desc', keywords: ['terminal', 'pwsh', 'powershell', 'git bash', 'bash', 'cmd', 'command prompt', 'wsl', 'zsh'], windows: true },
-  { id: 'scripts-run-with', page: p('general'), part: 'terminal', titleKey: 'settings.terminal.scripts.label', title: 'Scripts run with', description: 'Run scripts, setup and checks go through their own shell, cmd.exe by default.', descriptionKey: 'settings.row.scriptsRunWith.desc', keywords: ['cmd', 'script shell'], windows: true },
+  { id: 'terminal-shell', page: p('advanced'), part: 'terminal', titleKey: 'settings.terminal.shell.label', title: 'Shell', description: 'The shell new terminal tabs start: PowerShell 7, Windows PowerShell, Git Bash, Command Prompt, WSL or a custom one.', descriptionKey: 'settings.row.terminalShell.desc', keywords: ['terminal', 'pwsh', 'powershell', 'git bash', 'bash', 'cmd', 'command prompt', 'wsl', 'zsh'], windows: true },
 
   // Account
-  { id: 'github', page: p('account'), part: 'github', title: 'GitHub', description: 'How Foreman authenticates GitHub operations on this computer.', descriptionKey: 'settings.account.github.desc', keywords: ['gh', 'token', 'pat'] },
+  { id: 'github', page: p('git'), part: 'github', title: 'GitHub', description: 'How Foreman authenticates GitHub operations on this computer.', descriptionKey: 'settings.account.github.desc', keywords: ['gh', 'token', 'pat'] },
   { id: 'privacy-mode', page: p('account'), part: 'privacy', titleKey: 'settings.account.privacyMode', title: 'Privacy mode', description: 'Turn off features that send your messages to an AI provider outside a chat, such as generated chat titles.', descriptionKey: 'settings.account.privacyMode.help', keywords: ['enterprise data privacy'] },
-  { id: 'claude-tool-approvals', page: p('account'), part: 'privacy', titleKey: 'settings.account.claudeApprovals', title: 'Claude Code tool approvals', description: 'Require manual approval before agents can run tools.', descriptionKey: 'settings.account.claudeApprovals.help', keywords: ['permissions'] },
-  { id: 'codex-tool-approvals', page: p('account'), part: 'privacy', titleKey: 'settings.account.codexApprovals', title: 'Codex tool approvals', keywords: ['sandbox', 'permissions'] },
+  { id: 'claude-tool-approvals', page: a('claude'), part: 'approvals', titleKey: 'settings.account.claudeApprovals', title: 'Claude Code tool approvals', description: 'Require manual approval before agents can run tools.', descriptionKey: 'settings.account.claudeApprovals.help', keywords: ['permissions'] },
+  { id: 'codex-tool-approvals', page: a('codex'), part: 'approvals', titleKey: 'settings.account.codexApprovals', title: 'Codex tool approvals', keywords: ['sandbox', 'permissions'] },
 
   // Integrations
   { id: 'integrations-connections', page: p('integrations'), part: 'connections', titleKey: 'integrations.connections.title', title: 'Connections', description: 'GitHub, Linear, Slack and Langfuse accounts Foreman and your agents use, with one default per service.', descriptionKey: 'settings.row.integrationsConnections.desc', keywords: ['linear', 'slack', 'github', 'langfuse', 'token', 'api key', 'pat', 'mcp', 'work', 'personal', 'account'] },
@@ -280,7 +277,7 @@ export const SETTINGS: SettingEntry[] = [
   { id: 'diagnostics', page: p('experimental'), titleKey: 'settings.experimental.diagnostics.label', title: 'Keep diagnostics', description: 'Writes an event log and performance samples to the data folder and keeps crash dumps there. Nothing leaves this computer.', descriptionKey: 'settings.experimental.diagnostics.help', keywords: ['diagnostics', 'log', 'crash', 'dump', 'performance', 'telemetry', 'bug report', 'profile'] },
 
   // Advanced
-  { id: 'workspaces-folder', page: p('advanced'), part: 'storage', titleKey: 'settings.advanced.workspacesFolder.label', title: 'Workspaces folder', description: 'Where new workspaces (git worktrees) are created.', descriptionKey: 'settings.advanced.workspacesFolder.help', keywords: ['root directory'] },
+  { id: 'workspaces-folder', page: p('data'), part: 'storage', titleKey: 'settings.advanced.workspacesFolder.label', title: 'Workspaces folder', description: 'Where new workspaces (git worktrees) are created.', descriptionKey: 'settings.advanced.workspacesFolder.help', keywords: ['root directory'] },
   { id: 'script-shell', page: p('advanced'), part: 'terminal', titleKey: 'settings.advanced.scriptShell.label', title: 'Script shell', description: 'What runs Run scripts, setup and archive scripts, and checks: Command Prompt, PowerShell or Git Bash.', descriptionKey: 'settings.row.scriptShell.desc', keywords: ['cmd', 'powershell', 'git bash', 'bash', 'scripts', 'FOREMAN_PORT'], windows: true },
   { id: 'terminal-scrollback', page: p('advanced'), part: 'terminal', titleKey: 'settings.advanced.scrollback.label', title: 'Scrollback limit', description: 'Approximate terminal output to keep.', descriptionKey: 'settings.advanced.scrollback.help' },
   { id: 'terminal-copy-on-select', page: p('advanced'), part: 'terminal', title: 'Copy on select', titleKey: 'settings.advanced.copyOnSelect.label', description: 'Selecting text in a terminal copies it to the clipboard.', descriptionKey: 'settings.advanced.copyOnSelect.help', keywords: ['clipboard', 'terminal', 'selection'] },

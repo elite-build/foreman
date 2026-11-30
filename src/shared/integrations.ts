@@ -197,7 +197,7 @@ export interface SlackRule {
   // Messages to anyone but me ask first unless consented to (consent pins what was agreed to).
   mode: 'ask' | 'auto'
   consent?: { at: string; fingerprint: string }
-  // Agent events: only while the user is away from this Mac.
+  // Agent events: only while the user is away from this computer.
   awayOnly?: boolean
   enabled: boolean
 }
@@ -213,7 +213,7 @@ export function emptyIntegrations(): IntegrationsState {
   return { connections: [], defaults: {}, rules: [], people: [] }
 }
 
-/** A repository's choice per service: absent is the default, 'off', or a connection id. Kept on this Mac only. */
+/** A repository's choice per service: absent is the default, 'off', or a connection id. Kept on this computer only. */
 export interface RepoIntegrations {
   services?: Partial<Record<IntegrationService, string>>
   // Slack rules: the user's rules (default) or none here.
@@ -237,7 +237,7 @@ export type ResolutionSource = 'repo' | 'default'
 export type Resolution =
   // A working connection.
   | { state: 'ready'; connection: Connection; source: ResolutionSource }
-  // GitHub: the repository's own GH_TOKEN (Settings → Environment, an env file or settings.toml) with no explicit choice.
+  // GitHub: the repository's own GH_TOKEN (Settings → Advanced → Environment, an env file or settings.toml) with no explicit choice.
   | { state: 'env'; source: 'default' }
   // Nothing set up (no default), or the repository turned it off.
   | { state: 'none'; source: ResolutionSource; off: boolean }

@@ -7,17 +7,20 @@
 // the parts table under it say the same in words.
 import { CircleCheck, FileText, MessageCircleQuestion, User } from 'lucide-react'
 import { useMemo, useState } from 'react'
+import { graphTitleLines } from '../../../../shared/graphTitle'
 import { ownerId, ownerName, planWorkflow, type PartStatus, type ProjectPlan } from '../../../../shared/projects'
 import type { EmployeeSummary } from '../../../../shared/employees'
 import { useT } from '../../i18n'
 import { Dialog, Graph, HardHat, type GraphEdge, type GraphNode, type GraphTone, type HardHatColour } from '../../ui'
-import { useGraphLabels } from '../FlowDiagram'
+import { useGraphConnections, useGraphLabels } from '../FlowDiagram'
 import { PART_STATUS, partLook, type PartLook } from './projectWords'
 
 const CARD = { width: 180, height: 60 }
+// A card whose title wraps to a second line (titles are in the UI font): its kicker, two lines and its detail.
+const CARD_TWO_LINES = 80
 const PILL = { width: 132, height: 34 }
 const LANE = CARD.width + 24
-const STAGE = CARD.height + 36
+const STAGE_GAP = 36
 
 const TONE: Record<PartLook, GraphTone | undefined> = { pending: undefined, running: 'running', gate: 'waiting', done: 'ok', stuck: 'error', stopped: 'off', replan: 'waiting' }
 
@@ -40,6 +43,7 @@ export function PlanWorkflow({
 }) {
   const t = useT()
   const labels = useGraphLabels()
+  const connections = useGraphConnections()
   const [full, setFull] = useState(false)
   const drawn = useMemo(() => {
     const flow = planWorkflow(plan, { questions: questions > 0 })
@@ -50,9 +54,9 @@ export function PlanWorkflow({
       const part = s.partId ? plan.parts.find((p) => p.id === s.partId) : undefined
       const pill = s.kind === 'request' || s.kind === 'end'
       const size = pill ? PILL : CARD
-      // Each stage's steps side by side, the stage centred.
+      // Each stage's steps side by side, the stage centred; how far down is worked out below, once the titles are known.
       const left = (width - ((inStage.get(s.stage) ?? 1) * LANE - (LANE - CARD.width))) / 2
-      const box = { id: s.id, x: left + s.lane * LANE + (CARD.width - size.width) / 2, y: s.stage * STAGE + (CARD.height - size.height) / 2, ...size }
+      const box = { id: s.id, x: left + s.lane * LANE + (CARD.width - size.width) / 2, y: 0, ...size }
       switch (s.kind) {
         case 'request':
           return { ...box, shape: 'pill', title: t('projects.workflow.request') }
@@ -122,16 +126,26 @@ export function PlanWorkflow({
           }
       }
     })
+    // A stage is as tall as its tallest card, so a title that needs two lines moves what is under it down.
+    const heightOf = (n: GraphNode) => (n.shape === 'pill' ? PILL.height : graphTitleLines(n.title, CARD.width, n.shape === 'gate' ? 28 : 20) === 2 ? CARD_TWO_LINES : CARD.height)
+    const stageOf = new Map(flow.steps.map((s) => [s.id, s.stage]))
+    const stageHeight = Array.from({ length: flow.stages }, (_, stage) => Math.max(CARD.height, ...nodes.filter((n) => stageOf.get(n.id) === stage).map(heightOf)))
+    const stageTop = stageHeight.map((_, stage) => stageHeight.slice(0, stage).reduce((y, h) => y + h + STAGE_GAP, 0))
+    const placed = nodes.map((n) => {
+      const stage = stageOf.get(n.id) ?? 0
+      const height = heightOf(n)
+      return { ...n, y: stageTop[stage] + (stageHeight[stage] - height) / 2, height }
+    })
     const edges: GraphEdge[] = flow.links.map((l, i) => ({ id: `link:${i}`, from: { node: l.from, side: 'bottom' }, to: { node: l.to, side: 'top' } }))
-    return { nodes, edges, width, height: flow.stages * STAGE - (STAGE - CARD.height) }
+    return { nodes: placed, edges, width, height: stageHeight.reduce((y, h) => y + h, 0) + STAGE_GAP * Math.max(0, flow.stages - 1) }
   }, [plan, questions, parts, names, roster, pmName, t])
   const label = t('projects.workflow.label', { version: plan.version })
   return (
     <>
-      <Graph label={label} labels={labels} bar={{ grow: true }} onFullScreen={() => setFull(true)} className="channel-workflow" {...drawn} />
+      <Graph label={label} labels={labels} bar={{ grow: true }} onFullScreen={() => setFull(true)} titleFont="text" connections={connections} className="channel-workflow" {...drawn} />
       {full && (
         <Dialog title={label} onClose={() => setFull(false)} size="xl" closeOnBackdrop>
-          <Graph label={label} labels={labels} bar={{}} className="flow-graph-full" {...drawn} />
+          <Graph label={label} labels={labels} bar={{}} titleFont="text" connections={connections} className="flow-graph-full" {...drawn} />
         </Dialog>
       )}
     </>

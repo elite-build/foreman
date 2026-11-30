@@ -19,7 +19,7 @@ export interface TerminalAgentDeps {
   worktree(workspaceId: string): { path: string; repoId: string }
   // The agent's environment (see agents/env.ts).
   env(agent: string, repoId: string, workspaceId: string): Record<string, string>
-  // A custom executable set in Settings → Agents, if any.
+  // A custom executable set in Settings → Agents & models, if any.
   executablePath(agent: string): string | undefined
   // The PATH the binary is looked up on.
   path: () => string

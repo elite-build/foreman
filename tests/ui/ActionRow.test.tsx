@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { readFileSync } from 'node:fs'
 import { createRef } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ActionRow } from '../../src/renderer/src/ui/ActionRow'
@@ -67,6 +68,21 @@ describe('ActionRow', () => {
     expect(screen.getByRole('button', { name: 'Open' }).getAttribute('aria-current')).toBe('true')
     expect(screen.getByRole('button', { name: 'Other' }).hasAttribute('aria-current')).toBe(false)
     expect(container.querySelectorAll('[data-selected]')).toHaveLength(1)
+  })
+
+  it('draws the selected row with a leading bar on its fill, which hovering does not replace', () => {
+    // jsdom loads no stylesheets, so read the rules.
+    const css = readFileSync('src/renderer/src/ui/css/action-row.css', 'utf8')
+    // The hover fill never applies to the selected row, so it doesn't turn into a hovered one under the pointer.
+    expect(css).toMatch(/\.ui-action-row:hover:not\(\[data-disabled\]\):not\(\[data-editing\]\):not\(\[data-selected\]\) \{\s*background: var\(--bg-hover\);/)
+    // The bar: 3px of --selected-border at the inline-start edge (it flips for right-to-left text); card rows keep the card's edge.
+    const bar = css.match(/\.ui-action-row\[data-selected\]:not\(\.ui-card\)::before \{([^}]*)\}/)?.[1] ?? ''
+    expect(bar).toContain('inset-inline-start: 0;')
+    expect(bar).toContain('width: 3px;')
+    expect(bar).toContain('background: var(--selected-border);')
+    // Forced colours: the bar is drawn in Highlight, beside the Highlight outline.
+    const forced = css.slice(css.indexOf('@media (forced-colors: active)'))
+    expect(forced).toMatch(/\.ui-action-row\[data-selected\]:not\(\.ui-card\)::before \{\s*forced-color-adjust: none;\s*background: Highlight;/)
   })
 
   it('disables the primary button but leaves actions to the caller', async () => {

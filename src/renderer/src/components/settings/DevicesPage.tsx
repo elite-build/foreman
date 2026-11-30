@@ -1,4 +1,4 @@
-// Settings → Devices: paired computers (hand-offs, control from another computer, pairing; and whether Foreman keeps
+// Settings → Connections → Computers: paired computers (hand-offs, control from another computer, pairing; and whether Foreman keeps
 // running with no window, which is what lets them reach it), then agents on this computer (docs/agent-access.md §9).
 import { useEffect, useState } from 'react'
 import type { DevicesInfo } from '../../../../shared/transfer'
@@ -17,7 +17,7 @@ export function DevicesPage() {
       <Part id="computers">
         <DevicesSection />
       </Part>
-      <Part id="agents" lead>
+      <Part id="agents">
         <AgentAccessSection />
       </Part>
     </Page>

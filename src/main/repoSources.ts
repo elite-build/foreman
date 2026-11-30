@@ -66,7 +66,7 @@ export function cloneRepo(url: string, parentDir: string, onLine: (line: string)
           reject(
             new Error(
               auth
-                ? `Git couldn't authenticate. Sign in with gh auth login (Settings → Account) or set up SSH keys, then try again.\n\n${tail.trim()}`
+                ? `Git couldn't authenticate. Sign in with gh auth login (Settings → Git) or set up SSH keys, then try again.\n\n${tail.trim()}`
                 : tail.trim() || `git clone exited with code ${code}`
             )
           )
