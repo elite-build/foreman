@@ -6,6 +6,16 @@ import { api, attempt, showToast, useStore } from '../../../store'
 import { Button, Checkbox, Dialog, Field, Spinner, TextInput } from '../../../ui'
 import { flashSaved } from '../controls'
 
+/** Repositories grouped by GitHub owner, most-used owners first, so "everything under appsmithorg" is one glance. */
+export function reposByOwner<R extends { remoteUrl?: string }>(repos: R[]): [string, R[]][] {
+  const map = new Map<string, R[]>()
+  for (const r of repos) {
+    const owner = remoteOwner(r.remoteUrl) ?? ''
+    map.set(owner, [...(map.get(owner) ?? []), r])
+  }
+  return [...map.entries()].sort((a, b) => (a[0] === '' ? 1 : b[0] === '' ? -1 : b[1].length - a[1].length))
+}
+
 /**
  * The "these are my work repositories" action: each ticked repository chooses this connection
  * explicitly (visible in its Integrations tab); unticking one that chose it puts it back on the
@@ -26,15 +36,7 @@ export function UseInReposDialog({ connection, onClose }: { connection: Connecti
     const d = nameOf(defaults[connection.service])
     return d ? t('integrations.repo.defaultIs', { name: d }) : t('integrations.repo.defaultNone')
   }
-  // Grouped by GitHub owner, most-used owners first, so "everything under appsmithorg" is one glance.
-  const groups = useMemo(() => {
-    const map = new Map<string, typeof repos>()
-    for (const r of repos) {
-      const owner = remoteOwner(r.remoteUrl) ?? ''
-      map.set(owner, [...(map.get(owner) ?? []), r])
-    }
-    return [...map.entries()].sort((a, b) => (a[0] === '' ? 1 : b[0] === '' ? -1 : b[1].length - a[1].length))
-  }, [repos])
+  const groups = useMemo(() => reposByOwner(repos), [repos])
   const changes = repos.filter((r) => ticked.has(r.id) !== (r.integrations?.services?.[connection.service] === connection.id)).length
   const apply = async () => {
     setBusy(true)
@@ -95,10 +97,16 @@ export function UseInReposDialog({ connection, onClose }: { connection: Connecti
 
 export function RenameDialog({ connection, onClose }: { connection: ConnectionView; onClose: () => void }) {
   const t = useT()
-  const [name, setName] = useState(connection.name)
+  return <NameDialog title={t('integrations.rename.title')} initial={connection.name} onSave={(name) => api.updateConnection(connection.id, { name })} onClose={onClose} />
+}
+
+/** A new name for something Settings lists (a connection, a hosted MCP server): saved with Enter or Save. */
+export function NameDialog({ title, initial, onSave, onClose }: { title: string; initial: string; onSave: (name: string) => Promise<{ ok: boolean }>; onClose: () => void }) {
+  const t = useT()
+  const [name, setName] = useState(initial)
   const save = async () => {
     if (!name.trim()) return
-    const r = await attempt(() => api.updateConnection(connection.id, { name: name.trim() }))
+    const r = await attempt(() => onSave(name.trim()))
     if (r?.ok) {
       flashSaved()
       onClose()
@@ -106,7 +114,7 @@ export function RenameDialog({ connection, onClose }: { connection: ConnectionVi
   }
   return (
     <Dialog
-      title={t('integrations.rename.title')}
+      title={title}
       className="int-modal--small"
       closeLabel={t('common.close')}
       onClose={onClose}

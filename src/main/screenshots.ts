@@ -19,6 +19,7 @@ import { fileName, LARGE_CONTENT_SIZE, planShots, type Shot } from './screensPla
 import { selectWalks } from './walks'
 import { ORGANIZATION_FIXTURE, seedOrganization, type OrganizationFixture } from './screensOrganization'
 import { seedDemoOrganization } from './demoOrganization'
+import { seedHostedMcp } from './screensHostedMcp'
 import { git } from './git'
 import { Store } from './store'
 import { DEFAULT_MODEL } from '../shared/agents'
@@ -473,6 +474,7 @@ export async function seedScreens(root: string, dataDir: string, overrides: Part
   })
   store.state.repos.push(repo('repo-atlas', 'atlas', atlas), repo('repo-beacon', 'beacon', beacon))
   store.state.recentRepoPaths = [atlas, beacon]
+  seedHostedMcp(store, minutesAgo)
   store.state.workspaces.push(
     workspace('ws-lisbon', 'repo-atlas', 'lisbon', 'fix-login-redirect', lisbon, 120, { namesake: 'tesla', status: 'in-progress', statusAt: minutesAgo(100), diffStat: { files: 3, additions: 9, deletions: 3 } }),
     workspace('ws-osaka', 'repo-atlas', 'osaka', 'add-rate-limit', osaka, 300, { status: 'in-review', statusAt: minutesAgo(200), diffStat: { files: 1, additions: 1, deletions: 0 }, flowRun: { runId: FLOW_RUN_ID }, checks: flowChecks() }),
@@ -614,6 +616,10 @@ export const SCREENS = [
   'settings-cloud',
   'settings-repo',
   'settings-integrations',
+  // Hosted MCP servers (docs/hosted-mcp.md): Connections' section, a server's page, and a repository's switches.
+  'settings-mcp',
+  'settings-mcp-server',
+  'settings-repo-integrations',
   'settings-devices',
   // Data & devices › Langfuse: sending Foreman's own traces, off (the fixture has no Langfuse connection).
   'settings-langfuse',

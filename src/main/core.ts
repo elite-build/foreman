@@ -160,6 +160,7 @@ import { PreviewServer } from './previewProtocol'
 import { Integrations } from './integrations'
 import { AGENT_TOOL_SERVICES, cleanWorkspaceIntegrations, toolsOn, type WorkspaceIntegrations } from '../shared/integrations'
 import { IntegrationBridge } from './integrationBridge'
+import { HostedMcp } from './hostedMcp'
 import { ForemanActions } from './foremanActions'
 import { ForemanMcp } from './foremanMcp'
 import { readPastTurn, searchPastChats } from './pastChats'
@@ -485,6 +486,7 @@ export class Core {
   // Integrations: GitHub, Linear and Slack connections, the bridge that gives agents their tools, and Slack rules.
   readonly integrations: Integrations
   readonly bridge: IntegrationBridge
+  readonly hostedMcp: HostedMcp
   readonly foremanActions: ForemanActions
   readonly foremanMcp: ForemanMcp
   // Foreman for Chrome: the browsers connected through the native-messaging host, and the requests to them (browserLink.ts).
@@ -691,12 +693,24 @@ export class Core {
       changed
     })
     // ---- end cloud workspaces, phase 2b ----
+    // Hosted MCP servers (docs/hosted-mcp.md): added once, signed in to once, given through the bridge below.
+    this.hostedMcp = new HostedMcp({
+      store,
+      secrets,
+      repo: (id) => this.workspaces.repo(id),
+      changed,
+      openExternal: (url) => host.openExternal(url),
+      ownConfigured: (cwd) => this.integrations.ownConfigured(cwd)
+    })
     this.bridge = new IntegrationBridge({
       integrations: this.integrations,
       launch: () => host.bridgeLaunch?.() ?? null,
       socket: () => host.cliSocket?.() ?? null,
       // An AI employee's run's Slack posts and Linear changes are brokered (docs/ai-employees.md §9).
-      actions: () => this.employeeActions
+      actions: () => this.employeeActions,
+      hosted: this.hostedMcp,
+      // A hosted server's tool set to ask asks in the chat, like the agent's own tool approvals.
+      approve: (sessionId, request, signal) => this.sessions.requestBridgeApproval(sessionId, request, signal)
     })
     this.slack = new SlackRules({
       integrations: this.integrations,
@@ -3378,7 +3392,7 @@ export class Core {
       keepAwake: this.keepAwake.status,
       stopRecord: this.stopSafely?.record(),
       reconnected: this.store.state.reconnected,
-      integrations: this.integrations.view(),
+      integrations: this.integrations.view(this.hostedMcp.view()),
       slackAsks: this.slack.asks(),
       appVersion: this.host.appInfo?.().version,
       update: this.updates.view()
@@ -4015,6 +4029,21 @@ export class Core {
     },
     integrationActivity: async (repoId) => this.bridge.activity(repoId),
     integrationToolCosts: (repoId) => this.bridge.toolCosts(repoId),
+    // Hosted MCP servers (docs/hosted-mcp.md).
+    probeMcpServer: (url) => this.hostedMcp.probe(url),
+    addMcpServer: (input) => this.hostedMcp.add(input),
+    signInMcpServer: (id) => this.hostedMcp.signIn(id),
+    cancelMcpSignIn: async (id) => this.hostedMcp.cancelSignIn(id),
+    updateMcpServer: (id, patch) => this.hostedMcp.update(id, patch ?? {}),
+    refreshMcpTools: (id) => this.hostedMcp.refreshTools(id),
+    removeMcpServer: (id) => this.hostedMcp.remove(id),
+    repoMcpServers: async (repoId) => this.hostedMcp.repoView(repoId),
+    setRepoMcpServer: async (repoId, serverId, options) => {
+      this.hostedMcp.setRepo(repoId, serverId, options ?? {})
+      // An idle MCP status check started with the old set; the next one starts afresh.
+      for (const ws of this.store.state.workspaces) if (ws.repoId === repoId) this.sessions.workspaceIntegrationsChanged(ws.id)
+    },
+    applyMcpServerToRepos: async (serverId, repoIds) => this.hostedMcp.applyToRepos(serverId, Array.isArray(repoIds) ? repoIds : []),
     ghAccountsForIntegrations: async () => {
       forgetAccountTokens()
       const accounts = await githubAccounts().catch(() => [])

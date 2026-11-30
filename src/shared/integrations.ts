@@ -207,6 +207,8 @@ export interface IntegrationsState {
   defaults: Partial<Record<IntegrationService, string>>
   rules: SlackRule[]
   people: PersonLink[]
+  // Hosted MCP servers the person added (docs/hosted-mcp.md). Absent on installs from before them.
+  mcpServers?: HostedMcpServer[]
 }
 
 export function emptyIntegrations(): IntegrationsState {
@@ -227,6 +229,10 @@ export interface RepoIntegrations {
   suggest?: boolean
   // Whether a service's tools start on in this repository's new workspaces, over the connection's own default.
   starts?: Partial<Record<RepoIntegrationService, 'on' | 'off'>>
+  // Hosted MCP servers turned on here (by server id). A server not listed is off: adding one never reaches a repository by itself.
+  mcp?: string[]
+  // Hosted servers whose same-service servers of the person's own may still run here beside Foreman's.
+  allowOwnHosted?: string[]
 }
 
 /** A workspace's own switch per service: absent is what the repository and connection start with. */
@@ -645,6 +651,7 @@ export interface IntegrationsView {
   connections: ConnectionView[]
   rules: SlackRule[]
   people: PersonLink[]
+  mcpServers: HostedMcpServerView[]
   // Repository id → suggestion from sibling repositories, shown once when a repository is added.
   suggestions: Record<string, { owner: string; services: Partial<Record<RepoIntegrationService, string>> }>
 }
@@ -686,9 +693,195 @@ export interface BridgeActivity {
   repoId: string
   workspaceId: string
   sessionId: string
+  // A hosted MCP server's call: its id here, service 'mcp', and `server` its name.
   connectionId: string
-  service: IntegrationService
+  service: IntegrationService | 'mcp'
+  server?: string
   tool: string
   ok: boolean
   error?: string
+  // A hosted server's tool that asked first: what the person answered.
+  answered?: 'allowed' | 'refused'
+}
+
+// ---- hosted MCP servers (docs/hosted-mcp.md) ----
+// Any hosted MCP server the user adds once in Settings → Integrations: Foreman signs in (browser sign-in, a key, or
+// none), keeps the credential in the vault under `mcp:<id>`, and gives each agent of a repository that turned it on a
+// stdio `foreman-<slug>` server through the same bridge as Linear. Foreman decides every call: allowed, asked, or off.
+
+/** What agents may do with a hosted server's tools, for every tool not set apart. */
+export type McpAccess = 'off' | 'read' | 'ask' | 'write'
+export const MCP_ACCESS: McpAccess[] = ['off', 'read', 'ask', 'write']
+
+/** One tool's own setting: it runs, Foreman asks the person first, or agents don't get it at all. */
+export type McpToolSetting = 'allow' | 'ask' | 'off'
+export const MCP_TOOL_SETTINGS: McpToolSetting[] = ['allow', 'ask', 'off']
+
+/** How a hosted server signs in: OAuth in the person's browser, a key sent as a bearer token, or nothing. */
+export type McpAuthKind = 'oauth' | 'token' | 'none'
+
+/** A tool as Foreman last listed it. No arguments or results are ever kept. */
+export interface HostedMcpTool {
+  name: string
+  title?: string
+  description?: string
+  // The server's own `readOnlyHint`. A tool without it counts as one that changes things.
+  readOnly: boolean
+  // Roughly what its name, description and schema cost an agent that loads it (toolTokens).
+  tokens: number
+  // A hash of the description and schema, to notice a tool that now describes itself differently.
+  digest: string
+}
+
+export interface HostedMcpServer {
+  id: string
+  // Shown in Settings; the agent sees `foreman-<slug>`.
+  name: string
+  slug: string
+  // https (plain http only on this computer or its own network, as for Langfuse).
+  url: string
+  auth: McpAuthKind
+  // Bumped whenever the credential changes (signed in again, key replaced); a turn's grant holds the rev it started with.
+  // Access and tool settings are read live on every call.
+  rev: number
+  access: McpAccess
+  // Tools set apart from the access level.
+  overrides: Record<string, McpToolSetting>
+  tools: HostedMcpTool[]
+  toolsCheckedAt?: string
+  // Tools that appeared after the person last looked: they're off until set (or acknowledged).
+  newTools?: string[]
+  // Tools whose description or schema changed since the person last looked; they keep their setting.
+  changedTools?: string[]
+  // What the server calls itself (initialize's serverInfo), and who the sign-in is, when the server says.
+  serverName?: string
+  account?: string
+  // The sign-in ended, the key was refused, or the server can't be reached: set by the last call or check.
+  problem?: string
+  // A key's last four characters ('' when too short to show).
+  hint?: string
+  signedInAt?: string
+  createdAt: string
+}
+
+/** The renderer's view of one server: no secret, plus how many repositories have it on. */
+export interface HostedMcpServerView extends HostedMcpServer {
+  usedBy: number
+  // Whether Foreman holds a credential (an OAuth sign-in or a key; always true for 'none').
+  signedIn: boolean
+}
+
+/** What a tool does for agents right now: its own setting, else off while new, else what the access level gives it. */
+export function mcpToolSetting(server: Pick<HostedMcpServer, 'access' | 'overrides' | 'newTools'>, tool: Pick<HostedMcpTool, 'name' | 'readOnly'>): McpToolSetting {
+  // Own keys only: a tool called `constructor` or `toString` must not find the object's own methods.
+  const own = Object.prototype.hasOwnProperty.call(server.overrides, tool.name) ? server.overrides[tool.name] : undefined
+  if (own && MCP_TOOL_SETTINGS.includes(own)) return own
+  if (server.newTools?.includes(tool.name)) return 'off'
+  switch (server.access) {
+    case 'off':
+      return 'off'
+    case 'read':
+      return tool.readOnly ? 'allow' : 'off'
+    case 'ask':
+      return tool.readOnly ? 'allow' : 'ask'
+    case 'write':
+      return 'allow'
+  }
+}
+
+/** The tools agents are given (allowed or asked), in the server's order. */
+export function mcpAgentTools<T extends Pick<HostedMcpTool, 'name' | 'readOnly'>>(server: Pick<HostedMcpServer, 'access' | 'overrides' | 'newTools'> & { tools: T[] }): T[] {
+  return server.tools.filter((t) => mcpToolSetting(server, t) !== 'off')
+}
+
+/** Foreman's own bridge names, never a hosted server's. */
+const RESERVED_SLUGS = ['app', 'github', 'linear', 'slack', 'langfuse', 'mcp']
+
+/** A name for `foreman-<slug>`: lower case letters, digits and dashes, unique among `taken`. */
+export function mcpSlug(name: string, taken: string[] = []): string {
+  // Accents dropped (é → e, not a word break), and cut before the dashes are trimmed so it never ends in one.
+  const base =
+    name.toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+/, '').slice(0, 24).replace(/-+$/, '') || 'server'
+  let slug = base
+  for (let n = 2; taken.includes(slug) || RESERVED_SLUGS.includes(slug); n++) slug = `${base}-${n}`
+  return slug
+}
+
+/** The `service` word a hosted server's bridge process and grant carry (`foreman mcp-bridge mcp-<id>`). */
+export function hostedBridgeService(id: string): string {
+  return `mcp-${id}`
+}
+
+/** A server address as typed: https anywhere, plain http only on this computer or its own network. */
+export function normalizeMcpUrl(raw: string): { url: string } | { error: 'empty' | 'invalid' | 'credentials' | 'insecure' } {
+  const text = raw.trim()
+  if (!text) return { error: 'empty' }
+  let u: URL
+  try {
+    u = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : `https://${text}`)
+  } catch {
+    return { error: 'invalid' }
+  }
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') return { error: 'invalid' }
+  if (u.username || u.password) return { error: 'credentials' }
+  if (u.protocol === 'http:' && !onOwnNetwork(u.hostname)) return { error: 'insecure' }
+  u.hash = ''
+  return { url: u.toString() }
+}
+
+/** Known hosted servers offered as quick picks: an address and a name, nothing more. */
+export const MCP_QUICK_PICKS: { name: string; url: string }[] = [
+  { name: 'Notion', url: 'https://mcp.notion.com/mcp' },
+  { name: 'Sentry', url: 'https://mcp.sentry.dev/mcp' },
+  { name: 'Atlassian', url: 'https://mcp.atlassian.com/v1/mcp' },
+  { name: 'Figma', url: 'https://mcp.figma.com/mcp' },
+  { name: 'Stripe', url: 'https://mcp.stripe.com' }
+]
+
+/** Whether a configured server (Claude Code's or Codex's own) reaches the same hosted server: the same host, or the same name. */
+export function sameHostedServer(server: Pick<HostedMcpServer, 'url' | 'slug' | 'name'>, name: string, config: { url?: unknown; command?: unknown; args?: unknown }): boolean {
+  let host = ''
+  try {
+    host = new URL(server.url).hostname.toLowerCase()
+  } catch {
+    host = ''
+  }
+  const words = [typeof config.url === 'string' ? config.url : '', ...(Array.isArray(config.args) ? config.args.filter((a): a is string => typeof a === 'string') : [])].join(' ').toLowerCase()
+  if (host && words.includes(host)) return true
+  const n = name.toLowerCase()
+  return n === server.slug || n === server.name.toLowerCase()
+}
+
+/** What probing an address found, before anything is saved. */
+export type McpProbeResult = { ok: true; url: string; auth: McpAuthKind; serverName?: string; suggestedName: string } | { ok: false; error: string }
+
+export interface NewHostedMcpServer {
+  url: string
+  name: string
+  auth: McpAuthKind
+  // auth 'token' only.
+  token?: string
+  access?: McpAccess
+}
+
+export interface HostedMcpPatch {
+  name?: string
+  access?: McpAccess
+  // A tool's own setting, or null to follow the access level again.
+  overrides?: Record<string, McpToolSetting | null>
+  // auth 'token': a replacement key (checked before it is saved).
+  token?: string
+  // The person looked at the new and changed tools: new ones keep whatever they're set to now, and the flags clear.
+  acknowledge?: boolean
+}
+
+export type HostedMcpResult = { ok: true; server: HostedMcpServerView } | { ok: false; error: string }
+
+/** A repository's row for one hosted server (Repository settings → Integrations). */
+export interface RepoHostedMcpView {
+  serverId: string
+  on: boolean
+  // The person's own servers that reach the same service, switched off here while Foreman's is on (unless allowed).
+  ownServers: { name: string; from: 'claude' | 'codex' }[]
+  ownAllowed: boolean
 }

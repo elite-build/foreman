@@ -1,4 +1,6 @@
-// The GitHub, Linear, Slack, Langfuse and sandbox services' marks on their brand tiles (lucide has no brand icons).
+// The GitHub, Linear, Slack, Langfuse and sandbox services' marks on their brand tiles (lucide has no brand icons), and
+// a hosted MCP server's: its initials, as Langfuse's is, until there are icons for each.
+import { Server } from 'lucide-react'
 import type { IntegrationService } from '../../../../../shared/integrations'
 import { GithubMark } from '../../GitlabMark'
 
@@ -88,6 +90,32 @@ export function ServiceMark({ service, size = 18 }: { service: IntegrationServic
   return (
     <span className={`int-mark ${service}`} style={{ width: size, height: size }} aria-hidden>
       {glyphFor(service, glyph)}
+    </span>
+  )
+}
+
+/** "Notion" → "No", "Acme Docs" → "AD": the letters a hosted MCP server's tile shows. */
+export function mcpInitials(name: string): string {
+  const words = name.trim().split(/\s+/).filter(Boolean)
+  if (words.length > 1) return words.slice(0, 2).map((w) => Array.from(w)[0].toUpperCase()).join('')
+  const letters = Array.from(words[0] ?? '?')
+  return `${letters[0].toUpperCase()}${(letters[1] ?? '').toLowerCase()}`
+}
+
+/** A hosted MCP server's tile: its initials. */
+export function McpMark({ name, size = 18 }: { name: string; size?: number }) {
+  return (
+    <span className="int-mark" style={{ width: size, height: size }} aria-hidden>
+      <InitialsGlyph size={Math.round(size * 0.64)} text={mcpInitials(name)} />
+    </span>
+  )
+}
+
+/** The MCP servers section's tile: a server. */
+export function McpServersMark({ size = 18 }: { size?: number }) {
+  return (
+    <span className="int-mark" style={{ width: size, height: size }} aria-hidden>
+      <Server size={Math.round(size * 0.64)} aria-hidden />
     </span>
   )
 }

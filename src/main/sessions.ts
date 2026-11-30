@@ -1670,6 +1670,7 @@ export class SessionService {
         mcpServers: { ...repoMcp.servers, ...integServers, ...appServers },
         inProcessMcp,
         disabledMcp: integ.disabled.length ? integ.disabled : undefined,
+        hostedMcp: integ.hosted.some((name) => name in integServers) ? integ.hosted.filter((name) => name in integServers) : undefined,
         sessionStore: this.mirrorFor(session, ws),
         forkOnResume: session.forkOnResume && session.agentSessionId ? true : undefined,
         backgroundWait: this.backgroundWait(),
@@ -1720,9 +1721,10 @@ export class SessionService {
     servers: Record<string, McpLaunch>
     disabled: string[]
     notes: string[]
+    hosted: string[]
     receipt?: { changed: IdentityChange[]; ownOff: string[] }
   } {
-    if (!this.integrations) return { servers: {}, disabled: [], notes: [] }
+    if (!this.integrations) return { servers: {}, disabled: [], notes: [], hosted: [] }
     const turn = this.integrations.forTurn({
       sessionId: session.id,
       workspaceId: ws.id,
@@ -1744,6 +1746,7 @@ export class SessionService {
       servers: turn.servers,
       disabled,
       notes: turn.notes,
+      hosted: turn.hosted,
       ...(turn.changed.length || named.length ? { receipt: { changed: turn.changed, ownOff: named } } : {})
     }
   }
@@ -2607,6 +2610,18 @@ export class SessionService {
         full.kind === 'plan' ? t('triage.approval.plan') : full.kind === 'question' ? t('notify.approval.question') : t('notify.approval.tool', { tool: full.toolName })
       this.events.notify(ws.id, sessionId, this.label(session, ws), body, 'attention')
     })
+  }
+
+  /**
+   * docs/hosted-mcp.md §4.2: a hosted MCP server's tool set to ask, whichever agent called it, raises the chat's tool
+   * approval like the agent's own. Unattended runs are denied and stopped, attended ones wait in Needs you, as any approval.
+   */
+  requestBridgeApproval(
+    sessionId: string,
+    request: Omit<Extract<AgentApprovalRequest, { kind: 'tool' }>, 'id' | 'sessionId'>,
+    signal: AbortSignal
+  ): Promise<Extract<ApprovalResponse, { kind: 'tool' }>> {
+    return this.requestApproval(sessionId, { ...request, kind: 'tool' }, signal) as Promise<Extract<ApprovalResponse, { kind: 'tool' }>>
   }
 
   /** The turn with this id runs unattended when it starts: tools in auto mode, and any approval or question stops it. */

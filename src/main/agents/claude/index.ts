@@ -718,6 +718,11 @@ class ClaudeTurn implements AgentTurn {
     if (this.req.employee && BROKERED_TOOL_PREFIXES.some((prefix) => toolName.startsWith(prefix))) {
       return { behavior: 'allow', updatedInput: input }
     }
+    // docs/hosted-mcp.md §4.2: a hosted MCP server's tools are allowed, asked about or refused by Foreman on each call, so
+    // asking here too would ask twice. A read-only or capped turn keeps Claude's own rules for them.
+    if (!this.req.readOnly && !this.req.capped && this.req.hostedMcp?.some((name) => toolName.startsWith(`mcp__${name}__`))) {
+      return { behavior: 'allow', updatedInput: input }
+    }
 
     // #16: enforced, not advisory. Plain plan mode can be left after the plan is approved; read-only never asks, it refuses.
     if (this.req.readOnly && READ_ONLY_DENIED.includes(toolName)) return { behavior: 'deny', message: READ_ONLY_REFUSAL }

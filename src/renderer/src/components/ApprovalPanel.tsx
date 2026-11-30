@@ -112,12 +112,15 @@ function EditChange({ request, workspacePath }: { request: ToolRequest; workspac
  * employee's run), what a command's rule leaves out and so still asks, and any part it lets through that leaves this
  * computer or can't be undone.
  */
-function AlwaysRule({ request, command, workspaceName, agent, employee }: { request: ToolRequest; command?: string; workspaceName: string; agent: string; employee?: string }) {
+function AlwaysRule({ request, command, workspaceName, agent, employee, hosted }: { request: ToolRequest; command?: string; workspaceName: string; agent: string; employee?: string; hosted?: { server: string; tool: string } }) {
   const t = useT()
   const where = employee !== undefined ? t('approval.rule.inRun') : t('approval.rule.inChat')
   const lines: ReactNode[] = []
   const warnings: string[] = []
   if (request.alternate === 'edits-for-session') lines.push(t('approval.rule.edits', { workspace: workspaceName, where }))
+  // A hosted MCP server's tool that Foreman asked about (docs/hosted-mcp.md §4.2): always-allow sets the tool to Allow on
+  // the server's page, for every repository that uses it, not for this chat alone.
+  else if (request.alternate === 'always-allow' && hosted) lines.push(t('approval.rule.hosted', hosted))
   else if (request.alternate === 'always-allow') {
     // Claude Code names its rules; an agent Foreman remembers for (ACP) remembers the exact command it was asked.
     const rules: CommandRule[] | undefined = request.alwaysRules?.length ? request.alwaysRules.map(commandRule) : command && request.alwaysScope ? [{ prefix: false, command }] : undefined
@@ -206,6 +209,9 @@ export function ToolApprovalPanel({ request, workspacePath, docked, headEnd }: {
   const fromId = useId()
   const reasonHelpId = useId()
   const who = useAsker(request.sessionId, request.subagent)
+  // A hosted MCP server's tool, asked by Foreman for whichever agent called it: its reason starts with the server's name.
+  const bareTool = request.toolName.replace(/^mcp__[^_]+__/, '')
+  const hostedServer = useStore((s) => (s.snapshot!.integrations.mcpServers ?? []).find((m) => request.reason?.startsWith(m.name) && m.tools.some((tool) => tool.name === bareTool))?.name)
 
   const answer = (allow: boolean, alternate = false) =>
     void attempt(() => api.respondApproval(request.id, { kind: 'tool', allow, alternate, message: allow ? undefined : reason.trim() || undefined }))
@@ -241,7 +247,7 @@ export function ToolApprovalPanel({ request, workspacePath, docked, headEnd }: {
       ? [t(acts[0]), t(acts[1])]
       : [t('approval.act.allow'), t('approval.act.dontAllow')]
   const kind = command ? t('decision.kind.command') : EDIT_TOOLS.has(request.toolName) || request.toolName === 'NotebookEdit' ? t('decision.kind.edit') : t('decision.kind.tool')
-  const rule = alternateLabel ? <AlwaysRule request={request} command={command} workspaceName={workspace?.name ?? ''} agent={tab ? AGENTS[tab.agent].label : ''} employee={by ? employee : undefined} /> : null
+  const rule = alternateLabel ? <AlwaysRule request={request} command={command} workspaceName={workspace?.name ?? ''} agent={tab ? AGENTS[tab.agent].label : ''} employee={by ? employee : undefined} hosted={hostedServer ? { server: hostedServer, tool: bareTool } : undefined} /> : null
   const consequence =
     outward || rule ? (
       <>
