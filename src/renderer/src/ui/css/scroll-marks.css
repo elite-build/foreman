@@ -1,0 +1,106 @@
+/* ScrollMarks: a 16px rail over the right edge of a scroll container, standing in for its native scrollbar. At rest it
+   is a faint band and short marks; under the pointer, while dragging or with focus, the band and marks widen. */
+[data-ui-scroll-marks] {
+  scrollbar-width: none;
+}
+[data-ui-scroll-marks]::-webkit-scrollbar {
+  display: none;
+}
+.ui-scroll-marks {
+  position: absolute;
+  top: 6px;
+  right: 0;
+  bottom: 6px;
+  z-index: 4;
+  width: 16px;
+  cursor: pointer;
+  touch-action: none;
+}
+.ui-scroll-marks[hidden] {
+  display: none;
+}
+.ui-scroll-marks:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+  border-radius: var(--radius-sm);
+}
+.ui-scroll-marks__band,
+.ui-scroll-marks__mark,
+.ui-scroll-marks__new {
+  position: absolute;
+  right: 3px;
+  pointer-events: none;
+}
+/* The visible part: like a scrollbar's thumb, but quieter. */
+.ui-scroll-marks__band {
+  width: 6px;
+  border-radius: 3px;
+  background: var(--text-muted);
+  opacity: 0.2;
+  transition: opacity 150ms ease, width 120ms ease;
+}
+.ui-scroll-marks:hover .ui-scroll-marks__band,
+.ui-scroll-marks:focus-visible .ui-scroll-marks__band,
+.ui-scroll-marks[data-dragging] .ui-scroll-marks__band {
+  width: 10px;
+  opacity: 0.32;
+}
+/* A mark: a short line, longer and darker for the one being read and the one under the pointer. */
+.ui-scroll-marks__mark {
+  width: 6px;
+  height: 2px;
+  margin-top: -1px;
+  border-radius: 1px;
+  background: var(--text-muted);
+  transition: width 120ms ease;
+}
+.ui-scroll-marks:hover .ui-scroll-marks__mark,
+.ui-scroll-marks:focus-visible .ui-scroll-marks__mark {
+  width: 10px;
+}
+.ui-scroll-marks__mark[data-current] {
+  width: 10px;
+  background: var(--text-soft);
+}
+.ui-scroll-marks__mark[data-hot] {
+  width: 13px;
+  background: var(--text);
+}
+/* Content added since the reader stopped following: a blue stretch from where it starts to the end. */
+.ui-scroll-marks__new {
+  bottom: 0;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--blue);
+}
+.ui-scroll-marks__peek {
+  position: absolute;
+  right: calc(100% + 8px);
+  width: max-content;
+  max-width: 320px;
+  transform: translateY(-50%);
+  padding: 8px 10px;
+  background: var(--bg-raised);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: 0 10px 28px var(--shadow);
+  color: var(--text-soft);
+  font-size: var(--text-sm);
+  line-height: 1.4;
+  pointer-events: none;
+  cursor: default;
+}
+@media (forced-colors: active) {
+  .ui-scroll-marks__band {
+    background: transparent;
+    outline: 1px solid CanvasText;
+    opacity: 1;
+  }
+  .ui-scroll-marks__mark {
+    background: CanvasText;
+  }
+  .ui-scroll-marks__new,
+  .ui-scroll-marks__mark[data-hot] {
+    background: Highlight;
+  }
+}
