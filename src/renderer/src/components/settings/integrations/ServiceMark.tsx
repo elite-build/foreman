@@ -1,4 +1,4 @@
-// The GitHub, Linear, Slack, Langfuse and sandbox services' marks on their brand tiles (lucide has no brand icons).
+// The GitHub, Linear, Notion, Slack, Langfuse and sandbox services' marks on their brand tiles (lucide has no brand icons).
 import type { IntegrationService } from '../../../../../shared/integrations'
 import { GithubMark } from '../../GitlabMark'
 
@@ -9,6 +9,16 @@ function LinearGlyph({ size }: { size: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 16 16" aria-hidden focusable="false">
       <path fill="currentColor" d={LINEAR_PATH} />
+    </svg>
+  )
+}
+
+// Notion's mark: an N on a page.
+function NotionGlyph({ size }: { size: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" aria-hidden focusable="false">
+      <path fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" d="M2.4 3.1l8.4-.7 2.8 2v9.2l-8.7.6-2.5-2.4z" />
+      <path fill="currentColor" d="M5.3 5.7h1.3l2.9 4.2V5.7h1.2v5.6H9.5L6.5 7v4.3H5.3z" />
     </svg>
   )
 }
@@ -35,7 +45,7 @@ function VercelGlyph({ size }: { size: number }) {
   )
 }
 
-export const SERVICE_NAMES: Record<IntegrationService, string> = { github: 'GitHub', linear: 'Linear', slack: 'Slack', langfuse: 'Langfuse', vercel: 'Vercel', docker: 'Docker', e2b: 'E2B', daytona: 'Daytona' }
+export const SERVICE_NAMES: Record<IntegrationService, string> = { github: 'GitHub', linear: 'Linear', notion: 'Notion', slack: 'Slack', langfuse: 'Langfuse', vercel: 'Vercel', docker: 'Docker', e2b: 'E2B', daytona: 'Daytona' }
 
 // Docker: a stack of containers. E2B, Daytona and Langfuse: their initials (their marks aren't simple shapes).
 function DockerGlyph({ size }: { size: number }) {
@@ -68,6 +78,8 @@ function glyphFor(service: IntegrationService, glyph: number) {
       return <GithubMark size={glyph} />
     case 'linear':
       return <LinearGlyph size={glyph} />
+    case 'notion':
+      return <NotionGlyph size={glyph} />
     case 'vercel':
       return <VercelGlyph size={glyph} />
     case 'docker':

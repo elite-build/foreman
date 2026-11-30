@@ -1,7 +1,8 @@
 // Adding a connection. Every key is checked with its service before anything is saved, and the
 // dialog shows who it belongs to, so a personal key can't be saved as the work one by mistake.
 // Slack takes four steps: the app (from Foreman's manifest), its bot token, who "me" is, and
-// where rules may post. Langfuse takes a project's key pair and where Langfuse runs.
+// where rules may post. Langfuse takes a project's key pair and where Langfuse runs. Notion has no key: it signs in in the
+// browser, and the dialog waits (with a way to stop waiting) until Notion sends the person back.
 import { Copy, ExternalLink, Eye, EyeOff, Search, X } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { LANGFUSE_CLOUD_HOST, type AddConnectionResult, type AgentAccess, type ConnectionView, type RepoIntegrationService, type SlackChannelView, type SlackPersonView } from '../../../../../shared/integrations'
@@ -14,6 +15,7 @@ import { SERVICE_NAMES, ServiceMark } from './ServiceMark'
 const TOKEN_LINKS: Record<RepoIntegrationService, string> = {
   github: 'https://github.com/settings/personal-access-tokens/new',
   linear: 'https://linear.app/settings/account/security',
+  notion: 'https://www.notion.so/profile/integrations',
   slack: 'https://api.slack.com/apps',
   langfuse: 'https://langfuse.com/faq/all/where-are-langfuse-api-keys'
 }
@@ -78,6 +80,7 @@ function ConnectionDialog({ title, service, onClose, footer, children }: { title
 export function AddConnectionDialog({ service, existing, onClose }: { service: RepoIntegrationService; existing?: ConnectionView; onClose: () => void }) {
   if (service === 'github') return <AddGithub onClose={onClose} />
   if (service === 'linear') return <AddLinear onClose={onClose} />
+  if (service === 'notion') return <AddNotion onClose={onClose} />
   if (service === 'langfuse') return <AddLangfuse onClose={onClose} />
   return <AddSlack existing={existing} onClose={onClose} />
 }
@@ -316,6 +319,106 @@ function AddLinear({ onClose }: { onClose: () => void }) {
         </div>
         <Checkbox checked={makeDefault} onChange={(e) => setMakeDefault(e.target.checked)}>
           {t('integrations.add.makeDefault', { service: 'Linear' })}
+        </Checkbox>
+      </div>
+    </ConnectionDialog>
+  )
+}
+
+// ---- Notion: signed in in the browser ----
+
+/** What agents may do with a Notion connection: nothing, read, or read and write. */
+export function NotionAccess({ value, onChange, small }: { value: AgentAccess; onChange: (access: AgentAccess) => void; small?: boolean }) {
+  const t = useT()
+  return (
+    <Segmented
+      small={small}
+      plain={small}
+      label={t('integrations.access.label')}
+      value={value}
+      onChange={onChange}
+      options={[
+        { value: 'off', label: t('integrations.access.off') },
+        { value: 'read', label: t('integrations.access.read') },
+        { value: 'write', label: t('integrations.access.write') }
+      ]}
+    />
+  )
+}
+
+function AddNotion({ onClose }: { onClose: () => void }) {
+  const t = useT()
+  const [name, setName] = useState('')
+  const [access, setAccess] = useState<AgentAccess>('read')
+  const [makeDefault, setMakeDefault] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [result, setResult] = useState<AddConnectionResult | null>(null)
+  // Closing the dialog while Notion is open in the browser stops waiting for it.
+  useEffect(() => () => void api.cancelConnectionSignIn().catch(() => undefined), [])
+  const save = async (allowDuplicate = false) => {
+    setBusy(true)
+    setResult(null)
+    try {
+      const r = await api.addConnection({ service: 'notion', name: name.trim() || undefined, auth: { kind: 'oauth' }, agentAccess: access, allowDuplicate })
+      setResult(r)
+      if (r.ok) {
+        if (makeDefault && !r.connection.isDefault) await api.setIntegrationDefault('notion', r.connection.id)
+        flashSaved()
+        showToast(t('integrations.add.added', { name: r.connection.name }))
+        onClose()
+      }
+    } catch (err) {
+      setResult({ ok: false, error: err instanceof Error ? err.message : String(err) })
+    } finally {
+      setBusy(false)
+    }
+  }
+  const duplicate = result && !result.ok && result.duplicateOf
+  return (
+    <ConnectionDialog
+      title={t('integrations.add.notion')}
+      service="notion"
+      onClose={onClose}
+      footer={
+        <>
+          <span className="set-help int-encrypted">{t('integrations.add.encrypted')}</span>
+          {busy ? <Button onClick={() => void attempt(() => api.cancelConnectionSignIn())}>{t('integrations.notion.stopWaiting')}</Button> : <Button onClick={onClose}>{t('common.cancel')}</Button>}
+          <Button variant="primary" disabled={busy} icon={busy ? <Spinner size={12} /> : <ExternalLink size={13} aria-hidden />} onClick={() => void save()}>
+            {busy ? t('integrations.notion.waiting') : t('integrations.notion.signIn')}
+          </Button>
+        </>
+      }
+    >
+      <div className="int-form">
+        <p className="set-help">{t('integrations.notion.how')}</p>
+        <Field label={t('integrations.add.name')} description={t('integrations.add.nameHelp')}>
+          {(c) => <TextInput {...c} className="wide" value={name} placeholder={t('integrations.notion.namePlaceholder')} onChange={(e) => setName(e.target.value)} />}
+        </Field>
+        {result && !result.ok && !duplicate && <Callout tone="error">{result.error}</Callout>}
+        {duplicate && result.identity && (
+          <Callout
+            tone="warn"
+            actions={
+              <>
+                <Button size="sm" onClick={() => void save()}>
+                  {t('integrations.notion.signInAnother')}
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => void save(true)}>
+                  {t('integrations.linear.addAnyway')}
+                </Button>
+              </>
+            }
+          >
+            {t('integrations.notion.duplicate', { org: result.identity.org ?? '', name: result.duplicateOf ?? '' })}
+          </Callout>
+        )}
+        <div className="field">
+          <span className="int-label">{t('integrations.access.label')}</span>
+          <NotionAccess value={access} onChange={setAccess} />
+          <span className="set-help">{t(`integrations.notion.access.${access}`)}</span>
+        </div>
+        <Checkbox checked={makeDefault} onChange={(e) => setMakeDefault(e.target.checked)}>
+          {t('integrations.add.makeDefault', { service: 'Notion' })}
         </Checkbox>
       </div>
     </ConnectionDialog>

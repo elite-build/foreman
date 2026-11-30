@@ -405,7 +405,7 @@ describe('connections', () => {
   it('exports resolved choices without credentials and imports them unresolved rather than using local defaults', () => {
     const s = state([conn({ id: 'work', service: 'linear' }), conn({ id: 'personal', service: 'linear' })], { linear: 'work' })
     const exported = exportIntegrationChoices(s, { integrations: { services: { slack: 'off' }, allowOwnMcp: ['linear'] } })!
-    expect(exported).toEqual({ services: { github: 'off', linear: 'work', slack: 'off', langfuse: 'off' } })
+    expect(exported).toEqual({ services: { github: 'off', linear: 'work', notion: 'off', slack: 'off', langfuse: 'off' } })
     const restored = importIntegrationChoices(exported)!
     s.defaults.linear = 'personal'
     expect(resolveIntegration(s, { integrations: restored }, 'linear')).toMatchObject({ state: 'broken', reason: 'missing' })

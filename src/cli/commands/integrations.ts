@@ -10,12 +10,12 @@ import type { Context, Run } from '../command'
 import { commaList, declinedNote, io, noMoreWords, optionalWord, previewAndAsk, printText, str } from './automationKit'
 import { readSecret, unknownVerb } from './input'
 
-const SERVICES = ['github', 'linear', 'slack', 'langfuse', 'vercel', 'e2b', 'daytona', 'docker']
+const SERVICES = ['github', 'linear', 'notion', 'slack', 'langfuse', 'vercel', 'e2b', 'daytona', 'docker']
 
 /** The provider fields that have an option, by the field's key. */
 const FIELD_FLAGS: Record<string, string> = { teamId: 'team-id', projectId: 'project-id', domain: 'domain', apiUrl: 'api-url', target: 'target', context: 'context', host: 'host', publicKey: 'public-key' }
 
-const SERVICE_NAMES: Record<string, string> = { github: 'GitHub', linear: 'Linear', slack: 'Slack', langfuse: 'Langfuse' }
+const SERVICE_NAMES: Record<string, string> = { github: 'GitHub', linear: 'Linear', notion: 'Notion', slack: 'Slack', langfuse: 'Langfuse' }
 
 // Langfuse isn't a sandbox provider, but it has fields besides its secret key the same way.
 const LANGFUSE_FIELDS = ['host', 'publicKey']
@@ -33,7 +33,8 @@ function connectionParams(ctx: Context, service: string): Record<string, unknown
   const takes = new Set(service === 'langfuse' ? LANGFUSE_FIELDS : (provider?.connection.fields.filter((f) => !f.secret).map((f) => f.key) ?? []))
   for (const key of Object.keys(given)) if (!takes.has(key)) throw usageError(`--${FIELD_FLAGS[key]} isn’t used by ${service}.`, `foreman help connections add lists what each service takes.`)
   if (service !== 'github' && (opts['gh-account'] !== undefined || opts['gh-active'])) throw usageError('--gh-account and --gh-active are for github.')
-  if (service !== 'linear' && service !== 'langfuse' && opts['agent-access'] !== undefined) throw usageError('--agent-access is for linear and langfuse.')
+  if (service !== 'linear' && service !== 'notion' && service !== 'langfuse' && opts['agent-access'] !== undefined) throw usageError('--agent-access is for linear, notion and langfuse.')
+  if (service === 'notion' && opts['token-stdin']) throw usageError('Notion has no token: it signs in in your browser.')
   if (service === 'langfuse' && !given.publicKey) throw usageError('Langfuse also needs --public-key.', 'Find the key pair in Langfuse: Project settings → API Keys.')
   if (service === 'docker' && opts['token-stdin']) throw usageError('Docker has no token: it uses a context or a host (--context, --host), or the current context.')
   const missing = provider?.connection.fields.filter((f) => !f.secret && !f.optional && f.default === undefined && !given[f.key]).map((f) => `--${FIELD_FLAGS[f.key] ?? f.key}`) ?? []
@@ -67,7 +68,7 @@ const add: Run = async (ctx) => {
   const viaGh = params.ghAccount !== undefined || params.ghActive !== undefined
   if (service === 'github' && params.ghAccount !== undefined && params.ghActive !== undefined) throw usageError('Choose one: --gh-account <login> or --gh-active.')
   if (viaGh && ctx.opts['token-stdin']) throw usageError('A GitHub connection signs in as a `gh` account or with a token, not both.')
-  const needsToken = service !== 'docker' && !viaGh
+  const needsToken = service !== 'docker' && service !== 'notion' && !viaGh
   let token: string | undefined
   if (needsToken) {
     const label = SERVICE_NAMES[service] ?? CLOUD_PROVIDERS[service as keyof typeof CLOUD_PROVIDERS]?.label ?? service
@@ -75,6 +76,7 @@ const add: Run = async (ctx) => {
     if (!ctx.opts['token-stdin'] && !io.stdinIsTTY()) throw usageError(`${label} needs a ${what} and there is no terminal to ask on: pipe it in with --token-stdin. It is never an argument.`)
     token = await readSecret(`${label} ${what} (not shown): `, { stdin: Boolean(ctx.opts['token-stdin']) })
   }
+  if (service === 'notion' && !ctx.json) process.stderr.write('Opening Notion in your browser. Choose the workspace and pages to share there, then come back.\n')
   printText(ctx, await ctx.send<{ text: string }>('connections-add', { ...params, ...(token !== undefined ? { token } : {}) }))
 }
 

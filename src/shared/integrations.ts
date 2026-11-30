@@ -1,4 +1,4 @@
-// Integrations: named accounts (connections) for GitHub, Linear, Slack and Langfuse, one default per
+// Integrations: named accounts (connections) for GitHub, Linear, Notion, Slack and Langfuse, one default per
 // service, and each repository's choice. Pure, so main, the
 // renderer and tests share one resolver. Secrets never appear here: a connection's key lives
 // in the vault under `integration:<id>`. The sandbox services of remote workspaces are connections too, but not per-repository integrations:
@@ -7,15 +7,15 @@ import { githubSlug } from './githubLink'
 import type { CloudProviderId, PlanLimits, VercelPlan } from './cloud'
 
 /** Services a repository chooses a connection for (Repository settings → Integrations). */
-export type RepoIntegrationService = 'github' | 'linear' | 'slack' | 'langfuse'
+export type RepoIntegrationService = 'github' | 'linear' | 'notion' | 'slack' | 'langfuse'
 /** Services remote workspaces' sandboxes run on: one per provider, with the provider's id. */
 export type SandboxService = CloudProviderId
 export type IntegrationService = RepoIntegrationService | SandboxService
-export const INTEGRATION_SERVICES: RepoIntegrationService[] = ['github', 'linear', 'slack', 'langfuse']
+export const INTEGRATION_SERVICES: RepoIntegrationService[] = ['github', 'linear', 'notion', 'slack', 'langfuse']
 export const SANDBOX_SERVICES: SandboxService[] = ['vercel', 'docker', 'e2b', 'daytona']
 
 /** Each service's name in English (main's errors and agent notes; the renderer has its own). */
-export const SERVICE_LABELS: Record<IntegrationService, string> = { github: 'GitHub', linear: 'Linear', slack: 'Slack', langfuse: 'Langfuse', vercel: 'Vercel', docker: 'Docker', e2b: 'E2B', daytona: 'Daytona' }
+export const SERVICE_LABELS: Record<IntegrationService, string> = { github: 'GitHub', linear: 'Linear', notion: 'Notion', slack: 'Slack', langfuse: 'Langfuse', vercel: 'Vercel', docker: 'Docker', e2b: 'E2B', daytona: 'Daytona' }
 
 export function isSandboxService(service: string): service is SandboxService {
   return (SANDBOX_SERVICES as string[]).includes(service)
@@ -28,16 +28,17 @@ export function sandboxServiceFor(provider: CloudProviderId): SandboxService {
 
 /**
  * How a connection signs in. A token (PAT, Linear API key, Slack bot token, Langfuse secret key, a sandbox service's API key) is in the
- * vault. `docker-context`: Docker on this computer or one it reaches (a context or DOCKER_HOST), with no secret.
+ * vault. `docker-context`: Docker on this computer or one it reaches (a context or DOCKER_HOST), with no secret. `oauth`: signed in
+ * in the browser (Notion's hosted MCP takes nothing else); the vault holds the tokens, which main refreshes.
  */
-export type ConnectionAuth = { kind: 'gh-account'; login: string } | { kind: 'gh-active' } | { kind: 'token' } | { kind: 'docker-context' }
+export type ConnectionAuth = { kind: 'gh-account'; login: string } | { kind: 'gh-active' } | { kind: 'token' } | { kind: 'docker-context' } | { kind: 'oauth' }
 
 /** Who a connection was verified as, from the service itself. Ids are the service's own, never display names. */
 export interface ConnectionIdentity {
-  // The person (GitHub login, Linear user name, Slack bot name).
+  // The person (GitHub login, Linear or Notion user name, Slack bot name).
   user: string
   userId?: string
-  // Linear organization, Slack workspace or Langfuse project, with its id and URL key.
+  // Linear organization, Notion workspace, Slack workspace or Langfuse project, with its id and URL key.
   org?: string
   orgId?: string
   orgKey?: string
@@ -46,7 +47,7 @@ export interface ConnectionIdentity {
   checkedAt: string
 }
 
-/** What agents may do with a connection's tools. Linear: read only by default; Langfuse: read only at most. GitHub reaches agents as GH_TOKEN whatever this says. */
+/** What agents may do with a connection's tools. Linear and Notion: read only by default; Langfuse: read only at most. GitHub reaches agents as GH_TOKEN whatever this says. */
 export type AgentAccess = 'off' | 'read' | 'write'
 
 export interface SlackDestination {
@@ -320,7 +321,7 @@ export function changedIdentities(last: IntegrationSnapshot[] | undefined, now: 
 // ---- which tools a workspace starts with ----
 
 /** Services whose tools reach agents through Foreman's bridge, so a workspace can switch each on or off. */
-export const AGENT_TOOL_SERVICES: RepoIntegrationService[] = ['linear', 'slack', 'langfuse']
+export const AGENT_TOOL_SERVICES: RepoIntegrationService[] = ['linear', 'notion', 'slack', 'langfuse']
 
 /** Whether a service's tools start on in a repository's new workspaces: its override, else the connection's default (on). */
 export function startsOn(repo: { integrations?: RepoIntegrations } | undefined, connection: Pick<Connection, 'startsOff'> | undefined, service: RepoIntegrationService): boolean {
@@ -463,6 +464,22 @@ export function toolAllowed(access: AgentAccess, name: string): boolean {
   return access === 'write' || isReadOnlyTool(name)
 }
 
+// ---- Notion tools for agents ----
+
+/** Notion's hosted MCP. One endpoint for reading and writing: Foreman keeps a read-only connection to the tools that only read. */
+export const NOTION_MCP_URL = 'https://mcp.notion.com/mcp'
+
+/**
+ * A Notion MCP tool that only reads. Notion adds tools over time, so a tool counts when Notion marks it read only, or when
+ * its name says it reads (search, fetch, get, list, query) and Notion doesn't say otherwise. Anything else is a change.
+ */
+export function isNotionReadOnlyTool(tool: { name: string; annotations?: Record<string, unknown> }): boolean {
+  const hint = tool.annotations?.readOnlyHint
+  if (hint === true) return true
+  if (hint === false) return false
+  return /^notion-(search|fetch|ai-search|connector-search|(get|list|query)-[\w-]+)$/.test(tool.name)
+}
+
 /** The MCP server name Foreman gives a service's tools in a turn. `foreman-*` is reserved for it. */
 export function bridgeServerName(service: IntegrationService): string {
   return `foreman-${service}`
@@ -483,6 +500,7 @@ export function ownServerService(name: string, config: { url?: unknown; command?
     .join(' ')
     .toLowerCase()
   if (/mcp\.linear\.app|linear-mcp|mcp-linear|@linear\/|\blinear\b/.test(words)) return 'linear'
+  if (/mcp\.notion\.com|notion-mcp|mcp-notion|@notionhq\/|\bnotion\b/.test(words)) return 'notion'
   if (/mcp\.slack\.com|server-slack|slack-mcp|mcp-slack|\bslack\b/.test(words)) return 'slack'
   if (/api\.githubcopilot\.com\/mcp|github-mcp-server|server-github|\bgithub\b/.test(words)) return 'github'
   if (/langfuse/.test(words)) return 'langfuse'
@@ -503,7 +521,7 @@ export function brokeredOnlyServer(name: string, config: { url?: unknown; comman
 }
 
 /** claude.ai connectors Claude Code adds when signed in with a claude.ai account; tools are `mcp__claude_ai_<Name>__…`. */
-export const CLAUDE_AI_CONNECTORS: Partial<Record<RepoIntegrationService, string>> = { github: 'claude_ai_GitHub', linear: 'claude_ai_Linear', slack: 'claude_ai_Slack' }
+export const CLAUDE_AI_CONNECTORS: Partial<Record<RepoIntegrationService, string>> = { github: 'claude_ai_GitHub', linear: 'claude_ai_Linear', notion: 'claude_ai_Notion', slack: 'claude_ai_Slack' }
 
 // ---- Slack messages ----
 
@@ -584,6 +602,8 @@ export function occurrenceKey(event: SlackEvent, facts: { repoId?: string; pr?: 
 export type NewConnection =
   | { service: 'github'; name?: string; auth: { kind: 'gh-account'; login: string } | { kind: 'gh-active' } }
   | ({ service: IntegrationService; name?: string; auth: { kind: 'token' }; token: string; agentAccess?: AgentAccess; allowDuplicate?: boolean } & SandboxConnectionInput)
+  // Notion: signed in in the browser (Foreman opens it and waits for Notion to send the user back).
+  | { service: 'notion'; name?: string; auth: { kind: 'oauth' }; agentAccess?: AgentAccess; allowDuplicate?: boolean }
   // Docker: no secret; the context or host is checked with `docker version` before it is saved.
   | { service: 'docker'; name?: string; auth: { kind: 'docker-context' }; docker: { context?: string; host?: string }; allowDuplicate?: boolean }
 
@@ -592,6 +612,8 @@ export type AddConnectionResult = { ok: true; connection: ConnectionView } | { o
 export interface ConnectionPatch {
   name?: string
   token?: string
+  // Notion: sign in again in the browser (it must be the same workspace).
+  signIn?: boolean
   agentAccess?: AgentAccess
   startsOff?: boolean
   slackMe?: { id: string; name: string } | null

@@ -137,7 +137,7 @@ export const METHOD_SCOPES = {
   useGlabToken: 'admin',
 
   // Integrations.
-  addConnection: 'admin', updateConnection: 'admin', removeConnection: 'admin', setIntegrationDefault: 'admin', setRepoIntegration: 'admin',
+  addConnection: 'admin', updateConnection: 'admin', cancelConnectionSignIn: 'admin', removeConnection: 'admin', setIntegrationDefault: 'admin', setRepoIntegration: 'admin',
   setRepoIntegrationOptions: 'admin', applyConnectionToRepos: 'admin', acceptIntegrationSuggestion: 'admin', importRepoGithubToken: 'admin',
   saveSlackRule: 'admin', consentSlackRule: 'admin', deleteSlackRule: 'admin', linkPerson: 'admin', unlinkPerson: 'admin',
 

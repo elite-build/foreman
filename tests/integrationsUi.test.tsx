@@ -150,6 +150,43 @@ describe('add connection dialogs', () => {
     )
   })
 
+  it('Notion: signs in in the browser with the chosen access; while it waits, it can stop waiting', async () => {
+    const user = userEvent.setup()
+    const onClose = vi.fn()
+    let finish: (r: unknown) => void = () => undefined
+    fakeApi.addConnection = vi.fn(() => new Promise((resolve) => (finish = resolve)))
+    fakeApi.cancelConnectionSignIn = vi.fn(async () => undefined)
+    render(<AddConnectionDialog service="notion" onClose={onClose} />)
+    const dialog = screen.getByRole('dialog', { name: 'Add Notion workspace' })
+    // There's no key to paste.
+    expect(within(dialog).queryByLabelText(/key/i)).toBeNull()
+    const group = within(dialog).getByRole('radiogroup', { name: 'What agents may do' })
+    expect(within(group).getAllByRole('radio').map((r) => r.textContent)).toEqual(['Nothing', 'Read only', 'Read and write'])
+    await user.click(within(group).getAllByRole('radio')[2])
+    await user.click(within(dialog).getByRole('button', { name: 'Sign in with Notion' }))
+    expect(fakeApi.addConnection).toHaveBeenCalledWith({ service: 'notion', name: undefined, auth: { kind: 'oauth' }, agentAccess: 'write', allowDuplicate: false })
+    expect((within(dialog).getByRole('button', { name: 'Waiting for Notion…' }) as HTMLButtonElement).disabled).toBe(true)
+    await user.click(within(dialog).getByRole('button', { name: 'Stop waiting' }))
+    expect(fakeApi.cancelConnectionSignIn).toHaveBeenCalled()
+    finish({ ok: false, error: 'Notion sign-in was cancelled.' })
+    expect(await within(dialog).findByText('Notion sign-in was cancelled.')).toBeTruthy()
+    expect(within(dialog).getByRole('button', { name: 'Sign in with Notion' })).toBeTruthy()
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it('Notion: a workspace already added gets a warning; Add anyway keeps the sign-in', async () => {
+    const user = userEvent.setup()
+    fakeApi.addConnection = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: false, error: 'duplicate', duplicateOf: 'Docs', identity: { user: 'y', org: 'Acme' } })
+      .mockResolvedValueOnce({ ok: true, connection: { name: 'Acme Notion', isDefault: false } })
+    render(<AddConnectionDialog service="notion" onClose={() => undefined} />)
+    await user.click(screen.getByRole('button', { name: 'Sign in with Notion' }))
+    expect((await screen.findByText(/already uses/)).textContent).toContain('Acme')
+    await user.click(screen.getByRole('button', { name: 'Add anyway' }))
+    await waitFor(() => expect(fakeApi.addConnection).toHaveBeenLastCalledWith(expect.objectContaining({ service: 'notion', allowDuplicate: true })))
+  })
+
   it('Langfuse: agents may do nothing or read, never write', () => {
     render(<AddConnectionDialog service="langfuse" onClose={() => undefined} />)
     const group = screen.getByRole('radiogroup', { name: 'What agents may do' })

@@ -7,7 +7,7 @@ import { useT } from '../../../i18n'
 import { api, attempt, showToast, useStore } from '../../../store'
 import { Button, LinkButton, MenuButton, MenuItem, Segmented, Spinner, Switch, Tag } from '../../../ui'
 import { flashSaved } from '../controls'
-import { AddConnectionDialog, LangfuseAccess, ReplaceTokenDialog } from './AddConnectionDialog'
+import { AddConnectionDialog, LangfuseAccess, NotionAccess, ReplaceTokenDialog } from './AddConnectionDialog'
 import { RenameDialog, RemoveDialog, UseInReposDialog } from './ConnectionDialogs'
 import { SERVICE_NAMES, ServiceMark } from './ServiceMark'
 import { AddSandboxDialog, SandboxServiceCard } from './SandboxServiceCard'
@@ -62,6 +62,8 @@ function identityLine(c: ConnectionView, t: ReturnType<typeof useT>): string {
     return [id?.user, t('integrations.card.pat'), key].filter(Boolean).join(' · ')
   }
   if (c.service === 'linear') return [id?.user, id?.org, id?.orgKey ? `linear.app/${id.orgKey}` : '', key].filter(Boolean).join(' · ')
+  // "Yatin · Acme · signed in with Notion": the person, the workspace, and how it signs in (there's no key to show).
+  if (c.service === 'notion') return [id?.user, id?.org !== id?.user ? id?.org : '', t('integrations.card.notionOauth')].filter(Boolean).join(' · ')
   // "Kite · Appsmith · cloud.langfuse.com · key ••••x7Qa": the project, its organization and where it runs.
   if (c.service === 'langfuse') return [id?.org, id?.user !== id?.org ? id?.user : '', c.langfuse?.host.replace(/^https?:\/\//, ''), key].filter(Boolean).join(' · ')
   return [t('integrations.card.slackBot', { workspace: id?.org ?? 'Slack' }), c.slack?.me ? t('integrations.card.slackMe', { name: c.slack.me.name }) : ''].filter(Boolean).join(' · ')
@@ -71,6 +73,17 @@ function ConnectionCard({ connection: c, cloudOn }: { connection: ConnectionView
   const t = useT()
   const [dialog, setDialog] = useState<'repos' | 'rename' | 'remove' | 'token' | 'slack' | null>(null)
   const [checking, setChecking] = useState(false)
+  // Notion: signing in again in the browser (the same workspace).
+  const [signingIn, setSigningIn] = useState(false)
+  const signInAgain = async () => {
+    setSigningIn(true)
+    const r = await attempt(() => api.updateConnection(c.id, { signIn: true }))
+    setSigningIn(false)
+    if (r?.ok) {
+      flashSaved()
+      showToast(t('integrations.card.signedInAgain', { name: c.name }))
+    } else if (r) showToast(r.error, 'error')
+  }
   const check = async () => {
     setChecking(true)
     const result = await attempt(() => api.checkConnection(c.id))
@@ -133,6 +146,12 @@ function ConnectionCard({ connection: c, cloudOn }: { connection: ConnectionView
             />
           </div>
         )}
+        {c.service === 'notion' && (
+          <div className="int-card-access">
+            <span className="int-card-access-label">{t('integrations.access.label')}</span>
+            <NotionAccess small value={c.agentAccess} onChange={(v) => void setAccess(v)} />
+          </div>
+        )}
         {c.service === 'langfuse' && (
           <div className="int-card-access">
             <span className="int-card-access-label">{t('integrations.access.label')}</span>
@@ -153,6 +172,16 @@ function ConnectionCard({ connection: c, cloudOn }: { connection: ConnectionView
         )}
       </div>
       <div className="int-card-actions">
+        {c.auth.kind === 'oauth' && signingIn && (
+          <Button size="sm" onClick={() => void attempt(() => api.cancelConnectionSignIn())}>
+            {t('integrations.notion.stopWaiting')}
+          </Button>
+        )}
+        {c.problem && c.auth.kind === 'oauth' && (
+          <Button size="sm" variant="primary" disabled={signingIn} icon={signingIn ? <Spinner size={12} /> : undefined} onClick={() => void signInAgain()}>
+            {signingIn ? t('integrations.notion.waiting') : t('integrations.card.signInAgain')}
+          </Button>
+        )}
         {c.problem && c.auth.kind === 'token' && (
           <Button size="sm" variant="primary" onClick={() => setDialog('token')}>
             {t('integrations.card.replaceKey')}
@@ -167,6 +196,7 @@ function ConnectionCard({ connection: c, cloudOn }: { connection: ConnectionView
             { label: t('integrations.card.rename'), run: () => setDialog('rename') },
             ...(c.service === 'slack' ? [{ label: t('integrations.card.slackSettings'), run: () => setDialog('slack') }] : []),
             ...(c.auth.kind === 'token' ? [{ label: t('integrations.card.replaceKey'), run: () => setDialog('token') }] : []),
+            ...(c.auth.kind === 'oauth' && !signingIn ? [{ label: t('integrations.card.signInAgainMenu'), run: () => void signInAgain() }] : []),
             { label: checking ? t('integrations.card.checking') : t('integrations.card.check'), run: () => void check() },
             { label: t('integrations.card.remove'), danger: true, run: () => setDialog('remove') }
           ]}

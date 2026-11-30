@@ -115,6 +115,13 @@ function newConnection(p: Record<string, unknown>): { input: NewConnection; toke
     if (active) return { input: { service, ...(name ? { name } : {}), auth: { kind: 'gh-active' } } }
     return { input: { service, auth: { kind: 'token' }, token: token!, ...base }, token }
   }
+  if (service === 'notion') {
+    // Notion signs in in the browser: Foreman opens it and this waits until the person is done there.
+    if (token) throw invalid('Notion has no token: it signs in in your browser.')
+    const access = textParam(p, 'agentAccess', { optional: true })
+    if (access !== undefined && !(AGENT_ACCESS as string[]).includes(access)) throw invalid(`Agent access is ${AGENT_ACCESS.join(', ')}.`)
+    return { input: { service, auth: { kind: 'oauth' }, ...base, ...(access ? { agentAccess: access as AgentAccess } : {}) } }
+  }
   if (service === 'docker') {
     if (token) throw invalid('Docker has no token: it uses a context or a host (--context, --host), or the current context.')
     const d = section('docker')
@@ -141,7 +148,7 @@ function newConnection(p: Record<string, unknown>): { input: NewConnection; toke
   }
   const access = textParam(p, 'agentAccess', { optional: true })
   if (access !== undefined && !(AGENT_ACCESS as string[]).includes(access)) throw invalid(`Agent access is ${AGENT_ACCESS.join(', ')}.`)
-  if (access !== undefined && service !== 'linear' && service !== 'langfuse') throw invalid('Only Linear and Langfuse connections have an agent-access setting (GitHub reaches agents as GH_TOKEN; Slack and the sandbox services not at all).')
+  if (access !== undefined && service !== 'linear' && service !== 'langfuse') throw invalid('Only Linear, Notion and Langfuse connections have an agent-access setting (GitHub reaches agents as GH_TOKEN; Slack and the sandbox services not at all).')
   if (access === 'write' && service === 'langfuse') throw invalid('Langfuse tools only read: agent access is off or read.')
   return { input: { service, auth: { kind: 'token' }, token, ...base, ...(access ? { agentAccess: access as AgentAccess } : {}), ...extra } as NewConnection, token }
 }
@@ -195,8 +202,8 @@ const connectionsRemove: MethodDef = {
   }
 }
 
-/** What agents may do, per service: Linear reads or writes, Slack posts or not, Langfuse reads, the rest have no agent tools. */
-const ACCESS_BY_SERVICE: Partial<Record<IntegrationService, AgentAccess[]>> = { linear: ['off', 'read', 'write'], slack: ['off', 'write'], langfuse: ['off', 'read'] }
+/** What agents may do, per service: Linear and Notion read or write, Slack posts or not, Langfuse reads, the rest have no agent tools. */
+const ACCESS_BY_SERVICE: Partial<Record<IntegrationService, AgentAccess[]>> = { linear: ['off', 'read', 'write'], notion: ['off', 'read', 'write'], slack: ['off', 'write'], langfuse: ['off', 'read'] }
 
 const connectionsEdit: MethodDef = {
   tier: 'admin',

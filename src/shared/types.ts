@@ -2923,6 +2923,8 @@ export interface Api {
   addConnection(input: import('./integrations').NewConnection): Promise<import('./integrations').AddConnectionResult>
   updateConnection(id: string, patch: import('./integrations').ConnectionPatch): Promise<import('./integrations').AddConnectionResult>
   checkConnection(id: string): Promise<import('./integrations').ConnectionView>
+  // Stops a Notion sign-in waiting in the browser (its addConnection or updateConnection then answers that it was cancelled).
+  cancelConnectionSignIn(): Promise<void>
   connectionRemovalImpact(id: string): Promise<{ repos: string[]; isDefault: boolean; rules: number }>
   removeConnection(id: string): Promise<void>
   setIntegrationDefault(service: import('./integrations').IntegrationService, id: string | null): Promise<void>
@@ -3464,7 +3466,7 @@ export const API_METHODS = [
   'cloudBuildBase', 'cloudWake', 'cloudSleep', 'cloudRestart', 'cloudStatus', 'cloudUsage',
   'cloudSetClaudeToken', 'cloudClaudeToken',
   'cloudContinue', 'cloudPreflight', 'cloudReattach',
-  'addConnection', 'updateConnection', 'checkConnection', 'connectionRemovalImpact', 'removeConnection', 'setIntegrationDefault', 'repoIntegrations', 'setRepoIntegration', 'setRepoIntegrationOptions', 'setWorkspaceIntegration',
+  'addConnection', 'updateConnection', 'checkConnection', 'cancelConnectionSignIn', 'connectionRemovalImpact', 'removeConnection', 'setIntegrationDefault', 'repoIntegrations', 'setRepoIntegration', 'setRepoIntegrationOptions', 'setWorkspaceIntegration',
   'applyConnectionToRepos', 'acceptIntegrationSuggestion', 'importRepoGithubToken', 'integrationActivity', 'integrationToolCosts', 'ghAccountsForIntegrations', 'slackManifest', 'slackPeople', 'slackChannels', 'saveSlackRule', 'consentSlackRule',
   'deleteSlackRule', 'linkPerson', 'unlinkPerson', 'slackDeliveries', 'answerSlackAsk', 'resendSlackDelivery', 'linearMyIssues', 'resolveLinearLink'
 ] as const satisfies readonly (keyof Api)[]
