@@ -5126,7 +5126,7 @@ export const fr: Catalogue = {
   "context.size.accounts": "{count} changements",
   "settings.page.integrations": "Intégrations",
   "settings.account.github.integrations": "Les comptes et jetons GitHub de chaque dépôt se trouvent dans Paramètres → Connexions → Intégrations, avec Linear et Slack.",
-  "repoSettings.page.integrations": "Comptes GitHub, Linear et Slack de ce dépôt. Conservés sur cet ordinateur, jamais dans settings.toml.",
+  "repoSettings.page.integrations": "Comptes et serveurs MCP de ce dépôt. Conservés sur cet ordinateur, jamais dans settings.toml.",
   "settings.row.integrationsConnections.desc": "Comptes GitHub, Linear, Slack et Langfuse utilisés par Foreman et les agents, avec un compte par défaut par service.",
   "settings.row.slackRules.desc": "Envoyez un message à vous-même, aux relecteurs ou à un canal lorsqu’une PR ou un agent nécessite votre attention.",
   "settings.row.slackPeople.desc": "Personne Slack correspondant à chaque relecteur GitHub.",

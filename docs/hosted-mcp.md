@@ -1,6 +1,6 @@
 # Hosted MCP servers
 
-Any hosted MCP server (Notion, Sentry, Atlassian…) added once in **Settings → Integrations → Connections**, signed in to once, and given to every agent of the repositories that turn it on. It is the bridge Linear already goes through (`src/main/integrationBridge.ts`), opened up to any server. Mocks: `foreman/mocks/mcp-hub/` (outside the repository).
+Any hosted MCP server (Notion, Sentry, Atlassian…) added once in **Settings → Integrations → Connections**, signed in to once, and given to every agent of the repositories that turn it on. It is the bridge Linear already goes through (`src/main/integrationBridge.ts`), opened up to any server.
 
 ## Where to look
 

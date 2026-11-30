@@ -322,7 +322,7 @@ describe('Repository settings → Integrations → MCP servers', () => {
     ])
     render(<RepoIntegrationsTab repo={r as any} />)
     const log = (await screen.findByText('notion-create-pages')).closest('.int-log') as HTMLElement
-    const rows = within(log).getAllByText(/ · /).map((el) => el.textContent)
+    const rows = [...log.querySelectorAll('.int-log-row .grow')].map((el) => el.textContent)
     expect(rows).toEqual(['Notion · notion-create-pages', 'Notion · notion-update-page', 'Linear · get_issue'])
     expect(within(log).getByText('You allowed')).toBeTruthy()
     expect(within(log).getByText('You said no')).toBeTruthy()

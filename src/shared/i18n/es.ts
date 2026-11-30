@@ -5172,7 +5172,7 @@ export const es: Catalogue = {
   "context.size.accounts": "{count} cambios",
   "settings.page.integrations": "Integraciones",
   "settings.account.github.integrations": "Las cuentas y los tokens de GitHub de cada repositorio están en Ajustes → Conexiones → Integraciones, junto a Linear y Slack.",
-  "repoSettings.page.integrations": "Cuentas de GitHub, Linear y Slack de este repositorio. Se guardan en este ordenador, nunca en settings.toml.",
+  "repoSettings.page.integrations": "Cuentas y servidores MCP de este repositorio. Se guardan en este ordenador, nunca en settings.toml.",
   "settings.row.integrationsConnections.desc": "Cuentas de GitHub, Linear, Slack y Langfuse que usan Foreman y los agentes, con una predeterminada por servicio.",
   "settings.row.slackRules.desc": "Envía mensajes a ti, a revisores o a un canal cuando un PR o un agente necesite atención.",
   "settings.row.slackPeople.desc": "Persona de Slack que corresponde a cada revisor de GitHub.",

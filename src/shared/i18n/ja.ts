@@ -5126,7 +5126,7 @@ export const ja: Catalogue = {
   "context.size.accounts": "{count} 件の変更",
   "settings.page.integrations": "連携",
   "settings.account.github.integrations": "各リポジトリの GitHub アカウントとトークンは、設定 → 接続 → 連携の Linear、Slack と同じ場所にあります。",
-  "repoSettings.page.integrations": "このリポジトリで使う GitHub、Linear、Slack アカウント。このコンピューターにのみ保存され、settings.toml には書き込まれません。",
+  "repoSettings.page.integrations": "このリポジトリで使うアカウントと MCP サーバー。このコンピューターにのみ保存され、settings.toml には書き込まれません。",
   "settings.row.integrationsConnections.desc": "Foreman とエージェントが使う GitHub、Linear、Slack、Langfuse アカウント。サービスごとに既定の接続を設定できます。",
   "settings.row.slackRules.desc": "PR やエージェントに対応が必要なとき、自分、レビュアー、チャンネルにメッセージを送ります。",
   "settings.row.slackPeople.desc": "各 GitHub レビュアーに対応する Slack ユーザー。",

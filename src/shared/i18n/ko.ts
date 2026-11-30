@@ -5126,7 +5126,7 @@ export const ko: Catalogue = {
   "context.size.accounts": "변경 {count}건",
   "settings.page.integrations": "연동",
   "settings.account.github.integrations": "저장소별 GitHub 계정과 토큰은 설정 → 연결 → 연동에서 Linear, Slack과 함께 관리합니다.",
-  "repoSettings.page.integrations": "이 저장소에서 사용할 GitHub, Linear, Slack 계정입니다. 이 컴퓨터에만 저장되며 settings.toml에는 기록되지 않습니다.",
+  "repoSettings.page.integrations": "이 저장소에서 사용할 계정과 MCP 서버입니다. 이 컴퓨터에만 저장되며 settings.toml에는 기록되지 않습니다.",
   "settings.row.integrationsConnections.desc": "Foreman과 에이전트가 사용하는 GitHub, Linear, Slack, Langfuse 계정입니다. 서비스마다 기본 연결을 하나 지정합니다.",
   "settings.row.slackRules.desc": "PR이나 에이전트에 주의가 필요할 때 나, 검토자 또는 채널로 메시지를 보냅니다.",
   "settings.row.slackPeople.desc": "각 GitHub 검토자에 대응하는 Slack 사용자입니다.",

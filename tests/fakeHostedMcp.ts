@@ -35,7 +35,8 @@ export function fakeClient(servers: Record<string, FakeServer>): McpClient & { c
     if (s.oauth) {
       if (auth.kind !== 'oauth') return false
       const tokens = await auth.provider.tokens()
-      if (tokens?.access_token === s.accessToken) return true
+      // The token the fake's sign-in issues (`authorize` below), unless the test set another.
+      if (tokens?.access_token === (s.accessToken ?? 'at-1')) return true
       // As the SDK does: nothing it can refresh, so it would send the person to sign in.
       await auth.provider.redirectToAuthorization(new URL('https://auth.example/authorize'))
       return false

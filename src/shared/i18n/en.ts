@@ -5804,7 +5804,7 @@ export const en = {
   // "Connection": one signed-in account of GitHub, Linear or Slack that the user named, e.g. "Acme Linear".
   'settings.page.integrations': 'Integrations',
   'settings.account.github.integrations': 'GitHub accounts and tokens for each repository are in Settings → Connections → Integrations, beside Linear and Slack.',
-  'repoSettings.page.integrations': 'Which GitHub, Linear and Slack accounts this repository uses. Kept on this computer, never in settings.toml.',
+  'repoSettings.page.integrations': 'Which accounts and MCP servers this repository uses. Kept on this computer, never in settings.toml.',
   'settings.row.integrationsConnections.desc': 'GitHub, Linear, Slack and Langfuse accounts Foreman and your agents use, with one default per service.',
   'settings.row.slackRules.desc': 'Message yourself, reviewers or a channel when a pull request or agent needs attention.',
   'settings.row.slackPeople.desc': 'Which Slack person each GitHub reviewer is.',

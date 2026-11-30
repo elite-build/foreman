@@ -5126,7 +5126,7 @@ export const zhCN: Catalogue = {
   "context.size.accounts": "{count} 项变更",
   "settings.page.integrations": "集成",
   "settings.account.github.integrations": "各仓库的 GitHub 账号和令牌位于设置 → 连接 → 集成，与 Linear、Slack 放在一起。",
-  "repoSettings.page.integrations": "此仓库使用的 GitHub、Linear 和 Slack 账号。仅保存在本机，不写入 settings.toml。",
+  "repoSettings.page.integrations": "此仓库使用的账号和 MCP 服务器。仅保存在本机，不写入 settings.toml。",
   "settings.row.integrationsConnections.desc": "Foreman 和智能体使用的 GitHub、Linear、Slack 和 Langfuse 账号，每项服务有一个默认连接。",
   "settings.row.slackRules.desc": "当拉取请求或智能体需要关注时，给自己、审阅者或频道发消息。",
   "settings.row.slackPeople.desc": "每个 GitHub 审阅者对应的 Slack 用户。",
