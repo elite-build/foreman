@@ -6,6 +6,7 @@ Notable changes to Foreman, newest first. Versions follow [semver](https://semve
 
 ### Security
 
+- `cross-spawn`, which Foreman's installer build and two of its libraries use, is updated past [GHSA-ghv9-86vm-4v8m](https://github.com/advisories/GHSA-ghv9-86vm-4v8m) (command injection on Windows through batch files). Foreman doesn't run the affected code itself, so nothing changes in how it starts agents. ([#290](https://github.com/elite-build/foreman/pull/290))
 - Foreman keeps a hosted MCP server's sign-in on this computer and decides each of its calls. A tool set to ask shows the usual approval card in the chat for every agent, and Claude Code no longer asks a second time. ([#285](https://github.com/elite-build/foreman/pull/285))
 - Notion's sign-in is kept encrypted on this computer and refreshed by Foreman. Agents never see it, AI employees can only read Notion, and removing the connection ends its access at Notion. ([#284](https://github.com/elite-build/foreman/pull/284))
 
@@ -56,6 +57,7 @@ Notable changes to Foreman, newest first. Versions follow [semver](https://semve
 - One command table drives both shortcuts and the native menus (`shared/menuBar.ts`, `shared/shortcutKeys.ts`), and new `ui/` variants are documented in `docs/design-system.md`. ([#281](https://github.com/elite-build/foreman/pull/281))
 - New performance meter timings `git.wait`, `git.wait.view` and `state.patch`, and the count `state.patched` (docs/telemetry.md). ([#280](https://github.com/elite-build/foreman/pull/280))
 - A `space-menu` screen in the screenshot fixture shows the space switcher open. ([#286](https://github.com/elite-build/foreman/pull/286))
+- Nightly's secret scan allows the keyboard chord in `src/shared/shortcutKeys.ts` and the fake token in `tests/hostedMcp.test.ts`, and a `state.json` write test no longer fails when the newer save lands first. ([#289](https://github.com/elite-build/foreman/pull/289))
 
 ## 1.2.15 (2026-11-27)
 
