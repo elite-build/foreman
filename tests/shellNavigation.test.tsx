@@ -843,7 +843,10 @@ describe('the sidebar’s heading, rows and counts', () => {
   it('puts Group by and Find in the top row, New under it; Automations and the Assistant at the rail’s foot', () => {
     render(<Sidebar />)
     const top = document.querySelector('.sidebar-top') as HTMLElement
-    expect(within(top).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Group by', 'Find'])
+    // The space's name is the switcher (a menu of the spaces), then Group by and Find.
+    const [space, ...tools] = within(top).getAllByRole('button')
+    expect(space.closest('.sidebar-title') && space.getAttribute('aria-haspopup')).toBe('menu')
+    expect(tools.map((b) => b.getAttribute('aria-label'))).toEqual(['Group by', 'Find'])
     expect(top.nextElementSibling?.matches('.sidebar-new')).toBe(true)
     const rail = document.querySelector('.sidebar-rail') as HTMLElement
     // Automations and the Assistant are icons whose names carry what the entries' rows said.
@@ -970,8 +973,8 @@ describe('the sidebar’s heading, rows and counts', () => {
     expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('AcmeTeam')
     const team = screen.getByRole('list', { name: 'Employees of Acme' })
     expect(within(team).getAllByRole('button').map((b) => b.getAttribute('aria-label')?.split(' · ')[0])).toEqual(['Ada', 'Max'])
-    // Team and Channels have no Find and no Group by: the top row is the title alone, New under it.
-    expect(within(document.querySelector('.sidebar-top') as HTMLElement).queryAllByRole('button')).toEqual([])
+    // Team and Channels have no Find and no Group by: the top row is the title alone (its name the space switcher), New under it.
+    expect(within(document.querySelector('.sidebar-top') as HTMLElement).queryAllByRole('button').map((b) => b.textContent)).toEqual(['Acme'])
     expect(screen.getByRole('button', { name: 'New employee' }).closest('.sidebar-new')).not.toBeNull()
     await user.click(screen.getByRole('button', { name: 'Team page' }))
     expect(spy('openEmployees')).toHaveBeenCalledWith({ orgId: 'o1', page: 'team' })

@@ -34,6 +34,16 @@ A heading with the date and the decision as a statement, then four short paragra
 
 Don't delete or rewrite an entry that no longer holds. Add a new entry, and put `**Superseded** by <new entry's heading>.` as the old entry's first line.
 
+## 2026-12-01: The space shown holds its modes on the rail, and its name heads the list as the switcher
+
+**Decision.** On the rail, the space shown opens into a card (`ui/Card`) round its tile and its modes (Inbox, Work, Team, Channels); the other spaces stay tiles. The list's title is the space's name with ▾, a menu of every space (what it is, what waits in it), Add to Foreman and Manage spaces.
+
+**Why.** With foreman selected, only a heavier outline on its tile said which space was shown: tiles and modes were the same shape, a picture icon hid the outline, and with the list hidden nothing else said it. Of ten mocks the person picked this one (09: 02 + 05).
+
+**Turned down.** A filled tile and edge pill (needs a `CardButton` variant), a colour per space (a tone variant and a contrast test per hue), spaces on a strip of their own (+56px), only the current space on the rail (two clicks to switch), a banner atop the list (list height), the space in the workspace header's title.
+
+**Revisit when.** People with many organizations find the tiles jump when the card moves between them.
+
 ## 2026-11-30: Every command is in the native menu bar, on macOS and Windows alike
 
 **Decision.** The menu bar lists every app command with its shortcut, built from the same table as the keys, with Settings… in the macOS app menu and in File on Windows. Items that don't apply are disabled, not hidden, and the bar stays visible on Windows. Every existing shortcut is kept, and Home no longer prints a line of them.

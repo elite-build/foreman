@@ -309,7 +309,8 @@ describe('the rail with the list folded', () => {
     const rail = document.querySelector('.sidebar-rail') as HTMLElement
     const add = within(rail).getByRole('button', { name: 'More to make' })
     expect(add.getAttribute('aria-haspopup')).toBe('dialog')
-    expect(add.compareDocumentPosition(screen.getByRole('tablist', { name: 'Sidebar' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // Right under the shown space's card, which holds the modes.
+    expect(add.compareDocumentPosition(screen.getByRole('tablist', { name: 'Sidebar' })) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy()
     expect(within(rail).getByRole('button', { name: /^Automations/ })).toBeTruthy()
     await user.click(add)
     expect(spy('openOverlay')).toHaveBeenCalledWith('new')

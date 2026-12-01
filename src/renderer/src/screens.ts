@@ -364,6 +364,17 @@ const SCREENS: Record<string, (f: Fixture) => Promise<string | null> | string | 
     await waitFor(element('.ui-menu [role="menuitem"]'))
     return '.ui-menu'
   },
+  // The list's title opened: every space, what it is and what waits in it, then Add and Manage spaces.
+  'space-menu': async () => {
+    setSidebarMode('work')
+    const trigger = await waitFor(element('.sidebar-space-trigger'))
+    if (!trigger) return null
+    // A portal menu closes when anything scrolls; let the rail and the list settle first.
+    await new Promise((done) => setTimeout(done, 400))
+    trigger.click()
+    await waitFor(element('.ui-menu [role="menuitemradio"]'))
+    return '.ui-menu'
+  },
   // Settings › Quick: what Settings opens on.
   'settings-quick': () => (openSettingsPage({ section: 'quick' }), '.settings-view .qt-grid'),
   // Choosing tiles: move and remove on each, Add a tile, and the line where the gear's popover stops.
