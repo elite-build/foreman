@@ -7,6 +7,7 @@ import path from 'node:path'
 import { GITHUB_REPOS_LISTED, type GithubRepo } from '../shared/types'
 import { git } from './git'
 import { gh, githubEnvAsync } from './github'
+import { isWindows } from './platform'
 
 /** "https://github.com/acme/web.git" or "git@github.com:acme/web.git" → "web". */
 export function repoNameFromUrl(url: string): string | null {
@@ -43,7 +44,11 @@ export function cloneRepo(url: string, parentDir: string, onLine: (line: string)
   }).then(
     () =>
       new Promise<string>((resolve, reject) => {
-        const child = spawn('git', ['clone', '--progress', url.trim(), dest], {
+        // Deep trees pass Windows' 260-character limit ("Filename too long") and the
+        // checkout fails. --config sets it in the new repository before checkout, and
+        // it stays there for every later git command.
+        const longPaths = isWindows ? ['--config', 'core.longpaths=true'] : []
+        const child = spawn('git', ['clone', '--progress', ...longPaths, url.trim(), dest], {
           cwd: parentDir,
           env: { ...process.env, ...github, GIT_TERMINAL_PROMPT: '0' },
           windowsHide: true
