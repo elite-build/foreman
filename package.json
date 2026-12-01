@@ -94,6 +94,7 @@
     "vitest": "^5.0.5"
   },
   "overrides": {
+    "cross-spawn": "^7.1.2",
     "@vercel/sandbox": {
       "@vercel/oidc": "3.2.0"
     }
