@@ -77,10 +77,13 @@ describe('state.json writes', () => {
     store.state.settings.language = 'de'
     held.tmp = `${stateFile(dir)}.${internals.writes + 1}.tmp`
     const first = internals.writeState()
+    // The newer save starts only once the older one's move has been refused and is waiting to retry. Started at
+    // once, the newer save's file could be written first and land first, so the older one would be thrown away
+    // without ever trying its move.
+    await vi.waitFor(() => expect(held.tmp).toBeNull())
     store.state.settings.language = 'ko'
     const second = internals.writeState()
     await Promise.all([first, second])
-    expect(held.tmp).toBeNull()
     expect(JSON.parse(readFileSync(stateFile(dir), 'utf8')).settings.language).toBe('ko')
     expect(leftovers(dir)).toEqual([])
     store.close()
