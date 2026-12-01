@@ -24,14 +24,17 @@
   flex-direction: column;
   align-items: center;
   min-height: 0;
-  padding: 6px 0 10px;
+  padding: 0 0 10px;
 }
 /* A thin scrollbar, and a fade at whichever edge has more beyond it, so what's out of sight shows it's there. The mask's
-   colour is only its opacity. */
+   colour is only its opacity. The rail's top inset is inside the scroll box, so the first tile's badge (6px above it)
+   isn't clipped by the box's edge. */
 .rail-scroll {
   flex: 0 1 auto;
   min-height: 0;
   width: 100%;
+  padding-top: 6px;
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
   align-items: center;
