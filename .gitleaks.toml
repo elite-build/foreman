@@ -52,9 +52,16 @@ regexes = ['''^shift\+ArrowDown$''']
 [[rules.allowlists]]
 description = "Keyboard chord, not an API key"
 condition = "AND"
-paths = ['''(?:^|/)src/renderer/src/shortcuts\.ts$''']
+paths = ['''(?:^|/)src/renderer/src/shortcuts\.ts$''', '''(?:^|/)src/shared/shortcutKeys\.ts$''']
 regexTarget = "secret"
 regexes = ['''^ctrl\+shift\+KeyO$''']
+
+[[rules.allowlists]]
+description = "Synthetic hosted MCP server token fixture"
+condition = "AND"
+paths = ['''(?:^|/)tests/hostedMcp\.test\.ts$''']
+regexTarget = "secret"
+regexes = ['''^acme-key-123456$''']
 
 [[rules.allowlists]]
 description = "Anthropic message ID (api_message_id) in recorded agent traffic, an identifier rather than a credential"
