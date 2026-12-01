@@ -50,7 +50,9 @@ export function CommandsSection({ query = '' }: { query?: string }) {
   return (
     <section ref={section} className="cmd-section" aria-label={t('commands.section')}>
       <div className="auto-side-head">
-        <span>{t('commands.section')}</span>
+        <span>
+          {t('commands.section')} <span className="auto-side-count">· {mine.length + shared.reduce((n, g) => n + g.list.length, 0)}</span>
+        </span>
         <span className="auto-side-tools">
           <LinkButton size="sm" onClick={add}>
             <Plus size={12} aria-hidden /> {t('commands.new')}
@@ -69,7 +71,11 @@ export function CommandsSection({ query = '' }: { query?: string }) {
       )}
       {shared.map(({ repo: r, list }) => (
         <div key={r.id}>
-          <div className="auto-side-head sub">{t('commands.fromRepo', { repo: r.name })}</div>
+          <div className="auto-side-head sub">
+            <span>
+              {t('commands.fromRepo', { repo: r.name })} <span className="auto-side-count">· {list.length}</span>
+            </span>
+          </div>
           {list.map((c) => (
             <CommandRow key={c.id} command={c} scopeLabel={t('commands.fromRepoTag')} />
           ))}

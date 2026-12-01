@@ -25,3 +25,16 @@
   outline: none;
   box-shadow: none;
 }
+/* Framed: a box that draws the field's look around a bare textarea and what goes with it (chips above, a toolbar
+   below): the 3:1 edge every field has, and the focus ring while the text has keyboard focus, drawn on the box the
+   way Combobox's field draws it for its input. The box's own controls show their own focus. */
+.ui-textarea-frame {
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-lg);
+  background: var(--bg-input);
+}
+.ui-textarea-frame:has(> .ui-textarea:focus-visible) {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--bg);
+}

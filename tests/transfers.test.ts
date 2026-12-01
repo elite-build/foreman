@@ -10,7 +10,7 @@ interface Ws {
   transfer?: WorkspaceTransfer
 }
 
-/** Two Macs and the wire between them, with faults we can switch on. */
+/** Two computers and the wire between them, with faults we can switch on. */
 class Wire {
   macs = new Map<string, Mac>()
   unreachable = new Set<string>()
@@ -87,7 +87,7 @@ class Mac {
       store: this.store,
       transport: wire.transport(id),
       local,
-      peerName: (p) => peers[p] ?? 'the other Mac',
+      peerName: (p) => peers[p] ?? 'the other computer',
       files: {
         temp: (name) => `/tmp/${name}`,
         read: async (p) => this.files.get(p)!,
@@ -166,10 +166,10 @@ describe('hand off: refusals leave the source as it was', () => {
   it('a destination that fails validation never freezes the source', async () => {
     const { air, studio } = pair()
     studio.findRepoResult = undefined
-    studio.validation = ['Claude isn’t signed in on this Mac, and this workspace has Claude chats.']
+    studio.validation = ['Claude isn’t signed in on this computer, and this workspace has Claude chats.']
     const { source } = await handOff(air)
     expect(source.state).toBe('cancelled')
-    expect(source.error).toMatch(/isn’t added on this Mac/)
+    expect(source.error).toMatch(/isn’t added on this computer/)
     expect(source.error).toMatch(/Claude isn’t signed in/)
     expect(air.workspaces.get('ws1')!.transfer).toBeUndefined()
     expect(air.exports).toBe(0)
@@ -336,7 +336,7 @@ describe('hand off: damage and restarts', () => {
     expect(pendingTransfers(air.service.view()).map((t) => t.id)).toEqual(['b', 'c'])
   })
 
-  it('does not let one Mac settle another Mac\'s hand-off', async () => {
+  it('does not let one computer settle another computer\'s hand-off', async () => {
     const { air, studio, wire } = pair()
     wire.dropAnswer.add('offer')
     const { id } = await handOff(air)

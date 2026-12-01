@@ -31,7 +31,7 @@ export interface DelegationScope {
 }
 
 const OPT_IN = 'Enable “Let agents start workspaces and queue messages” in Repository settings → Actions to coordinate other workspaces.'
-const FLOWS_OFF = 'Flows are off; the user turns them on in Settings → Experimental.'
+const FLOWS_OFF = 'Flows are off; the user turns them on in Settings → Advanced → Experimental.'
 
 /** Reuses CLI handlers, with mandatory MCP scope checks instead of optional caller tokens. */
 export class ForemanDelegation {

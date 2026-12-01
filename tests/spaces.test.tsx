@@ -124,12 +124,15 @@ describe('the sidebar’s New list', () => {
 
 describe('New organization', () => {
   const create = () => screen.getByRole('button', { name: 'Create' }) as HTMLButtonElement
+  const next = () => screen.getByRole('button', { name: 'Next' }) as HTMLButtonElement
 
   it('starts with you and Priya, both always', async () => {
     const user = userEvent.setup()
     setSnapshot([])
     fakeApi.createOrganization = vi.fn(async () => org('new', 'FRLK'))
     render(<CreateOrganizationDialog />)
+    await user.type(await screen.findByRole('textbox', { name: 'Name' }), 'FRLK')
+    await user.click(next())
     const team = await screen.findByRole('group', { name: 'Your team' })
     for (const who of [/You/, /Priya/]) {
       const box = within(team).getByRole('checkbox', { name: who }) as HTMLInputElement
@@ -138,7 +141,6 @@ describe('New organization', () => {
     expect(within(team).getByText('2 members')).toBeTruthy()
     expect(within(team).getByText('Priya proposes employees as projects need them. Each one waits for your approval.')).toBeTruthy()
     expect(screen.getByText('Create approves Priya’s fixed definition on this computer.')).toBeTruthy()
-    await user.type(screen.getByRole('textbox', { name: 'Name' }), 'FRLK')
     await user.click(create())
     await waitFor(() => expect(fakeApi.createOrganization).toHaveBeenCalled())
     expect((fakeApi.createOrganization as ReturnType<typeof vi.fn>).mock.calls[0][0]).not.toHaveProperty('team')
@@ -149,6 +151,8 @@ describe('New organization', () => {
     setSnapshot([])
     fakeApi.createOrganization = vi.fn(async () => org('new', 'Acme'))
     render(<CreateOrganizationDialog />)
+    await user.type(await screen.findByRole('textbox', { name: 'Name' }), 'Acme')
+    await user.click(next())
     const team = await screen.findByRole('group', { name: 'Your team' })
     const chips = within(team).getByRole('group', { name: 'Add' })
     expect(within(chips).getAllByRole('button')).toHaveLength(15)
@@ -166,36 +170,50 @@ describe('New organization', () => {
     expect(within(team).queryByRole('checkbox', { name: /Ravi/ })).toBeNull()
     expect(chip('Software engineer').getAttribute('aria-pressed')).toBe('false')
     expect(screen.getByText('Create approves Priya and Uma on this computer.')).toBeTruthy()
-    await user.type(screen.getByRole('textbox', { name: 'Name' }), 'Acme')
     await user.click(create())
     await waitFor(() => expect(fakeApi.createOrganization).toHaveBeenCalled())
     expect((fakeApi.createOrganization as ReturnType<typeof vi.fn>).mock.calls[0][0]).toMatchObject({ name: 'Acme', templates: ['ux-designer'] })
   })
 
-  it('compares the jobs as cards, the same choice as the chips, and comes back to the form with Done', async () => {
+  it('takes two steps: name, repositories and folder, then People; Back keeps everything, and there is no Compare jobs', async () => {
     const user = userEvent.setup()
     setSnapshot([])
+    fakeApi.createOrganization = vi.fn(async () => org('new', 'Acme'))
     render(<CreateOrganizationDialog />)
-    await user.type(await screen.findByRole('textbox', { name: 'Name' }), 'Acme')
+    const dialog = await screen.findByRole('dialog', { name: 'New organization' })
+    // Step 1: the name, Bring in and the folder; the people wait for step 2, and Next needs a name.
+    expect(within(dialog).getByText('Step 1 of 2')).toBeTruthy()
+    expect(within(dialog).getByText('Next: who works there')).toBeTruthy()
+    expect(screen.queryByRole('group', { name: 'Your team' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Create' })).toBeNull()
+    expect(next().disabled).toBe(true)
+    await user.type(screen.getByRole('textbox', { name: 'Name' }), 'Acme')
+    await user.click(screen.getByRole('checkbox', { name: /blog/ }))
+    await user.click(screen.getByRole('checkbox', { name: 'Keep its repositories in one folder' }))
+    // Enter in the name goes on to People, with focus on its first job chip.
+    await user.click(screen.getByRole('textbox', { name: 'Name' }))
+    await user.keyboard('{Enter}')
+    expect(within(dialog).getByText('Step 2 of 2')).toBeTruthy()
+    expect(within(dialog).getByText('Who works in Acme. You can add people later on its Team page.')).toBeTruthy()
+    expect(screen.queryByRole('textbox', { name: 'Name' })).toBeNull()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Software engineer' }))
+    // The chips' hover cards say what each job does, so there is no second view to compare them in.
+    expect(screen.queryByRole('button', { name: /Compare jobs/ })).toBeNull()
+    expect(within(dialog).queryByText(/Staff employee/)).toBeNull()
     await user.click(screen.getByRole('button', { name: 'Software engineer' }))
-    await user.click(screen.getByRole('button', { name: 'Compare jobs…' }))
-    expect(screen.getByRole('dialog', { name: 'Compare jobs' })).toBeTruthy()
-    const card = (name: string) => screen.getByRole('button', { name })
-    expect(card('Software engineer').getAttribute('aria-pressed')).toBe('true')
-    expect(document.activeElement).toBe(card('Software engineer'))
-    // Named by its title, described by what it does, its access, and who you get.
-    expect(card('Web designer').getAttribute('aria-pressed')).toBe('false')
-    const described = document.getElementById(card('Web designer').getAttribute('aria-describedby')!)!
-    expect(described.textContent).toContain('Designs and builds marketing and content sites.')
-    expect(described.textContent).toContain('Leo · hands back site designs and changes')
-    await user.click(card('Web designer'))
-    expect(screen.getByText('2 picked: Ravi and Leo')).toBeTruthy()
-    await user.click(screen.getByRole('button', { name: 'Done' }))
-    // Back on the form, with the name kept, Leo in the team, and focus on the link that opened the cards.
+    // Back: everything typed and ticked is still there, the name in focus.
+    await user.click(screen.getByRole('button', { name: 'Back' }))
     expect((screen.getByRole('textbox', { name: 'Name' }) as HTMLInputElement).value).toBe('Acme')
-    expect(screen.getByRole('button', { name: 'Web designer' }).getAttribute('aria-pressed')).toBe('true')
-    expect(screen.getByRole('checkbox', { name: /Leo/ })).toBeTruthy()
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Compare jobs…' }))
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Name' }))
+    expect((screen.getByRole('checkbox', { name: /blog/ }) as HTMLInputElement).checked).toBe(true)
+    expect((screen.getByRole('textbox', { name: 'Location' }) as HTMLInputElement).value).toBe(`${PARENT}\\acme`)
+    await user.click(next())
+    expect(screen.getByRole('button', { name: 'Software engineer' }).getAttribute('aria-pressed')).toBe('true')
+    // Ctrl+Enter creates, with what both steps hold.
+    await user.keyboard('{Control>}{Enter}{/Control}')
+    await waitFor(() =>
+      expect(fakeApi.createOrganization).toHaveBeenCalledWith({ name: 'Acme', memory: { kind: 'auto', parentDir: `${PARENT}\\acme` }, repoIds: ['blog'], folder: `${PARENT}\\acme`, templates: ['software-engineer'] })
+    )
   })
 
   it('says so when its program manager couldn’t be made', async () => {
@@ -204,6 +222,7 @@ describe('New organization', () => {
     fakeApi.createOrganization = vi.fn(async () => ({ ...org('new', 'Solo'), teamProblem: 'git refused' }))
     render(<CreateOrganizationDialog />)
     await user.type(await screen.findByRole('textbox', { name: 'Name' }), 'Solo')
+    await user.click(next())
     await user.click(create())
     await waitFor(() => expect(storeModule.showToast).toHaveBeenCalledWith('The organization was made, but its program manager wasn’t: git refused'))
   })
@@ -214,13 +233,15 @@ describe('New organization', () => {
     fakeApi.createOrganization = vi.fn(async () => org('new', 'Foreman'))
     render(<CreateOrganizationDialog />)
     const dialog = await screen.findByRole('dialog', { name: 'New organization' })
-    expect(create().disabled).toBe(true)
+    expect(next().disabled).toBe(true)
     await user.type(screen.getByRole('textbox', { name: 'Name' }), 'Foreman')
     // Nothing about memory to read or decide: no line, no More options, no name or folder for it.
     expect(dialog.textContent).not.toMatch(/foreman-memory|memory repository/i)
     expect(screen.queryByRole('button', { name: 'More options' })).toBeNull()
     expect(screen.queryByRole('radio')).toBeNull()
     expect(screen.queryByRole('textbox', { name: 'Repository name' })).toBeNull()
+    await user.click(next())
+    expect(dialog.textContent).not.toMatch(/foreman-memory|memory repository/i)
     await user.click(create())
     await waitFor(() => expect(fakeApi.createOrganization).toHaveBeenCalledWith({ name: 'Foreman', memory: { kind: 'auto', parentDir: PARENT }, repoIds: [] }))
     await waitFor(() => expect(spy('setSpace')).toHaveBeenCalledWith('new', { home: true }))
@@ -239,6 +260,7 @@ describe('New organization', () => {
     expect(within(bring).getByText('2 workspaces')).toBeTruthy()
     await user.click(within(bring).getByRole('checkbox', { name: /blog/ }))
     await user.type(screen.getByRole('textbox', { name: 'Name' }), 'Acme')
+    await user.click(next())
     await user.click(create())
     await waitFor(() => expect(fakeApi.createOrganization).toHaveBeenCalledWith({ name: 'Acme', memory: { kind: 'auto', parentDir: PARENT }, repoIds: ['blog', 'dotfiles'] }))
   })
@@ -256,6 +278,7 @@ describe('New organization', () => {
     expect(screen.queryByRole('textbox', { name: 'Location' })).toBeNull()
     await user.click(together)
     expect((screen.getByRole('textbox', { name: 'Location' }) as HTMLInputElement).value).toBe(`${PARENT}\\acme`)
+    await user.click(next())
     await user.click(create())
     await waitFor(() => expect(fakeApi.createOrganization).toHaveBeenCalledWith({ name: 'Acme', memory: { kind: 'auto', parentDir: `${PARENT}\\acme` }, repoIds: [], folder: `${PARENT}\\acme` }))
   })
@@ -269,6 +292,7 @@ describe('New organization', () => {
     await user.click(screen.getByRole('checkbox', { name: 'Keep its repositories in one folder' }))
     const location = screen.getByRole('textbox', { name: 'Location' }) as HTMLInputElement
     expect(location.value).toBe(`${PARENT}\\blog-org`)
+    await user.click(next())
     await user.click(create())
     await waitFor(() => expect(fakeApi.createOrganization).toHaveBeenCalledWith({ name: 'Blog', memory: { kind: 'auto', parentDir: `${PARENT}\\blog-org` }, repoIds: [], folder: `${PARENT}\\blog-org` }))
   })
@@ -279,9 +303,9 @@ describe('New organization', () => {
     render(<CreateOrganizationDialog />)
     await user.type(await screen.findByRole('textbox', { name: 'Name' }), 'foreman')
     expect(screen.getByText('There is already an organization with this name.')).toBeTruthy()
-    expect(create().disabled).toBe(true)
+    expect(next().disabled).toBe(true)
     await user.type(screen.getByRole('textbox', { name: 'Name' }), ' two')
-    expect(create().disabled).toBe(false)
+    expect(next().disabled).toBe(false)
   })
 
   it('shows a refusal as an alert', async () => {
@@ -290,6 +314,7 @@ describe('New organization', () => {
     fakeApi.createOrganization = vi.fn(async () => Promise.reject(new Error('There is already an organization with this name.')))
     render(<CreateOrganizationDialog />)
     await user.type(await screen.findByRole('textbox', { name: 'Name' }), 'Acme')
+    await user.click(next())
     await user.click(create())
     await waitFor(() => expect(fakeApi.createOrganization).toHaveBeenCalledWith({ name: 'Acme', memory: { kind: 'auto', parentDir: PARENT }, repoIds: [] }))
     expect((await screen.findByRole('alert')).textContent).toContain('There is already an organization')

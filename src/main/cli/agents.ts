@@ -1,4 +1,4 @@
-// `foreman loadouts | review-model | models | agents`: Settings → Default models and Settings → Agents from the command line.
+// `foreman loadouts | review-model | models | agents`: Settings → Agents & models → Default models and Settings → Agents & models from the command line.
 // Each handler is the same change the window makes, through the same `updateSettings`; the agent and model ids are checked
 // against the agent catalog and the model catalog the snapshot carries (what the picker lists).
 import { AGENT_ORDER, AGENTS, chatAgentKinds, modelInfo, type AgentKind, type EffortLevel, type Loadout, type ModelInfo } from '../../shared/agents'

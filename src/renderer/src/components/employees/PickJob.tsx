@@ -1,9 +1,11 @@
 // Add employee's Pick a job (docs/ai-employees.md §5.3, §16): New organization's job chips, hover cards and Compare
 // jobs, choosing one; who that makes, as it will be saved (a name or hat already taken gives way, and says why); and
-// Add, which makes and approves it at once with the template's own access. The sentence beside Add says what it
+// Add, which makes and approves it at once with the template's own access. What it then pushes and opens without asking
+// is its own "Leaves this computer" group in Who you get, in the held push's words; the sentence beside Add says what it
 // approves, naming Write and the repositories. Main decides the name, hat and id at Add by the same rule this preview
 // runs on the roster the window has, and the toast says the name it got. Nothing here sends anything to a model.
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { planGroups } from '../../../../shared/employeeDecisions'
 import { EMPLOYEE_TEMPLATES, employeeTemplate, templateDefinitions, templateHolders, templateNameTaken, type EmployeeTemplateId } from '../../../../shared/employeeTemplates'
 import type { EmployeeSummary } from '../../../../shared/employees'
 import { reposInSpace } from '../../../../shared/organizations'
@@ -12,7 +14,8 @@ import { api, openEmployees, showToast, useStore } from '../../store'
 import { Button, Callout, Card, isHardHatColour, LinkButton, Spinner } from '../../ui'
 import { CompareJobs, PickedWho, TemplateChips, useNameList, useTemplateText, type JobHolders } from '../spaces/TeamTemplates'
 import type { EmployeesData } from './EmployeesView'
-import { colourName } from './words'
+import { LeavesGroup } from './LeavesGroup'
+import { colourName, leavesText } from './words'
 
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err))
 const NO_EMPLOYEES: EmployeeSummary[] = []
@@ -52,6 +55,7 @@ export function PickJob({ orgId, data, onWrite }: { orgId: string; data: Employe
   const compareId = useId()
   const whoId = useId()
   const sayId = useId()
+  const leavesId = useId()
 
   // Into Compare jobs, focus goes to its first card; back out, to the link that opened it.
   useEffect(() => {
@@ -86,6 +90,7 @@ export function PickJob({ orgId, data, onWrite }: { orgId: string; data: Employe
   }
 
   const write = preview ? Object.values(preview.access.repos).includes('write') : false
+  const leaves = preview ? leavesText(planGroups(preview), t) : []
   const repoList = names(repos)
   const colour = preview && isHardHatColour(preview.look.colour) ? preview.look.colour : undefined
   const had = template ? holders[template.id] : undefined
@@ -151,9 +156,7 @@ export function PickJob({ orgId, data, onWrite }: { orgId: string; data: Employe
             <h2 id={compareId} className="employee-subheading">
               {t('spaces.compare.title')}
             </h2>
-            <Button variant="ghost" onClick={() => setComparing(false)}>
-              {t('common.back')}
-            </Button>
+            {/* Picking a card applies at once, so Done is the only way out it needs (Escape closes it too). */}
             <Button variant="primary" onClick={() => setComparing(false)}>
               {t('common.done')}
             </Button>
@@ -198,6 +201,7 @@ export function PickJob({ orgId, data, onWrite }: { orgId: string; data: Employe
               </>
             )}
           </dl>
+          <LeavesGroup id={leavesId} name={preview.name} lines={leaves} foot={t('employees.add.leavesFoot', { name: preview.name })} />
         </Card>
       ) : (
         <Card empty className="new-employee-card">
@@ -209,7 +213,7 @@ export function PickJob({ orgId, data, onWrite }: { orgId: string; data: Employe
         <span id={sayId} className="employee-faint">
           {says}
         </span>
-        <Button variant="primary" icon={working ? <Spinner size={13} /> : undefined} disabled={!chosen || working} aria-describedby={sayId} onClick={() => void add()}>
+        <Button variant="primary" icon={working ? <Spinner size={13} /> : undefined} disabled={!chosen || working} aria-describedby={leaves.length ? `${leavesId} ${sayId}` : sayId} onClick={() => void add()}>
           {working ? t('employees.add.adding') : t('employees.add.add')}
         </Button>
       </div>

@@ -7,6 +7,8 @@ export type SelectOption<T extends string> = {
   // Options that share a group are put in an <optgroup>.
   group?: string
   disabled?: boolean
+  // The option's language when it isn't the page's (a language named in itself), so screen readers voice it right.
+  lang?: string
 }
 
 export type SelectProps<T extends string> = Omit<ComponentPropsWithRef<'select'>, 'value' | 'defaultValue' | 'onChange' | 'children' | 'multiple' | 'size'> & {
@@ -27,7 +29,7 @@ export function Select<T extends string>({ value, options, onChange, label, widt
   const groups: (string | undefined)[] = [...new Set(options.map((o) => o.group))]
   const render = (list: SelectOption<T>[]) =>
     list.map((o) => (
-      <option key={o.value} value={o.value} disabled={o.disabled}>
+      <option key={o.value} value={o.value} disabled={o.disabled} lang={o.lang}>
         {o.label}
       </option>
     ))

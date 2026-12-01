@@ -1,4 +1,4 @@
-// `foreman flow …`: flows (docs/loops-and-graphs.md) from the command line, behind Settings → Experimental → Flows like the
+// `foreman flow …`: flows (docs/loops-and-graphs.md) from the command line, behind Settings → Advanced → Experimental → Flows like the
 // window's Flows section. Starting a run approves what it will do, so `flow-run` without `shown` answers with the same
 // approval summary the Run a flow page shows, and with the fingerprint sent back it starts exactly that: the service refuses
 // when it changed meanwhile. A gate is answered with `foreman approve <id> --continue | --send-back | --stop`, a pick with
@@ -30,7 +30,7 @@ const POLL_MS = 500
 // How long `flow-run` waits for the run's workspace before it answers with the run as it is.
 const PLACE_MS = 120_000
 
-export const FLOWS_OFF = 'Flows are off; turn them on in Settings → Experimental → Flows.'
+export const FLOWS_OFF = 'Flows are off; turn them on in Settings → Advanced → Experimental → Flows.'
 
 /** Every flow method refuses while the switch is off, naming it. */
 export function flowsOn(host: CliHost): void {

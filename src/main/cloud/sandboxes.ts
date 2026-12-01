@@ -205,7 +205,7 @@ export class SandboxManager implements CloudSandboxes {
     const info = cloudProvider(id)
     if (r.state !== 'ready') {
       const problem = r.state === 'broken' ? r.connection?.problem : undefined
-      throw new CloudUnavailableError(problem ? `${info.label} needs attention: ${problem}` : `Connect ${info.label} first (Settings → Integrations) to use remote workspaces.`)
+      throw new CloudUnavailableError(problem ? `${info.label} needs attention: ${problem}` : `Connect ${info.label} first (Settings → Connections → Integrations) to use remote workspaces.`)
     }
     if (!info.implemented) throw new CloudUnavailableError(`${info.label} remote workspaces are coming soon.`)
     const c = r.connection
@@ -213,7 +213,7 @@ export class SandboxManager implements CloudSandboxes {
     const hit = this.cached.get(c.id)
     if (hit?.key === key) return { id, connection: c, key, provider: hit.provider }
     const secret = c.auth.kind === 'token' ? this.deps.secrets.appSecret(secretKey(c.id)) : undefined
-    if (c.auth.kind === 'token' && !secret) throw new CloudUnavailableError(`The ${info.label} connection is incomplete. Edit it in Settings → Integrations.`)
+    if (c.auth.kind === 'token' && !secret) throw new CloudUnavailableError(`The ${info.label} connection is incomplete. Edit it in Settings → Connections → Integrations.`)
     const provider = (this.deps.provider ?? createProvider)(c, secret)
     this.cached.set(c.id, { key, provider })
     return { id, connection: c, key, provider }

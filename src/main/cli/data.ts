@@ -1,4 +1,4 @@
-// `foreman backup | git-backup | data | usage`: Settings → Data and Settings → Usage from the command line. The database
+// `foreman backup | git-backup | data | usage`: Settings → Data & usage from the command line. The database
 // backup, the Git backup of your configuration and its restore, and the usage report are the same service calls the window
 // makes. A restore overwrites settings and templates, so it needs the user's confirmation after the preview; a remote's
 // user name and password are never printed.

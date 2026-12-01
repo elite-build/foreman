@@ -18,7 +18,7 @@ describe('launchProblem', () => {
   it('says the program is not installed, naming where it looked, and points at Settings', () => {
     expect(launchProblem('codex', { notInstalled: true, path: '/opt/codex' })).toEqual({
       kind: 'not-installed',
-      text: 'Codex is not installed or could not be found at /opt/codex. Set its path in Settings → Agents → Codex.',
+      text: 'Codex is not installed or could not be found at /opt/codex. Set its path in Settings → Agents & models → Codex.',
       action: 'open-settings'
     })
     // Where it can be got, when the catalog knows, instead of the path hint; and the adapter's own name for it.
@@ -72,7 +72,7 @@ describe('launchProblem', () => {
   it('says not signed in, or no key, with the action the adapter offers', () => {
     expect(launchProblem('claude', { signedOut: true, signIn: 'sign-in' })).toEqual({ kind: 'signed-out', text: 'Claude Code isn’t signed in, or its sign-in has expired.', action: 'sign-in' })
     expect(launchProblem('codex', { signedOut: true })).toMatchObject({ kind: 'signed-out', action: 'open-settings' })
-    expect(launchProblem('cursor', { keyMissing: true })).toEqual({ kind: 'signed-out', text: 'Cursor has no API key. Add one in Settings → Agents → Cursor.', action: 'open-settings' })
+    expect(launchProblem('cursor', { keyMissing: true })).toEqual({ kind: 'signed-out', text: 'Cursor has no API key. Add one in Settings → Agents & models → Cursor.', action: 'open-settings' })
   })
 
   it('otherwise gives the agent’s own error, and no action', () => {

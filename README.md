@@ -24,7 +24,7 @@ Foreman runs on your computer. There is no Foreman account or cloud service: wor
 
 ![The Automations library of templates and commands, with the schedules beside it](docs/images/automations-light.png)
 
-**Flows.** Write a way of working down once as a graph of agent steps: loops that run until the checks pass or a review comes back clean, and gates where you decide whether to go on. Start from one of eleven built-in flows, give each step a persona (architect, developer, QA engineer and seven more), or describe who does what and let the assistant draft the flow. Flows are experimental: turn them on in **Settings → Experimental → Flows**.
+**Flows.** Write a way of working down once as a graph of agent steps: loops that run until the checks pass or a review comes back clean, and gates where you decide whether to go on. Start from one of eleven built-in flows, give each step a persona (architect, developer, QA engineer and seven more), or describe who does what and let the assistant draft the flow. Flows are experimental: turn them on in **Settings → Advanced → Experimental → Flows**.
 
 ![A flow's page in Automations: its graph of steps, loops and a gate, with the assistant under it](docs/images/flow-light.png)
 
@@ -63,7 +63,7 @@ You'll also need:
 
 - Git on your PATH.
 - A login or API key for at least one agent, set in **Settings → Agents**.
-- For GitHub actions, the `gh` CLI with a login, or a token connection in **Settings → Integrations**.
+- For GitHub actions, the `gh` CLI with a login, or a token connection in **Settings → Connections → Integrations**.
 
 Add a local Git repository, review its setup and run commands in repository settings, then create a workspace and send a prompt. To use the `foreman` command, install it from **Settings → Advanced → foreman command → Install**; Foreman must be running for it to work.
 

@@ -12,7 +12,7 @@ import { commandLabel, perf } from './perf'
 import { cloudSandboxes, workspaceTarget } from './runtime'
 import { wsPath } from '../shared/workspacePath'
 
-// A personal access token from Settings → Account, used instead of gh's own login.
+// A personal access token from Settings → Git, used instead of gh's own login.
 let token: string | undefined
 let login: Promise<string | undefined> | null = null
 // Logins of identity keys that aren't a gh account (see setGithubIdentities).
@@ -60,7 +60,7 @@ const signedOut = new Map<string, number>()
 let tokenGen = 0
 
 function notSignedIn(account: string): Error {
-  return new Error(`GitHub account ${account} isn’t signed in to gh. Sign in as ${account} in Settings → Account, or pick another account in this repo’s Git settings.`)
+  return new Error(`GitHub account ${account} isn’t signed in to gh. Sign in as ${account} in Settings → Git, or pick another account in this repo’s Git settings.`)
 }
 
 /** Reads an account's token from gh's keyring, one lookup at a time per account. */

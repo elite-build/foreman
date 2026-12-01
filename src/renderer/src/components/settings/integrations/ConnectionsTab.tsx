@@ -9,11 +9,13 @@ import { Button, LinkButton, MenuButton, MenuItem, Segmented, Spinner, Switch, T
 import { flashSaved } from '../controls'
 import { AddConnectionDialog, LangfuseAccess, NotionAccess, ReplaceTokenDialog } from './AddConnectionDialog'
 import { RenameDialog, RemoveDialog, UseInReposDialog } from './ConnectionDialogs'
+import { McpServersSection } from './McpServers'
 import { SERVICE_NAMES, ServiceMark } from './ServiceMark'
 import { AddSandboxDialog, SandboxServiceCard } from './SandboxServiceCard'
 import { AddVercelDialog, VercelCard } from './VercelCard'
 
-export function ConnectionsTab() {
+/** `onOpenServer`: Tools… on a hosted MCP server's card opens its page (IntegrationsPage draws it in place of this). */
+export function ConnectionsTab({ onOpenServer, returnTo, onReturned }: { onOpenServer: (serverId: string) => void; returnTo?: string | null; onReturned?: () => void }) {
   const t = useT()
   const connections = useStore((s) => s.snapshot!.integrations.connections)
   const [adding, setAdding] = useState<IntegrationService | null>(null)
@@ -41,6 +43,7 @@ export function ConnectionsTab() {
           </section>
         )
       })}
+      <McpServersSection onOpen={onOpenServer} returnTo={returnTo} onReturned={onReturned} />
       {adding === 'vercel' ? (
         <AddVercelDialog onClose={() => setAdding(null)} />
       ) : adding && isSandboxService(adding) ? (

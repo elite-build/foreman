@@ -1,4 +1,4 @@
-// Past chat search (Settings → Experimental, off by default; docs/ai-memory.md, D): the `search_past_chats` and
+// Past chat search (Settings → Advanced → Experimental, off by default; docs/ai-memory.md, D): the `search_past_chats` and
 // `read_past_turn` tools of a turn's foreman-app server. They only ever reach the calling chat's repository, worked out
 // from the turn's grant and never named by the agent. They return whole turns (what was asked, the final answer) rather
 // than a lone matching line, since one line of a chat misleads; and they frame everything as a record of past work, which

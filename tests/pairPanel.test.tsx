@@ -6,6 +6,7 @@ import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PairPanel } from '../src/renderer/src/components/phone/PairPanel'
+import { PhoneSetupDialog } from '../src/renderer/src/components/phone/PhoneSetupDialog'
 import type { MobileInfo } from '../src/shared/mobile'
 import { fakeApi, resetFake } from './rendererStore'
 
@@ -91,5 +92,44 @@ describe('PairPanel', () => {
     expect(rows[0].textContent).toContain('Operate')
     expect(within(rows[1]).getByRole('img', { name: 'Browser' })).toBeTruthy()
     expect(rows[1].textContent).toContain('Watch')
+  })
+})
+
+describe('the phone dialog', () => {
+  const off: MobileInfo = {
+    enabled: false,
+    url: '',
+    port: 47632,
+    lan: { enabled: false, address: '', port: 47633, candidates: [{ name: 'Ethernet', address: '192.168.1.119' }] },
+    devices: []
+  }
+
+  it('asks how the phone connects once: the cards pick the mode, and only that mode’s settings appear', async () => {
+    const user = userEvent.setup()
+    fakeApi.mobileInfo = vi.fn(async () => off)
+    fakeApi.mobileConfigureLan = vi.fn(async () => ({ ...off, lan: { ...off.lan, enabled: true, address: '192.168.1.119' } }))
+    render(<PhoneSetupDialog />)
+    const dialog = await screen.findByRole('dialog')
+    // One mode choice, with one Turn on, under it.
+    expect(within(dialog).getAllByRole('group', { name: 'How your phone connects' })).toHaveLength(1)
+    expect(await within(dialog).findByRole('combobox', { name: 'Address on this network' })).toBeTruthy()
+    expect(within(dialog).queryByRole('textbox', { name: 'Tailscale address' })).toBeNull()
+    expect(within(dialog).getAllByRole('button', { name: 'Turn on' })).toHaveLength(1)
+    expect(within(dialog).getByText('Off')).toBeTruthy()
+    await user.click(within(dialog).getByRole('button', { name: 'Turn on' }))
+    expect(fakeApi.mobileConfigureLan).toHaveBeenCalledWith(true, '192.168.1.119')
+
+    // Anywhere: its address, the serve command folded under it, and a QR panel that says what to do (no Set up…).
+    await user.click(within(dialog).getByRole('radio', { name: /Anywhere/ }))
+    expect(within(dialog).queryByRole('combobox', { name: 'Address on this network' })).toBeNull()
+    expect(within(dialog).getByRole('textbox', { name: 'Tailscale address' })).toBeTruthy()
+    expect(within(dialog).getAllByRole('button', { name: 'Turn on' })).toHaveLength(1)
+    const publish = within(dialog).getByRole('button', { name: 'Publish privately' })
+    expect(publish.getAttribute('aria-expanded')).toBe('false')
+    await user.click(publish)
+    expect(within(dialog).getByText('tailscale serve --bg 47632')).toBeTruthy()
+    expect(within(dialog).getByText('Turn on Anywhere to pair')).toBeTruthy()
+    expect(within(dialog).queryByRole('button', { name: /Set up/ })).toBeNull()
+    expect((within(dialog).getByRole('button', { name: 'Show QR code' }) as HTMLButtonElement).disabled).toBe(true)
   })
 })

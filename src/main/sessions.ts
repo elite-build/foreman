@@ -123,7 +123,7 @@ export interface SessionEvents {
   // #11: something happened in this tab (a send, queue or steer, a rewind or restore, a model change, close or archive): an armed usage-limit resume is moot.
   activity?(sessionId: string): void
   // Docs/agents.md 7.2: a turn ended at a usage limit and its tab is paused. The tab's reset time and the turn's cap, for the
-  // resume Foreman arms by itself (Settings → Usage). Called before `turnEnded`, so the run a turn belongs to finds the resume armed.
+  // resume Foreman arms by itself (Settings → Data & usage). Called before `turnEnded`, so the run a turn belongs to finds the resume armed.
   limitPaused?(sessionId: string, turnId: string, limit: UsageLimit, cap?: TurnCap): void
 }
 
@@ -299,7 +299,7 @@ export class SessionService {
     private environment: Environment,
     private workspaces: WorkspaceService,
     private events: SessionEvents,
-    // Repo-proposed MCP servers this Mac approved; #20: tabs of every agent whose record offers `tools.mcp` get them.
+    // Repo-proposed MCP servers this computer approved; #20: tabs of every agent whose record offers `tools.mcp` get them.
     private repoMcp?: RepoMcp,
     // Claude's own transcripts, mirrored here so a conversation can move between machines.
     private mirror?: ClaudeMirror,
@@ -669,7 +669,7 @@ export class SessionService {
     })
   }
 
-  /** The tokens the next agent may be given of a chat (Settings → Default models), within its limits. */
+  /** The tokens the next agent may be given of a chat (Settings → Agents & models → Default models), within its limits. */
   private handOffBudget(): number {
     return clampBudget(this.store.state.settings.handOffTokenBudget)
   }
@@ -1670,6 +1670,7 @@ export class SessionService {
         mcpServers: { ...repoMcp.servers, ...integServers, ...appServers },
         inProcessMcp,
         disabledMcp: integ.disabled.length ? integ.disabled : undefined,
+        hostedMcp: integ.hosted.some((name) => name in integServers) ? integ.hosted.filter((name) => name in integServers) : undefined,
         sessionStore: this.mirrorFor(session, ws),
         forkOnResume: session.forkOnResume && session.agentSessionId ? true : undefined,
         backgroundWait: this.backgroundWait(),
@@ -1720,9 +1721,10 @@ export class SessionService {
     servers: Record<string, McpLaunch>
     disabled: string[]
     notes: string[]
+    hosted: string[]
     receipt?: { changed: IdentityChange[]; ownOff: string[] }
   } {
-    if (!this.integrations) return { servers: {}, disabled: [], notes: [] }
+    if (!this.integrations) return { servers: {}, disabled: [], notes: [], hosted: [] }
     const turn = this.integrations.forTurn({
       sessionId: session.id,
       workspaceId: ws.id,
@@ -1744,6 +1746,7 @@ export class SessionService {
       servers: turn.servers,
       disabled,
       notes: turn.notes,
+      hosted: turn.hosted,
       ...(turn.changed.length || named.length ? { receipt: { changed: turn.changed, ownOff: named } } : {})
     }
   }
@@ -1768,7 +1771,7 @@ export class SessionService {
         },
         mirrorError: (agentSessionId, subpath, error) => {
           this.mirror?.recordError(agentSessionId, subpath, error)
-          // One notice per turn; the count lives in Settings → Data & devices.
+          // One notice per turn; the count lives in Settings → Data & usage.
           if (!state.mirrorNoticed) {
             state.mirrorNoticed = true
             this.emit(sessionId, { kind: 'notice', id: `${turnId}:mirror`, turnId, level: 'info', text: `Couldn’t mirror this chat’s transcript (${error}). The chat works as usual, but it won’t be offered for native resume after an export.` })
@@ -1874,7 +1877,7 @@ export class SessionService {
         // Likewise: endTurn ends the turn's unattended mark, and a turn nobody was at leaves no one to compact for.
         const unattended = Boolean(session.unattended)
         await this.endTurn(session, ws, turnId, outcome, error, turn.endedAt, limit, interruption, stoppedAt, cap, entry.restartedBy)
-        // Opt-in (Settings → Agents → Claude Code): a chat left with a large context is compacted before its prompt cache expires.
+        // Opt-in (Settings → Agents & models → Claude Code): a chat left with a large context is compacted before its prompt cache expires.
         if (outcome === 'completed' && state.cache && !unattended && !ws.scheduled && !ws.flowRun) this.idleCompact.arm({ sessionId, tokens: session.contextUsage?.used ?? 0, cache: state.cache, ...(cap ? { cap } : {}) })
         // A cloud host may queue a continuation here, which the drain below starts.
         if (turn.hosted) this.hostFor(ws)?.ended(sessionId, turnId, cap)
@@ -2033,7 +2036,7 @@ export class SessionService {
       ...(paused && limit?.resetAt ? { resetAt: limit.resetAt } : {}),
       ...(restartedBy ? { restartedBy } : {})
     }
-    // Armed (Settings → Usage) before anything that reads the tab's state decides what the turn's end means.
+    // Armed (Settings → Data & usage) before anything that reads the tab's state decides what the turn's end means.
     if (paused && limit && !employeeTurn) this.events.limitPaused?.(sessionId, turnId, limit, cap)
     this.changed()
     this.events.turnEnded(sessionId, outcome, stoppedAt)
@@ -2609,6 +2612,18 @@ export class SessionService {
     })
   }
 
+  /**
+   * docs/hosted-mcp.md §4.2: a hosted MCP server's tool set to ask, whichever agent called it, raises the chat's tool
+   * approval like the agent's own. Unattended runs are denied and stopped, attended ones wait in Needs you, as any approval.
+   */
+  requestBridgeApproval(
+    sessionId: string,
+    request: Omit<Extract<AgentApprovalRequest, { kind: 'tool' }>, 'id' | 'sessionId'>,
+    signal: AbortSignal
+  ): Promise<Extract<ApprovalResponse, { kind: 'tool' }>> {
+    return this.requestApproval(sessionId, { ...request, kind: 'tool' }, signal) as Promise<Extract<ApprovalResponse, { kind: 'tool' }>>
+  }
+
   /** The turn with this id runs unattended when it starts: tools in auto mode, and any approval or question stops it. */
   markUnattended(turnId: string, mark: NonNullable<Session['unattended']>): void {
     this.unattendedTurns.set(turnId, mark)
@@ -2847,18 +2862,18 @@ export class SessionService {
     return (this.repoMcp?.origins(ws) ?? []).map((p) =>
       p.approved
         ? { name: p.name, status: 'passed' as const, transport: 'stdio', target: p.command, origin: ORIGIN_APPROVED, ...(got.has(p.name) ? {} : { error: 'Approved; this tab gets it from its next turn.' }) }
-        : { name: p.name, status: 'disabled' as const, transport: 'stdio', target: p.command, origin: ORIGIN_UNAPPROVED, error: 'Proposed by this repo; not approved on this Mac, so it isn’t passed to the agent.' }
+        : { name: p.name, status: 'disabled' as const, transport: 'stdio', target: p.command, origin: ORIGIN_UNAPPROVED, error: 'Proposed by this repo; not approved on this computer, so it isn’t passed to the agent.' }
     )
   }
 
-  /** Mark the servers that came from the repo, and list the proposed ones that were left out because this Mac hasn't approved them. */
+  /** Mark the servers that came from the repo, and list the proposed ones that were left out because this computer hasn't approved them. */
   private withRepoOrigins(session: Session, servers: McpServerInfo[]): McpServerInfo[] {
     if (!driverFor(session.agent).mcpProbe || !this.repoMcp) return servers
     const ws = this.workspaces.workspace(session.workspaceId)
     const proposed = this.repoMcp.origins(ws)
     const out = servers.map((s) => (proposed.some((p) => p.approved && p.name === s.name) ? { ...s, origin: ORIGIN_APPROVED } : s))
     for (const p of proposed) {
-      if (!p.approved && !out.some((s) => s.name === p.name)) out.push({ name: p.name, status: 'disabled', transport: 'stdio', target: p.command, origin: ORIGIN_UNAPPROVED, error: 'Proposed by this repo; not approved on this Mac, so it was not started.' })
+      if (!p.approved && !out.some((s) => s.name === p.name)) out.push({ name: p.name, status: 'disabled', transport: 'stdio', target: p.command, origin: ORIGIN_UNAPPROVED, error: 'Proposed by this repo; not approved on this computer, so it was not started.' })
     }
     return out
   }

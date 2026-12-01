@@ -1,5 +1,5 @@
 // The processes Foreman starts for a workspace (its agents' processes, terminal tabs, setup and check scripts), by pid,
-// so Settings → Experimental → Show resource usage can count each one's whole tree (Claude Code with the MCP servers and
+// so Settings → Advanced → Experimental → Show resource usage can count each one's whole tree (Claude Code with the MCP servers and
 // hooks it starts, a shell with what runs in it) against its workspace (processUsage.ts). One list per process: the app's,
 // and the background agent host's for the turns it runs (asked for over its socket).
 import type { ProcessRootKind } from '../shared/types'

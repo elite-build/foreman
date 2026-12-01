@@ -546,7 +546,7 @@ describe.skipIf(!probe)('cloud turns in the sandbox host', () => {
     expect(r.ws.cloud!.status).toBe('sleeping')
   }, 60_000)
 
-  it('never gives an agent the Vercel token or integration secrets, even from Settings → Environment', async () => {
+  it('never gives an agent the Vercel token or integration secrets, even from Settings → Advanced → Environment', async () => {
     const vars = { VERCEL_TOKEN, 'integration:vc1': 'secret', ANTHROPIC_API_KEY: 'sk-ant-from-env', CODEX_API_KEY: 'codex-from-env', MY_VAR: 'mine' }
     const r = await rig({ vars })
     r.secrets.setProviderKey('OPENAI_API_KEY', 'provider-key')
@@ -558,7 +558,7 @@ describe.skipIf(!probe)('cloud turns in the sandbox host', () => {
       expect(JSON.stringify(got), agent).not.toContain(VERCEL_TOKEN)
       expect(got, agent).toMatchObject({ MY_VAR: 'mine', TURN: 'x', GH_TOKEN })
     }
-    // OpenCode: the turn's variables over Settings → Environment over the provider keys, as the other agents.
+    // OpenCode: the turn's variables over Settings → Advanced → Environment over the provider keys, as the other agents.
     expect(env('opencode', { MY_VAR: 'turn' })).toMatchObject({ MY_VAR: 'turn', OPENAI_API_KEY: 'provider-key' })
   }, 60_000)
 })

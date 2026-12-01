@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Flows on Automations: absent (and never asked for) while Settings → Experimental → Flows is off; on, the page opens on
+// Flows on Automations: absent (and never asked for) while Settings → Advanced → Experimental → Flows is off; on, the page opens on
 // them and asks "I want to…": a job lists the flows that do it (their `jobs`), each a card saying when to choose it, how
 // often it stops for you and its last run, drawn beside, that opens the flow studio (tests/flowStudio.test.tsx) and has a
 // menu that renames it (or a copy); All flows lists every one. New flow asks for a name and a start (blank, described,

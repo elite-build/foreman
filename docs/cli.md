@@ -424,7 +424,7 @@ Common options:
 Examples:
   foreman decide high
 
-foreman decide is for agents in a flow's decide step (Settings → Experimental → Flows). The step
+foreman decide is for agents in a flow's decide step (Settings → Advanced → Experimental → Flows). The step
 names its options; the agent decides one, once, with foreman decide <option> (or Foreman's decide tool), and
 the flow goes on along that option. Only a call from inside that step's turn counts (its turn token says
 which), and an option the step doesn't name is refused. A turn that ends without deciding is "undecided".
@@ -608,7 +608,7 @@ session" answers, when that tool offers them. For a plan, --feedback adds a note
 the plan back with --message as the feedback. For a question, give --answer "question=choice"
 once per question (the question's text, header or position from 1); deny skips it.
 
-A flow's gate (Settings → Experimental → Flows) waits for you between a flow's steps; `foreman approvals` lists it with
+A flow's gate (Settings → Advanced → Experimental → Flows) waits for you between a flow's steps; `foreman approvals` lists it with
 its ask and what it shows. Answer it with approve and one of --continue (the flow goes on), --send-back with an
 optional --note (the flow takes its "sent back" edge, and the note goes to the next step) or --stop (the run ends).
 A flow's pick waits for you to choose among sibling results (workspaces or turns the flow made); `foreman approvals`
@@ -649,7 +649,7 @@ session" answers, when that tool offers them. For a plan, --feedback adds a note
 the plan back with --message as the feedback. For a question, give --answer "question=choice"
 once per question (the question's text, header or position from 1); deny skips it.
 
-A flow's gate (Settings → Experimental → Flows) waits for you between a flow's steps; `foreman approvals` lists it with
+A flow's gate (Settings → Advanced → Experimental → Flows) waits for you between a flow's steps; `foreman approvals` lists it with
 its ask and what it shows. Answer it with approve and one of --continue (the flow goes on), --send-back with an
 optional --note (the flow takes its "sent back" edge, and the note goes to the next step) or --stop (the run ends).
 A flow's pick waits for you to choose among sibling results (workspaces or turns the flow made); `foreman approvals`
@@ -1274,7 +1274,7 @@ compare sibling, auto-fix, delegated by, a flow run's step, checks after a turn,
 record it comes from ("recorded: Session.forkedFrom") or, where it was inferred from a message's words or from timing,
 "(inferred)" and the record it would need. Gaps lists the records this workspace's history lacks. Reads the
 workspace's chats and the ones they link to, one hop away. Flows are experimental: this answers "Flows are off" until
-Settings → Experimental → Flows is on.
+Settings → Advanced → Experimental → Flows is on.
 ```
 
 ### foreman workspace spotlight
@@ -1633,7 +1633,7 @@ Exit codes:
 foreman chat switch continues a tab's conversation with another agent (and model) or on another account of its agent, as the
 picker does. The agent it leaves keeps its own conversation, so switching back resumes it. It refuses while a turn runs, in a read-only
 chat the agent can't enforce, and where the agent's rule keeps a chat on its account. It prints the record of what the next agent will be
-given: how it is delivered (prompt-full, resume-delta, ...), the size against Settings → Default models (an estimate, characters / 4),
+given: how it is delivered (prompt-full, resume-delta, ...), the size against Settings → Agents & models → Default models (an estimate, characters / 4),
 and which turns go in full, condensed or are left out (the agent can read those with read_chat_history). The first message sent after it
 carries the text; the record is saved on the chat's switch notice then, and the app shows it as "What <agent> received".
 ```
@@ -4354,7 +4354,7 @@ Claude Code, Codex and other MCP clients on this computer sign in to Foreman ove
 (docs/agent-access.md). Each sign-in waits for the person at the computer, who types the six-digit code its
 browser page shows and chooses its level: read (look only), ask (the default), ask-except-edits, auto or
 never-ask, the most permissive mode any turn it causes may run in. A level bounds what an agent does through
-Foreman, not what it can do with its own shell and files. This is Settings → Devices → Agents on this
+Foreman, not what it can do with its own shell and files. This is Settings → Connections → Computers → Agents on this
 computer from a terminal; turn it on with `foreman settings set devices.agent-access on`. Anything that changes
 who may sign in is refused from inside an agent turn.
 
@@ -4436,7 +4436,7 @@ Claude Code, Codex and other MCP clients on this computer sign in to Foreman ove
 (docs/agent-access.md). Each sign-in waits for the person at the computer, who types the six-digit code its
 browser page shows and chooses its level: read (look only), ask (the default), ask-except-edits, auto or
 never-ask, the most permissive mode any turn it causes may run in. A level bounds what an agent does through
-Foreman, not what it can do with its own shell and files. This is Settings → Devices → Agents on this
+Foreman, not what it can do with its own shell and files. This is Settings → Connections → Computers → Agents on this
 computer from a terminal; turn it on with `foreman settings set devices.agent-access on`. Anything that changes
 who may sign in is refused from inside an agent turn.
 ```
@@ -4517,7 +4517,7 @@ Examples:
   foreman loadouts
   foreman loadouts --json
 
-Settings → Default models holds up to five loadouts. Slot 1 is the default for new chats; the others are what
+Settings → Agents & models → Default models holds up to five loadouts. Slot 1 is the default for new chats; the others are what
 `foreman run --loadout n` and the new-chat picker offer. The agent and model are checked against the agent
 catalog and the model list Foreman has: `foreman models` prints the ids to copy. Without --effort the model's
 default effort is used, as the picker does; changing only the effort or fast mode of a slot that already has
@@ -4552,7 +4552,7 @@ Examples:
   foreman loadouts set 1 claude claude-opus-5-5 --effort high
   foreman loadouts set 2 codex gpt-6.2-sol --fast
 
-Settings → Default models holds up to five loadouts. Slot 1 is the default for new chats; the others are what
+Settings → Agents & models → Default models holds up to five loadouts. Slot 1 is the default for new chats; the others are what
 `foreman run --loadout n` and the new-chat picker offer. The agent and model are checked against the agent
 catalog and the model list Foreman has: `foreman models` prints the ids to copy. Without --effort the model's
 default effort is used, as the picker does; changing only the effort or fast mode of a slot that already has
@@ -4585,7 +4585,7 @@ Common options:
 Examples:
   foreman loadouts add claude claude-sonnet-5 --effort medium
 
-Settings → Default models holds up to five loadouts. Slot 1 is the default for new chats; the others are what
+Settings → Agents & models → Default models holds up to five loadouts. Slot 1 is the default for new chats; the others are what
 `foreman run --loadout n` and the new-chat picker offer. The agent and model are checked against the agent
 catalog and the model list Foreman has: `foreman models` prints the ids to copy. Without --effort the model's
 default effort is used, as the picker does; changing only the effort or fast mode of a slot that already has
@@ -4672,7 +4672,7 @@ Examples:
   foreman review-model
   foreman review-model set claude claude-opus-5-5 --effort high
 
-The review model is what auto review and `foreman git review` use (Settings → Default models). Printing it is a read; `set` changes setup, so it is refused from inside an agent turn.
+The review model is what auto review and `foreman git review` use (Settings → Agents & models → Default models). Printing it is a read; `set` changes setup, so it is refused from inside an agent turn.
 ```
 
 ### foreman models
@@ -4724,7 +4724,7 @@ Common options:
 Examples:
   foreman models hide claude claude-haiku-4-5
 
-Settings → Agents → Hidden models. A hidden model that a loadout or a template still uses keeps working; the command says which.
+Settings → Agents & models → an agent → Models. A hidden model that a loadout or a template still uses keeps working; the command says which.
 ```
 
 ### foreman models show
@@ -5253,7 +5253,7 @@ skipped, never replayed; two failed runs in a row pause the schedule.
 A scheduled run can't ask for values, so the template must have no {{placeholders}}: `foreman templates edit` writes
 them out. `schedules add` takes no values for that reason.
 
-With Flows on (Settings → Experimental → Flows), --flow <flow> schedules a flow instead of a template: each run starts it
+With Flows on (Settings → Advanced → Experimental → Flows), --flow <flow> schedules a flow instead of a template: each run starts it
 from the base branch as `foreman flow run` does, and saving approves what a run of it approves (the flow file and its
 revision, its templates and personas, the commands its script steps run, the setup, checks and MCP servers), so a change
 to any of them pauses the schedule. Give every input it asks for with --input key=value. Its turn steps must be on
@@ -5325,7 +5325,7 @@ skipped, never replayed; two failed runs in a row pause the schedule.
 A scheduled run can't ask for values, so the template must have no {{placeholders}}: `foreman templates edit` writes
 them out. `schedules add` takes no values for that reason.
 
-With Flows on (Settings → Experimental → Flows), --flow <flow> schedules a flow instead of a template: each run starts it
+With Flows on (Settings → Advanced → Experimental → Flows), --flow <flow> schedules a flow instead of a template: each run starts it
 from the base branch as `foreman flow run` does, and saving approves what a run of it approves (the flow file and its
 revision, its templates and personas, the commands its script steps run, the setup, checks and MCP servers), so a change
 to any of them pauses the schedule. Give every input it asks for with --input key=value. Its turn steps must be on
@@ -5396,7 +5396,7 @@ skipped, never replayed; two failed runs in a row pause the schedule.
 A scheduled run can't ask for values, so the template must have no {{placeholders}}: `foreman templates edit` writes
 them out. `schedules add` takes no values for that reason.
 
-With Flows on (Settings → Experimental → Flows), --flow <flow> schedules a flow instead of a template: each run starts it
+With Flows on (Settings → Advanced → Experimental → Flows), --flow <flow> schedules a flow instead of a template: each run starts it
 from the base branch as `foreman flow run` does, and saving approves what a run of it approves (the flow file and its
 revision, its templates and personas, the commands its script steps run, the setup, checks and MCP servers), so a change
 to any of them pauses the schedule. Give every input it asks for with --input key=value. Its turn steps must be on
@@ -5597,7 +5597,7 @@ Examples:
 
 Prints each flow's name, source (built-in, repo or personal), file and revision, how many steps, loops and gates it
 has, and its personas. A file that isn't a flow is listed with its problems; a flow this version can't run says
-"can't run" and why (steps it can't carry out yet, or a turn that isn't on Claude). Flows are experimental: every flow command answers “Flows are off” until Settings → Experimental → Flows is on (`foreman settings set experimental.flows on`).
+"can't run" and why (steps it can't carry out yet, or a turn that isn't on Claude). Flows are experimental: every flow command answers “Flows are off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`).
 ```
 
 ### foreman flow show
@@ -5628,7 +5628,7 @@ Examples:
 
 --mermaid prints the same run graph the Flows dialog draws: each step with its persona and model, a gate as a
 hexagon, the facts on the edges, the ends, and each loop as a subgraph titled with its bounds. Paste it into anything
-that renders Mermaid. Flows are experimental: every flow command answers “Flows are off” until Settings → Experimental → Flows is on (`foreman settings set experimental.flows on`).
+that renders Mermaid. Flows are experimental: every flow command answers “Flows are off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`).
 ```
 
 ### foreman flow add
@@ -5665,7 +5665,7 @@ The file is checked as the flow editor checks it: a file with problems is not sa
 (exit 1). Personal flows are kept in Foreman's state, not in a repository.
 
 --toml takes the document as one argument instead of a file. The assistant drafts a flow that way: its Run card shows
-the whole command, so you read the flow before you click Run, and nothing is saved until you do. Flows are experimental: every flow command answers “Flows are off” until Settings → Experimental → Flows is on (`foreman settings set experimental.flows on`).
+the whole command, so you read the flow before you click Run, and nothing is saved until you do. Flows are experimental: every flow command answers “Flows are off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`).
 ```
 
 ### foreman flow remove
@@ -5693,7 +5693,7 @@ Exit codes:
   6  Needs confirmation: run it in a terminal or add --yes
   Every code: foreman help exit-codes
 
-Only personal flows: built-in flows and repository files are read-only here. Its past runs stay listed. Flows are experimental: every flow command answers “Flows are off” until Settings → Experimental → Flows is on (`foreman settings set experimental.flows on`).
+Only personal flows: built-in flows and repository files are read-only here. Its past runs stay listed. Flows are experimental: every flow command answers “Flows are off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`).
 ```
 
 ### foreman flow run
@@ -5751,7 +5751,7 @@ in the app). It exits 0 when the run completed and 1 when it failed, was stopped
 From inside an agent turn, flow run needs the repository's "Let agents start workspaces and queue messages", as
 `foreman run` does; an agent can never answer a gate. A workspace agent starts a flow with the start_flow tool instead
 (not through run_foreman); the assistant may propose flow run on its Run card, which runs only when you click Run.
-Flows are experimental: every flow command answers “Flows are off” until Settings → Experimental → Flows is on (`foreman settings set experimental.flows on`).
+Flows are experimental: every flow command answers “Flows are off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`).
 ```
 
 ### foreman flow runs
@@ -5777,7 +5777,7 @@ Examples:
   foreman flow runs --all --json
 
 Each run's id, flow, repository, state (with the reason it ended), the step it is at, when it started and its
-workspace. Flows are experimental: every flow command answers “Flows are off” until Settings → Experimental → Flows is on (`foreman settings set experimental.flows on`).
+workspace. Flows are experimental: every flow command answers “Flows are off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`).
 ```
 
 ### foreman flow status
@@ -5813,7 +5813,7 @@ to give.
 context window when its turn ended (per pass for a loop). memory: the memory files each turn read (Claude says) and
 wrote (CLAUDE.md, .claude/, AGENTS.md), the workspace note revision it saw and whether it read the run ledger. data:
 the working tree each step started from and ended on, and "moved" where it didn't start where the step before it
-ended. Flows are experimental: every flow command answers “Flows are off” until Settings → Experimental → Flows is on (`foreman settings set experimental.flows on`).
+ended. Flows are experimental: every flow command answers “Flows are off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`).
 ```
 
 ### foreman flow stop
@@ -5837,7 +5837,7 @@ Examples:
   foreman flow stop 7c1e
 
 Cancels the current turn, check run or gate and ends the run as stopped, as Stop run in the Flow tab does. The
-workspace stays. Flows are experimental: every flow command answers “Flows are off” until Settings → Experimental → Flows is on (`foreman settings set experimental.flows on`).
+workspace stays. Flows are experimental: every flow command answers “Flows are off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`).
 ```
 
 ### foreman flow draft
@@ -5874,7 +5874,7 @@ else prompt = "{{task}}"), the check run a checks step, a review a read-only rev
 sent back an address step in a review-until-clean loop of at most 2, a pull request opened by hand a pr-check gate and a
 pr step (a draft pull request, no agent), and auto-fix a wait on CI with a fix step. Steps follow the order things
 happened, and a comment at the top lists what the draft leaves out. A draft runs nothing: edit it, then save it with
---save (or `foreman flow add`). Flows are experimental: every flow command answers “Flows are off” until Settings → Experimental → Flows is on (`foreman settings set experimental.flows on`).
+--save (or `foreman flow add`). Flows are experimental: every flow command answers “Flows are off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`).
 ```
 
 ### foreman persona list
@@ -5903,7 +5903,7 @@ end with. A file that isn't a persona is listed with its problems, and one that 
 says so. A step names a persona with persona = "…" in its flow. The name means your personal persona first, then the
 repository's .foreman/personas/<name>.md, then its Claude Code subagent .claude/agents/<name>.md (Claude steps only; its
 name, description and model are read, its tools aren't applied), then the built-in one (architect, developer,
-qa-engineer, designer, product-manager, ux-designer, security-reviewer, docs-writer, researcher, research-reviewer). Flows are experimental: every flow command answers “Flows are off” until Settings → Experimental → Flows is on (`foreman settings set experimental.flows on`).
+qa-engineer, designer, product-manager, ux-designer, security-reviewer, docs-writer, researcher, research-reviewer). Flows are experimental: every flow command answers “Flows are off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`).
 ```
 
 ### foreman persona show
@@ -5932,7 +5932,7 @@ Examples:
 
 A name means the persona a step of that name would run as. It prints what the persona may do (read-only,
 the MCP servers it keeps), what it is shown, its default loadout, what it should end with, the flows that name it, and
-the document. Flows are experimental: every flow command answers “Flows are off” until Settings → Experimental → Flows is on (`foreman settings set experimental.flows on`).
+the document. Flows are experimental: every flow command answers “Flows are off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`).
 ```
 
 ### foreman persona add
@@ -5969,7 +5969,7 @@ one of the same name, and changing one changes the approval of every flow that u
 
 --markdown takes the document as one argument instead of a file, as the assistant's Run card carries a persona it
 drafted: the card shows the whole command, and nothing is saved until you click Run. The document starts with ---, so
-give it as --markdown=<text>. Flows are experimental: every flow command answers “Flows are off” until Settings → Experimental → Flows is on (`foreman settings set experimental.flows on`).
+give it as --markdown=<text>. Flows are experimental: every flow command answers “Flows are off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`).
 ```
 
 ### foreman persona remove
@@ -5998,7 +5998,7 @@ Exit codes:
   Every code: foreman help exit-codes
 
 Only personal personas: built-in ones and repository files are read-only here. A flow that names it then runs
-as the repository's or the built-in persona of that name, if there is one, or can't start. Flows are experimental: every flow command answers “Flows are off” until Settings → Experimental → Flows is on (`foreman settings set experimental.flows on`).
+as the repository's or the built-in persona of that name, if there is one, or can't start. Flows are experimental: every flow command answers “Flows are off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`).
 ```
 
 ### foreman connections
@@ -6022,7 +6022,7 @@ Examples:
   foreman connections
   foreman connections --json
 
-Settings → Integrations. The id (or its first characters, or the name) is what the other connection commands take.
+Settings → Connections → Integrations. The id (or its first characters, or the name) is what the other connection commands take.
 ```
 
 ### foreman connections add
@@ -6233,7 +6233,7 @@ Options:
       --repos <a,b>           add: repository names, comma separated (default: every repository that uses the connection)
       --template <text>       add: the message text (default: the event’s default message)
       --mode <mode>           add: ask before sending, or send (auto is kept only for messages to yourself, or after `consent`) (one of: ask, auto) (default: ask)
-      --away-only             add, agent events: only while you are away from this Mac
+      --away-only             add, agent events: only while you are away from this computer
       --disabled              add: save it switched off
 
 Common options:

@@ -12,12 +12,12 @@ afterEach(cleanup)
 const svgOf = (container: HTMLElement) => container.querySelector('svg')!
 
 describe('HardHat', () => {
-  it('offers the twelve colours, each once', () => {
-    expect(hardHatColours).toEqual(['orange', 'pink', 'teal', 'blue', 'green', 'purple', 'yellow', 'red', 'cyan', 'lime', 'brown', 'slate'])
-    expect(new Set(hardHatColours).size).toBe(12)
+  it('offers eleven colours, each once, and not slate (the hat for a colour it does not know)', () => {
+    expect(hardHatColours).toEqual(['orange', 'pink', 'teal', 'blue', 'green', 'purple', 'yellow', 'red', 'cyan', 'lime', 'brown'])
+    expect(new Set(hardHatColours).size).toBe(11)
   })
 
-  it.each(hardHatColours)('draws the %s hat: the outlined figure, its face and the hat with >_, 24px by default', (colour) => {
+  it.each([...hardHatColours, 'slate'] as const)('draws the %s hat: the outlined figure, its face and the hat with >_, 24px by default', (colour) => {
     const { container } = render(<HardHat colour={colour} />)
     const svg = svgOf(container)
     expect(svg.getAttribute('class')).toBe('ui-hard-hat')
@@ -91,9 +91,55 @@ describe('HardHat', () => {
     expect(screen.getByRole('img', { name: 'Eve' })).toBe(svg)
   })
 
-  it('isHardHatColour accepts the twelve and nothing else', () => {
-    for (const colour of hardHatColours) expect(isHardHatColour(colour), colour).toBe(true)
+  it('isHardHatColour accepts the eleven and slate (an employee stored with it keeps it), and nothing else', () => {
+    for (const colour of [...hardHatColours, 'slate']) expect(isHardHatColour(colour), colour).toBe(true)
     for (const value of ['magenta', '', 'Orange', 'accent', null, undefined, 3, {}]) expect(isHardHatColour(value), String(value)).toBe(false)
+  })
+})
+
+describe('HardHat person', () => {
+  it('draws the person as their initial in a neutral circle: no hat, no colour', () => {
+    const svg = svgOf(render(<HardHat person="you" size={40} />).container)
+    expect(svg.getAttribute('class')).toBe('ui-hard-hat ui-hard-hat--person')
+    expect(svg.getAttribute('data-colour')).toBeNull()
+    expect(svg.getAttribute('viewBox')).toBe('0 0 64 64')
+    expect(svg.getAttribute('width')).toBe('40')
+    expect(svg.querySelectorAll('.ui-hard-hat__disc')).toHaveLength(1)
+    expect(svg.querySelector('.ui-hard-hat__initial')?.textContent).toBe('Y')
+    for (const part of ['outline', 'face', 'hat', 'brim', 'ink', 'line']) expect(svg.querySelectorAll(`.ui-hard-hat__${part}`), part).toHaveLength(0)
+  })
+
+  it('takes the first letter of a name, whatever its script, and none of an empty one', () => {
+    expect(svgOf(render(<HardHat person="  ada lovelace" />).container).textContent).toBe('A')
+    expect(svgOf(render(<HardHat person="あなた" />).container).textContent).toBe('あ')
+    expect(svgOf(render(<HardHat person="" />).container).textContent).toBe('')
+  })
+
+  it('follows the same naming rules as the hat: decoration beside a name, an image named by its label alone', () => {
+    const { container } = render(<HardHat person="You" />)
+    expect(svgOf(container).getAttribute('aria-hidden')).toBe('true')
+    expect(screen.queryByRole('img')).toBeNull()
+    cleanup()
+    const named = svgOf(render(<HardHat person="You" label="You" size={24} />).container)
+    expect(screen.getByRole('img', { name: 'You' })).toBe(named)
+    expect(named.getAttribute('focusable')).toBe('false')
+    cleanup()
+    expect(svgOf(render(<HardHat person="You" label="You" decorative />).container).getAttribute('aria-hidden')).toBe('true')
+  })
+
+  it('keeps a layout className and native props', () => {
+    const svg = svgOf(render(<HardHat person="You" className="mine" data-testid="you" />).container)
+    expect(svg.getAttribute('class')).toBe('ui-hard-hat ui-hard-hat--person mine')
+    expect(screen.getByTestId('you')).toBe(svg)
+  })
+
+  it('is drawn in tokens (a raised surface, a control edge, the text colour), and in system colours when forced', () => {
+    const css = readCss('hard-hat')
+    expect(ruleBody(css, '.ui-hard-hat__disc')).toMatch(/fill:\s*var\(--bg-raised\)[\s\S]*stroke:\s*var\(--border-control\)/)
+    expect(ruleBody(css, '.ui-hard-hat__initial')).toMatch(/fill:\s*var\(--text\)/)
+    const forced = /@media \(forced-colors: active\) \{([\s\S]*)\}\s*$/.exec(css)?.[1] ?? ''
+    expect(ruleBody(forced, '.ui-hard-hat__disc')).toMatch(/stroke:\s*CanvasText/)
+    expect(ruleBody(forced, '.ui-hard-hat__initial')).toMatch(/fill:\s*CanvasText/)
   })
 })
 
@@ -113,7 +159,9 @@ describe('HardHat colours (ui/css/hard-hat.css, ui/tokens.css)', () => {
   })
   const theme = (name: 'dark' | 'light') => (token: string) => (name === 'light' && light.has(token) ? light.get(token)! : base.get(token)!)
 
-  it.each(hardHatColours)('%s maps to its hat and brim tokens', (colour) => {
+  const allHats = [...hardHatColours, 'slate'] as const
+
+  it.each(allHats)('%s maps to its hat and brim tokens', (colour) => {
     const body = ruleBody(css, `.ui-hard-hat[data-colour='${colour}']`)
     expect(body, `a rule for ${colour}`).toBeDefined()
     expect(body).toMatch(new RegExp(`--ui-hard-hat-hat:\\s*var\\(--hat-${colour}\\)`))
@@ -121,7 +169,7 @@ describe('HardHat colours (ui/css/hard-hat.css, ui/tokens.css)', () => {
   })
 
   it('every hat token is a colour of its own, the same in both themes, and never the accent', () => {
-    const names = ['--hat-ink', '--hat-face', ...hardHatColours.flatMap((c) => [`--hat-${c}`, `--hat-${c}-shade`])]
+    const names = ['--hat-ink', '--hat-face', ...allHats.flatMap((c) => [`--hat-${c}`, `--hat-${c}-shade`])]
     for (const name of names) {
       expect(base.get(name), name).toMatch(/^#[0-9a-f]{6}$/i)
       expect(light.has(name), `${name} is not overridden in light`).toBe(false)
@@ -157,7 +205,7 @@ describe('HardHat colours (ui/css/hard-hat.css, ui/tokens.css)', () => {
 
   it('the >_ reads on every hat, and the eyes on the face', () => {
     const ink = base.get('--hat-ink')!
-    const failures = hardHatColours.map((c) => [c, ratio(ink, base.get(`--hat-${c}`)!)] as const).filter(([, r]) => r < 3).map(([c, r]) => `${c}: ${r.toFixed(2)}`)
+    const failures = allHats.map((c) => [c, ratio(ink, base.get(`--hat-${c}`)!)] as const).filter(([, r]) => r < 3).map(([c, r]) => `${c}: ${r.toFixed(2)}`)
     expect(failures).toEqual([])
     expect(ratio(ink, base.get('--hat-face')!)).toBeGreaterThan(4.5)
   })

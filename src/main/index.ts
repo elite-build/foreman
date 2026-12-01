@@ -40,7 +40,9 @@ import { installNotes, launchArgs, parseDataDir, parseService, readRelaunchNote,
 import { commitTrial, endTrial, failTrial, parseRetry, readOutcome, RETRY_FLAG, startTrial, takeSnapshot, TRIAL_TIMEOUT_MS, type UpdateTrial } from './serviceUpdate'
 import { LINK_SCHEME, linksIn } from '../shared/deepLink'
 import type { TrayAction, TrayView } from '../shared/attention'
-import { mainT, setSystemLanguages } from './i18n'
+import { mainLocale, mainT, setSystemLanguages } from './i18n'
+import { buildMenuTemplate } from './menuBar'
+import type { MenuState } from '../shared/menuBar'
 import { frameMayNavigate, PREVIEW_SCHEME } from '../shared/preview'
 import { VISIBILITY_EVENTS, WindowVisibility } from './windowVisibility'
 import { blockNetwork, keptFixture, runScreens, screenshotRoot, SCREENSHOTS, screensScenario, screensSwitches, seedScreens, type ScreensFixture } from './screenshots'
@@ -276,41 +278,30 @@ function isExternalUrl(url: string): boolean {
   return /^https?:\/\//i.test(url)
 }
 
-// The default menu binds Cmd/Ctrl+R to reload, which the app uses for Run.
-// Built again when the Language setting changes; roles name themselves.
+// What the window last said its menus should grey, tick and list (renderer/src/menuBar.ts); null while there is no window.
+let menuState: MenuState | null = null
+
+// Every app command with its key (main/menuBar.ts). The default menu binds Cmd/Ctrl+R to reload and Cmd/Ctrl+W to close,
+// which the app uses for Run and to close chat tabs: here the page owns every app key, and the menu only shows them.
+// Built again when the Language setting changes and when the window's menu state does.
 function installMenu(): void {
-  const isMac = process.platform === 'darwin'
-  const t = mainT(core?.settings())
-  // No ⌘W/Ctrl+W accelerators: the app uses them to close chat tabs.
-  const template: Electron.MenuItemConstructorOptions[] = [
-    ...(isMac ? [{ role: 'appMenu' as const }] : [{ label: t('menu.file'), submenu: [{ role: 'quit' as const }] }]),
-    { role: 'editMenu' },
-    {
-      label: t('menu.view'),
-      submenu: [
-        { label: t('menu.reload'), click: () => BrowserWindow.getFocusedWindow()?.webContents.reload() },
-        { role: 'toggleDevTools' },
-        { type: 'separator' },
-        { role: 'resetZoom' },
-        { role: 'zoomIn' },
-        { role: 'zoomOut' },
-        { type: 'separator' },
-        { role: 'togglefullscreen' }
-      ]
-    },
-    { label: t('menu.window'), submenu: [{ role: 'minimize' }, { role: 'zoom' }, ...(isMac ? [{ type: 'separator' as const }, { role: 'front' as const }] : [])] },
-    {
-      role: 'help',
-      label: t('menu.help'),
-      submenu: [
-        { label: t('tour.label'), click: () => showWindow().webContents.send('foreman:event', { type: 'tour' } satisfies MainEvent) },
-        { type: 'separator' },
-        // Opens the dialog (O20); nothing is sent from it.
-        { label: t('report.command'), click: () => showWindow().webContents.send('foreman:event', { type: 'report-problem' } satisfies MainEvent) }
-      ]
-    }
-  ]
+  const settings = core?.settings()
+  const template = buildMenuTemplate({
+    platform: process.platform === 'darwin' ? 'mac' : 'win',
+    locale: mainLocale(settings),
+    t: mainT(settings),
+    state: menuState,
+    // A click: the window comes forward and runs the command as its key would (Help › Welcome tour as before).
+    send: (event) => showWindow().webContents.send('foreman:event', event satisfies MainEvent),
+    reload: () => BrowserWindow.getFocusedWindow()?.webContents.reload()
+  })
   Menu.setApplicationMenu(Menu.buildFromTemplate(template))
+}
+
+function setMenuState(state: MenuState | null): void {
+  if (JSON.stringify(state) === JSON.stringify(menuState)) return
+  menuState = state
+  installMenu()
 }
 
 /** Windows and Linux show the window's own icon in the title bar. A packaged Windows build takes
@@ -331,7 +322,8 @@ function createWindow(): BrowserWindow {
     icon: windowIcon(),
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
     trafficLightPosition: { x: 16, y: 16 },
-    autoHideMenuBar: true,
+    // Windows and Linux: the menu bar stays in sight, as macOS's does (docs/decisions.md, 2026-11-30), with access keys.
+    autoHideMenuBar: false,
     webPreferences: {
       preload: path.join(here, '../preload/index.cjs'),
       sandbox: true,
@@ -410,6 +402,8 @@ function createWindow(): BrowserWindow {
   win.on('unresponsive', () => diag.log('window.unresponsive'))
   win.on('responsive', () => diag.log('window.responsive'))
   win.on('closed', () => core?.ptys.killAll())
+  // No window, nothing selected: the menus stop greying what that window couldn't do.
+  win.on('closed', () => setMenuState(null))
   // #1: where the close button quits the app, it asks first while something is running, as Quit does.
   win.on('close', (event) => {
     if (quitting || quitApproved || !core || !closingQuits() || BrowserWindow.getAllWindows().length > 1) return
@@ -513,7 +507,7 @@ async function main(): Promise<void> {
   }
   const store = new Store(app.getPath('userData'))
   // Diagnostics (docs/telemetry.md, "Evidence"): the event log, the performance samples file and local crash dumps,
-  // on while Settings → Experimental → Keep diagnostics is on (core.applySettings). Nothing is uploaded: the crash
+  // on while Settings → Advanced → Experimental → Keep diagnostics is on (core.applySettings). Nothing is uploaded: the crash
   // reporter only writes minidumps into the data folder. A screenshot run keeps none of it.
   const logsDir = path.join(app.getPath('userData'), 'logs')
   const startedAt = Date.now()
@@ -567,7 +561,7 @@ async function main(): Promise<void> {
     return win.webContents.debugger
   }
   await store.load()
-  // Development builds only: Settings → Experimental → Replay recorded traffic (agents/fixtures/replayDriver.ts). A packaged
+  // Development builds only: Settings → Advanced → Experimental → Replay recorded traffic (agents/fixtures/replayDriver.ts). A packaged
   // build never configures it, so the setting does nothing there. The demo has already turned it on for its chats.
   if (!app.isPackaged && !demoRoot) configureReplay({ enabled: () => store.state.settings.replayTraffic, root: app.getAppPath(), notice: () => mainT(store.state.settings)('replay.notice') })
 
@@ -733,7 +727,8 @@ async function main(): Promise<void> {
       trayView = view
       drawTray()
     },
-    showWindow: () => void showWindow()
+    showWindow: () => void showWindow(),
+    setMenuState
   })
   core.ensureChats()
   // #19: the previews' files, answered only from the workspace's own worktree (main/previewProtocol.ts).

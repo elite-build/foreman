@@ -808,7 +808,7 @@ export class EmployeeService {
     })
     try {
       const answer = await Promise.race([this.host.draft({ system: EMPLOYEE_DRAFT_SYSTEM_PROMPT, prompt }), timeout])
-      if (!answer) throw new Error('No agent here can draft an employee: sign in to one in Settings → Agents, or press Use my words.')
+      if (!answer) throw new Error('No agent here can draft an employee: sign in to one in Settings → Agents & models, or press Use my words.')
       return answer
     } finally {
       clearTimeout(timer)

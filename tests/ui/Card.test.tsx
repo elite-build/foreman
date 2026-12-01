@@ -138,6 +138,26 @@ describe('CardButton', () => {
     }
   })
 
+  it('keeps its own padding with padding="sm", over the Pressable reset whatever order the stylesheets load in', () => {
+    render(
+      <>
+        <CardButton padding="sm" className="job">
+          Job
+        </CardButton>
+        <Card padding="sm" data-testid="frame">
+          Frame
+        </Card>
+        <CardButton>Bare</CardButton>
+      </>
+    )
+    expect(screen.getByRole('button', { name: 'Job' }).className).toBe('ui-pressable ui-card ui-card--interactive ui-card--pad-sm job')
+    expect(screen.getByTestId('frame').classList.contains('ui-card--pad-sm')).toBe(true)
+    expect(screen.getByRole('button', { name: 'Bare' }).className).not.toContain('pad')
+    // Two classes against `.ui-pressable`'s one: it wins on specificity, not on which file loads last.
+    expect(ruleBody(readCss('card'), '.ui-card.ui-card--pad-sm')).toMatch(/padding:\s*8px 10px/)
+    expect(ruleBody(readCss('pressable'), '.ui-pressable')).toMatch(/padding:\s*0/)
+  })
+
   it('does not fire when disabled', async () => {
     const onClick = vi.fn()
     const user = userEvent.setup()

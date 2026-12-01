@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
-// Settings → Data → Langfuse (docs/telemetry.md, "Langfuse"): off without a connection, choosing one turns sending on,
+// Settings → Data & usage → Langfuse (docs/telemetry.md, "Langfuse"): off without a connection, choosing one turns sending on,
 // earlier turns go when asked, and a failure is said in words.
 import './domShims'
 import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LangfuseExportSection } from '../src/renderer/src/components/settings/LangfuseExportSection'
+import { openSettingsPage } from '../src/renderer/src/store'
 import type { LangfuseExportStatus } from '../src/shared/langfuseExport'
 import { fakeApi, fakeState, resetFake } from './rendererStore'
 
@@ -20,11 +21,14 @@ beforeEach(() => {
 })
 afterEach(cleanup)
 
-describe('Settings → Data → Langfuse', () => {
-  it('stays off and says what to add first when there is no Langfuse connection', async () => {
+describe('Settings → Data & usage → Langfuse', () => {
+  it('stays off and says what to add first, with a link there, when there is no Langfuse connection', async () => {
     fakeApi.langfuseExportStatus = vi.fn(async () => off)
     render(<LangfuseExportSection />)
-    expect(await screen.findByText(/Add a Langfuse connection in Settings → Integrations first/)).toBeTruthy()
+    expect(await screen.findByText(/Needs a Langfuse connection./)).toBeTruthy()
+    // M4: the help that points at Integrations is a real link there.
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Set up in Integrations' }))
+    expect(openSettingsPage).toHaveBeenCalledWith({ section: 'integrations' })
     expect((screen.getByRole('combobox', { name: 'Send to Langfuse' }) as HTMLSelectElement).disabled).toBe(true)
     expect(screen.queryByRole('button', { name: 'Send' })).toBeNull()
   })

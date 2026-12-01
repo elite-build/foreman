@@ -1,5 +1,5 @@
 // API-key environment variables OpenCode understands (from models.dev), for
-// Settings → Agents → OpenCode → Providers.
+// Settings → Agents & models → OpenCode → Providers.
 
 export interface ProviderKeyInfo {
   envVar: string

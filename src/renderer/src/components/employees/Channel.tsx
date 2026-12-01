@@ -15,12 +15,12 @@ export interface ChannelMember {
   role: string
 }
 
-/** One post: who (a hat, the person's when no colour), what they are, how long ago, and what they said. */
+/** One post: who (an employee's hat; with no colour, the person's initial in a circle), what they are, how long ago, and what they said. */
 export function Post({ who, colour, role, at, children, className, id }: { who: string; colour?: string; role?: string; at: string; children: ReactNode; className?: string; id?: string }) {
   const t = useT()
   return (
     <li id={id} className={className ? `channel-post ${className}` : 'channel-post'}>
-      <HardHat colour={(colour ?? 'slate') as HardHatColour} size={24} />
+      {colour === undefined ? <HardHat person={t('projects.you')} size={24} /> : <HardHat colour={colour as HardHatColour} size={24} />}
       <div className="channel-post-body">
         <div className="channel-post-head">
           <span className="employee-subheading">{who}</span>

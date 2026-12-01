@@ -173,7 +173,7 @@ export function acpConfigFor(agent: CatalogAgent, options: { connect?: AcpConnec
     command: (exe, launch) => commandFor(agent, exe, launch, options),
     installHint: install
       ? `${agent.name} runs through a separate ACP program: ${install}. See ${agent.docsUrl}.`
-      : `See ${agent.docsUrl} for how to install it, or set its path in Settings → Agents.`,
+      : `See ${agent.docsUrl} for how to install it, or set its path in Settings → Agents & models.`,
     connect: options.connect,
     reported: ({ capabilities, modes, agentInfo }) =>
       reported.set(agent.id, {

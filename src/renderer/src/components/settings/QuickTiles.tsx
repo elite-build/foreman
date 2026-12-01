@@ -20,7 +20,7 @@ import {
   ZoomIn,
   type LucideIcon
 } from 'lucide-react'
-import { Fragment, useEffect, useState } from 'react'
+import { Fragment, useEffect, useId, useState, type ReactNode } from 'react'
 import { instancesFor } from '../../../../shared/agentInstances'
 import type { PlainKey } from '../../../../shared/i18n'
 import { GEAR_TILES, hiddenQuickTiles, moveQuickTile, QUICK_TILES, type QuickTile } from '../../../../shared/quickTiles'
@@ -28,11 +28,11 @@ import type { ThemeSetting } from '../../../../shared/types'
 import { useT } from '../../i18n'
 import { shortcutHint } from '../../shortcuts'
 import { openSettingsPage, setQuickTiles, useStore, type SettingsPage } from '../../store'
-import { Button, Card, IconButton, Kbd, LinkButton, MenuButton, MenuItem, Popover, Segmented, Select, Status, Switch } from '../../ui'
+import { Button, Card, IconButton, Kbd, LinkButton, MenuButton, MenuItem, Popover, Segmented, Select, Status, Switch, useField } from '../../ui'
 import { ServiceMark } from './integrations/ServiceMark'
-import { ZOOM_OPTIONS } from './AppearancePage'
-import { Page, saveSettings, useSettings } from './controls'
-import { LanguagePicker, saveNotifications } from './GeneralPage'
+import { themeOptions, ZOOM_OPTIONS } from './AppearancePage'
+import { CONTROL_WIDTH, Page, saveSettings, useSettings } from './controls'
+import { LanguagePicker, languageRowLabel, saveNotifications } from './GeneralPage'
 import { CompactChooser } from './ModelsPage'
 import './quick.css'
 
@@ -84,7 +84,9 @@ function TileControl({ id, inPopover }: { id: QuickTile; inPopover: boolean }) {
           {first && <CompactChooser portal={inPopover} label={t('quick.tile.newChats')} value={first} onChange={(next) => void saveSettings({ loadouts: [next, ...rest] })} />}
           {first && accounts.length > 0 && (
             <Select
+              className="qt-fit"
               label={t('quick.tile.account')}
+              width={CONTROL_WIDTH}
               value={first.instance ?? ''}
               options={[{ value: '', label: t('agentAccounts.default') }, ...accounts.map((a) => ({ value: a.id, label: a.label }))]}
               onChange={(instance) => void saveSettings({ loadouts: [{ ...first, instance: instance || undefined }, ...rest] })}
@@ -100,24 +102,21 @@ function TileControl({ id, inPopover }: { id: QuickTile; inPopover: boolean }) {
           className="qt-fit"
           label={t('settings.appearance.theme')}
           value={settings.theme}
-          options={[
-            { value: 'light', label: t('settings.appearance.theme.light') },
-            { value: 'dark', label: t('settings.appearance.theme.dark') },
-            { value: 'system', label: t('settings.appearance.theme.system') }
-          ]}
+          options={themeOptions(t)}
           onChange={(theme) => void saveSettings({ theme })}
         />
       )
     case 'zoom':
-      return <Select className="qt-fit" label={t('settings.appearance.zoom')} value={settings.zoom.toFixed(1)} options={ZOOM_OPTIONS} onChange={(value) => void saveSettings({ zoom: Number(value) })} />
+      return <Select className="qt-fit" label={t('settings.appearance.zoom')} width={CONTROL_WIDTH} value={settings.zoom.toFixed(1)} options={ZOOM_OPTIONS} onChange={(value) => void saveSettings({ zoom: Number(value) })} />
+    // A switch tile's switch is named by the tile's title, the words on screen; its line is read after as the description.
     case 'notifications':
       return <SwitchLine text={t('quick.tile.notifications.desc')} label={t('settings.general.notifications.label')} checked={settings.notifications} onChange={(on) => void saveNotifications(on)} />
     case 'plan-first':
-      return <SwitchLine text={t('quick.tile.planFirst.desc')} label={t('settings.row.defaultPlanMode')} checked={settings.defaultPlanMode} onChange={(defaultPlanMode) => void saveSettings({ defaultPlanMode })} />
+      return <SwitchLine text={t('quick.tile.planFirst.desc')} label={t('quick.tile.planFirst')} checked={settings.defaultPlanMode} onChange={(defaultPlanMode) => void saveSettings({ defaultPlanMode })} />
     case 'review-model':
       return <CompactChooser portal={inPopover} label={t('settings.row.reviewModel')} value={settings.reviewModel} onChange={(reviewModel) => void saveSettings({ reviewModel })} />
     case 'keep-awake':
-      return <SwitchLine text={t('quick.tile.keepAwake.desc')} label={t('settings.general.keepAwake.label')} checked={settings.keepAwake} onChange={(keepAwake) => void saveSettings({ keepAwake })} />
+      return <SwitchLine text={t('quick.tile.keepAwake.desc')} label={t('quick.tile.keepAwake')} checked={settings.keepAwake} onChange={(keepAwake) => void saveSettings({ keepAwake })} />
     case 'privacy-mode':
       return <SwitchLine text={t('quick.tile.privacyMode.desc')} label={t('settings.account.privacyMode')} checked={settings.privacyMode} onChange={(privacyMode) => void saveSettings({ privacyMode })} />
     case 'connections':
@@ -135,16 +134,19 @@ function TileControl({ id, inPopover }: { id: QuickTile; inPopover: boolean }) {
         <span className="faint small">{t('quick.tile.connections.none')}</span>
       )
     case 'language':
-      return <LanguagePicker portal={inPopover} value={settings.language} onChange={(language) => void saveSettings({ language })} />
+      return <LanguagePicker className="qt-fit" label={languageRowLabel(t)} value={settings.language} onChange={(language) => void saveSettings({ language })} />
   }
 }
 
-/** A switch with a line saying what it does. */
+/** A switch named `label` (its tile's title), with a line saying what it does that is read after the name. */
 function SwitchLine({ text, label, checked, onChange }: { text: string; label: string; checked: boolean; onChange: (on: boolean) => void }) {
+  const field = useField({ description: true })
   return (
     <div className="qt-switch">
-      <span className="faint small">{text}</span>
-      <Switch label={label} checked={checked} onChange={onChange} />
+      <span className="faint small" {...field.descriptionProps}>
+        {text}
+      </span>
+      <Switch {...field.controlProps} label={label} checked={checked} onChange={onChange} />
     </div>
   )
 }
@@ -256,12 +258,16 @@ export function QuickPage() {
   )
 }
 
-/** The sidebar rail's gear: the first tiles in a popover over your work, and the way into Settings. */
-export function QuickSettingsButton() {
+/**
+ * The sidebar rail's gear: the first tiles in a popover over your work, and the way into Settings. `help`: the rail's Help
+ * row (the palette, shortcuts, report a problem, the tour), above the footer; `close` closes the popover first.
+ */
+export function QuickSettingsButton({ help }: { help?: (close: () => void) => ReactNode } = {}) {
   const t = useT()
   const platform = useStore((s) => s.snapshot!.platform)
   const tiles = useStore((s) => s.quickTiles)
   const [open, setOpen] = useState(false)
+  const helpId = useId()
   const shown = tiles.slice(0, GEAR_TILES)
   const keys = shortcutHint('settings.toggle', platform)
   const leave = (go: () => void) => () => {
@@ -278,7 +284,7 @@ export function QuickSettingsButton() {
       align="start"
       panelClassName="qt-pop"
       trigger={(popover) => (
-        <IconButton {...popover} label={t('sidebar.rail.quick')} data-tour="settings">
+        <IconButton size="bar" {...popover} label={t('sidebar.rail.quick')} data-tour="settings">
           <Settings size={15} />
         </IconButton>
       )}
@@ -301,6 +307,14 @@ export function QuickSettingsButton() {
           <p className="faint small">{t('quick.empty')}</p>
         )}
       </div>
+      {help && (
+        <div className="qt-pop-help" role="group" aria-labelledby={`${helpId}-title`}>
+          <span id={`${helpId}-title`} className="qt-pop-help-title">
+            {t('quick.pop.help')}
+          </span>
+          <div className="qt-pop-help-grid">{help(() => setOpen(false))}</div>
+        </div>
+      )}
       <div className="qt-pop-foot faint small">
         <span>{t('quick.pop.count', { shown: shown.length, total: tiles.length })}</span>
         <span className="qt-pop-links">

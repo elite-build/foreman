@@ -165,3 +165,41 @@
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
 }
+
+/* The side panel's preview of a graph too big for it (FlowGraphPreview): the thumbnail, "Open graph" with what the graph
+   holds, and the shortcut at the end. The doubled class beats .ui-pressable's display and padding, which load later. */
+.flow-graph-preview.flow-graph-preview {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  text-align: start;
+}
+.flow-graph-preview-picture {
+  flex: none;
+  width: 96px;
+  height: 56px;
+}
+.flow-graph-preview-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+/* The loops in words under the preview: one a row, the loop's id and how far the run got. */
+.flow-run-loops {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.flow-run-loops > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+}

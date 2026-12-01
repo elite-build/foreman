@@ -150,7 +150,7 @@ describe('ask: the main method', () => {
   it.each([
     ['off', { state: 'off' }, 'The assistant is turned off in Settings › General.'],
     ['privacy', { state: 'privacy' }, 'Privacy mode is on, so the assistant is off.'],
-    ['none', { state: 'none' }, 'The assistant needs a signed-in AI agent. Set one up in Settings › Agents.'],
+    ['none', { state: 'none' }, 'The assistant needs a signed-in AI agent. Set one up in Settings › Agents & models.'],
     ['signed-out', { state: 'signed-out', agent: 'claude' }, 'Your default agent, Claude Code, isn’t signed in.']
   ] as const)('is held, with the gate’s reason, when the assistant is %s, and asks nothing', async (_name, gate, reason) => {
     const { call, calls } = rig({ gate: gate as AssistantGate })

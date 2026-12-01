@@ -13,7 +13,7 @@ import { makeRepo, tempDir } from './helpers'
 
 const REMOTE = 'https://example.com/acme/app.git'
 
-// Every machine clones one repository, like two Macs cloning the same remote, so
+// Every machine clones one repository, like two computers cloning the same remote, so
 // root commits match. Separate `git init`s only match when both land in the same second.
 let upstream: Promise<string> | undefined
 async function cloneUpstream(): Promise<string> {

@@ -118,7 +118,10 @@
   --hat-brown-shade: #6b4a2d;
   --hat-slate: #6b7a8c;
   --hat-slate-shade: #4a5563;
-  /* Type: the chrome scale (11 only for short metadata), then sizes for content and display, named by use. */
+  /* Type: the chrome scale, then sizes for content and display, named by use. The chrome scale is the desktop's own
+     (body 13, callout 12, subheadline 11): names and labels you act on (buttons of every size, chips, segmented choices,
+     tabs, field labels, status) are 13; secondary lines, help, tags and branch names 12; 11 only for counts, diff counts
+     and shortcuts. */
   --text-xs: 11px;
   --text-sm: 12px;
   --text-md: 13px;
@@ -142,6 +145,8 @@
   --radius-full: 999px;
   /* The smallest pointer target for a control (WCAG 2.5.8). */
   --target-min: 24px;
+  /* An icon-only button in a bar (IconButton size="bar"): the system's default control size. Dense rows keep 24. */
+  --target-bar: 28px;
   --titlebar: 44px;
   color-scheme: dark;
 }
@@ -205,6 +210,18 @@
     --term-fg: #2a2421;
     --term-selection: #e3dcd6;
     color-scheme: light;
+  }
+}
+
+/* Increase Contrast (macOS › Accessibility › Display; prefers-contrast: more): every pane, bar and card edge takes the
+   control edge (3:1 on every surface) and secondary text the soft text colour (7:1). One block serves light and dark:
+   the values are the theme's own tokens, resolved where they're used. After the light theme so it wins over both.
+   Windows' contrast themes are forced colours, handled below. */
+@media (prefers-contrast: more) {
+  :root {
+    --border: var(--border-control);
+    --border-strong: var(--border-control);
+    --text-muted: var(--text-soft);
   }
 }
 

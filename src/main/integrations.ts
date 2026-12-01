@@ -51,6 +51,7 @@ import {
   type LangfuseConnectionInfo,
   type DockerConnectionInfo,
   type E2bConnectionInfo,
+  type HostedMcpServerView,
   type SandboxConnectionInput,
   type SandboxService
 } from '../shared/integrations'
@@ -237,10 +238,10 @@ function unauthorized(err: unknown): boolean {
   return e?.code === 401 || e?.name === 'UnauthorizedError' || /\b401\b|unauthori[sz]ed|invalid.*token/i.test(String(e?.message ?? ''))
 }
 
-const NOTION_SIGNIN_MISSING = 'The Notion sign-in is missing on this Mac. Sign in to Notion again in Settings → Integrations.'
+const NOTION_SIGNIN_MISSING = 'The Notion sign-in is missing on this computer. Sign in to Notion again in Settings → Connections → Integrations.'
 
 export class Integrations {
-  private ownCache = new Map<string, { mtimeMs: number; servers: OwnMcpServer[] }>()
+  private ownCache = new Map<string, { mtimeMs: number; servers: OwnConfiguredServer[] }>()
   // The Notion sign-in waiting in the browser (one at a time: a new one cancels it).
   private notionSignIn?: NotionSignIn
   // A Notion sign-in that turned out to be a workspace already connected, kept briefly so "Add anyway" needn't sign in again.
@@ -295,7 +296,7 @@ export class Integrations {
     const envToken = Boolean(env) && !(choice && choice !== 'off' && this.secret(choice) === env!.value)
     const resolved = resolveIntegration(this.state(), repo, service, { envToken })
     if (resolved.state === 'ready' && resolved.connection.auth.kind === 'token' && !this.secret(resolved.connection.id)) {
-      return { state: 'broken', source: resolved.source, reason: 'problem', connectionId: resolved.connection.id, connection: { ...resolved.connection, problem: 'The saved key is missing on this Mac. Replace it in Settings → Integrations.' } }
+      return { state: 'broken', source: resolved.source, reason: 'problem', connectionId: resolved.connection.id, connection: { ...resolved.connection, problem: 'The saved key is missing on this computer. Replace it in Settings → Connections → Integrations.' } }
     }
     if (resolved.state === 'ready' && resolved.connection.auth.kind === 'oauth' && !parseNotionCredential(this.secret(resolved.connection.id))) {
       return { state: 'broken', source: resolved.source, reason: 'problem', connectionId: resolved.connection.id, connection: { ...resolved.connection, problem: NOTION_SIGNIN_MISSING } }
@@ -313,8 +314,8 @@ export class Integrations {
     if (resolved.state !== 'ready') return resolved
     const c = resolved.connection
     const broken = (problem: string): Resolution => ({ state: 'broken', source: resolved.source, reason: 'problem', connectionId: c.id, connection: { ...c, problem } })
-    if (c.auth.kind === 'token' && !this.secret(c.id)) return broken('The saved token is missing on this Mac. Replace it in Settings → Integrations.')
-    if (service === 'vercel' && (!c.vercel?.teamId || !c.vercel.projectId)) return broken('This Vercel connection has no team or project. Edit it in Settings → Integrations.')
+    if (c.auth.kind === 'token' && !this.secret(c.id)) return broken('The saved token is missing on this computer. Replace it in Settings → Connections → Integrations.')
+    if (service === 'vercel' && (!c.vercel?.teamId || !c.vercel.projectId)) return broken('This Vercel connection has no team or project. Edit it in Settings → Connections → Integrations.')
     return resolved
   }
 
@@ -376,7 +377,7 @@ export class Integrations {
     const [kind, id] = [key.slice(0, key.indexOf(':')), key.slice(key.indexOf(':') + 1)]
     if (kind === 'token') {
       const token = this.secret(id)
-      return token ? { token } : { blocked: 'The GitHub connection’s token is missing. Replace it in Settings → Integrations.' }
+      return token ? { token } : { blocked: 'The GitHub connection’s token is missing. Replace it in Settings → Connections → Integrations.' }
     }
     if (kind === 'env') {
       const token = this.deps.repoGithubToken(id)?.value
@@ -402,7 +403,8 @@ export class Integrations {
 
   // ---- views ----
 
-  view(): IntegrationsView {
+  /** `mcpServers`: the hosted MCP servers' views (main/hostedMcp.ts), which that service owns. */
+  view(mcpServers: HostedMcpServerView[] = []): IntegrationsView {
     const state = this.state()
     const repos = this.deps.store.state.repos
     const connections: ConnectionView[] = state.connections.map((c) => ({ ...c, usedBy: usedBy(state, repos, c), isDefault: state.defaults[c.service] === c.id }))
@@ -412,7 +414,7 @@ export class Integrations {
       const s = ownerSuggestion(state, repos, repo)
       if (s) suggestions[repo.id] = s
     }
-    return { connections, rules: state.rules, people: state.people, suggestions }
+    return { connections, rules: state.rules, people: state.people, mcpServers, suggestions }
   }
 
   async repoView(repoId: string, cwd?: string): Promise<RepoServiceView[]> {
@@ -731,7 +733,7 @@ export class Integrations {
       }
     } catch (err) {
       if (err instanceof NotionError) throw err
-      if (unauthorized(err)) throw new NotionError('Notion refused this sign-in. Sign in to Notion again in Settings → Integrations.', true)
+      if (unauthorized(err)) throw new NotionError('Notion refused this sign-in. Sign in to Notion again in Settings → Connections → Integrations.', true)
       throw new NotionError(`Couldn’t reach Notion: ${err instanceof Error ? err.message : String(err)}`)
     }
     return notionIdentityFrom(text)
@@ -946,16 +948,14 @@ export class Integrations {
    */
   /** #130: `homes` points at an account's own config folders instead of ~/.claude.json and $CODEX_HOME. */
   ownServers(cwd?: string, homes: AgentHomes = {}): OwnMcpServer[] {
-    const home = this.deps.home ?? os.homedir()
     const out: OwnMcpServer[] = []
     const add = (list: OwnMcpServer[]) => {
       for (const s of list) if (!out.some((o) => o.name === s.name && o.from === s.from)) out.push(s)
     }
-    // Claude Code keeps .claude.json inside CLAUDE_CONFIG_DIR when it's set.
-    add(this.cached(path.join(homes.claude || home, '.claude.json'), (text) => claudeServers(JSON.parse(text) as Record<string, unknown>)))
-    if (cwd) add(this.cached(path.join(cwd, '.mcp.json'), (text) => claudeServers(JSON.parse(text) as Record<string, unknown>)))
-    add(this.cached(path.join(homes.codex || process.env.CODEX_HOME || path.join(home, '.codex'), 'config.toml'), (text) => codexServers(parseToml(text) as Record<string, unknown>)))
-
+    add(this.ownConfigured(cwd, homes).flatMap(({ name, from, config }) => {
+      const service = ownServerService(name, config)
+      return service ? [{ name, from, service }] : []
+    }))
     for (const service of INTEGRATION_SERVICES) {
       const name = CLAUDE_AI_CONNECTORS[service]
       if (name) add([{ name, from: 'claude.ai', service }])
@@ -963,7 +963,24 @@ export class Integrations {
     return out
   }
 
-  private cached(file: string, read: (text: string) => OwnMcpServer[]): OwnMcpServer[] {
+  /**
+   * Every server the user configured in Claude Code or Codex, with what it points at (its address, or its command and
+   * arguments): what a hosted MCP server's same-service check reads (docs/hosted-mcp.md §4.4).
+   */
+  ownConfigured(cwd?: string, homes: AgentHomes = {}): OwnConfiguredServer[] {
+    const home = this.deps.home ?? os.homedir()
+    const out: OwnConfiguredServer[] = []
+    const add = (list: OwnConfiguredServer[]) => {
+      for (const s of list) if (!out.some((o) => o.name === s.name && o.from === s.from)) out.push(s)
+    }
+    // Claude Code keeps .claude.json inside CLAUDE_CONFIG_DIR when it's set.
+    add(this.cached(path.join(homes.claude || home, '.claude.json'), (text) => claudeServers(JSON.parse(text) as Record<string, unknown>)))
+    if (cwd) add(this.cached(path.join(cwd, '.mcp.json'), (text) => claudeServers(JSON.parse(text) as Record<string, unknown>)))
+    add(this.cached(path.join(homes.codex || process.env.CODEX_HOME || path.join(home, '.codex'), 'config.toml'), (text) => codexServers(parseToml(text) as Record<string, unknown>)))
+    return out
+  }
+
+  private cached(file: string, read: (text: string) => OwnConfiguredServer[]): OwnConfiguredServer[] {
     try {
       if (!existsSync(file)) return []
       const { mtimeMs } = statSync(file)
@@ -1024,14 +1041,24 @@ export class Integrations {
   }
 }
 
-function claudeServers(json: Record<string, unknown>): OwnMcpServer[] {
-  const out: OwnMcpServer[] = []
+/** A server the user configured in Claude Code or Codex, and what it points at. */
+export interface OwnConfiguredServer {
+  name: string
+  from: 'claude' | 'codex'
+  config: { url?: unknown; command?: unknown; args?: unknown }
+}
+
+function configOf(config: unknown): OwnConfiguredServer['config'] {
+  if (!config || typeof config !== 'object') return {}
+  const c = config as Record<string, unknown>
+  return { url: c.url, command: c.command, args: c.args }
+}
+
+function claudeServers(json: Record<string, unknown>): OwnConfiguredServer[] {
+  const out: OwnConfiguredServer[] = []
   const scan = (servers: unknown) => {
     if (!servers || typeof servers !== 'object') return
-    for (const [name, config] of Object.entries(servers as Record<string, Record<string, unknown>>)) {
-      const service = ownServerService(name, config ?? {})
-      if (service) out.push({ name, from: 'claude', service })
-    }
+    for (const [name, config] of Object.entries(servers as Record<string, unknown>)) out.push({ name, from: 'claude', config: configOf(config) })
   }
   scan(json.mcpServers)
   // Local-scope servers live per project folder.
@@ -1039,13 +1066,8 @@ function claudeServers(json: Record<string, unknown>): OwnMcpServer[] {
   return out
 }
 
-function codexServers(toml: Record<string, unknown>): OwnMcpServer[] {
-  const out: OwnMcpServer[] = []
+function codexServers(toml: Record<string, unknown>): OwnConfiguredServer[] {
   const servers = toml.mcp_servers
-  if (!servers || typeof servers !== 'object') return out
-  for (const [name, config] of Object.entries(servers as Record<string, Record<string, unknown>>)) {
-    const service = ownServerService(name, config ?? {})
-    if (service) out.push({ name, from: 'codex', service })
-  }
-  return out
+  if (!servers || typeof servers !== 'object') return []
+  return Object.entries(servers as Record<string, unknown>).map(([name, config]) => ({ name, from: 'codex', config: configOf(config) }))
 }

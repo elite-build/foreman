@@ -294,10 +294,10 @@ describe('cursor driver', () => {
     const { cb, persisted } = callbacks()
     await cursorDriver.createTurn(request({ env: {} }), cb).run()
     expect(persisted()).toEqual([
-      { kind: 'notice', id: 't1:notice:0', turnId: 't1', level: 'error', text: 'Cursor has no API key. Add one in Settings → Agents → Cursor.', action: 'open-settings' }
+      { kind: 'notice', id: 't1:notice:0', turnId: 't1', level: 'error', text: 'Cursor has no API key. Add one in Settings → Agents & models → Cursor.', action: 'open-settings' }
     ])
     expect(cb.finished).toHaveBeenCalledTimes(1)
-    expect(cb.finished).toHaveBeenCalledWith({ ok: false, error: 'Cursor has no API key. Add one in Settings → Agents → Cursor.' })
+    expect(cb.finished).toHaveBeenCalledWith({ ok: false, error: 'Cursor has no API key. Add one in Settings → Agents & models → Cursor.' })
     expect(sdk.Agent.create).not.toHaveBeenCalled()
   })
 

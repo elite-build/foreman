@@ -8,6 +8,7 @@ import type { AgentKind, Loadout } from '../shared/agents'
 import { ARCHIVE_CLEANUP_DAYS, mergedNow } from '../shared/autoArchive'
 import { DONE_DAYS_OPTIONS, nextPrInfo, prFacts } from '../shared/board'
 import { parseViews } from '../shared/views'
+import { menuStateOf, type MenuState } from '../shared/menuBar'
 import { isSlotSetting, MAX_BACKGROUND_WAIT_MINUTES, MAX_IDLE_COMPACT_TOKENS, MAX_RUNNING_AGENTS } from '../shared/agentSlots'
 import { ENV_NAME } from '../shared/envfile'
 import { PROVIDER_KEYS } from '../shared/providers'
@@ -160,6 +161,7 @@ import { PreviewServer } from './previewProtocol'
 import { Integrations } from './integrations'
 import { AGENT_TOOL_SERVICES, cleanWorkspaceIntegrations, toolsOn, type WorkspaceIntegrations } from '../shared/integrations'
 import { IntegrationBridge } from './integrationBridge'
+import { HostedMcp } from './hostedMcp'
 import { ForemanActions } from './foremanActions'
 import { ForemanMcp } from './foremanMcp'
 import { readPastTurn, searchPastChats } from './pastChats'
@@ -204,6 +206,8 @@ export interface Host {
   showAttention?(view: TrayView): void
   // Restore, show and raise the window (a click on one of its notifications). Absent (tests): nothing to raise.
   showWindow?(): void
+  // The window's menu bar state (shared/menuBar.ts): what to grey, tick and list. Absent (tests): there is no menu.
+  setMenuState?(state: MenuState): void
   // Other computers (shared/remote.ts): load the window again (it now shows another computer, or this one again); once
   // it has, send it this event; and send it an event from the computer it shows. Absent (tests): nothing to show.
   reloadWindow?(): void
@@ -216,7 +220,7 @@ export interface Host {
   power?(): PowerReading
   // CPU (%) and memory (MB) used by the app's own processes.
   metrics(): { cpuPercent: number; memoryMb: number }
-  // Diagnostics (docs/telemetry.md): Settings → Experimental → Keep diagnostics turned on or off (the event log, the
+  // Diagnostics (docs/telemetry.md): Settings → Advanced → Experimental → Keep diagnostics turned on or off (the event log, the
   // performance samples file and local crash dumps), and the bundle Save diagnostics writes. Absent (tests): neither.
   applyDiagnostics?(on: boolean): void
   diagnosticsBundle?(): Promise<DiagnosticsBundle>
@@ -252,7 +256,7 @@ export interface Host {
 
 // Commands the renderer may open in a terminal (an allowlist, not arbitrary shell):
 // sign-ins, and Claude Code's /mcp screen for authenticating MCP servers.
-// 'claude-setup-token' prints a long-lived token for Claude in cloud workspaces (Settings → Cloud workspaces).
+// 'claude-setup-token' prints a long-lived token for Claude in cloud workspaces (Settings → Remote workspaces).
 const LOGIN_COMMANDS = ['claude-login', 'claude-setup-token', 'codex-login', 'gh-login', 'claude-mcp'] as const
 
 const SETTINGS_TEMPLATE = `# Shared Foreman settings for this repository. Commit this file so the
@@ -435,7 +439,7 @@ export class Core {
   readonly compare: CompareService
   readonly repoMcp: RepoMcp
   readonly schedules: ScheduleService
-  // Flows (docs/loops-and-graphs.md), behind Settings → Experimental → Flows.
+  // Flows (docs/loops-and-graphs.md), behind Settings → Advanced → Experimental → Flows.
   readonly flows: FlowService
   readonly devices: Devices
   // Foreman's own traces to the user's Langfuse (docs/telemetry.md, "Langfuse"); off until chosen in the window. index.ts starts it.
@@ -485,6 +489,7 @@ export class Core {
   // Integrations: GitHub, Linear and Slack connections, the bridge that gives agents their tools, and Slack rules.
   readonly integrations: Integrations
   readonly bridge: IntegrationBridge
+  readonly hostedMcp: HostedMcp
   readonly foremanActions: ForemanActions
   readonly foremanMcp: ForemanMcp
   // Foreman for Chrome: the browsers connected through the native-messaging host, and the requests to them (browserLink.ts).
@@ -692,12 +697,24 @@ export class Core {
       changed
     })
     // ---- end cloud workspaces, phase 2b ----
+    // Hosted MCP servers (docs/hosted-mcp.md): added once, signed in to once, given through the bridge below.
+    this.hostedMcp = new HostedMcp({
+      store,
+      secrets,
+      repo: (id) => this.workspaces.repo(id),
+      changed,
+      openExternal: (url) => host.openExternal(url),
+      ownConfigured: (cwd) => this.integrations.ownConfigured(cwd)
+    })
     this.bridge = new IntegrationBridge({
       integrations: this.integrations,
       launch: () => host.bridgeLaunch?.() ?? null,
       socket: () => host.cliSocket?.() ?? null,
       // An AI employee's run's Slack posts and Linear changes are brokered (docs/ai-employees.md §9).
-      actions: () => this.employeeActions
+      actions: () => this.employeeActions,
+      hosted: this.hostedMcp,
+      // A hosted server's tool set to ask asks in the chat, like the agent's own tool approvals.
+      approve: (sessionId, request, signal) => this.sessions.requestBridgeApproval(sessionId, request, signal)
     })
     this.slack = new SlackRules({
       integrations: this.integrations,
@@ -782,7 +799,7 @@ export class Core {
       },
       turnStarted: (sessionId, turnId) => this.employeeWork.turnStarted(sessionId, turnId),
       activity: (sessionId) => this.limitResume.activity(sessionId),
-      // Docs/agents.md 7.2: armed with no click for a reset time Foreman knows (Settings → Usage); before the turn's end reaches a run.
+      // Docs/agents.md 7.2: armed with no click for a reset time Foreman knows (Settings → Data & usage); before the turn's end reaches a run.
       limitPaused: (sessionId, turnId, limit, cap) => void this.limitResume.autoArm(sessionId, turnId, limit, cap),
       workStarting: (workspaceId) => {
         this.autoChecks.workStarting(workspaceId)
@@ -1271,7 +1288,7 @@ export class Core {
       store,
       transport: this.net,
       local: this.transferLocal(),
-      peerName: (id) => this.devices.find(id)?.name ?? 'the other Mac',
+      peerName: (id) => this.devices.find(id)?.name ?? 'the other computer',
       files: {
         temp: (name) => path.join(os.tmpdir(), `foreman-${randomUUID().slice(0, 8)}-${name}`),
         read: (file) => readFile(file),
@@ -1622,7 +1639,7 @@ export class Core {
   }
 
   /**
-   * Windows (O4): the shell a terminal tab starts, from Settings → Shell or the tab's own pick.
+   * Windows (O4): the shell a terminal tab starts, from Settings → Advanced → Terminal or the tab's own pick.
    * One that isn't found falls back to Automatic, and the tab's first line says why.
    */
   private terminalShell(cwd: string, requested?: string): (ShellLaunch & { notice?: string }) | undefined {
@@ -1646,7 +1663,7 @@ export class Core {
   }
 
   /**
-   * O9: a saved command's tab: the user's shell (Settings → Shell on Windows, the login shell elsewhere) in the
+   * O9: a saved command's tab: the user's shell (Settings → Advanced → Terminal on Windows, the login shell elsewhere) in the
    * workspace with its script environment, the banner above it, and the command typed in once it's up.
    */
   private savedCommandShell(ws: Workspace, id: string): { cwd: string; shell: ShellLaunch & { notice?: string; input?: string } } {
@@ -1966,7 +1983,7 @@ export class Core {
     return null
   }
 
-  // ---- hand off to another Mac (P-4) ----
+  // ---- hand off to another computer (P-4) ----
 
   private transferLocal(): TransferLocal {
     const { store } = this
@@ -1992,12 +2009,12 @@ export class Core {
       validate: async (hasClaude) => {
         const problems: string[] = []
         const version = /(\d+)\.(\d+)/.exec((await git(os.homedir(), ['--version'], { allowFail: true }).catch(() => ({ stdout: '' }))).stdout)
-        if (!version || Number(version[1]) < 2 || (Number(version[1]) === 2 && Number(version[2]) < 30)) problems.push('git 2.30 or newer is needed on this Mac.')
+        if (!version || Number(version[1]) < 2 || (Number(version[1]) === 2 && Number(version[2]) < 30)) problems.push('git 2.30 or newer is needed on this computer.')
         if (hasClaude) {
           // The mirrored agent's own name, short ("Claude" for Claude Code).
           for (const agent of mirroredAgents()) {
             const status = await driverFor(agent).status(this.environment.forAgent(agent), executablePathFor(store.state.settings, agent)).catch(() => null)
-            if (!status?.ready) problems.push(`${AGENTS[agent].label.split(' ')[0]} isn’t signed in on this Mac, and this workspace has ${AGENTS[agent].label.split(' ')[0]} chats.`)
+            if (!status?.ready) problems.push(`${AGENTS[agent].label.split(' ')[0]} isn’t signed in on this computer, and this workspace has ${AGENTS[agent].label.split(' ')[0]} chats.`)
           }
         }
         return problems
@@ -2091,7 +2108,7 @@ export class Core {
     const repo = this.store.state.repos.find((r) => r.id === schedule.repoId)
     if (!repo) return { error: 'the repository was removed' }
     if (schedule.flow) {
-      if (!this.store.state.settings.flows) return { error: 'Flows are off; turn them on in Settings → Experimental' }
+      if (!this.store.state.settings.flows) return { error: 'Flows are off; turn them on in Settings → Advanced → Experimental' }
       const prepared = this.prepareFlow(schedule.flow.flowId, repo.id)
       if ('error' in prepared) return { error: `the flow “${schedule.flow.flowName}”: ${prepared.error.replace(/\.$/, '')}` }
       return { templateBody: '', ...this.repoApprovalParts(repo), flow: prepared.fingerprint }
@@ -2149,9 +2166,9 @@ export class Core {
     }
   }
 
-  /** Flows are an experiment (Settings → Experimental → Flows): while it is off, every flow method refuses. */
+  /** Flows are an experiment (Settings → Advanced → Experimental → Flows): while it is off, every flow method refuses. */
   private flowsOn(): void {
-    if (!this.store.state.settings.flows) throw new Error('Flows are off; turn them on in Settings → Experimental.')
+    if (!this.store.state.settings.flows) throw new Error('Flows are off; turn them on in Settings → Advanced → Experimental.')
   }
 
   private listFlows(repoId?: string): FlowListing[] {
@@ -3379,7 +3396,7 @@ export class Core {
       keepAwake: this.keepAwake.status,
       stopRecord: this.stopSafely?.record(),
       reconnected: this.store.state.reconnected,
-      integrations: this.integrations.view(),
+      integrations: this.integrations.view(this.hostedMcp.view()),
       slackAsks: this.slack.asks(),
       appVersion: this.host.appInfo?.().version,
       update: this.updates.view()
@@ -3440,7 +3457,7 @@ export class Core {
     if (!link) return { problem: 'That isn’t a Linear issue link or id (like ENG-123).' }
     const r = this.integrations.resolve(repoId, 'linear')
     if (r.state === 'broken') return { problem: this.integrations.brokenText(repoId, 'linear') }
-    if (r.state !== 'ready') return { problem: 'This repository has no Linear connection. Add one in Settings → Integrations.' }
+    if (r.state !== 'ready') return { problem: 'This repository has no Linear connection. Add one in Settings → Connections → Integrations.' }
     const c = r.connection
     // A link names its workspace: one from another Linear is read with nothing.
     if (link.orgKey && c.identity?.orgKey && link.orgKey !== c.identity.orgKey) {
@@ -3448,7 +3465,7 @@ export class Core {
       return { problem: `${link.identifier} is in ${other ? other.name : `the ${link.orgKey} Linear workspace`}, but this repository uses ${c.name}. Foreman won’t read it with another account.` }
     }
     const token = this.integrations.secret(c.id)
-    if (!token) return { problem: `${c.name}’s key is missing. Replace it in Settings → Integrations.` }
+    if (!token) return { problem: `${c.name}’s key is missing. Replace it in Settings → Connections → Integrations.` }
     let issue: LinearIssue | null
     try {
       issue = await linearIssue(token, link.identifier)
@@ -3467,7 +3484,7 @@ export class Core {
     const c = this.integrations.connection(connectionId)
     if (!c || c.service !== 'slack') throw new Error('That Slack connection no longer exists')
     const token = this.integrations.secret(connectionId)
-    if (!token) throw new Error('This Slack connection has no token. Replace it in Settings → Integrations.')
+    if (!token) throw new Error('This Slack connection has no token. Replace it in Settings → Connections → Integrations.')
     return token
   }
 
@@ -3597,7 +3614,7 @@ export class Core {
     const ws = this.store.state.workspaces.find((w) => w.id === workspaceId)
     if (!ws) throw new Error('This workspace is gone.')
     const browser = browserFor(ws.browser, settings.browserDefault, this.browserLink.links())
-    if (!browser) throw new Error('No browser is set up for this workspace. Ask the user to turn on Settings → Browser, install Foreman for Chrome and allow it.')
+    if (!browser) throw new Error('No browser is set up for this workspace. Ask the user to turn on Settings → Connections → Browser, install Foreman for Chrome and allow it.')
     const blocked = settings.browserBlocked ?? DEFAULT_BLOCKED_SITES
     const refuseUrl = (url: string): void => {
       if (!isBlockedUrl(url, blocked)) return
@@ -4017,6 +4034,21 @@ export class Core {
     },
     integrationActivity: async (repoId) => this.bridge.activity(repoId),
     integrationToolCosts: (repoId) => this.bridge.toolCosts(repoId),
+    // Hosted MCP servers (docs/hosted-mcp.md).
+    probeMcpServer: (url) => this.hostedMcp.probe(url),
+    addMcpServer: (input) => this.hostedMcp.add(input),
+    signInMcpServer: (id) => this.hostedMcp.signIn(id),
+    cancelMcpSignIn: async (id) => this.hostedMcp.cancelSignIn(id),
+    updateMcpServer: (id, patch) => this.hostedMcp.update(id, patch ?? {}),
+    refreshMcpTools: (id) => this.hostedMcp.refreshTools(id),
+    removeMcpServer: (id) => this.hostedMcp.remove(id),
+    repoMcpServers: async (repoId) => this.hostedMcp.repoView(repoId),
+    setRepoMcpServer: async (repoId, serverId, options) => {
+      this.hostedMcp.setRepo(repoId, serverId, options ?? {})
+      // An idle MCP status check started with the old set; the next one starts afresh.
+      for (const ws of this.store.state.workspaces) if (ws.repoId === repoId) this.sessions.workspaceIntegrationsChanged(ws.id)
+    },
+    applyMcpServerToRepos: async (serverId, repoIds) => this.hostedMcp.applyToRepos(serverId, Array.isArray(repoIds) ? repoIds : []),
     ghAccountsForIntegrations: async () => {
       forgetAccountTokens()
       const accounts = await githubAccounts().catch(() => [])
@@ -4304,7 +4336,7 @@ export class Core {
     forgetWorkspace: async (id) => this.workspaces.forgetWorkspace(id),
     activateWorkspace: async (id) => {
       const ws = this.workspaces.workspace(id)
-      if (ws.transfer?.state === 'staged') throw new Error('This workspace arrived by hand-off. Use Reconcile on Home to choose which Mac keeps it.')
+      if (ws.transfer?.state === 'staged') throw new Error('This workspace arrived by hand-off. Use Reconcile on Home to choose which computer keeps it.')
       await this.portability.activate(id)
     },
     exportInfo: (workspaceId) => this.portability.exportInfo(workspaceId),
@@ -4644,7 +4676,7 @@ export class Core {
       if (kind === 'command') {
         if (!command || !(LOGIN_COMMANDS as readonly string[]).includes(command)) throw new Error('Unknown command')
         const cwd = (workspaceId ? this.workspaces.workspace(workspaceId).path : undefined) ?? os.homedir()
-        // Codex's login reads CODEX_HOME like its status does, so it gets the agent's environment (Settings → Environment).
+        // Codex's login reads CODEX_HOME like its status does, so it gets the agent's environment (Settings → Advanced → Environment).
         const env = command === 'codex-login' ? this.environment.forAgent('codex') : agentBaseEnv()
         return this.ptys.spawn(workspaceId, cwd, env, cols, rows, this.loginCommand(command))
       }
@@ -4656,7 +4688,7 @@ export class Core {
       }
       // Phase 4: a cloud workspace's shells, run scripts, snippets and saved commands run in its sandbox.
       if (ws.cloud) return this.spawnCloudTerminal(ws, cols, rows, kind, command, options)
-      // Terminals get the user's own environment plus Settings → Environment.
+      // Terminals get the user's own environment plus Settings → Advanced → Environment.
       const env = this.terminalEnv(ws)
       if (kind === 'snippet') {
         if (ws.state !== 'ready' && ws.state !== 'setup-failed') throw new Error('The workspace is not ready to run commands')
@@ -4923,7 +4955,7 @@ export class Core {
       // #22
       if ('agentPrefs' in patch) patch = { ...patch, agentPrefs: parseAgentPrefs(patch.agentPrefs) }
       // #130: accounts are saved one by one (saveAgentInstance), and a loadout names only an account of its agent.
-      if ('agentInstances' in patch) throw new Error('Accounts are changed in Settings → Agents')
+      if ('agentInstances' in patch) throw new Error('Accounts are changed in Settings → Agents & models')
       for (const loadout of [...(patch.loadouts ?? []), ...(patch.reviewModel ? [patch.reviewModel] : [])]) {
         if (loadout.instance) this.instance(loadout.agent, loadout.instance)
       }
@@ -4961,7 +4993,7 @@ export class Core {
       // Turning the assistant off (or privacy mode on) stops what it is answering.
       if (patch.assistantEnabled === false || patch.privacyMode === true) void this.assistant.stopAll()
       // Turning Flows off stops the runs in flight as Stop would, saying why.
-      if (patch.flows === false) void this.flows.stopAll('Stopped: Flows were turned off in Settings → Experimental.')
+      if (patch.flows === false) void this.flows.stopAll('Stopped: Flows were turned off in Settings → Advanced → Experimental.')
       if (patch.scriptShell) setScriptShell(patch.scriptShell)
       // Foreman for Chrome turned on: register the native-messaging host so the extension can connect.
       if (patch.browserControl === true && !wasBrowserControl) void this.registerBrowserHost()
@@ -5000,6 +5032,10 @@ export class Core {
       this.powerChanged()
     },
     showWindow: () => this.host.showWindow?.(),
+    setMenuState: (state) => {
+      const checked = menuStateOf(state)
+      if (checked) this.host.setMenuState?.(checked)
+    },
     saveTerminals: (workspaceId, tabs) => {
       const ws = this.terminalWorkspace(workspaceId)
       if (ws?.cloud && Array.isArray(tabs)) {

@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { ReactNode } from 'react'
+import { Button } from '../Button'
 import { Checkbox } from '../Checkbox'
 import { CodeEditor, type CodeEditorChange, type CodeEditorMark, type CodeEditorToken } from '../CodeEditor'
 import { Field } from '../Field'
@@ -172,6 +173,21 @@ export function Gallery2b() {
         <TextArea aria-label="Invalid" aria-invalid="true" defaultValue="needs fixing" />
         <TextArea aria-label="Read only" readOnly defaultValue="read only" />
         <TextArea aria-label="Disabled" disabled defaultValue="disabled" />
+        <TextArea
+          aria-label="Framed (the composer): Tab in to see the ring on the box"
+          rows={2}
+          placeholder="Ask for a change"
+          frame={{
+            style: { padding: '10px 10px 8px 14px' },
+            after: (
+              <div style={{ ...row, justifyContent: 'flex-end', marginTop: 8 }}>
+                <Button size="sm" variant="primary">
+                  Send
+                </Button>
+              </div>
+            )
+          }}
+        />
       </Section>
 
       <Section title="CodeEditor: a highlighted range, an error and a warning; read only">
@@ -250,6 +266,16 @@ export function Gallery2b() {
           <Select label="Narrow" value={select} options={options} onChange={setSelect} width={90} />
           <Select label="Disabled" value="one" options={options} onChange={() => {}} disabled />
           <Select label="Invalid" aria-invalid="true" value="one" options={options} onChange={() => {}} />
+          <Select
+            label="Languages, each in its own"
+            value="en"
+            options={[
+              { value: 'en', label: 'English' },
+              { value: 'de', label: 'Deutsch', lang: 'de' },
+              { value: 'ja', label: '日本語', lang: 'ja' }
+            ]}
+            onChange={() => {}}
+          />
         </div>
         <Field label="In a Field" error="Pick another">
           {(c) => <Select {...c} value={select} options={options} onChange={setSelect} />}

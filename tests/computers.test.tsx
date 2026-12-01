@@ -43,23 +43,54 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe('the device chip', () => {
-  it('is the phone’s chip until a computer is paired, and opens the phone dialog', async () => {
+  it('is a quiet phone icon named Connect phone while the phone is off and no computer is paired, opening the same menu', async () => {
     const user = userEvent.setup()
     fakeState.computers = view({ computers: [] })
     render(<DeviceChip />)
-    const chip = await screen.findByRole('button', { name: /Connect phone/ })
-    expect(chip.getAttribute('title')).toBe('Use Foreman from your phone')
-    await user.click(chip)
-    const menu = screen.getByRole('menu', { name: 'Devices' })
+    const icon = screen.getByRole('button', { name: 'Connect phone' })
+    // An icon, not the pill: no words or status ring on it.
+    expect(icon.className).toContain('ui-icon-btn')
+    expect(icon.className).not.toContain('ui-chip-btn')
+    expect(icon.textContent).toBe('')
+    expect(icon.getAttribute('aria-haspopup')).toBe('menu')
+    await user.click(icon)
+    const menu = screen.getByRole('menu', { name: 'Connect phone' })
     expect(within(menu).queryByRole('menuitemradio')).toBeNull()
+    expect(within(menu).getByRole('menuitem', { name: /Pair a computer/ })).toBeTruthy()
     await user.click(within(menu).getByRole('menuitem', { name: /Connect phone/ }))
     expect(spy('openPhoneSetup')).toHaveBeenCalledWith(true)
+  })
+
+  it('stays an icon while phone access is on but nothing is paired yet', async () => {
+    fakeState.computers = view({ computers: [] })
+    fakeApi.mobileInfo = vi.fn(async () => phone({ lan: { enabled: true, address: '192.168.1.5', candidates: [] } }))
+    render(<DeviceChip />)
+    await waitFor(() => expect(fakeApi.mobileInfo).toHaveBeenCalled())
+    expect(screen.getByRole('button', { name: 'Connect phone' }).className).toContain('ui-icon-btn')
+  })
+
+  it('becomes the pill, with the phone’s name, once a phone is paired', async () => {
+    fakeState.computers = view({ computers: [] })
+    fakeApi.mobileInfo = vi.fn(async () => phone({ enabled: true, devices: [{ id: 'd1', name: 'iPhone', pairedAt: '2026-01-01T00:00:00Z' }] }))
+    render(<DeviceChip />)
+    const chip = await screen.findByRole('button', { name: /iPhone/ })
+    expect(chip.className).toContain('ui-chip-btn--pill')
+    expect(chip.getAttribute('title')).toBe('Phone connected')
   })
 
   it('puts a phone pairing waiting for this screen first, in words', async () => {
     fakeApi.mobileInfo = vi.fn(async () => phone({ pending: { id: 'p', code: '123456' } }))
     render(<DeviceChip />)
     expect(await screen.findByRole('button', { name: /Confirm pairing/ })).toBeTruthy()
+  })
+
+  it('is the pill with a pairing to confirm even when no computer is paired', async () => {
+    fakeState.computers = view({ computers: [] })
+    fakeApi.mobileInfo = vi.fn(async () => phone({ pending: { id: 'p', code: '123456' } }))
+    render(<DeviceChip />)
+    const chip = await screen.findByRole('button', { name: /Confirm pairing/ })
+    expect(chip.className).toContain('ui-chip-btn--warn')
+    expect(screen.queryByRole('button', { name: 'Connect phone' })).toBeNull()
   })
 
   it('says which computer the window shows and that another one needs you, in words', () => {

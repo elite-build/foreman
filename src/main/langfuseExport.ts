@@ -97,7 +97,7 @@ export class LangfuseExport {
     const connection = this.deps.connection(config.connectionId)
     if (!connection || connection.service !== 'langfuse' || !connection.langfuse) return { off: 'The Langfuse connection chosen for sending no longer exists. Choose one again.' }
     const secretKey = this.deps.secret(connection.id)
-    if (!secretKey) return { off: 'The Langfuse connection has no secret key. Replace its keys in Settings → Integrations.' }
+    if (!secretKey) return { off: 'The Langfuse connection has no secret key. Replace its keys in Settings → Connections → Integrations.' }
     const { host, publicKey } = connection.langfuse
     // The key pair names one project: the same project re-added under another connection keeps what was sent.
     return { connection, host, publicKey, secretKey, target: `${host}|${publicKey}` }

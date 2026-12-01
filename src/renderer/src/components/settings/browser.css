@@ -1,7 +1,5 @@
-/* Settings → Browser: layout only. The controls, their colours and their focus come from ui/. */
-.browser-install,
-.browser-row,
-.browser-blocked {
+/* Settings → Connections → Browser: layout only. The controls, their colours and their focus come from ui/; each browser is a settings Row. */
+.browser-install {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -14,14 +12,16 @@
 }
 
 .browser-list {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
+/* Rows in one card, divided as the card's own rows are. */
+.browser-list > li + li {
+  border-top: 1px solid var(--border);
+}
 
+/* A browser's name, Default tag and state on the row's label line. */
 .browser-head {
   display: flex;
   flex-wrap: wrap;
@@ -29,9 +29,10 @@
   gap: 8px;
 }
 
-.browser-actions {
+/* The name field with Allow, or with Save and Cancel while renaming, under the row's label. */
+.browser-name {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
+  align-items: flex-end;
+  gap: 8px;
 }

@@ -37,7 +37,7 @@
 }
 .ui-btn--sm {
   padding: 3px 9px;
-  font-size: var(--text-sm);
+  font-size: var(--text-md);
 }
 .ui-btn--primary {
   background: var(--primary);

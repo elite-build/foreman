@@ -1497,7 +1497,7 @@ function TurnEnd({
 function ChatDividerLine({ divider }: { divider: ChatDivider }) {
   const t = useT()
   if (divider.kind === 'compact') {
-    // Idle compaction (Settings → Agents → Claude Code): what it held before and after, and when.
+    // Idle compaction (Settings → Agents & models → Claude Code): what it held before and after, and when.
     const time = divider.at ? formatClock(divider.at, t.locale) : ''
     const text = !divider.idle
       ? t('g1.divider.compact')

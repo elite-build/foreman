@@ -4,6 +4,7 @@
 // the left, each task to the right of the task that handed it over, a task's held actions under it. Pure and
 // deterministic, for the Graph component.
 import type { EmployeeTask } from './employeeWork'
+import { GRAPH_TITLE_LINE, graphTitleLines } from './graphTitle'
 
 /** A chain closed this long ago still shows: what you come back to after lunch. */
 export const HANDOFF_RECENT_MS = 24 * 60 * 60 * 1000
@@ -37,9 +38,10 @@ export interface ChainLayoutInput {
   // A pill for what started the chain (you, a schedule) before its first task.
   start: boolean
   // Oldest first. A task whose parent isn't here starts a row of its own.
-  tasks: readonly { id: string; parentId: string | null }[]
+  // `title`: the node's title, in the UI font; when one needs two lines, every card grows by a line.
+  tasks: readonly { id: string; parentId: string | null; title?: string }[]
   // Held actions, each under the task whose run asked for it.
-  actions?: readonly { id: string; taskId: string }[]
+  actions?: readonly { id: string; taskId: string; title?: string }[]
   // Tasks whose result went back to the task that handed them over: a line back, drawn above the two.
   results?: readonly string[]
 }
@@ -71,12 +73,15 @@ export interface ChainLayout {
 
 export const START_NODE = 'start'
 
-export const CHAIN_LAYOUT_SIZE = { start: { width: 76, height: 34 }, task: { width: 280, height: 62 }, colGap: 112, rowGap: 46, resultRoom: 30 } as const
+// A card is narrow enough for the map to fit the Team page, since a long title wraps to a second line rather than being cut.
+export const CHAIN_LAYOUT_SIZE = { start: { width: 76, height: 34 }, task: { width: 230, height: 62 }, colGap: 112, rowGap: 46, resultRoom: 30 } as const
 
 const PAD = 6
 
 export function layoutChain(input: ChainLayoutInput): ChainLayout {
-  const size = CHAIN_LAYOUT_SIZE
+  // An action is a gate, with more padding at its sides.
+  const twoLines = [...input.tasks.map((t) => graphTitleLines(t.title ?? '', CHAIN_LAYOUT_SIZE.task.width)), ...(input.actions ?? []).map((a) => graphTitleLines(a.title ?? '', CHAIN_LAYOUT_SIZE.task.width, 28))].includes(2)
+  const size = twoLines ? { ...CHAIN_LAYOUT_SIZE, task: { ...CHAIN_LAYOUT_SIZE.task, height: CHAIN_LAYOUT_SIZE.task.height + GRAPH_TITLE_LINE } } : CHAIN_LAYOUT_SIZE
   const ids = new Set(input.tasks.map((t) => t.id))
   const kids = new Map<string, string[]>()
   for (const t of input.tasks) if (t.parentId && ids.has(t.parentId) && t.parentId !== t.id) kids.set(t.parentId, [...(kids.get(t.parentId) ?? []), t.id])

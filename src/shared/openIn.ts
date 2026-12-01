@@ -91,7 +91,7 @@ export interface OpenInApp {
   detectedWhere: FoundWhere | null
   // The executable actually run when it isn't `path`: the command-line tool inside an app (code.cmd, Contents/…/bin/code).
   launcher?: string
-  // Settings → Open in apps → Change…: the user's own path, and whether it's missing.
+  // Settings → General → Open in apps → Change…: the user's own path, and whether it's missing.
   userPath?: string
   userPathMissing?: boolean
 }

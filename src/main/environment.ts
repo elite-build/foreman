@@ -1,6 +1,6 @@
-// Environment variables from Settings → Environment, layered (later wins):
+// Environment variables from Settings → Advanced → Environment, layered (later wins):
 //   user env files → user variables → repo's settings.toml env files →
-//   its [environment_variables] → this Mac's repo env files → repo variables.
+//   its [environment_variables] → this computer's repo env files → repo variables.
 // Agents and scripts both get the result; each agent then filters credentials.
 import { readFileSync, statSync } from 'node:fs'
 import os from 'node:os'

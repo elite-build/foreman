@@ -35,7 +35,7 @@ export interface HostTools {
  */
 export interface AssistantTools {
   delegate?(name: import('../../shared/foremanDelegation').DelegationToolName, args: Record<string, unknown>): Promise<string>
-  // Settings → Experimental → Flows: off, the flow delegation tools (start_flow, get_flow_status) aren't offered.
+  // Settings → Advanced → Experimental → Flows: off, the flow delegation tools (start_flow, get_flow_status) aren't offered.
   flowsOn?: boolean
   foremanAction?(name: import('../../shared/foremanTools').ForemanToolName, workspaceId: string): Promise<string>
   searchSettings(query: string): string
@@ -126,7 +126,7 @@ export interface TurnRequest {
   sessionStore?: SessionStore
   // With `resume`: continue as a new session id (an import made as a copy), instead of the same one.
   forkOnResume?: boolean
-  // Repo-proposed MCP servers this Mac approved (#20: agents whose record offers `tools.mcp`), and Integrations' bridge
+  // Repo-proposed MCP servers this computer approved (#20: agents whose record offers `tools.mcp`), and Integrations' bridge
   // servers (`foreman-linear`). Never contains an unapproved one.
   mcpServers?: Record<string, McpLaunch>
   // MCP servers the app answers in its own process (Foreman's `foreman-app`), by name. Claude only, and only for
@@ -136,6 +136,9 @@ export interface TurnRequest {
   // connectors) for a service this repository gets through Foreman, switched off for this turn so the
   // agent can't reach another account. Claude denies their tools; Codex turns them off. Others ignore it.
   disabledMcp?: string[]
+  // docs/hosted-mcp.md §4.2: hosted MCP servers' bridge servers (`foreman-<slug>`) in mcpServers. Foreman allows, asks or
+  // refuses each of their calls itself, so Claude doesn't ask about them too (unless the turn is read-only or capped).
+  hostedMcp?: string[]
   // Claude only ("Stop waiting for background tasks"): a turn that has answered but still has background shells or
   // subagents ends after `ms`, saying `notice` (already in the app's language), and that background work stops with it.
   backgroundWait?: { ms: number; notice: string }
@@ -275,12 +278,12 @@ export interface DriverAccepts {
 
 /** What a driver needs to put its credentials into a cloud sandbox's turn environment (AgentDriver.cloudEnv). */
 export interface CloudCredentialInput {
-  // The turn's environment so far: Settings → Environment's variables under the turn's own.
+  // The turn's environment so far: Settings → Advanced → Environment's variables under the turn's own.
   env: Record<string, string>
-  // Settings → Environment's variables alone.
+  // Settings → Advanced → Environment's variables alone.
   vars: Record<string, string>
   secrets: Pick<SecretStore, 'agentKey' | 'providerKeys'>
-  // The cloud settings (Settings → Cloud workspaces): how Claude signs in there.
+  // The cloud settings (Settings → Remote workspaces): how Claude signs in there.
   cloud: CloudSettings
 }
 
@@ -325,7 +328,7 @@ export interface AgentDriver {
    * Of the user's own MCP servers a repository's integration replaces (their config in this agent's own files), the names
    * this agent's turn switches off so it can't reach another account. Absent: none.
    */
-  ownMcpToDisable?(blocked: OwnMcpServer[]): string[]
+  ownMcpToDisable?(blocked: Pick<OwnMcpServer, 'name' | 'from'>[]): string[]
 }
 
 /** Matches agent error text that means "not signed in". */

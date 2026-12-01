@@ -323,6 +323,9 @@ describe('the New employee page: Pick a job (docs/ai-employees.md §16)', () => 
       .filter((b) => b.getAttribute('aria-pressed') === 'true')
       .map((b) => b.textContent)
   const described = (el: HTMLElement) => document.getElementById(el.getAttribute('aria-describedby') ?? '')?.textContent ?? ''
+  // Add is described by what leaves this computer (when anything does), then the sentence beside it.
+  const describedBy = (el: HTMLElement) => (el.getAttribute('aria-describedby') ?? '').split(' ').map((id) => document.getElementById(id)!)
+  const said = (el: HTMLElement) => describedBy(el).at(-1)?.textContent ?? ''
 
   it('opens on Pick a job with every job listed and Add off until one is chosen, and says both ways are there', () => {
     setSnapshot()
@@ -369,9 +372,31 @@ describe('the New employee page: Pick a job (docs/ai-employees.md §16)', () => 
     expect(who.textContent).toContain('Write on foreman-website and foreman')
     const add = screen.getByRole('button', { name: 'Add' })
     expect(add).toHaveProperty('disabled', false)
-    expect(described(add)).toBe('Adding approves Mei at once: Write on foreman-website and foreman. Mei pushes and opens pull requests without waiting for you.')
+    expect(said(add)).toBe('Adding approves Mei at once: Write on foreman-website and foreman.')
     await user.click(chip('QA engineer'))
-    expect(described(add)).toBe('Adding approves Quinn at once: Write on foreman-website and foreman. Quinn pushes and opens pull requests without waiting for you.')
+    expect(said(add)).toBe('Adding approves Quinn at once: Write on foreman-website and foreman.')
+  })
+
+  it('puts the pushes and pull requests a hire makes without asking in a group of their own, in the held push’s words, and Add is described by it', async () => {
+    const user = userEvent.setup()
+    setSnapshot()
+    render(<NewEmployeePage orgId="o1" data={data()} />)
+    await user.click(chip('Frontend engineer'))
+    const who = screen.getByRole('region', { name: 'Who you get' })
+    const leaves = within(who).getByRole('region', { name: 'Leaves this computer Mei does these without asking you. None of them can be undone.' })
+    // The held push's tag, with its glyph, so it isn't colour alone.
+    expect(within(leaves).getByText('Leaves this computer').closest('.ui-tag--warn')?.querySelector('svg')).not.toBeNull()
+    const lines = within(leaves)
+      .getAllByRole('listitem')
+      .map((li) => li.textContent)
+    expect(lines).toHaveLength(2)
+    expect(lines[0]).toMatch(/^Push its branches to /)
+    expect(lines[1]).toMatch(/^Open draft pull requests on /)
+    expect(leaves.textContent).toContain('Every employee starts with these. Mei’s page can make it ask before each one instead.')
+    const add = screen.getByRole('button', { name: 'Add' })
+    expect(describedBy(add)[0]).toBe(leaves)
+    // The sentence beside Add no longer carries the grant.
+    expect(said(add)).not.toMatch(/pull requests/)
   })
 
   it('marks a job the organization already has, in words, and shows the new name and hat with why', async () => {
@@ -389,7 +414,7 @@ describe('the New employee page: Pick a job (docs/ai-employees.md §16)', () => 
     expect(who.textContent).toContain('You already have Quinn')
     expect(who.textContent).toContain('Named Quinn (QA engineer): an employee of Foreman is already called Quinn.')
     expect(who.textContent).toContain('Quinn already wears Green, so the hat is Orange.')
-    expect(described(screen.getByRole('button', { name: 'Add' }))).toBe('Adding approves Quinn (QA engineer) at once: Write on foreman-website and foreman. Quinn (QA engineer) pushes and opens pull requests without waiting for you.')
+    expect(said(screen.getByRole('button', { name: 'Add' }))).toBe('Adding approves Quinn (QA engineer) at once: Write on foreman-website and foreman.')
   })
 
   it('names the last name taken when a third copy is numbered', async () => {
@@ -506,9 +531,16 @@ describe('the New employee page: Pick a job (docs/ai-employees.md §16)', () => 
     await user.click(qa)
     expect(qa.getAttribute('aria-pressed')).toBe('true')
     expect(screen.getByRole('button', { name: 'Software engineer' }).getAttribute('aria-pressed')).toBe('false')
+    // Picking applies at once, so Done is its only button (no Back doing the same), and each card keeps its own padding.
+    expect(screen.queryByRole('button', { name: 'Back' })).toBeNull()
+    expect(qa.classList.contains('ui-card--pad-sm')).toBe(true)
     await user.click(screen.getByRole('button', { name: 'Done' }))
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Compare jobs…' }))
     expect(pressed()).toEqual(['QA engineer · you have Quinn'])
+    // Escape still closes it.
+    await user.click(screen.getByRole('button', { name: 'Compare jobs…' }))
+    await user.keyboard('{Escape}')
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Compare jobs…' }))
     // "None of these fits? Write your own": the switch moves, with focus on it, and the words typed are still there.
     await user.click(screen.getByRole('button', { name: 'Write your own' }))
     const write = screen.getByRole('radio', { name: 'Write your own' })
@@ -548,9 +580,16 @@ describe('the approval plan: a draft’s page', () => {
       'Change foreman-website, in its own branch',
       'Keep its own notes in foreman-memory',
       'Use the repository’s MCP servers and Foreman’s (on Codex, your own Codex servers too) Nothing it does with them waits for you.',
-      'Hand work to Ada',
-      'Push its branches without asking you'
+      'Hand work to Ada'
     ])
+    // The push it makes without asking leaves Can for a group of its own, in the held push's words.
+    const leaves = within(review).getByRole('region', { name: 'Leaves this computer Max does this without asking you. It can’t be undone.' })
+    expect(
+      within(leaves)
+        .getAllByRole('listitem')
+        .map((li) => li.textContent)
+    ).toEqual(['Push its branches to foreman-website'])
+    expect(leaves.textContent).toContain('Edit can make Max ask before each one instead.')
     expect(group('Can’t')).toEqual(['Use a shell'])
     expect(group('Asks you first')).toEqual(['Before changing Foreman’s shared memory You add or discard each change.', 'Before each pull request', 'Before each Slack post', 'Before each Linear change'])
     const text = review.textContent ?? ''

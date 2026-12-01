@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Settings → Agents → an agent → Capabilities (docs/agents.md, 2.6): the record as groups of lines, each a shape and a word,
+// Settings → Agents & models → an agent → Capabilities (docs/agents.md, 2.6): the record as groups of lines, each a shape and a word,
 // with who enforces the rules and what the record was tested against.
 import './domShims'
 import { cleanup, render, screen, within } from '@testing-library/react'

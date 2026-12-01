@@ -2,7 +2,7 @@
 // with uncommitted work on top. Selecting a commit lists its files; a file opens
 // that commit's diff alone, read-only.
 import { Circle, CircleDot, GitCommitHorizontal, MessageSquare } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import type { BranchCommit, BranchCommits, DiffFile, WorkspaceDiff } from '../../../shared/types'
 import { useT } from '../i18n'
 import { formatDateTime } from '../../../shared/i18n/time'
@@ -52,9 +52,12 @@ export function CommitsView({
   onOpen,
   onShowUncommitted,
   onPick,
-  onShowPicked
+  onShowPicked,
+  actions
 }: {
   workspaceId: string
+  // The side panel's refresh, at the end of the first row (Three panes and Tiles).
+  actions?: ReactNode
   // Changes when the list should be read again (Refresh, a turn ending).
   reloadKey: string
   selected: CommitFile | null
@@ -96,13 +99,26 @@ export function CommitsView({
     )
   }
 
-  if (!list) return <div className="panel-empty faint">{t('commits.loading')}</div>
+  if (!list) {
+    const loading = <div className="panel-empty faint">{t('commits.loading')}</div>
+    return actions ? (
+      <div className="view-head">
+        {loading}
+        {actions}
+      </div>
+    ) : (
+      loading
+    )
+  }
   const base = list.baseRef
   const { uncommitted } = list
 
   return (
     <div className="commits">
-      <div className="commits-head faint small">{list.commits.length ? t('commits.since', { count: list.commits.length, base }) : t('commits.none', { base })}</div>
+      <div className="view-head">
+        <div className="commits-head faint small">{list.commits.length ? t('commits.since', { count: list.commits.length, base }) : t('commits.none', { base })}</div>
+        {actions}
+      </div>
       <ActionRow className="commit-entry" primaryProps={{ className: 'commit-row' }} onPress={onShowUncommitted} disabled={!uncommitted.files}>
         <CircleDot size={13} className="commit-dot uncommitted" />
         <span className="commit-subject">{uncommitted.files ? t('commits.uncommitted') : t('commits.nothingUncommitted')}</span>

@@ -11,7 +11,7 @@ import { layoutFlowGraph, type FlowLayoutDirection } from '../../../shared/flowL
 import type { Flow, FlowRun, FlowStepKind } from '../../../shared/flows'
 import type { PlainKey } from '../../../shared/i18n'
 import { useT, type RendererT } from '../i18n'
-import { Dialog, Graph, Tag, type GraphEdge, type GraphLabels, type GraphMark, type GraphNode, type GraphShape, type GraphTone, type TagTone } from '../ui'
+import { CardButton, Dialog, Graph, Kbd, Tag, type GraphEdge, type GraphLabels, type GraphMark, type GraphNode, type GraphProps, type GraphShape, type GraphTone, type TagTone } from '../ui'
 import { STEP_KIND } from './automations/flowRunWords'
 import './flowRun.css'
 
@@ -98,6 +98,8 @@ export interface FlowGraphViewProps {
   fullScreen?: (() => void) | null
   // The canvas as tall as the graph, so the page around it scrolls rather than the graph (the Flow tab).
   grow?: boolean
+  // Titles in the UI font, wrapping to two lines: names that are sentences (a lineage's chats), not a flow's step ids.
+  titleFont?: 'code' | 'text'
   className?: string
 }
 
@@ -106,10 +108,10 @@ export interface FlowGraphViewProps {
  * whole in a card: smaller steps, each its name and who runs it, and words only on the edges that branch or go back
  * (the main path reads left to right without them).
  */
-export function useFlowGraphProps(graph: FlowGraph, direction: FlowLayoutDirection, start: string | undefined, t: RendererT, details?: Record<string, string>, compact = false) {
+export function useFlowGraphProps(graph: FlowGraph, direction: FlowLayoutDirection, start: string | undefined, t: RendererT, details?: Record<string, string>, compact = false, textTitles = false) {
   return useMemo(() => {
     // Without its loops the layout places no notes in the drawing: they are Tags in the bar above it.
-    const layout = layoutFlowGraph({ ...graph, loops: [] }, { direction, ...(start ? { start } : {}), compact })
+    const layout = layoutFlowGraph({ ...graph, loops: [] }, { direction, ...(start ? { start } : {}), compact, textTitles })
     // Compact: who runs a step without its model, as in a side panel.
     const detailDirection: FlowLayoutDirection = compact ? 'tall' : direction
     const byId = new Map(graph.nodes.map((n) => [n.id, n]))
@@ -161,7 +163,7 @@ export function useFlowGraphProps(graph: FlowGraph, direction: FlowLayoutDirecti
       .filter((loop) => loop.over.some((s) => drawn.has(`step:${s}`)))
       .map((loop) => ({ name: loop.name, text: loop.title, ...(loop.mark ? { mark: loop.mark, markLabel: t(MARK_WORD[loop.mark]) } : {}) }))
     return { width: layout.width, height: layout.height, nodes, edges, loops }
-  }, [graph, direction, start, t, details, compact])
+  }, [graph, direction, start, t, details, compact, textTitles])
 }
 
 /** The toolbar's words. */
@@ -173,21 +175,34 @@ export function useGraphLabels(): GraphLabels {
   }, [t])
 }
 
+/** The words of the hidden list of a graph's connections, after the drawing: "checks: failed, to fix". */
+export function useGraphConnections(): NonNullable<GraphProps['connections']> {
+  const t = useT()
+  return useMemo(
+    () => ({
+      label: t('flowGraph.connections'),
+      describe: ({ from, to, label }: { from: string; to: string; label?: string }) => (label ? t('flowGraph.connection', { from, label, to }) : t('flowGraph.connectionPlain', { from, to }))
+    }),
+    [t]
+  )
+}
+
 /**
  * A flow graph as the design system's Graph, with its loops and the zoom in a bar above the drawing, and a full-screen
  * view that opens in a dialog unless `fullScreen` says.
  */
-export function FlowGraphView({ graph, direction = 'wide', start, selected, onSelect, selectableEdges, thumbnail, details, fullScreen, grow, className }: FlowGraphViewProps) {
+export function FlowGraphView({ graph, direction = 'wide', start, selected, onSelect, selectableEdges, thumbnail, details, fullScreen, grow, titleFont, className }: FlowGraphViewProps) {
   const t = useT()
-  const { loops, ...props } = useFlowGraphProps(graph, direction, start, t, details)
+  const { loops, ...props } = useFlowGraphProps(graph, direction, start, t, details, false, titleFont === 'text')
   const labels = useGraphLabels()
+  const connections = useGraphConnections()
   const [full, setFull] = useState(false)
   // It opens at 100%, the smallest zoom whose words are still 11px, and scrolls; it never shrinks to fit (the words would
   // go to 7-8px). Once the toolbar (or Ctrl + wheel) sets a zoom, that holds, so an inspector opening beside it, or a
   // step being selected, doesn't change it: Graph keeps the selected step in view instead.
   const [chosen, setChosen] = useState<number | 'fit' | null>(null)
   const zoom = chosen ?? 1
-  if (thumbnail) return <Graph {...props} label={graph.title} thumbnail className={className} />
+  if (thumbnail) return <Graph {...props} label={graph.title} thumbnail titleFont={titleFont} className={className} />
   const loopTags = loops.length ? <LoopTags loops={loops} /> : undefined
   return (
     <>
@@ -202,14 +217,46 @@ export function FlowGraphView({ graph, direction = 'wide', start, selected, onSe
         selected={selected}
         onSelect={onSelect}
         selectableEdges={selectableEdges}
+        titleFont={titleFont}
+        connections={connections}
         className={['flow-graph', grow && 'flow-graph-grow', className].filter(Boolean).join(' ')}
       />
-      {full && (
-        <Dialog title={graph.title} onClose={() => setFull(false)} size="xl" closeOnBackdrop>
-          <Graph {...props} label={graph.title} labels={labels} bar={{ start: loopTags }} selected={selected} onSelect={onSelect} selectableEdges={selectableEdges} className="flow-graph-full" />
-        </Dialog>
-      )}
+      {full && <FlowGraphDialog graph={graph} direction={direction} start={start} selected={selected} onSelect={onSelect} selectableEdges={selectableEdges} details={details} titleFont={titleFont} onClose={() => setFull(false)} />}
     </>
+  )
+}
+
+/** A flow graph full screen, in a dialog: the toolbar's full screen, and a preview card's "Open graph" (the Lineage tab). */
+export function FlowGraphDialog({
+  graph,
+  direction = 'wide',
+  start,
+  selected,
+  onSelect,
+  selectableEdges,
+  details,
+  titleFont,
+  onClose
+}: Pick<FlowGraphViewProps, 'graph' | 'direction' | 'start' | 'selected' | 'onSelect' | 'selectableEdges' | 'details' | 'titleFont'> & { onClose: () => void }) {
+  const t = useT()
+  const { loops, ...props } = useFlowGraphProps(graph, direction, start, t, details, false, titleFont === 'text')
+  const labels = useGraphLabels()
+  const connections = useGraphConnections()
+  return (
+    <Dialog title={graph.title} onClose={onClose} size="xl" closeOnBackdrop>
+      <Graph
+        {...props}
+        label={graph.title}
+        labels={labels}
+        bar={{ start: loops.length ? <LoopTags loops={loops} /> : undefined }}
+        selected={selected}
+        onSelect={onSelect}
+        selectableEdges={selectableEdges}
+        titleFont={titleFont}
+        connections={connections}
+        className="flow-graph-full"
+      />
+    </Dialog>
   )
 }
 
@@ -251,6 +298,25 @@ export function FlowLensDiagram({
 }
 
 /**
+ * A graph too big for a side panel, as a card that opens it where it fits (the workspace's middle, or a dialog): a
+ * thumbnail of its shapes, "Open graph", what it holds in words ("10 steps, 2 loops"), and the shortcut that does the
+ * same, if there is one. The list beside it is the graph's accessible equivalent, so the thumbnail is hidden.
+ */
+export function FlowGraphPreview({ graph, start, summary, shortcut, onOpen }: { graph: FlowGraph; start?: string; summary: string; shortcut?: string; onOpen: () => void }) {
+  const t = useT()
+  return (
+    <CardButton className="flow-graph-preview" onClick={onOpen}>
+      <FlowGraphView graph={graph} start={start} thumbnail className="flow-graph-preview-picture" />
+      <span className="flow-graph-preview-text">
+        <strong>{t('flowGraph.open')}</strong>
+        <span className="faint small">{summary}</span>
+      </span>
+      {shortcut && <Kbd>{shortcut}</Kbd>}
+    </CardButton>
+  )
+}
+
+/**
  * A flow drawn whole as a picture in a card (Automations' flows list): the compact layout fitted to the card's width,
  * as tall as it needs, with no toolbar. With a run going, its step is drawn in its state. The card around it says the
  * rest in words, and opens the flow.
@@ -259,6 +325,8 @@ export function FlowPicture({ flow, run, label, className }: { flow: Flow; run?:
   const t = useT()
   const graph = useMemo(() => flowGraph(flow, run, 'run', { t, locale: t.locale }), [flow, run, t])
   const { width, height, nodes, edges } = useFlowGraphProps(graph, 'wide', `step:${flow.start}`, t, undefined, true)
+  // No list of its connections: the card's own words say what the flow does, and a list in every card of the flows list
+  // would be read with each.
   return <Graph width={width} height={height} nodes={nodes} edges={edges} label={label} zoom="fit" bar={{ grow: true }} className={['flow-picture', className].filter(Boolean).join(' ')} />
 }
 

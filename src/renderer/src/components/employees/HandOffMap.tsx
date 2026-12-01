@@ -13,7 +13,7 @@ import { timeAgo } from '../../../../shared/i18n/time'
 import { useT, type RendererT } from '../../i18n'
 import { api, openEmployees, useStore } from '../../store'
 import { Button, Disclosure, Graph, HardHat, Status, Tag, type GraphEdge, type GraphNode, type GraphTone, type HardHatColour } from '../../ui'
-import { useGraphLabels } from '../FlowDiagram'
+import { useGraphConnections, useGraphLabels } from '../FlowDiagram'
 import { DecisionRows, useDecisionItems, type DecisionItem } from './EmployeeDecisions'
 import { actionKindWord } from './HeldActions'
 import { ACTION_STATE_LABEL, actionNoun, taskWord } from './words'
@@ -39,8 +39,8 @@ function useChainGraph(chain: EmployeeTask[], actions: ActionItem[], roster: rea
     const results = chain.filter((c) => c.parentId && c.state === 'closed' && (c.closureReason ?? 'done') === 'done').map((c) => c.id)
     const layout = layoutChain({
       start: Boolean(start),
-      tasks: chain.map((c) => ({ id: c.id, parentId: c.parentId })),
-      actions: actions.map((a) => ({ id: actionNode(a.action.id), taskId: a.action.taskId })),
+      tasks: chain.map((c) => ({ id: c.id, parentId: c.parentId, title: c.title })),
+      actions: actions.map((a) => ({ id: actionNode(a.action.id), taskId: a.action.taskId, title: actionNoun(a.action.payload, t) })),
       results
     })
     const byTask = new Map(chain.map((c) => [c.id, c]))
@@ -157,6 +157,7 @@ function ChainMap({ orgId, chain, items, roster, ledger }: { orgId: string; chai
   const actions = items.filter((i): i is ActionItem => i.kind === 'action')
   const graph = useChainGraph(chain, actions, roster, t)
   const labels = useGraphLabels()
+  const connections = useGraphConnections()
   const [zoom, setZoom] = useState<number | 'fit'>(1)
   const [selected, setSelected] = useState<string | null>(null)
   const root = chain[0]
@@ -185,6 +186,8 @@ function ChainMap({ orgId, chain, items, roster, ledger }: { orgId: string; chai
         zoom={zoom}
         onZoomChange={setZoom}
         bar={{ start: bar, grow: true }}
+        titleFont="text"
+        connections={connections}
       />
       {decisions.length > 0 && <DecisionRows orgId={orgId} items={decisions} label={t('employees.handoffs.decisions', { title: root.title })} openFirst />}
       {task && !decisions.length && (

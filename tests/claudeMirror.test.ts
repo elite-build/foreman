@@ -80,7 +80,7 @@ describe('the Claude session store', () => {
     expect(mirrorGap({ hasMain: true, subpaths: [], expected: ['subagents/agent-x'], errors: 0 })).toBe('1 subagent transcript missing')
   })
 
-  it('shows up in Data & devices', async () => {
+  it('shows up in Data & usage', async () => {
     const { store, mirror } = await freshMirror()
     await mirror.append(key, [user('a')])
     mirror.recordError('claude-1', undefined, 'boom')

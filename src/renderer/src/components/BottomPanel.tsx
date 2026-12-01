@@ -33,7 +33,7 @@ interface TermTab {
   n: number
   name?: string
   zoom: number
-  // A shell picked for this tab only from the new-terminal menu (O4, Windows); unset follows Settings → Shell.
+  // A shell picked for this tab only from the new-terminal menu (O4, Windows); unset follows Settings → Advanced → Terminal.
   shell?: ShellChoice
   // O9: a saved command's id; the tab's shell types it in. Not saved: after a restart the tab is a plain one.
   saved?: string

@@ -4,10 +4,11 @@ import { formatDateTime, formatNumber } from '../../../../shared/i18n/time'
 import { useT } from '../../i18n'
 import { api, attempt, showToast, useStore } from '../../store'
 import { Button, Callout, Select, Spinner } from '../../ui'
-import { flashSaved, Row, Section, ToggleRow } from './controls'
+import { IntegrationsLink } from './CloudPage'
+import { CONTROL_WIDTH, flashSaved, Row, Section, ToggleRow } from './controls'
 
 /**
- * Settings → Data → Langfuse (docs/telemetry.md, "Langfuse"): where this computer sends Foreman's own traces. Its calls
+ * Settings → Data & usage → Langfuse (docs/telemetry.md, "Langfuse"): where this computer sends Foreman's own traces. Its calls
  * are the window's own, so a phone or browser showing Settings draws nothing here.
  */
 export function LangfuseExportSection() {
@@ -66,10 +67,18 @@ export function LangfuseExportSection() {
         <Row
           id="langfuse-export"
           label={t('settings.langfuse.project')}
-          help={connections.length ? t('settings.langfuse.project.help', { device: status.device.name }) : t('settings.langfuse.noConnection')}
+          help={
+            connections.length ? (
+              t('settings.langfuse.project.help', { device: status.device.name })
+            ) : (
+              <>
+                {t('settings.langfuse.needsConnection')} <IntegrationsLink />
+              </>
+            )
+          }
           detail={status.otherMachine ? t('settings.langfuse.otherMachine', { machine: status.otherMachine }) : undefined}
         >
-          {(control) => <Select {...control} value={status.connectionId ?? ''} onChange={(id) => void choose(id)} options={options} disabled={!connections.length && !on} />}
+          {(control) => <Select {...control} width={CONTROL_WIDTH} value={status.connectionId ?? ''} onChange={(id) => void choose(id)} options={options} disabled={!connections.length && !on} />}
         </Row>
         <ToggleRow
           id="langfuse-content"

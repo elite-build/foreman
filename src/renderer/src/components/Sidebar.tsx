@@ -531,35 +531,54 @@ function ModeTabs({ modes, waiting }: { modes: SidebarMode[]; waiting: Partial<R
 }
 
 /**
- * The foot of the rail, as the repository rail's was: Automations and the Assistant, then the command palette, shortcuts,
- * reporting a problem, the tour and Quick settings (the gear: a popover of tiles, with the way into Settings), each an
- * icon named with its key.
+ * The foot of the rail, pinned under the spaces and modes so it never scrolls away: Automations, the Assistant and the gear
+ * (Quick settings: a popover of tiles, with the way into Settings). The command palette, shortcuts, reporting a problem and
+ * the tour are the popover's Help row, each named with its key. The tour's help step points at the gear.
  */
 function RailTools() {
+  return (
+    <div className="rail-tools">
+      <span className="rail-divider" aria-hidden />
+      <AutomationsEntry className="rail-entry" />
+      <AssistantEntry className="rail-entry" />
+      <span className="rail-help" data-tour="help">
+        <QuickSettingsButton help={(close) => <RailHelp close={close} />} />
+      </span>
+    </div>
+  )
+}
+
+/** Quick settings' Help row: each tool closes the popover, then does its thing. Its name says its key, as the rail's icons did. */
+function RailHelp({ close }: { close: () => void }) {
   const t = useT()
   const platform = useStore((s) => s.snapshot!.platform)
   const mod = modKey(platform)
+  const tools: { icon: ReactNode; text: string; label: string; run: () => void }[] = [
+    // ⌘, not a magnifier: Find (the list's ⌕) is the magnifier on screen.
+    { icon: <Command size={14} />, text: t('shortcuts.palette'), label: t('sidebar.rail.palette', { key: `${mod}K` }), run: () => openOverlay('palette') },
+    { icon: <Keyboard size={14} />, text: t('palette.shortcuts'), label: t('sidebar.rail.shortcuts', { key: shortcutHint('shortcuts.help', platform) ?? `${mod}⌥/` }), run: () => openOverlay('shortcuts') },
+    { icon: <Bug size={14} />, text: t('report.command'), label: t('sidebar.rail.report', { key: shortcutHint('report.problem', platform) ?? `${mod}⌥R` }), run: () => openReportProblem(true) },
+    { icon: <CircleHelp size={14} />, text: t('tour.label'), label: t('tour.label'), run: startTour }
+  ]
   return (
-    <div className="rail-tools">
-      <AutomationsEntry className="rail-entry" />
-      <AssistantEntry className="rail-entry" />
-      <span className="rail-divider" aria-hidden />
-      {/* ⌘, not a magnifier: Find (the list's ⌕) is the magnifier on screen. */}
-      <IconButton label={t('sidebar.rail.palette', { key: `${mod}K` })} onClick={() => openOverlay('palette')}>
-        <Command size={15} />
-      </IconButton>
-      <IconButton label={t('sidebar.rail.shortcuts', { key: shortcutHint('shortcuts.help', platform) ?? `${mod}⌥/` })} onClick={() => openOverlay('shortcuts')}>
-        <Keyboard size={15} />
-      </IconButton>
-      <IconButton label={t('sidebar.rail.report', { key: shortcutHint('report.problem', platform) ?? `${mod}⌥R` })} onClick={() => openReportProblem(true)}>
-        <Bug size={15} />
-      </IconButton>
-      <IconButton label={t('tour.label')} data-tour="help" onClick={startTour}>
-        <CircleHelp size={15} />
-      </IconButton>
-      {/* Quick settings over your work; All settings (and Ctrl+,) opens the page. */}
-      <QuickSettingsButton />
-    </div>
+    <>
+      {tools.map((tool) => (
+        <Button
+          key={tool.text}
+          size="sm"
+          variant="ghost"
+          icon={tool.icon}
+          aria-label={tool.label}
+          title={tool.label}
+          onClick={() => {
+            close()
+            tool.run()
+          }}
+        >
+          {tool.text}
+        </Button>
+      ))}
+    </>
   )
 }
 
@@ -575,6 +594,30 @@ function RepoActions({ repo }: { repo: Repo }) {
       {removing && <RemoveRepoDialog repo={repo} onClose={() => setRemoving(false)} />}
     </>
   )
+}
+
+/** Whether a scrolling box has more above or below what it shows, kept current as it scrolls or resizes (for its fades). */
+function useScrollEdges(ref: { current: HTMLElement | null }): { above: boolean; below: boolean } {
+  const [edges, setEdges] = useState({ above: false, below: false })
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const measure = () => {
+      const above = el.scrollTop > 1
+      const below = el.scrollTop + el.clientHeight < el.scrollHeight - 1
+      setEdges((prev) => (prev.above === above && prev.below === below ? prev : { above, below }))
+    }
+    measure()
+    el.addEventListener('scroll', measure, { passive: true })
+    const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
+    resize?.observe(el)
+    for (const child of Array.from(el.children)) resize?.observe(child)
+    return () => {
+      el.removeEventListener('scroll', measure)
+      resize?.disconnect()
+    }
+  }, [ref])
+  return edges
 }
 
 /**
@@ -600,6 +643,12 @@ export function Sidebar({ resize, side = 'left', views, list = true }: { resize?
   const mod = modKey(snapshot.platform)
   const modes = sidebarModes(everything.snapshot, space)
   const mode = shownMode(useStore((s) => s.sidebarMode), modes)
+  const railScroll = useRef<HTMLDivElement>(null)
+  const railEdges = useScrollEdges(railScroll)
+  // The mode shown stays in view when the spaces and modes scroll.
+  useEffect(() => {
+    railScroll.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest' })
+  }, [mode])
 
   // What needs you is the shared count (src/shared/needsYou.ts) for every space at once, so Inbox, the space tiles and
   // Home agree. A project's workspace and what its tasks ask are in its channel, not rows here.
@@ -711,7 +760,7 @@ export function Sidebar({ resize, side = 'left', views, list = true }: { resize?
             <span className="sb-row-icon sidebar-strip-mark">
               <Glyph name="warn" />
             </span>
-            <span className="sb-row-line">{t('sidebar.inbox.strip', { count: spaceNeeds.length })}</span>
+            <span className="sb-row-line">{t('sidebar.inbox.strip', { count: spaceNeeds.length, space: spaceName })}</span>
           </ActionRow>
         )}
         {groups.map(({ repo, items }) => (
@@ -808,7 +857,7 @@ export function Sidebar({ resize, side = 'left', views, list = true }: { resize?
           <>
             <DeviceChip />
             <ControlledChip />
-            <IconButton label={t('sidebar.hide', { key: `${mod}B` })} onClick={toggleLeftPanel}>
+            <IconButton size="bar" label={t('sidebar.hide', { key: `${mod}B` })} onClick={toggleLeftPanel}>
               {side === 'right' ? <PanelRightClose size={15} /> : <PanelLeftClose size={15} />}
             </IconButton>
           </>
@@ -816,17 +865,20 @@ export function Sidebar({ resize, side = 'left', views, list = true }: { resize?
       </div>
       <Tabs variant="rail" value={mode} onChange={pick} className="sidebar-body">
         <div className="sidebar-rail">
-          {views}
-          <SpaceTiles />
-          <span className="rail-divider" aria-hidden />
-          {/* The list is hidden (folded, or the Editor layout's other views): New stays reachable here, by the work, as one
-              button that opens the list of everything to make. */}
-          {!list && (
-            <span className="rail-item">
-              <NewMenu rail />
-            </span>
-          )}
-          <ModeTabs modes={modes} waiting={{ inbox: spaceNeeds.length, channels: channelWaits }} />
+          {/* The spaces and modes scroll when a short window (or 200% zoom) can't hold them; the tools under them never do. */}
+          <div ref={railScroll} className="rail-scroll" data-more-above={railEdges.above ? '' : undefined} data-more-below={railEdges.below ? '' : undefined}>
+            {views}
+            <SpaceTiles />
+            <span className="rail-divider" aria-hidden />
+            {/* The list is hidden (folded, or the Editor layout's other views): New stays reachable here, by the work, as one
+                button that opens the list of everything to make. */}
+            {!list && (
+              <span className="rail-item">
+                <NewMenu rail />
+              </span>
+            )}
+            <ModeTabs modes={modes} waiting={{ inbox: spaceNeeds.length, channels: channelWaits }} />
+          </div>
           <RailTools />
         </div>
         {list && (
@@ -947,7 +999,7 @@ function Elsewhere({ shown }: { shown: string | null }) {
   )
 }
 
-/** The list's foot, as before: resource usage (while Settings → Experimental turns it on), Archived and its count, the version. */
+/** The list's foot, as before: resource usage (while Settings → Advanced → Experimental turns it on), Archived and its count, the version. */
 function SidebarFooter({ archived }: { archived: number }) {
   const t = useT()
   const version = useStore((s) => s.snapshot!.appVersion)

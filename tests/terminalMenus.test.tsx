@@ -276,21 +276,21 @@ describe('the + menu', () => {
   })
 })
 
-describe('Settings → Terminal: the Shell list', () => {
+describe('Settings → Advanced → Terminal: the Shell list', () => {
   const found = {
     paths: { pwsh: 'C:/pwsh.exe', powershell: 'C:/powershell.exe', gitbash: null, cmd: 'C:/cmd.exe', wsl: null },
     custom: { command: '', path: null }
   }
 
   it('is a popover with a listbox: lookups on open, missing shells disabled, picking saves and closes', async () => {
-    const { TerminalShellSection } = await import('../src/renderer/src/components/settings/ShellSettings')
+    const { TerminalShellRows } = await import('../src/renderer/src/components/settings/ShellSettings')
     const user = userEvent.setup()
     fakeApi.detectShells = vi.fn(async () => found)
     fakeApi.updateSettings = vi.fn(async () => ({}))
     fakeState.snapshot.settings.terminalShell = 'auto'
     fakeState.snapshot.settings.scriptShell = 'cmd'
     fakeState.snapshot.settings.terminalShellCustom = ''
-    render(<TerminalShellSection />)
+    render(<TerminalShellRows />)
     const trigger = await screen.findByRole('button', { name: 'Shell' })
     expect(trigger.getAttribute('aria-expanded')).toBe('false')
     fakeApi.detectShells.mockClear()

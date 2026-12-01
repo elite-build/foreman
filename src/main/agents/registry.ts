@@ -18,7 +18,7 @@ function unavailable(kind: AgentKind, label: string): AgentDriver {
 }
 
 const drivers: Partial<Record<AgentKind, AgentDriver>> = {
-  // Development builds can replay recordings for these two (Settings → Experimental); otherwise the drivers as they are.
+  // Development builds can replay recordings for these two (Settings → Advanced → Experimental); otherwise the drivers as they are.
   claude: replayAware(claudeDriver),
   codex: replayAware(codexDriver),
   cursor: cursorProcessDriver,

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs'
 import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -129,6 +130,28 @@ describe('IconButton badge', () => {
     await user.keyboard('{Enter}')
     await user.click(screen.getByRole('button', { name: 'Remove' }))
     expect(onClick).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('IconButton size', () => {
+  it('bar is a 28px target from --target-bar; the default has no modifier and keeps 24px', () => {
+    render(
+      <>
+        <IconButton label="Toggle panel" size="bar" pressed={false}>{icon}</IconButton>
+        <IconButton label="Archive">{icon}</IconButton>
+      </>
+    )
+    const bar = screen.getByRole('button', { name: 'Toggle panel' })
+    expect(bar.className).toBe('ui-icon-btn ui-icon-btn--bar')
+    expect(bar.getAttribute('title')).toBe('Toggle panel')
+    expect(bar.getAttribute('aria-pressed')).toBe('false')
+    expect(screen.getByRole('button', { name: 'Archive' }).className).toBe('ui-icon-btn')
+    const css = readCss('icon-button')
+    const rule = ruleBody(css, '.ui-icon-btn--bar') ?? ''
+    expect(rule).toMatch(/min-width:\s*var\(--target-bar\)/)
+    expect(rule).toMatch(/min-height:\s*var\(--target-bar\)/)
+    expect(ruleBody(css, '.ui-icon-btn')).toMatch(/min-height:\s*var\(--target-min\)/)
+    expect(readFileSync('src/renderer/src/ui/tokens.css', 'utf8')).toMatch(/--target-bar:\s*28px;/)
   })
 })
 

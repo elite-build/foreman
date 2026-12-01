@@ -1,4 +1,4 @@
-// `foreman backup | git-backup | data | usage`: Settings → Data and Usage. A Git backup restore overwrites settings and
+// `foreman backup | git-backup | data | usage`: Settings → Data & usage. A Git backup restore overwrites settings and
 // templates, so it shows what the backup would change, asks, and restores exactly the preview it showed (by its stage id).
 // Deleting the files left from before the database says how many there are first.
 import type { BackupStatusResult, DataInfoResult, GitBackupRestoreCliResult } from '../../shared/cli/data'

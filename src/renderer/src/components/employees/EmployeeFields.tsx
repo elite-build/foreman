@@ -41,8 +41,9 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
 export type Wearers = { colour: string; name: string }[]
 
 /**
- * The twelve hats as radio cards, each named by its colour (§5.4). A colour someone wears is offered disabled, with
- * their name, while a free one is left; once all are worn any may repeat (the name always shows beside the hat).
+ * The eleven hats as radio cards, each named by its colour (§5.4). A colour someone wears is offered disabled, with
+ * their name, while a free one is left; once all are worn any may repeat (the name always shows beside the hat). Slate
+ * isn't offered (it is the hat for an unknown colour), but an employee stored with it sees it, picked.
  */
 export function HatPicker({ value, onChange, worn, legend, hideLegend }: { value: string | undefined; onChange: (colour: string) => void; worn: Wearers; legend: string; hideLegend?: boolean }) {
   const t = useT()
@@ -59,7 +60,7 @@ export function HatPicker({ value, onChange, worn, legend, hideLegend }: { value
         className="employee-hat-grid"
         value={value}
         onChange={onChange}
-        options={HAT_COLOURS.map((colour) => {
+        options={[...HAT_COLOURS, ...(value === 'slate' ? (['slate'] as const) : [])].map((colour) => {
           const wearers = taken.get(colour)
           return {
             value: colour,

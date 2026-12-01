@@ -367,6 +367,20 @@ button.ui-graph__node:hover .ui-graph__shape {
   font-size: var(--text-sm);
   color: var(--text-soft);
 }
+/* titleFont="text": sentences (a task, a chat's name) in the UI font; where the node has room (Graph works it out from
+   its height), a long one wraps to a second line before it ends in an ellipsis. */
+.ui-graph[data-title-font='text'] .ui-graph__title {
+  font-family: var(--font);
+}
+.ui-graph__title[data-lines='2'] {
+  display: -webkit-box;
+  flex: none;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
 .ui-graph__detail {
   color: var(--text-soft);
   font-size: var(--text-xs);
@@ -534,8 +548,10 @@ button.ui-graph__node:hover .ui-graph__shape {
   font-variant-numeric: tabular-nums;
   text-align: center;
 }
-/* Says the zoom a person chose; visually hidden (the percentage beside it is what is seen). */
-.ui-graph__said {
+/* Says the zoom a person chose; visually hidden (the percentage beside it is what is seen). The connections list is
+   hidden the same way: the drawing shows what it says. */
+.ui-graph__said,
+.ui-graph__connections {
   position: absolute;
   width: 1px;
   height: 1px;

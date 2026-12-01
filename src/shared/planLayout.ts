@@ -4,12 +4,17 @@
 // entering the other's top, spread so two never share a point. Two forms: wide, in the plan card in the channel, and
 // compact, in the channel's side column. Pure and deterministic: the same plan always lands in the same place.
 
+import { GRAPH_TITLE_LINE, graphTitleLines } from './graphTitle'
+
 export type PlanLayoutForm = 'wide' | 'compact'
 
 /** A part as the layout needs it: its id and the parts it waits for (unknown ids are left out). */
 export interface PlanLayoutItem {
   id: string
   dependsOn: readonly string[]
+  // Its title, in the UI font (wide only: compact titles a part by its file): a layer with one that needs two lines is
+  // a line taller.
+  title?: string
 }
 
 export interface PlanLayoutBox {
@@ -107,13 +112,16 @@ export function layoutPlan(items: readonly PlanLayoutItem[], form: PlanLayoutFor
   const widthOf = (n: number) => Math.round(Math.min(size.max, Math.max(size.min, (size.row - size.gap * (n - 1)) / n)))
   const rowWidth = (n: number) => n * widthOf(n) + size.gap * (n - 1)
   const inner = Math.max(size.row, ...rows.map((r) => (r.length ? rowWidth(r.length) : 0)))
+  // A wide layer is a line taller when a title in it needs two (a gate's sides take more of the width, so allow for one).
+  const rowHeight = rows.map((row) => (form === 'wide' && row.some((i) => i.title !== undefined && graphTitleLines(i.title, widthOf(row.length), 28) === 2) ? size.height + GRAPH_TITLE_LINE : size.height))
+  const rowTop = rowHeight.map((_, l) => PAD + rowHeight.slice(0, l).reduce((y, h) => y + h + size.rowGap, 0))
   const boxes: PlanLayoutBox[] = []
   const box = new Map<string, PlanLayoutBox>()
   rows.forEach((row, l) => {
     const w = widthOf(row.length)
     const x0 = PAD + (inner - rowWidth(row.length)) / 2
     row.forEach((i, n) => {
-      const b: PlanLayoutBox = { id: i.id, x: Math.round(x0 + n * (w + size.gap)), y: PAD + l * (size.height + size.rowGap), width: w, height: size.height, layer: l }
+      const b: PlanLayoutBox = { id: i.id, x: Math.round(x0 + n * (w + size.gap)), y: rowTop[l], width: w, height: rowHeight[l], layer: l }
       boxes.push(b)
       box.set(i.id, b)
     })
@@ -141,6 +149,6 @@ export function layoutPlan(items: readonly PlanLayoutItem[], form: PlanLayoutFor
     toEnd: { node: p.to, side: 'top', offset: into.get(p.to)?.get(p.from) ?? 0 }
   }))
 
-  const height = count ? PAD * 2 + count * size.height + (count - 1) * size.rowGap : 0
+  const height = count ? PAD * 2 + rowHeight.reduce((y, h) => y + h, 0) + (count - 1) * size.rowGap : 0
   return { form, width: count ? inner + PAD * 2 : 0, height, boxes, edges }
 }

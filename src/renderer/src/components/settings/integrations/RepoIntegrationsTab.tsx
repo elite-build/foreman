@@ -1,7 +1,7 @@
 // Repository settings → Integrations: which GitHub, Linear, Notion, Slack and Langfuse connection this repository
-// uses (the default, another one, or off), where that comes from, and anything that changes what
-// agents really get. A chosen connection that can't be used stops here; nothing falls back to
-// another account. Kept on this Mac, never in settings.toml.
+// uses (the default, another one, or off), where that comes from, the hosted MCP servers it turns on
+// (RepoMcpServers.tsx), and anything that changes what agents really get. A chosen connection that
+// can't be used stops here; nothing falls back to another account. Kept on this Mac, never in settings.toml.
 import { Plug } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { AGENT_TOOL_SERVICES, resolvedConnection, type BridgeActivity, type RepoIntegrationService, type RepoServiceView } from '../../../../../shared/integrations'
@@ -11,6 +11,8 @@ import { useT } from '../../../i18n'
 import { api, attempt, openSettingsPage, useStore } from '../../../store'
 import { Button, Callout, Select, Status, Switch, type StatusTone } from '../../../ui'
 import { flashSaved, rowDomId, Section } from '../controls'
+import { activityStatus } from './mcp'
+import { RepoMcpServers } from './RepoMcpServers'
 import { SERVICE_NAMES, ServiceMark } from './ServiceMark'
 import './integrations.css'
 
@@ -22,7 +24,11 @@ export function RepoIntegrationsTab({ repo }: { repo: Repo }) {
   const [views, setViews] = useState<RepoServiceView[] | null>(null)
   const [activity, setActivity] = useState<BridgeActivity[]>([])
   // Re-read when connections or this repository's choices change.
-  const stamp = JSON.stringify([integrations.connections.map((c) => [c.id, c.rev, c.problem, c.agentAccess, c.startsOff]), repo.integrations])
+  const stamp = JSON.stringify([
+    integrations.connections.map((c) => [c.id, c.rev, c.problem, c.agentAccess, c.startsOff]),
+    (integrations.mcpServers ?? []).map((s) => [s.id, s.rev, s.problem]),
+    repo.integrations
+  ])
   const load = useCallback(() => {
     void api.repoIntegrations(repo.id).then(setViews, () => setViews([]))
     void api.integrationActivity(repo.id).then(setActivity, () => setActivity([]))
@@ -33,20 +39,25 @@ export function RepoIntegrationsTab({ repo }: { repo: Repo }) {
     <>
       {suggestion && <SuggestionBanner repo={repo} owner={suggestion.owner} services={suggestion.services} />}
       <div className="int-repo-services">{views?.map((v) => <ServiceRow key={v.service} repo={repo} view={v} />)}</div>
+      <RepoMcpServers repo={repo} />
       {views && <Coverage views={views} />}
       {activity.length > 0 && (
         <Section title={t('integrations.repo.activity')} plain>
           <div className="int-log">
-            {activity.slice(0, 20).map((a, i) => (
-              <div key={i} className="int-log-row">
-                <span className="int-log-time">{formatClock(a.at, t.locale)}</span>
-                <Status className="int-status" tone={a.ok ? 'ok' : 'error'} label={a.ok ? t('integrations.repo.ok') : t('integrations.repo.refused')} />
-                <span className="grow">
-                  {SERVICE_NAMES[a.service]} · <span className="mono">{a.tool}</span>
-                  {a.error && <span className="muted"> · {a.error}</span>}
-                </span>
-              </div>
-            ))}
+            {activity.slice(0, 20).map((a, i) => {
+              const status = activityStatus(a, t)
+              return (
+                <div key={i} className="int-log-row">
+                  <span className="int-log-time">{formatClock(a.at, t.locale)}</span>
+                  <Status className="int-status" tone={status.tone} label={status.label} />
+                  <span className="grow">
+                    {/* A hosted MCP server's call is named by the server (its name when called; it may be gone since). */}
+                    {a.service === 'mcp' ? (a.server ?? t('integrations.mcp.repo.removedServer')) : SERVICE_NAMES[a.service]} · <span className="mono">{a.tool}</span>
+                    {a.error && <span className="muted"> · {a.error}</span>}
+                  </span>
+                </div>
+              )
+            })}
           </div>
         </Section>
       )}

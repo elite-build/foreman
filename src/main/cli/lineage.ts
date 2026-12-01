@@ -1,5 +1,5 @@
 // `foreman workspace lineage` and `foreman flow draft` (docs/loops-and-graphs.md, "Recovering graphs from what
-// happened"), behind Settings → Experimental → Flows like the Lineage tab: a workspace's history through one lens as the
+// happened"), behind Settings → Advanced → Experimental → Flows like the Lineage tab: a workspace's history through one lens as the
 // outline (or the diagram's Mermaid source), and a flow drafted from it, saved as a personal flow with --save. Reads the
 // same records the tab does (main/lineage.ts), through the host; the words are English, as the command line's are.
 import { flowMermaid } from '../../shared/flowGraph'

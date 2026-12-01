@@ -718,6 +718,11 @@ class ClaudeTurn implements AgentTurn {
     if (this.req.employee && BROKERED_TOOL_PREFIXES.some((prefix) => toolName.startsWith(prefix))) {
       return { behavior: 'allow', updatedInput: input }
     }
+    // docs/hosted-mcp.md §4.2: a hosted MCP server's tools are allowed, asked about or refused by Foreman on each call, so
+    // asking here too would ask twice. A read-only or capped turn keeps Claude's own rules for them.
+    if (!this.req.readOnly && !this.req.capped && this.req.hostedMcp?.some((name) => toolName.startsWith(`mcp__${name}__`))) {
+      return { behavior: 'allow', updatedInput: input }
+    }
 
     // #16: enforced, not advisory. Plain plan mode can be left after the plan is approved; read-only never asks, it refuses.
     if (this.req.readOnly && READ_ONLY_DENIED.includes(toolName)) return { behavior: 'deny', message: READ_ONLY_REFUSAL }
@@ -1248,19 +1253,19 @@ export const claudeDriver: AgentDriver = {
 
   createTurn: (request, callbacks) => new ClaudeTurn(request, callbacks),
 
-  // In a cloud sandbox Claude signs in with a setup token or an API key (Settings → Cloud workspaces says which); never both.
+  // In a cloud sandbox Claude signs in with a setup token or an API key (Settings → Remote workspaces says which); never both.
   cloudEnv({ env: base, vars, secrets, cloud }) {
     const env = { ...base }
     if (cloud.claudeAuth === 'setup-token') {
       const token = secrets.agentKey('claude', CLAUDE_SETUP_TOKEN_KEY)
-      if (!token) throw new Error('Claude isn’t signed in for cloud workspaces. Add a setup token in Settings → Cloud workspaces, or switch Claude to an API key there.')
+      if (!token) throw new Error('Claude isn’t signed in for cloud workspaces. Add a setup token in Settings → Remote workspaces, or switch Claude to an API key there.')
       // An API key would win over the token.
       delete env.ANTHROPIC_API_KEY
       delete env.ANTHROPIC_AUTH_TOKEN
       env.CLAUDE_CODE_OAUTH_TOKEN = token
     } else {
       const key = secrets.agentKey('claude', 'ANTHROPIC_API_KEY') ?? vars.ANTHROPIC_API_KEY
-      if (!key) throw new Error('Claude in cloud workspaces uses an API key, and none is saved. Add one in Settings → Agents → Claude Code, or use a setup token (Settings → Cloud workspaces).')
+      if (!key) throw new Error('Claude in cloud workspaces uses an API key, and none is saved. Add one in Settings → Agents & models → Claude Code, or use a setup token (Settings → Remote workspaces).')
       delete env.CLAUDE_CODE_OAUTH_TOKEN
       env.ANTHROPIC_API_KEY = key
     }

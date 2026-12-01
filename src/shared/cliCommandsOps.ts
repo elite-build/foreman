@@ -59,7 +59,7 @@ the running turn instead of waiting for it to end.`
 const CHAT_SWITCH_DETAILS = `foreman chat switch continues a tab's conversation with another agent (and model) or on another account of its agent, as the
 picker does. The agent it leaves keeps its own conversation, so switching back resumes it. It refuses while a turn runs, in a read-only
 chat the agent can't enforce, and where the agent's rule keeps a chat on its account. It prints the record of what the next agent will be
-given: how it is delivered (prompt-full, resume-delta, ...), the size against Settings → Default models (an estimate, characters / 4),
+given: how it is delivered (prompt-full, resume-delta, ...), the size against Settings → Agents & models → Default models (an estimate, characters / 4),
 and which turns go in full, condensed or are left out (the agent can read those with read_chat_history). The first message sent after it
 carries the text; the record is saved on the chat's switch notice then, and the app shows it as "What <agent> received".`
 
@@ -74,7 +74,7 @@ session" answers, when that tool offers them. For a plan, --feedback adds a note
 the plan back with --message as the feedback. For a question, give --answer "question=choice"
 once per question (the question's text, header or position from 1); deny skips it.
 
-A flow's gate (Settings → Experimental → Flows) waits for you between a flow's steps; \`foreman approvals\` lists it with
+A flow's gate (Settings → Advanced → Experimental → Flows) waits for you between a flow's steps; \`foreman approvals\` lists it with
 its ask and what it shows. Answer it with approve and one of --continue (the flow goes on), --send-back with an
 optional --note (the flow takes its "sent back" edge, and the note goes to the next step) or --stop (the run ends).
 A flow's pick waits for you to choose among sibling results (workspaces or turns the flow made); \`foreman approvals\`
@@ -349,7 +349,7 @@ compare sibling, auto-fix, delegated by, a flow run's step, checks after a turn,
 record it comes from ("recorded: Session.forkedFrom") or, where it was inferred from a message's words or from timing,
 "(inferred)" and the record it would need. Gaps lists the records this workspace's history lacks. Reads the
 workspace's chats and the ones they link to, one hop away. Flows are experimental: this answers "Flows are off" until
-Settings → Experimental → Flows is on.`,
+Settings → Advanced → Experimental → Flows is on.`,
     tier: 'read'
   },
   {

@@ -134,7 +134,7 @@ export const UNAVAILABLE_REMOTELY: ReadonlySet<Method> = new Set<Method>([
   'pickDirectory', 'pickFiles', 'pickPath', 'classifyFolders',
   'openPath', 'openFile', 'memoryOpenFile', 'openMemoryAt', 'openInEditor', 'openInApps', 'openInIcons', 'openIn', 'openRepoSettingsFile',
   'previewUrl', 'openPreview',
-  'codexSignIn', 'codexSignInCancel',
+  'codexSignIn', 'codexSignInCancel', 'signInMcpServer', 'cancelMcpSignIn',
   'exportWorkspace', 'stageImport', 'importStaged', 'discardImport'
 ])
 
@@ -152,15 +152,15 @@ export function hostAccepts(method: string): boolean {
   return (METHOD_SCOPES as Partial<Record<string, string>>)[method] !== 'window'
 }
 
-/** Signals that are about this computer's window (the unread badge, the battery, raising it), never forwarded. */
-export const LOCAL_SIGNALS: ReadonlySet<keyof Signals> = new Set<keyof Signals>(['setUnread', 'setBattery', 'showWindow'])
+/** Signals that are about this computer's window (the unread badge, the battery, raising it, its menu bar), never forwarded. */
+export const LOCAL_SIGNALS: ReadonlySet<keyof Signals> = new Set<keyof Signals>(['setUnread', 'setBattery', 'showWindow', 'setMenuState'])
 
 // ---- which events cross ----
 
 // Events about a computer's own window and app: its menu, tray, built-in browser, dictation and the computer chip.
 const WINDOW_EVENTS: ReadonlySet<MainEvent['type']> = new Set<MainEvent['type']>([
   'browser-open', 'browser-state', 'browser-shortcut',
-  'show-workspace', 'show-setting', 'report-problem', 'tour', 'launch-folders', 'quit-requested', 'open-link', 'navigate',
+  'show-workspace', 'show-setting', 'report-problem', 'tour', 'menu-command', 'launch-folders', 'quit-requested', 'open-link', 'navigate',
   'stt-partial', 'stt-error', 'stt-model', 'window-visibility',
   'computers', 'computer-notify', 'computer-left', 'langfuse-unreachable',
   // Made per window as it is sent (main/windowState.ts), after routing: never another computer's to forward.

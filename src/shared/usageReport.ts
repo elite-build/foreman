@@ -1,4 +1,4 @@
-// Settings → Usage: cost, turns and agent time across every workspace for the
+// Settings → Data & usage: cost, turns and agent time across every workspace for the
 // last 7, 30 or 90 days, grouped by repository and by model. Pure aggregation
 // over per-item rows, so it can be tested without a database.
 //

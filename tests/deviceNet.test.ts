@@ -3,7 +3,7 @@ import { DeviceNet } from '../src/main/deviceNet'
 import { Devices } from '../src/main/devices'
 import type { PeerRequest, PeerResponse } from '../src/shared/transfer'
 
-// Two Macs on the loopback interface, talking through the real TCP and encryption code.
+// Two computers on the loopback interface, talking through the real TCP and encryption code.
 const open: DeviceNet[] = []
 afterEach(async () => {
   await Promise.all(open.splice(0).map((n) => n.close()))
@@ -59,7 +59,7 @@ describe('device network', () => {
     expect(air.devices.list()[0].lastSeen).toBeDefined()
   })
 
-  it('refuses a wrong code and an unpaired Mac', async () => {
+  it('refuses a wrong code and an unpaired computer', async () => {
     const studio = mac('Studio', async () => ({ ok: true }))
     const air = mac('Air', async () => ({ ok: true }))
     const port = await studio.listen()
@@ -79,7 +79,7 @@ describe('device network', () => {
     await expect(air.net.pairWith('127.0.0.1', port, '123456')).rejects.toThrow(/isn.t showing a pairing code/)
   })
 
-  it('says so when the other Mac is not there', async () => {
+  it('says so when the other computer is not there', async () => {
     const air = mac('Air', async () => ({ ok: true }))
     air.devices.add({ peer: { deviceId: 'ghost', name: 'Ghost' }, key: 'ab'.repeat(32) }, '127.0.0.1', 1)
     await expect(air.net.send('ghost', { type: 'status', transferId: 't' })).rejects.toThrow(/Couldn.t reach/)

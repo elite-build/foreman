@@ -1,4 +1,4 @@
-// The capability record drawn as a list (docs/agents.md, 2.6): Settings → Agents → an agent → Capabilities. The groups follow the
+// The capability record drawn as a list (docs/agents.md, 2.6): Settings → Agents & models → an agent → Capabilities. The groups follow the
 // record's own order, and each line says one of three things, as a word and a sentence: it works, it works with a fallback
 // (what Foreman does instead), or it isn't offered (why). Pure: the renderer turns the keys into text with its `t`.
 import type { Ability, AgentCapabilities, FallbackId, Level } from './agentCapabilities'
@@ -36,7 +36,7 @@ export const FALLBACK_SENTENCE: Record<FallbackId, PlainKey> = {
   'server-per-turn': 'agentCaps.fallback.serverPerTurn'
 }
 
-/** The words for an approval mode, as they read everywhere else (Settings → Data & devices, the composer). */
+/** The words for an approval mode, as they read everywhere else (each agent's page in Settings → Agents & models, the composer). */
 export const MODE_LABEL: Record<ApprovalPolicy, PlainKey> = {
   ask: 'agentAccess.level.ask',
   'ask-except-edits': 'agentAccess.level.askExceptEdits',

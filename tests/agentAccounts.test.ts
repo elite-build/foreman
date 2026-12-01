@@ -26,7 +26,7 @@ const work: AgentInstance = { id: 'ai-work0001', agent: 'claude', label: 'Work',
 const keyed: AgentInstance = { id: 'ai-keyed001', agent: 'claude', label: 'Keyed', auth: 'apiKey' }
 
 describe('a turn’s environment on an account', () => {
-  it('points the agent at the account’s config folder, over one set in Settings → Environment', () => {
+  it('points the agent at the account’s config folder, over one set in Settings → Advanced → Environment', () => {
     const env = agentEnv('claude', settings(), { CLAUDE_CONFIG_DIR: '/everyone', CLAUDE_SECURESTORAGE_CONFIG_DIR: '/everyone' }, {}, {}, {}, work)
     expect(env.CLAUDE_CONFIG_DIR).toBe('/accounts/claude-work')
     // Claude Code's secure storage follows the folder too, or every account would share one login.
@@ -36,7 +36,7 @@ describe('a turn’s environment on an account', () => {
     expect(agentEnv('claude', settings(), { CLAUDE_CONFIG_DIR: '/everyone' }, {}, {}, {}, keyed).CLAUDE_CONFIG_DIR).toBe('/everyone')
   })
 
-  it('gives an API-key account its own key, which a key in Settings → Environment can’t replace', () => {
+  it('gives an API-key account its own key, which a key in Settings → Advanced → Environment can’t replace', () => {
     const env = agentEnv('claude', settings(), { ANTHROPIC_API_KEY: 'everyone', ANTHROPIC_AUTH_TOKEN: 'token' }, {}, {}, { ANTHROPIC_API_KEY: 'keyed-own' }, keyed)
     expect(env.ANTHROPIC_API_KEY).toBe('keyed-own')
     expect(env.ANTHROPIC_AUTH_TOKEN).toBeUndefined()

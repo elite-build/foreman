@@ -34,7 +34,8 @@ export function bridgeLocalReply(service: string, message: Message, why: string)
 export function runBridge(service: string, env: NodeJS.ProcessEnv = process.env, io: { stdin: NodeJS.ReadableStream; stdout: NodeJS.WritableStream } = { stdin: process.stdin, stdout: process.stdout }): Promise<void> {
   const socket = env.FOREMAN_BRIDGE_SOCKET
   const grant = env.FOREMAN_BRIDGE_GRANT
-  const label = LABELS[service] ?? service
+  // A hosted MCP server's bridge (`mcp-<id>`) knows no name until the app answers.
+  const label = LABELS[service] ?? (service.startsWith('mcp-') ? 'This server' : service)
   const closedWhy = `${label} is unavailable while Foreman is closed. Open Foreman and start a new turn to use it.`
   const write = (msg: unknown) => io.stdout.write(`${JSON.stringify(msg)}\n`)
 

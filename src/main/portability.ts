@@ -336,7 +336,7 @@ export class PortabilityService {
 
     const entries: PackEntry[] = []
     const json = (name: string, value: unknown) => entries.push({ path: name, data: Buffer.from(JSON.stringify(value)) })
-    // Attachments travel by content hash: a file's absolute path on this Mac means nothing elsewhere.
+    // Attachments travel by content hash: a file's absolute path on this computer means nothing elsewhere.
     const blobs = new Map<string, Buffer>()
     const hashes = new Map<string, string>()
     const wantAttachments = !share || options.includeAttachments !== false

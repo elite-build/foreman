@@ -66,7 +66,9 @@ export function PersonasSection({ query, alone, usedBy, onChanged }: { query: st
   return (
     <section aria-label={t('automations.personas')}>
       <div className="auto-side-head">
-        <span>{t('automations.personas')}</span>
+        <span>
+          {t('automations.personas')} <span className="auto-side-count">· {shown.length}</span>
+        </span>
         <span className="auto-side-tools">
           <LinkButton size="sm" onClick={() => setOpen({})}>
             <Plus size={12} aria-hidden /> {t('automations.personas.new')}

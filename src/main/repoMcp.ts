@@ -1,5 +1,5 @@
 // MCP servers a repository proposes in .foreman/settings.toml. They run commands
-// on this Mac, so none of them starts until this Mac approved it, and the
+// on this computer, so none of them starts until this computer approved it, and the
 // approval only holds while the server is exactly what was approved: command,
 // args, variable names, vault scopes and the content of any repo script it runs.
 // #20: every agent that takes them gets the same servers (`tools.mcp` in the agent's record: Claude, Codex,
@@ -66,8 +66,8 @@ export function fingerprint(server: RepoMcpServer, scripts: { path: string; hash
   )
 }
 
-export const ORIGIN_APPROVED = 'from repo · approved on this Mac'
-export const ORIGIN_UNAPPROVED = 'from repo · not approved on this Mac'
+export const ORIGIN_APPROVED = 'from repo · approved on this computer'
+export const ORIGIN_UNAPPROVED = 'from repo · not approved on this computer'
 
 export class RepoMcp {
   constructor(

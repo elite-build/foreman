@@ -80,13 +80,13 @@ export async function doctor(host: CliHost, params: DoctorParams | undefined, de
         if ((FULL_AGENT_IDS as readonly string[]).includes(id)) {
           const status = await host.api.agentStatus(id as AgentKind)
           const version = [status.version, status.method].filter(Boolean).join(', ')
-          if (!status.installed) return { name: id, status: 'problem', detail: `${label} is enabled but not installed`, fix: docs ? `Install it: ${docs}` : 'Install it, or turn it off in Settings → Agents' }
-          if (!status.ready) return { name: id, status: 'problem', detail: `${label} is installed but not signed in${status.detail ? ` (${status.detail})` : ''}`, fix: 'Sign in from Settings → Agents' }
+          if (!status.installed) return { name: id, status: 'problem', detail: `${label} is enabled but not installed`, fix: docs ? `Install it: ${docs}` : 'Install it, or turn it off in Settings → Agents & models' }
+          if (!status.ready) return { name: id, status: 'problem', detail: `${label} is installed but not signed in${status.detail ? ` (${status.detail})` : ''}`, fix: 'Sign in from Settings → Agents & models' }
           return { name: id, status: 'ok', detail: `${label} installed and signed in${version ? ` (${version})` : ''}` }
         }
         const found = catalog?.detections[id]
         if (!found) return { name: id, status: 'note', detail: `${label} is enabled; not checked yet` }
-        return found.installed ? { name: id, status: 'ok', detail: `${label} installed${found.version ? ` (${found.version})` : ''}` } : { name: id, status: 'problem', detail: `${label} is enabled but not installed`, fix: docs ? `Install it: ${docs}` : 'Install it, or turn it off in Settings → Agents' }
+        return found.installed ? { name: id, status: 'ok', detail: `${label} installed${found.version ? ` (${found.version})` : ''}` } : { name: id, status: 'problem', detail: `${label} is enabled but not installed`, fix: docs ? `Install it: ${docs}` : 'Install it, or turn it off in Settings → Agents & models' }
       } catch (err) {
         return { name: id, status: 'problem', detail: `${label}: ${message(err)}` }
       }

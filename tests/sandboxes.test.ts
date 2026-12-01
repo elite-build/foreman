@@ -52,7 +52,7 @@ async function rig(options: { limits?: PlanLimits; connected?: boolean; capabili
   store.state.settings.workspacesRoot = await tempDir('foreman-cloud-ws-')
   store.state.settings.branchPrefixType = 'custom'
   store.state.settings.branchPrefix = 'test/'
-  // Phase 2b: cloud workspaces are made only with the feature on (Settings → Cloud workspaces).
+  // Phase 2b: cloud workspaces are made only with the feature on (Settings → Remote workspaces).
   store.state.settings.cloud = patchCloudSettings(store.state.settings, { enabled: true })
   const secrets = new SecretStore(path.join(dataDir, 'secrets.bin'), plain)
   const environment = new Environment(secrets, () => store.state.settings, (id) => service.repo(id))

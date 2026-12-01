@@ -99,7 +99,7 @@ describe('acting as a linked account', () => {
     await fakeGh()
     await expect(githubEnvAsync('gone')).rejects.toThrow(/gone isn’t signed in to gh/)
     expect(() => githubEnv('gone')).toThrow(/gone isn’t signed in to gh/)
-    await expect(gh(process.cwd(), ['api', 'user'], 5000, 'gone')).rejects.toThrow(/Settings → Account/)
+    await expect(gh(process.cwd(), ['api', 'user'], 5000, 'gone')).rejects.toThrow(/Settings → Git/)
     expect(await remoteGitEnv('gone')).toMatchObject({ GH_TOKEN: '', GITHUB_TOKEN: '', GIT_CONFIG_VALUE_0: '' })
   })
 })
@@ -255,7 +255,7 @@ describe('asking gh without blocking the main process', () => {
         expect(ghActiveAccount()).toBeUndefined()
         expect(() => accountToken('gabe')).toThrow(/gabe isn’t signed in to gh/)
       }
-      await expect(gh(process.cwd(), ['api', 'user'], 5000, 'gabe')).rejects.toThrow(/Settings → Account/)
+      await expect(gh(process.cwd(), ['api', 'user'], 5000, 'gabe')).rejects.toThrow(/Settings → Git/)
       expect(await remoteGitEnv('gabe')).toMatchObject({ GH_TOKEN: '', GITHUB_TOKEN: '' })
       let calls = takeGhCalls()
       expect(asked(calls, 'status')).toBe(1)

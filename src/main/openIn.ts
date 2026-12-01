@@ -333,7 +333,7 @@ export async function detectOpenInApps(probe: OpenInProbe, now = new Date()): Pr
 }
 
 /**
- * Settings → Open in apps → Change…: the user's path replaces what was detected. A path that
+ * Settings → General → Open in apps → Change…: the user's path replaces what was detected. A path that
  * isn't there makes the app missing (and says so) rather than quietly using the detected one.
  */
 export function applyOverrides(detection: OpenInDetection, overrides: Record<string, string>, probe: Pick<OpenInProbe, 'exists'>): OpenInDetection {

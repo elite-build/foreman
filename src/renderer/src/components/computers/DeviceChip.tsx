@@ -1,6 +1,7 @@
 // The device chip in the sidebar title bar: which computer this window shows (shared/remote.ts), the paired computers it
 // can show instead, and Foreman on your phone, in one menu. Its label says the most pressing of: a phone pairing to
-// confirm, a switch under way, the computer shown, or the phone's state when no computer is paired.
+// confirm, a switch under way, the computer shown, or a paired phone. With nothing to say (no computer paired, the phone
+// off or not yet paired) it is a phone icon named Connect phone, opening the same menu.
 import { ChevronDown, Laptop, Monitor, Plus, Settings, Smartphone } from 'lucide-react'
 import type { ReactNode } from 'react'
 import type { ComputerRow, ComputerSummary } from '../../../../shared/remote'
@@ -49,6 +50,9 @@ export function DeviceChip() {
   const others = othersNeedYou(view)
   const shown = viewing ? computers.find((c) => c.id === viewing.id) : undefined
 
+  // Nothing to say yet: a quiet icon, not a pill that looks like an unchecked option in the sidebar's first spot.
+  const quiet = !hasComputers && !joining && phone !== 'pending' && phone !== 'paired'
+
   // The label: the most pressing thing first.
   let label: ReactNode
   let title: string
@@ -86,29 +90,8 @@ export function DeviceChip() {
     title = phone === 'paired' ? t('phone.pill.connected') : t('phone.pill.use')
   }
 
-  return (
-    <MenuButton
-      look="chip"
-      pill
-      tone={others || phone === 'pending' ? 'warn' : 'neutral'}
-      placement="bottom-start"
-      label={t('settings.data.devices')}
-      className="device-chip-wrap"
-      triggerClassName="device-chip"
-      title={title}
-      trigger={
-        <>
-          {label}
-          {others > 0 && (
-            <span className="device-chip-count" aria-label={t('computers.othersNeedYou', { count: others })}>
-              <Glyph name="warn" />
-              {others}
-            </span>
-          )}
-          <ChevronDown size={12} aria-hidden />
-        </>
-      }
-    >
+  const items = (
+    <>
       {hasComputers && view && (
         <>
           <MenuLabel>{t('computers.menu.title')}</MenuLabel>
@@ -157,6 +140,40 @@ export function DeviceChip() {
           </MenuItem>
         </>
       )}
+    </>
+  )
+
+  if (quiet) {
+    return (
+      <MenuButton look="icon" placement="bottom-start" label={t('phone.label.connect')} className="device-chip-wrap" trigger={<Smartphone size={15} />}>
+        {items}
+      </MenuButton>
+    )
+  }
+  return (
+    <MenuButton
+      look="chip"
+      pill
+      tone={others || phone === 'pending' ? 'warn' : 'neutral'}
+      placement="bottom-start"
+      label={t('settings.data.devices')}
+      className="device-chip-wrap"
+      triggerClassName="device-chip"
+      title={title}
+      trigger={
+        <>
+          {label}
+          {others > 0 && (
+            <span className="device-chip-count" aria-label={t('computers.othersNeedYou', { count: others })}>
+              <Glyph name="warn" />
+              {others}
+            </span>
+          )}
+          <ChevronDown size={12} aria-hidden />
+        </>
+      }
+    >
+      {items}
     </MenuButton>
   )
 }

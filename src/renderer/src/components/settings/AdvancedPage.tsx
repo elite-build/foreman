@@ -6,13 +6,14 @@ import { useT } from '../../i18n'
 import { api, attempt, showToast, useStore } from '../../store'
 import { Button, Select, Spinner, TextInput } from '../../ui'
 import { CONTROL_WIDTH, Page, resetSettings, Row, saveSettings, Section, TextRow, ToggleRow, useDraft, useSettings } from './controls'
-import { ScriptShellRow } from './ShellSettings'
+import { ScriptShellRow, TerminalShellRows } from './ShellSettings'
 
 const SCROLLBACK_DEFAULT = 10
 const SCROLLBACK_MIN = 1
 const SCROLLBACK_MAX = 1000
 
-export function AdvancedPage() {
+/** Where new workspaces (git worktrees) are created: on Data & usage, under Storage. */
+export function WorkspacesFolderRow() {
   const settings = useSettings()
   const t = useT()
   const homeDir = useStore((s) => s.snapshot!.homeDir)
@@ -26,27 +27,35 @@ export function AdvancedPage() {
   }
 
   return (
-    <Page title={t('settings.page.advanced')}>
-      <Section part="storage" title={t('settings.advanced.section.storage')}>
-        <TextRow
-          id="workspaces-folder"
-          label={t('settings.advanced.workspacesFolder.label')}
-          help={t('settings.advanced.workspacesFolder.help')}
-          detail={t('settings.advanced.workspacesFolder.detail')}
-          mono
-          wide
-          value={settings.workspacesRoot}
-          onCommit={(value) => (value.trim() ? void saveSettings({ workspacesRoot: value.trim() }) : false)}
-          onReset={settings.workspacesRoot === defaultRoot ? undefined : () => void resetSettings(['workspacesRoot'])}
-          after={
-            <Button size="sm" icon={<FolderOpen size={13} />} onClick={() => void chooseFolder()}>
-              {t('settings.openIn.choose')}
-            </Button>
-          }
-        />
-      </Section>
+    <TextRow
+      id="workspaces-folder"
+      label={t('settings.advanced.workspacesFolder.label')}
+      help={t('settings.advanced.workspacesFolder.help')}
+      detail={t('settings.advanced.workspacesFolder.detail')}
+      mono
+      wide
+      value={settings.workspacesRoot}
+      onCommit={(value) => (value.trim() ? void saveSettings({ workspacesRoot: value.trim() }) : false)}
+      onReset={settings.workspacesRoot === defaultRoot ? undefined : () => void resetSettings(['workspacesRoot'])}
+      after={
+        <Button size="sm" icon={<FolderOpen size={13} />} onClick={() => void chooseFolder()}>
+          {t('settings.openIn.choose')}
+        </Button>
+      }
+    />
+  )
+}
 
+export function AdvancedPage() {
+  const settings = useSettings()
+  const t = useT()
+  const platform = useStore((s) => s.snapshot!.platform)
+
+  return (
+    <Page title={t('settings.page.advanced')}>
       <Section part="terminal" title={t('settings.general.section.terminal')}>
+        {/* Windows: the terminal tabs' shell, then what scripts run with. */}
+        {platform === 'win32' && <TerminalShellRows />}
         {platform === 'win32' && <ScriptShellRow />}
         <ScrollbackRow />
         <ToggleRow
@@ -68,7 +77,7 @@ export function AdvancedPage() {
         />
       </Section>
 
-      <Section part="keep-running" title={t('keepRunning.settings.section')}>
+      <Section part="keep-running" title={t('settings.advanced.section.keepRunning')}>
         <ToggleRow
           id="keep-agents-running"
           label={t('keepRunning.settings.label')}

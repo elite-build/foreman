@@ -1,4 +1,4 @@
-// Side sheets for Settings → Environment: add, edit and view a variable.
+// Side sheets for Settings → Advanced → Environment: add, edit and view a variable.
 import { X } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { ENV_NAME, parseDotenv, type EnvPair } from '../../../../shared/envfile'

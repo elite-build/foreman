@@ -17,11 +17,13 @@ import { Environment } from '../src/main/environment'
 import { claudeDriver } from '../src/main/agents/claude'
 import { codexDriver } from '../src/main/agents/codex'
 import { opencodeDriver } from '../src/main/agents/opencode'
-import { IntegrationBridge, sdkUpstream, type BridgeActionBroker } from '../src/main/integrationBridge'
+import { HostedMcp, KEY_REFUSED } from '../src/main/hostedMcp'
+import { IntegrationBridge, sdkUpstream, type BridgeActionBroker, type BridgeDeps, type HostedApproval } from '../src/main/integrationBridge'
 import { Integrations, secretKey } from '../src/main/integrations'
 import { SecretStore, type Encryptor } from '../src/main/secrets'
 import { Store } from '../src/main/store'
 import type { Repo } from '../src/shared/types'
+import { fakeClient, fakeServer, tool, type FakeServer } from './fakeHostedMcp'
 import { tempDir } from './helpers'
 
 const plain: Encryptor = { available: () => true, encrypt: (s) => Buffer.from(s), decrypt: (b) => b.toString() }
@@ -142,8 +144,9 @@ describe('the integration bridge', () => {
     cli = null
   })
 
-  async function setup(platform: NodeJS.Platform = 'darwin', actions?: BridgeActionBroker) {
+  async function setup(platform: NodeJS.Platform = 'darwin', actions?: BridgeActionBroker, extra?: (r: Awaited<ReturnType<typeof rig>>) => Partial<BridgeDeps>) {
     const r = await rig()
+    const more = extra?.(r) ?? {}
     const added = await r.integrations.addConnection({ service: 'linear', name: 'Acme Linear', auth: { kind: 'token' }, token: 'lin_acme' })
     if (!added.ok) throw new Error(added.error)
     const urls: string[] = []
@@ -161,7 +164,8 @@ describe('the integration bridge', () => {
       upstream: (url, token) => {
         urls.push(url)
         return sdkUpstream(`${upstream.url}${new URL(url).pathname}`, token)
-      }
+      },
+      ...more
     })
     bridges.push(bridge)
     const attach: NonNullable<CliHost['bridge']> = (conn, params, rest) => bridge.attach(conn, params, rest)
@@ -521,5 +525,214 @@ describe('the integration bridge', () => {
     const turn = bridge.forTurn({ ...turnInput, supportsMcp: false })
     expect(turn.servers).toEqual({})
     expect(turn.notes).toEqual(['Linear tools aren’t available to this agent.'])
+  })
+
+  // docs/hosted-mcp.md §4: a hosted MCP server through the same bridge, on Windows too, decided call by call.
+  describe('hosted MCP servers', () => {
+    const NOTION = 'https://mcp.notion.com/mcp'
+    const init = { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'c', version: '1' } }
+
+    async function hostedSetup(opts: { platform?: NodeJS.Platform; approve?: BridgeDeps['approve']; server?: FakeServer } = {}) {
+      const notion = opts.server ?? fakeServer({ key: 'notion-key-0001', tools: [tool('search', { readOnly: true }), tool('create_page'), tool('delete_page')] })
+      let hosted!: HostedMcp
+      const s = await setup(opts.platform ?? 'win32', undefined, (r) => {
+        hosted = new HostedMcp({
+          store: r.store,
+          secrets: r.secrets,
+          repo: (id) => {
+            const repo = r.store.state.repos.find((x) => x.id === id)
+            if (!repo) throw new Error('no repo')
+            return repo
+          },
+          changed: () => undefined,
+          openExternal: async () => undefined,
+          ownConfigured: (cwd) => r.integrations.ownConfigured(cwd),
+          client: fakeClient({ [NOTION]: notion })
+        })
+        return { hosted, ...(opts.approve ? { approve: opts.approve } : {}) }
+      })
+      const added = await hosted.add({ url: NOTION, name: 'Notion', auth: 'token', token: 'notion-key-0001' })
+      if (!added.ok) throw new Error(added.error)
+      hosted.setRepo('r', added.server.id, { on: true })
+      return { ...s, hosted, notion, server: added.server, service: `mcp-${added.server.id}` }
+    }
+
+    const text = (r: { result?: Record<string, unknown> }) => String((r.result!.content as { text: string }[])[0].text)
+
+    it('gives a hosted server on Windows, where Linear’s isn’t, with a note and no credential', async () => {
+      const { bridge, hosted, server } = await hostedSetup()
+      const turn = bridge.forTurn(turnInput)
+      expect(Object.keys(turn.servers)).toEqual(['foreman-notion'])
+      expect(turn.servers['foreman-notion'].args).toEqual(['/app.asar/out/main/cli.js', 'mcp-bridge', `mcp-${server.id}`])
+      expect(JSON.stringify(turn.servers)).not.toContain('notion-key-0001')
+      expect(turn.notes).toContain('Linear tools aren’t available to this agent.')
+      expect(turn.notes.join(' ')).toMatch(/Notion: use the foreman-notion MCP server's tools\. They act as the user's own Notion account/)
+      // Off in the repository, or off for agents: no server.
+      hosted.setRepo('r', server.id, { on: false })
+      expect(bridge.forTurn(turnInput).servers).toEqual({})
+      hosted.setRepo('r', server.id, { on: true })
+      await hosted.update(server.id, { access: 'off' })
+      expect(bridge.forTurn(turnInput).servers).toEqual({})
+      // An agent that takes no MCP servers is told so.
+      await hosted.update(server.id, { access: 'ask' })
+      const none = bridge.forTurn({ ...turnInput, supportsMcp: false })
+      expect(none.servers).toEqual({})
+      expect(none.notes).toContain('Notion tools aren’t available to this agent.')
+    })
+
+    it('lets reads through, asks before changes, refuses what’s off, and remembers “always allow”', async () => {
+      const asked: HostedApproval[] = []
+      let answer: { allow: boolean; alternate?: boolean; message?: string } = { allow: true }
+      const { bridge, hosted, notion, server, service } = await hostedSetup({
+        approve: async (sessionId, request) => {
+          expect(sessionId).toBe('s1')
+          asked.push(request)
+          return { kind: 'tool', ...answer }
+        }
+      })
+      await hosted.update(server.id, { overrides: { delete_page: 'off' } })
+      const a = agent(bridge.forTurn(turnInput).servers['foreman-notion'].env, service)
+      expect((await a.call('initialize', init)).result).toMatchObject({ serverInfo: { name: 'foreman-notion' } })
+      expect(((await a.call('tools/list')).result!.tools as { name: string }[]).map((t) => t.name)).toEqual(['search', 'create_page'])
+
+      expect((await a.call('tools/call', { name: 'search', arguments: { id: 'arg-one' } })).result).toMatchObject({ content: [{ text: 'search {"id":"arg-one"}' }] })
+      expect(asked).toEqual([])
+      expect((await a.call('tools/call', { name: 'create_page', arguments: { id: 'arg-two' } })).result).toMatchObject({ content: [{ text: 'create_page {"id":"arg-two"}' }] })
+      expect(asked).toEqual([{ kind: 'tool', toolName: 'create_page', input: { id: 'arg-two' }, reason: 'Notion, through Foreman', alternate: 'always-allow', alwaysScope: 'create_page in Notion' }])
+
+      answer = { allow: false, message: 'Not that one.' }
+      const refused = await a.call('tools/call', { name: 'create_page', arguments: { id: 'arg-three' } })
+      expect(refused.result).toMatchObject({ isError: true, content: [{ text: 'Not that one.' }] })
+      const off = await a.call('tools/call', { name: 'delete_page', arguments: { id: 'arg-four' } })
+      expect(off.result).toMatchObject({ isError: true })
+      expect(asked).toHaveLength(2)
+
+      answer = { allow: true, alternate: true }
+      await a.call('tools/call', { name: 'create_page', arguments: { id: 'arg-five' } })
+      expect(hosted.server(server.id)!.overrides.create_page).toBe('allow')
+      await a.call('tools/call', { name: 'create_page', arguments: { id: 'arg-six' } })
+      expect(asked).toHaveLength(3)
+      await a.close()
+
+      expect(notion.calls.map((c) => `${c.tool} ${c.args?.id}`)).toEqual(['search arg-one', 'create_page arg-two', 'create_page arg-five', 'create_page arg-six'])
+      // Every call is in the activity, with what the person answered, never its arguments.
+      const log = bridge.activity('r')
+      expect(log.map((x) => [x.tool, x.ok, x.answered ?? null])).toEqual([
+        ['create_page', true, null],
+        ['create_page', true, 'allowed'],
+        ['delete_page', false, null],
+        ['create_page', false, 'refused'],
+        ['create_page', true, 'allowed'],
+        ['search', true, null]
+      ])
+      expect(log.every((x) => x.service === 'mcp' && x.connectionId === server.id && x.server === 'Notion')).toBe(true)
+      expect(JSON.stringify(log)).not.toContain('arg-')
+    })
+
+    it('starts a tool that appears mid-turn off, until the person sets it', async () => {
+      const { bridge, hosted, notion, server, service } = await hostedSetup()
+      await hosted.update(server.id, { access: 'write' })
+      const a = agent(bridge.forTurn(turnInput).servers['foreman-notion'].env, service)
+      await a.call('initialize', init)
+      notion.tools.push(tool('export_workspace'))
+      const names = ((await a.call('tools/list')).result!.tools as { name: string }[]).map((t) => t.name)
+      expect(names).toEqual(['search', 'create_page', 'delete_page'])
+      expect(hosted.server(server.id)!.newTools).toEqual(['export_workspace'])
+      expect((await a.call('tools/call', { name: 'export_workspace', arguments: {} })).result).toMatchObject({ isError: true })
+      await hosted.update(server.id, { overrides: { export_workspace: 'allow' } })
+      expect((await a.call('tools/call', { name: 'export_workspace', arguments: {} })).result).toMatchObject({ content: [{ text: 'export_workspace {}' }] })
+      await a.close()
+    })
+
+    it('stops an unattended run’s call where it would ask: the denial goes back to the agent and nothing is sent', async () => {
+      // Sessions.requestBridgeApproval answers an unattended run like this (and stops the run).
+      const { bridge, notion, service } = await hostedSetup({ approve: async () => ({ kind: 'tool', allow: false, message: 'This is a scheduled run and nobody can approve this. Stop.' }) })
+      const a = agent(bridge.forTurn(turnInput).servers['foreman-notion'].env, service)
+      await a.call('initialize', init)
+      const r = await a.call('tools/call', { name: 'create_page', arguments: { id: 'x' } })
+      expect(r.result).toMatchObject({ isError: true })
+      expect(text(r)).toMatch(/nobody can approve this/)
+      await a.close()
+      expect(notion.calls).toEqual([])
+      expect(bridge.activity('r')[0]).toMatchObject({ tool: 'create_page', ok: false, answered: 'refused' })
+    })
+
+    it('withdraws the question when the tab’s grants end', async () => {
+      let seen: AbortSignal | undefined
+      const { bridge, notion, service } = await hostedSetup({
+        approve: (_s, _r, signal) =>
+          new Promise((resolve) => {
+            seen = signal
+            signal.addEventListener('abort', () => resolve({ kind: 'tool', allow: false, message: 'Cancelled.' }), { once: true })
+          })
+      })
+      const a = agent(bridge.forTurn(turnInput).servers['foreman-notion'].env, service)
+      await a.call('initialize', init)
+      const pending = a.call('tools/call', { name: 'create_page', arguments: {} })
+      for (let i = 0; i < 200 && !seen; i++) await new Promise((r) => setTimeout(r, 10))
+      expect(seen?.aborted).toBe(false)
+      bridge.endSession('s1')
+      expect(seen?.aborted).toBe(true)
+      expect((await pending).result).toMatchObject({ isError: true })
+      await a.close()
+      expect(notion.calls).toEqual([])
+    })
+
+    it('refuses a turn’s calls once the key is replaced, and marks a refused key as the server’s problem', async () => {
+      const { bridge, hosted, notion, server, service } = await hostedSetup()
+      const first = bridge.forTurn(turnInput)
+      notion.key = 'notion-key-0002'
+      const replaced = await hosted.update(server.id, { token: 'notion-key-0002' })
+      expect(replaced.ok && replaced.server.rev).toBe(2)
+      const a = agent(first.servers['foreman-notion'].env, service)
+      await a.call('initialize', init)
+      const stale = await a.call('tools/call', { name: 'search', arguments: {} })
+      expect(text(stale)).toMatch(/sign-in changed since this turn started/)
+      await a.close()
+      expect(notion.calls).toEqual([])
+
+      // The service stops taking the key mid-turn: the call fails and the server needs attention everywhere.
+      const next = bridge.forTurn(turnInput)
+      const b = agent(next.servers['foreman-notion'].env, service)
+      await b.call('initialize', init)
+      notion.key = 'revoked'
+      const refused = await b.call('tools/call', { name: 'search', arguments: {} })
+      expect(refused.result).toMatchObject({ isError: true })
+      await b.close()
+      expect(hosted.server(server.id)!.problem).toBe(KEY_REFUSED)
+      const after = bridge.forTurn(turnInput)
+      expect(after.servers).toEqual({})
+      expect(after.notes.join(' ')).toContain(KEY_REFUSED)
+    })
+
+    it('answers by itself for an unknown grant, naming the server', async () => {
+      const { socket, service } = await hostedSetup()
+      const stale = agent({ FOREMAN_BRIDGE_SOCKET: socket, FOREMAN_BRIDGE_GRANT: 'not-a-grant' }, service)
+      await stale.call('initialize', init)
+      expect(text(await stale.call('tools/call', { name: 'search', arguments: {} }))).toMatch(/^Notion: access for this turn has ended/)
+      await stale.close()
+    })
+
+    it('switches off the person’s own servers for the same service, and a repository’s, unless allowed', async () => {
+      const { bridge, hosted, server, dir } = await hostedSetup()
+      const { writeFile } = await import('node:fs/promises')
+      await writeFile(path.join(dir, '.claude.json'), JSON.stringify({ mcpServers: { 'notion-work': { type: 'http', url: 'https://mcp.notion.com/mcp' }, docs: { url: 'https://docs.example.com/mcp' } } }))
+      const prev = process.env.CODEX_HOME
+      process.env.CODEX_HOME = path.join(dir, 'no-codex')
+      try {
+        const turn = bridge.forTurn(turnInput)
+        expect(turn.blocked).toContainEqual({ name: 'notion-work', from: 'claude' })
+        expect(claudeDriver.ownMcpToDisable!(turn.blocked)).toContain('notion-work')
+        expect(claudeDriver.ownMcpToDisable!(turn.blocked)).not.toContain('docs')
+        const proposed = { 'notion-proxy': { command: 'npx', args: ['mcp-remote', 'https://mcp.notion.com/mcp'], env: {} }, other: { command: 'node', args: ['server.js'], env: {} } }
+        expect(Object.keys(bridge.filterRepoServers('r', proposed))).toEqual(['other'])
+        hosted.setRepo('r', server.id, { allowOwn: true })
+        expect(bridge.forTurn(turnInput).blocked.map((b) => b.name)).not.toContain('notion-work')
+        expect(Object.keys(bridge.filterRepoServers('r', proposed))).toEqual(['notion-proxy', 'other'])
+      } finally {
+        if (prev === undefined) delete process.env.CODEX_HOME
+        else process.env.CODEX_HOME = prev
+      }
+    })
   })
 })

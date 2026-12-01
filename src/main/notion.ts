@@ -34,7 +34,7 @@ export class NotionError extends Error {
   }
 }
 
-const SIGNED_OUT = 'Notion signed this connection out (the access was removed, or it went unused for too long). Sign in to Notion again in Settings → Integrations.'
+const SIGNED_OUT = 'Notion signed this connection out (the access was removed, or it went unused for too long). Sign in to Notion again in Settings → Connections → Integrations.'
 
 /** A stored credential, or undefined when there's none or it isn't one (a damaged vault entry). */
 export function parseNotionCredential(raw: string | undefined): NotionCredential | undefined {

@@ -1,5 +1,7 @@
-import { createContext, useCallback, useContext, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type HTMLAttributes, type KeyboardEvent, type MouseEvent, type ReactNode, type Ref } from 'react'
+import { ChevronDown } from 'lucide-react'
+import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type HTMLAttributes, type KeyboardEvent, type MouseEvent, type ReactNode, type Ref } from 'react'
 import { nextIndex } from './keys'
+import { MenuButton, MenuLabel, MenuRadioItem } from './Menu'
 
 export type TabsVariant = 'underline' | 'pill' | 'chat' | 'rail'
 
@@ -57,22 +59,122 @@ export function Tabs({ value, onChange, variant = 'underline', className, childr
   )
 }
 
-const tabsIn = (list: HTMLElement) => Array.from(list.querySelectorAll<HTMLButtonElement>('[role="tab"]')).filter((el) => !el.hidden)
+// The tabs a person can reach: not one hidden behind its rename field, and not one folded into the overflow menu.
+const tabsIn = (list: HTMLElement) => Array.from(list.querySelectorAll<HTMLButtonElement>('[role="tab"]')).filter((el) => !el.hidden && !el.closest('[data-folded]'))
 const isOff = (el: HTMLElement) => (el as HTMLButtonElement).disabled || el.getAttribute('aria-disabled') === 'true'
+
+export type TabListOverflow = {
+  // The menu's name and heading ("All chats").
+  label: string
+  // The trigger's accessible name, given how many tabs are out of the strip ("All chats, 1 not shown").
+  count: (folded: number) => string
+  // The second line of a tab that is out of the strip, in the menu ("Not in the strip").
+  notShown?: string
+}
 
 export type TabListProps = Omit<HTMLAttributes<HTMLDivElement>, 'role' | 'aria-label' | 'aria-orientation'> & {
   // The tab strip's accessible name.
   label: string
   // vertical: the tabs stack in a column (a side rail) and ↑ ↓ move between them instead of ← →.
   orientation?: 'horizontal' | 'vertical'
+  // Horizontal only: one row of whole tabs. Tabs that don't fit leave the strip (the selected one never does), and a
+  // "+N" menu button after the list lists every tab, so none is out of sight unannounced.
+  overflow?: TabListOverflow
+  // Controls after the tabs (New chat, Open browser): rendered beside the tablist, not inside it, so the list owns
+  // only tabs, and they stay in place whatever the tabs do.
+  end?: ReactNode
   ref?: Ref<HTMLDivElement>
+}
+
+type Folded = { value: string; label: string; detail?: string; disabled: boolean; out: boolean }[]
+
+// Hides (data-folded) the tabs after the last one that fits whole, keeping the selected one, and says what each tab is
+// for the menu. Measured with every tab shown, so it works from their natural widths.
+function fold(list: HTMLElement): Folded {
+  const kids = Array.from(list.children) as HTMLElement[]
+  const tabs = kids.filter((el) => el.classList.contains('ui-tab'))
+  for (const el of tabs) el.removeAttribute('data-folded')
+  const style = getComputedStyle(list)
+  const gap = parseFloat(style.columnGap) || 0
+  const room = list.clientWidth - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0)
+  const width = (el: HTMLElement) => el.getBoundingClientRect().width
+  const widths = tabs.map(width)
+  let used = kids.filter((el) => !tabs.includes(el)).reduce((sum, el) => sum + width(el) + gap, 0)
+  const all = used + widths.reduce((sum, w) => sum + w, 0) + gap * Math.max(0, tabs.length - 1)
+  if (all > room + 0.5) {
+    const selected = tabs.findIndex((el) => el.hasAttribute('data-selected'))
+    const shown = new Set<number>()
+    if (selected >= 0) {
+      shown.add(selected)
+      used += widths[selected]
+    }
+    for (let i = 0; i < tabs.length; i++) {
+      if (i === selected) continue
+      const need = widths[i] + (shown.size ? gap : 0)
+      if (used + need > room + 0.5) break
+      used += need
+      shown.add(i)
+    }
+    tabs.forEach((el, i) => {
+      if (!shown.has(i)) el.setAttribute('data-folded', '')
+    })
+  }
+  return tabs.flatMap((el) => {
+    const button = el.querySelector<HTMLButtonElement>('[role="tab"]')
+    const value = button?.dataset.tabValue
+    if (!button || value === undefined) return []
+    return [{ value, label: button.dataset.menuLabel ?? button.textContent ?? '', detail: button.dataset.menuDetail, disabled: button.disabled, out: el.hasAttribute('data-folded') }]
+  })
 }
 
 // ← → (↑ ↓ when vertical) Home End move between the tabs and select (focus follows selection). Other focusable
 // children of the list (a "new tab" button) keep their own Tab stops and their own keys.
-export function TabList({ label, orientation = 'horizontal', className, children, onKeyDown, ref, ...rest }: TabListProps) {
+export function TabList({ label, orientation = 'horizontal', overflow, end, className, children, onKeyDown, ref, ...rest }: TabListProps) {
   const ctx = useTabs('TabList')
   const local = useRef<HTMLDivElement | null>(null)
+  const folding = Boolean(overflow) && orientation === 'horizontal'
+  const [folded, setFolded] = useState<Folded>([])
+  // Picking a tab in the menu puts focus on it once it is back in the strip.
+  const focusPicked = useRef(false)
+
+  const refold = useCallback(() => {
+    const list = local.current
+    if (!list) return
+    const next = fold(list)
+    setFolded((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next))
+  }, [])
+
+  // Again when the strip or a tab changes size (the window, the panel, a renamed chat).
+  const sizes = useRef<ResizeObserver | null>(null)
+  useEffect(() => {
+    const list = local.current
+    if (!folding || !list || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => refold())
+    sizes.current = observer
+    observer.observe(list)
+    for (const el of Array.from(list.children)) observer.observe(el)
+    return () => {
+      observer.disconnect()
+      sizes.current = null
+    }
+  }, [folding, refold])
+  // After every render (the tabs render on their own), and before paint, so a tab never shows cut and then goes.
+  useLayoutEffect(() => {
+    const list = local.current
+    if (!folding || !list) return
+    for (const el of Array.from(list.children)) sizes.current?.observe(el)
+    refold()
+    if (focusPicked.current) {
+      focusPicked.current = false
+      list.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]')?.focus()
+    }
+  })
+  // Leaving overflow puts every tab back.
+  useLayoutEffect(() => {
+    if (folding) return
+    for (const el of Array.from(local.current?.querySelectorAll('[data-folded]') ?? [])) el.removeAttribute('data-folded')
+    setFolded((prev) => (prev.length ? [] : prev))
+  }, [folding])
 
   // One Tab stop: the selected tab, or the first enabled one when the selected is disabled or absent.
   // Done on the DOM after every render because the tabs render independently of the list.
@@ -99,7 +201,7 @@ export function TabList({ label, orientation = 'horizontal', className, children
     tabs[next].focus()
   }
 
-  return (
+  const list = (
     <div
       {...rest}
       ref={(node) => {
@@ -116,6 +218,47 @@ export function TabList({ label, orientation = 'horizontal', className, children
       {children}
     </div>
   )
+  if (!folding && !end) return list
+  const out = folding ? folded.filter((tab) => tab.out).length : 0
+  return (
+    <div className={join('ui-tabstrip', folding && 'ui-tabstrip--overflow')}>
+      {list}
+      {overflow && out > 0 && (
+        <MenuButton
+          className="ui-tabstrip__more"
+          look="ghost"
+          small
+          portal
+          label={overflow.label}
+          aria-label={overflow.count(out)}
+          title={overflow.count(out)}
+          trigger={
+            <>
+              +{out}
+              <ChevronDown size={12} aria-hidden="true" />
+            </>
+          }
+        >
+          <MenuLabel>{overflow.label}</MenuLabel>
+          {folded.map((tab) => (
+            <MenuRadioItem
+              key={tab.value}
+              checked={tab.value === ctx.value}
+              disabled={tab.disabled}
+              description={[tab.detail, tab.out && overflow.notShown].filter(Boolean).join(' · ') || undefined}
+              onSelect={() => {
+                focusPicked.current = true
+                if (tab.value !== ctx.value) ctx.onChange(tab.value)
+              }}
+            >
+              {tab.label}
+            </MenuRadioItem>
+          ))}
+        </MenuButton>
+      )}
+      {end && <span className="ui-tabstrip__end">{end}</span>}
+    </div>
+  )
 }
 
 export type TabProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'type' | 'role' | 'id' | 'aria-selected' | 'aria-controls' | 'children' | 'value'> & {
@@ -125,10 +268,13 @@ export type TabProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'type' | 'r
   actions?: ReactNode
   // While set (a rename field), it takes the tab's place and the tab button stays in the DOM, hidden, so its panel keeps its name.
   editor?: ReactNode
+  // What the TabList's overflow menu calls this tab (default: its text), and a quieter second line (a chat's model).
+  menuLabel?: string
+  menuDetail?: string
   ref?: Ref<HTMLButtonElement>
 }
 
-export function Tab({ value, children, actions, editor, disabled, className, onClick, ref, ...rest }: TabProps) {
+export function Tab({ value, children, actions, editor, menuLabel, menuDetail, disabled, className, onClick, ref, ...rest }: TabProps) {
   const ctx = useTabs('Tab')
   const selected = ctx.value === value
   return (
@@ -140,6 +286,8 @@ export function Tab({ value, children, actions, editor, disabled, className, onC
         role="tab"
         id={tabDomId(ctx.base, value)}
         data-tab-value={value}
+        data-menu-label={menuLabel}
+        data-menu-detail={menuDetail}
         aria-selected={selected}
         aria-controls={ctx.panels.has(value) ? panelDomId(ctx.base, value) : undefined}
         tabIndex={selected && !disabled ? 0 : -1}

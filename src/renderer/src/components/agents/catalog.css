@@ -47,8 +47,19 @@
 .cat-legend-item {
   padding: 10px 14px;
 }
-.cat-legend-item + .cat-legend-item {
-  border-left: 1px solid var(--border);
+/* Side by side with a divider between; in a narrow page (a folded settings menu, 200% zoom) stacked, a divider above each. */
+@container (min-width: 601px) {
+  .cat-legend-item + .cat-legend-item {
+    border-left: 1px solid var(--border);
+  }
+}
+@container (max-width: 600px) {
+  .cat-legend {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .cat-legend-item + .cat-legend-item {
+    border-top: 1px solid var(--border);
+  }
 }
 .cat-legend-head {
   display: flex;

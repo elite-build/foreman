@@ -253,7 +253,7 @@ export function acpPlanMode(modes: AcpMode[] | undefined): AcpMode | undefined {
 // ---- #20: repo MCP servers ----
 
 /**
- * How an agent gets the MCP servers a repo proposes and this Mac approved, or why it doesn't.
+ * How an agent gets the MCP servers a repo proposes and this computer approved, or why it doesn't.
  * `sdk`: Claude's Agent SDK `mcpServers`. `config`: Codex's per-process `--config mcp_servers.…`.
  * `acp`: the `mcpServers` of the ACP session (the Chat agents; ACP requires stdio servers). `server`: OpenCode's `mcp` config
  * for the server each turn starts (`OPENCODE_CONFIG_CONTENT`; the person's own OpenCode config is never changed).
