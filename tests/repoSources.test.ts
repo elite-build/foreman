@@ -34,6 +34,12 @@ describe('cloning and quick start', () => {
     await expect(cloneRepo(source, parent, () => {})).rejects.toThrow(/already exists/)
   })
 
+  it.runIf(process.platform === 'win32')('turns on long paths in a clone on Windows, so deep trees check out', async () => {
+    const source = await makeRepo({ 'a.txt': 'hello\n' })
+    const dest = await cloneRepo(source, await tempDir(), () => {})
+    expect(await gitOut(dest, ['config', '--local', 'core.longpaths'])).toBe('true')
+  })
+
   it('starts a new repository with a first commit', async () => {
     const parent = await tempDir()
     const dir = await quickStart(parent, 'my-project')
