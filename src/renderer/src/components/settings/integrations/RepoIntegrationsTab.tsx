@@ -1,4 +1,4 @@
-// Repository settings → Integrations: which GitHub, Linear, Slack and Langfuse connection this repository
+// Repository settings → Integrations: which GitHub, Linear, Notion, Slack and Langfuse connection this repository
 // uses (the default, another one, or off), where that comes from, the hosted MCP servers it turns on
 // (RepoMcpServers.tsx), and anything that changes what agents really get. A chosen connection that
 // can't be used stops here; nothing falls back to another account. Kept on this Mac, never in settings.toml.
@@ -16,7 +16,7 @@ import { RepoMcpServers } from './RepoMcpServers'
 import { SERVICE_NAMES, ServiceMark } from './ServiceMark'
 import './integrations.css'
 
-const ROW_IDS: Record<RepoIntegrationService, string> = { github: 'repo-github-account', linear: 'repo-linear', slack: 'repo-slack', langfuse: 'repo-langfuse' }
+const ROW_IDS: Record<RepoIntegrationService, string> = { github: 'repo-github-account', linear: 'repo-linear', notion: 'repo-notion', slack: 'repo-slack', langfuse: 'repo-langfuse' }
 
 export function RepoIntegrationsTab({ repo }: { repo: Repo }) {
   const t = useT()
@@ -216,6 +216,7 @@ function detailLine(service: RepoIntegrationService, c: NonNullable<ReturnType<t
   const who = [c.identity?.user, c.identity?.org].filter(Boolean).join(' · ')
   if (service === 'github') return t('integrations.repo.githubDetail', { who: who || c.name })
   if (service === 'linear') return t(`integrations.repo.linearDetail.${c.agentAccess}`, { who: who || c.name })
+  if (service === 'notion') return t(`integrations.repo.notionDetail.${c.agentAccess}`, { who: who || c.name })
   if (service === 'langfuse') return t(c.agentAccess === 'off' ? 'integrations.repo.langfuseDetail.off' : 'integrations.repo.langfuseDetail.read', { who: who || c.name })
   return t('integrations.repo.slackDetail', { who: c.identity?.org ?? c.name })
 }
@@ -227,6 +228,7 @@ function Coverage({ views }: { views: RepoServiceView[] }) {
   const github = views.find((v) => v.service === 'github')!.resolution
   const linear = views.find((v) => v.service === 'linear')!.resolution
   const langfuse = views.find((v) => v.service === 'langfuse')?.resolution
+  const notion = views.find((v) => v.service === 'notion')?.resolution
   const gh =
     github.state === 'ready'
       ? github.connection.name
@@ -238,15 +240,17 @@ function Coverage({ views }: { views: RepoServiceView[] }) {
             ? t('integrations.coverage.notGiven')
             : t('integrations.coverage.ghLogin')
   const ln = platform !== 'win32' && linear.state === 'ready' && linear.connection.agentAccess !== 'off' ? `${linear.connection.name}${linear.connection.agentAccess === 'read' ? ` · ${t('integrations.access.read')}` : ''}` : null
+  // Notion and Langfuse reach agents the same way Linear does (Foreman's bridge), so they get a column each.
+  const nt = platform !== 'win32' && notion?.state === 'ready' && notion.connection.agentAccess !== 'off' ? `${notion.connection.name}${notion.connection.agentAccess === 'read' ? ` · ${t('integrations.access.read')}` : ''}` : null
   // Langfuse reaches agents the same way Linear does (Foreman's bridge), so it gets the same column.
   const lf = platform !== 'win32' && langfuse?.state === 'ready' && langfuse.connection.agentAccess !== 'off' ? `${langfuse.connection.name} · ${t('integrations.access.read')}` : null
-  const rows: { agent: string; gh: string; ln: string; lf: string; note: string; tone?: 'amber' }[] = [
-    { agent: 'Claude Code', gh, ln: ln ?? '—', lf: lf ?? '—', note: t('integrations.coverage.claude') },
-    { agent: 'Codex', gh, ln: ln ?? '—', lf: lf ?? '—', note: t('integrations.coverage.codex') },
-    { agent: t('integrations.coverage.acp'), gh, ln: ln ?? '—', lf: lf ?? '—', note: t('integrations.coverage.acpNote') },
-    { agent: 'Cursor', gh, ln: ln ? t('integrations.coverage.untested') : '—', lf: lf ? t('integrations.coverage.untested') : '—', note: t('integrations.coverage.cursor'), tone: 'amber' },
-    { agent: t('integrations.coverage.terminal'), gh, ln: '—', lf: '—', note: t('integrations.coverage.terminalNote') },
-    { agent: t('integrations.coverage.kept'), gh, ln: ln ? t('integrations.coverage.paused') : '—', lf: lf ? t('integrations.coverage.paused') : '—', note: t('integrations.coverage.keptNote') }
+  const rows: { agent: string; gh: string; ln: string; nt: string; lf: string; note: string; tone?: 'amber' }[] = [
+    { agent: 'Claude Code', gh, ln: ln ?? '—', nt: nt ?? '—', lf: lf ?? '—', note: t('integrations.coverage.claude') },
+    { agent: 'Codex', gh, ln: ln ?? '—', nt: nt ?? '—', lf: lf ?? '—', note: t('integrations.coverage.codex') },
+    { agent: t('integrations.coverage.acp'), gh, ln: ln ?? '—', nt: nt ?? '—', lf: lf ?? '—', note: t('integrations.coverage.acpNote') },
+    { agent: 'Cursor', gh, ln: ln ? t('integrations.coverage.untested') : '—', nt: nt ? t('integrations.coverage.untested') : '—', lf: lf ? t('integrations.coverage.untested') : '—', note: t('integrations.coverage.cursor'), tone: 'amber' },
+    { agent: t('integrations.coverage.terminal'), gh, ln: '—', nt: '—', lf: '—', note: t('integrations.coverage.terminalNote') },
+    { agent: t('integrations.coverage.kept'), gh, ln: ln ? t('integrations.coverage.paused') : '—', nt: nt ? t('integrations.coverage.paused') : '—', lf: lf ? t('integrations.coverage.paused') : '—', note: t('integrations.coverage.keptNote') }
   ]
   return (
     <Section title={t('integrations.coverage.title')} plain>
@@ -257,6 +261,7 @@ function Coverage({ views }: { views: RepoServiceView[] }) {
             <th>{t('integrations.coverage.agent')}</th>
             <th>GitHub</th>
             <th>{t('integrations.coverage.linear')}</th>
+            <th>{t('integrations.coverage.notion')}</th>
             <th>{t('integrations.coverage.langfuse')}</th>
             <th>{t('integrations.coverage.notes')}</th>
           </tr>
@@ -267,6 +272,7 @@ function Coverage({ views }: { views: RepoServiceView[] }) {
               <td>{row.agent}</td>
               <td>{row.gh}</td>
               <td className={row.tone === 'amber' && ln ? 'amber' : undefined}>{row.ln}</td>
+              <td className={row.tone === 'amber' && nt ? 'amber' : undefined}>{row.nt}</td>
               <td className={row.tone === 'amber' && lf ? 'amber' : undefined}>{row.lf}</td>
               <td className="muted">{row.note}</td>
             </tr>

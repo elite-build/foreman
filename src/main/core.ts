@@ -638,6 +638,7 @@ export class Core {
       accountToken: (login) => accountTokenAsync(login),
       activeLogin: () => ghActiveAccountAsync(true),
       activeAccount: () => ghActiveAccount(),
+      openExternal: (url) => host.openExternal(url),
       changed: () => {
         // Who GitHub work runs as may have changed: forget logins and lift a pause after an auth failure.
         forgetIdentityLogins()
@@ -4004,6 +4005,7 @@ export class Core {
     addConnection: (input) => this.integrations.addConnection(input),
     updateConnection: (id, patch) => this.integrations.updateConnection(id, patch),
     checkConnection: (id) => this.integrations.checkConnection(id),
+    cancelConnectionSignIn: async () => this.integrations.cancelSignIn(),
     connectionRemovalImpact: async (id) => this.integrations.removalImpact(id),
     removeConnection: async (id) => {
       this.slackPeopleCache.delete(id)

@@ -1,8 +1,9 @@
-// Integrations: named connections for GitHub, Linear, Slack and Langfuse,
+// Integrations: named connections for GitHub, Linear, Notion, Slack and Langfuse,
 // one default per service and each repository's choice. The sandbox services of remote workspaces
 // (Vercel, Docker, E2B, Daytona) are connections the same way: a key in the vault (none for Docker),
 // what it points at beside it, and a repository picks one on its Remote tab. Connections live in state.json without
-// their secret; the secret is in the vault under `integration:<id>` and never reaches the renderer.
+// their secret; the secret is in the vault under `integration:<id>` and never reaches the renderer. (A Notion connection's
+// secret is its OAuth tokens, kept fresh here: main/notion.ts.)
 // A chosen connection that can't be used stops there: a repository never falls through to
 // another account.
 import { randomUUID } from 'node:crypto'
@@ -45,6 +46,7 @@ import {
   DAYTONA_API_URL,
   isSandboxService,
   normalizeLangfuseHost,
+  NOTION_MCP_URL,
   type DaytonaConnectionInfo,
   type LangfuseConnectionInfo,
   type DockerConnectionInfo,
@@ -61,7 +63,10 @@ import { isSshRemote } from './github'
 import type { GithubAccount, Repo } from '../shared/types'
 import type { SecretStore } from './secrets'
 import type { Store } from './store'
+import { sdkUpstream, type UpstreamFactory } from './integrationBridge'
+import { mainT } from './i18n'
 import { langfuseProject, LangfuseError } from './langfuse'
+import { notionIdentityFrom, NotionError, notionNeedsRefresh, parseNotionCredential, refreshNotion, revokeNotion, startNotionSignIn, type NotionCredential, type NotionSignIn } from './notion'
 import { linearHasGithub, linearViewer, LinearError } from './linear'
 import { isAuthError, slackAuthTest } from './slack'
 
@@ -90,6 +95,12 @@ export interface IntegrationDeps {
   changed: () => void
   fetch?: Fetch
   home?: string
+  // Opens a web page in the person's browser (signing in to Notion).
+  openExternal?: (url: string) => Promise<void>
+  // Opens an MCP session (Notion's, to ask who a sign-in is); tests pass their own.
+  upstream?: UpstreamFactory
+  // Signs in to Notion; tests pass their own.
+  notionSignIn?: typeof startNotionSignIn
 }
 
 export const secretKey = (id: string) => `integration:${id}`
@@ -107,6 +118,7 @@ function defaultName(service: IntegrationService, identity: ConnectionIdentity |
     return identity ? `GitHub · ${identity.user}` : 'GitHub token'
   }
   if (service === 'linear') return identity?.org ? `${identity.org} Linear` : 'Linear'
+  if (service === 'notion') return identity?.org ? `${identity.org} Notion` : 'Notion'
   if (service === 'langfuse') return identity?.org ? `${identity.org} Langfuse` : 'Langfuse'
   if (isSandboxService(service)) {
     const label = CLOUD_PROVIDERS[service].label
@@ -215,8 +227,27 @@ export async function githubTokenUser(token: string, doFetch: Fetch = fetch): Pr
   return { user: user.login, userId: String(user.id), email: user.email ?? undefined, url: `https://github.com/${user.login}`, checkedAt: new Date().toISOString() }
 }
 
+/** Text of an MCP tool result's text parts. */
+function resultText(result: Record<string, unknown>): string {
+  return ((result.content as { type?: string; text?: string }[] | undefined) ?? []).flatMap((c) => (c.type === 'text' && typeof c.text === 'string' ? [c.text] : [])).join('\n').trim()
+}
+
+/** Whether an MCP connection or call failed because the token was refused. */
+function unauthorized(err: unknown): boolean {
+  const e = err as { code?: unknown; name?: unknown; message?: unknown }
+  return e?.code === 401 || e?.name === 'UnauthorizedError' || /\b401\b|unauthori[sz]ed|invalid.*token/i.test(String(e?.message ?? ''))
+}
+
+const NOTION_SIGNIN_MISSING = 'The Notion sign-in is missing on this computer. Sign in to Notion again in Settings → Connections → Integrations.'
+
 export class Integrations {
   private ownCache = new Map<string, { mtimeMs: number; servers: OwnConfiguredServer[] }>()
+  // The Notion sign-in waiting in the browser (one at a time: a new one cancels it).
+  private notionSignIn?: NotionSignIn
+  // A Notion sign-in that turned out to be a workspace already connected, kept briefly so "Add anyway" needn't sign in again.
+  private pendingNotion?: { credential: NotionCredential; identity: ConnectionIdentity; at: number }
+  // A refresh in flight per Notion connection: its refresh token works once, so two at once would end the grant.
+  private refreshing = new Map<string, Promise<string>>()
 
   constructor(private deps: IntegrationDeps) {}
 
@@ -266,6 +297,9 @@ export class Integrations {
     const resolved = resolveIntegration(this.state(), repo, service, { envToken })
     if (resolved.state === 'ready' && resolved.connection.auth.kind === 'token' && !this.secret(resolved.connection.id)) {
       return { state: 'broken', source: resolved.source, reason: 'problem', connectionId: resolved.connection.id, connection: { ...resolved.connection, problem: 'The saved key is missing on this computer. Replace it in Settings → Connections → Integrations.' } }
+    }
+    if (resolved.state === 'ready' && resolved.connection.auth.kind === 'oauth' && !parseNotionCredential(this.secret(resolved.connection.id))) {
+      return { state: 'broken', source: resolved.source, reason: 'problem', connectionId: resolved.connection.id, connection: { ...resolved.connection, problem: NOTION_SIGNIN_MISSING } }
     }
     return resolved
   }
@@ -426,6 +460,8 @@ export class Integrations {
       const publicKey = sandbox.langfuse?.publicKey.trim() ?? ''
       return { identity: await langfuseProject({ host: host.host, publicKey, secretKey: token! }, this.fetch), langfuse: { host: host.host, publicKey } }
     }
+    // Notion takes no key: it signs in in the browser (signInToNotion), and is checked with its own token (notionCheck).
+    if (service === 'notion') throw new Error('Notion connections sign in in the browser, not with a key.')
     if (service === 'linear') {
       const identity = await linearViewer(token!, this.fetch)
       const github = await linearHasGithub(token!, this.fetch)
@@ -436,17 +472,33 @@ export class Integrations {
   }
 
   async addConnection(input: NewConnection): Promise<AddResult> {
-    const token = 'token' in input ? input.token.trim() : undefined
+    let token = 'token' in input ? input.token.trim() : undefined
     if (input.auth.kind === 'token' && !token) return { ok: false, error: 'Paste a token first' }
     let checked: Verified
-    try {
-      checked = await this.verify(input.service, input.auth, token, sandboxInput(undefined, input as SandboxConnectionInput))
-    } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    if (input.auth.kind === 'oauth') {
+      // Notion: sign in in the browser (or take the sign-in kept from a moment ago, for "Add anyway").
+      const allowDuplicate = 'allowDuplicate' in input && input.allowDuplicate
+      const kept = allowDuplicate && this.pendingNotion && Date.now() - this.pendingNotion.at < 10 * 60_000 ? this.pendingNotion : undefined
+      this.dropPendingNotion(kept)
+      const signed = kept ?? (await this.signInToNotion())
+      if ('error' in signed) return { ok: false, error: signed.error }
+      token = JSON.stringify(signed.credential)
+      checked = { identity: signed.identity }
+      const same = signed.identity.orgId ? this.state().connections.find((c) => c.service === 'notion' && c.identity?.orgId === signed.identity.orgId) : undefined
+      if (same && !allowDuplicate) {
+        this.pendingNotion = { ...signed, at: Date.now() }
+        return { ok: false, error: 'duplicate', duplicateOf: same.name, identity: signed.identity }
+      }
+    } else {
+      try {
+        checked = await this.verify(input.service, input.auth, token, sandboxInput(undefined, input as SandboxConnectionInput))
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : String(err) }
+      }
     }
     const state = this.state()
     // The same account twice is usually a pasted-the-wrong-key mistake (Personal vs Acme). Vercel: the same project.
-    const same = state.connections.find(
+    const same = input.auth.kind === 'oauth' ? undefined : state.connections.find(
       (c) =>
         c.service === input.service &&
         c.identity &&
@@ -463,8 +515,8 @@ export class Integrations {
       rev: 1,
       auth: input.auth,
       identity: checked.identity,
-      ...(token ? { hint: hint(token) } : {}),
-      agentAccess: input.service === 'linear' || input.service === 'langfuse' ? accessFor(input.service, ('agentAccess' in input && input.agentAccess) || 'read') : 'off',
+      ...(token && input.auth.kind === 'token' ? { hint: hint(token) } : {}),
+      agentAccess: input.service === 'linear' || input.service === 'notion' || input.service === 'langfuse' ? accessFor(input.service, ('agentAccess' in input && input.agentAccess) || 'read') : 'off',
       ...(input.service === 'slack' ? { slack: { destinations: [] } } : {}),
       ...(checked.linearGithub !== undefined ? { linearGithub: checked.linearGithub } : {}),
       ...checkedInfo(checked),
@@ -516,6 +568,22 @@ export class Integrations {
       delete c.problem
       c.rev++
     }
+    if (patch.signIn) {
+      if (c.auth.kind !== 'oauth') return { ok: false, error: 'Only a Notion connection signs in in the browser.' }
+      const signed = await this.signInToNotion()
+      if ('error' in signed) return { ok: false, error: signed.error }
+      // Signing in again must be the same workspace: a different one is a new connection.
+      if (c.identity?.orgId && signed.identity.orgId && signed.identity.orgId !== c.identity.orgId) {
+        void revokeNotion(signed.credential, this.fetch)
+        return { ok: false, error: `That sign-in is for ${signed.identity.org ?? signed.identity.orgId}, not ${c.identity.org ?? c.identity.orgId}. Add it as a new connection instead.`, identity: signed.identity }
+      }
+      const old = parseNotionCredential(this.secret(id))
+      this.deps.secrets.setAppSecret(secretKey(id), JSON.stringify(signed.credential))
+      if (old) void revokeNotion(old, this.fetch)
+      c.identity = signed.identity
+      delete c.problem
+      c.rev++
+    }
     if (patch.name !== undefined && patch.name.trim()) c.name = patch.name.trim()
     if (patch.agentAccess !== undefined && accessFor(c.service, patch.agentAccess) !== c.agentAccess) {
       c.agentAccess = accessFor(c.service, patch.agentAccess)
@@ -543,7 +611,7 @@ export class Integrations {
   async checkConnection(id: string): Promise<ConnectionView> {
     const c = this.mustConnection(id)
     try {
-      const checked = await this.verify(c.service, c.auth, c.auth.kind === 'token' ? this.secret(id) ?? '' : undefined, hasSettings(c.service) ? sandboxInput(c) : undefined)
+      const checked = c.auth.kind === 'oauth' ? { identity: await this.notionCheck(id) } : await this.verify(c.service, c.auth, c.auth.kind === 'token' ? this.secret(id) ?? '' : undefined, hasSettings(c.service) ? sandboxInput(c) : undefined)
       c.identity = checked.identity
       if (checked.linearGithub !== undefined) c.linearGithub = checked.linearGithub
       Object.assign(c, checkedInfo(checked))
@@ -554,7 +622,7 @@ export class Integrations {
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
       // Only an answer that says the credential is bad marks it; being offline doesn't.
-      const refused = (err as { auth?: boolean }).auth || (err instanceof LinearError && err.auth) || (err instanceof LangfuseError && err.auth) || isAuthError(err) || /isn’t signed in|refused/i.test(message)
+      const refused = (err as { auth?: boolean }).auth || (err instanceof LinearError && err.auth) || (err instanceof LangfuseError && err.auth) || (err instanceof NotionError && err.auth) || isAuthError(err) || /isn’t signed in|refused/i.test(message)
       if (refused) this.markProblem(id, message)
       else throw err
     }
@@ -569,6 +637,106 @@ export class Integrations {
     c.problem = problem
     c.rev++
     this.save()
+  }
+
+  // ---- Notion: signed in in the browser ----
+
+  /** Signs in to Notion in the browser and asks Notion who it is. A sign-in already waiting is cancelled first. */
+  private async signInToNotion(): Promise<{ credential: NotionCredential; identity: ConnectionIdentity } | { error: string }> {
+    const open = this.deps.openExternal
+    if (!open) return { error: 'Signing in to Notion needs Foreman’s window.' }
+    this.notionSignIn?.cancel()
+    const t = mainT(this.deps.store.state.settings)
+    const signIn = (this.deps.notionSignIn ?? startNotionSignIn)({ open, fetch: this.fetch, page: { signedIn: t('integrations.notion.browserDone'), failed: t('integrations.notion.browserFailed') } })
+    this.notionSignIn = signIn
+    let credential: NotionCredential
+    try {
+      credential = await signIn.done
+    } catch (err) {
+      return { error: err instanceof Error ? err.message : String(err) }
+    } finally {
+      if (this.notionSignIn === signIn) this.notionSignIn = undefined
+    }
+    try {
+      return { credential, identity: await this.notionIdentity(credential.accessToken) }
+    } catch (err) {
+      void revokeNotion(credential, this.fetch)
+      return { error: err instanceof Error ? err.message : String(err) }
+    }
+  }
+
+  /** Stops a Notion sign-in waiting in the browser (the person closed the dialog), and ends one kept for "Add anyway". */
+  cancelSignIn(): void {
+    this.notionSignIn?.cancel()
+    this.notionSignIn = undefined
+    this.dropPendingNotion()
+  }
+
+  /** Forgets the sign-in kept for "Add anyway", ending its grant at Notion unless it is the one being used (`keep`). */
+  private dropPendingNotion(keep?: { credential: NotionCredential }): void {
+    const pending = this.pendingNotion
+    this.pendingNotion = undefined
+    if (pending && pending !== keep) void revokeNotion(pending.credential, this.fetch)
+  }
+
+  /**
+   * A Notion connection's access token, for the main process only: refreshed when it has run out, or when `stale` (one
+   * Notion just refused) is still the saved one. One refresh at a time per connection; Notion ending the grant marks
+   * the connection as needing attention.
+   */
+  async accessToken(id: string, stale?: string): Promise<string> {
+    const running = this.refreshing.get(id)
+    if (running) return running
+    const credential = parseNotionCredential(this.secret(id))
+    if (!credential) throw new NotionError(NOTION_SIGNIN_MISSING, true)
+    if (!notionNeedsRefresh(credential) && credential.accessToken !== stale) return credential.accessToken
+    const refresh = (async () => {
+      try {
+        const next = await refreshNotion(credential, { fetch: this.fetch })
+        // Saved before anything uses it: the old refresh token stops working soon. Not over a sign-in made meanwhile.
+        if (this.connection(id) && parseNotionCredential(this.secret(id))?.refreshToken === credential.refreshToken) this.deps.secrets.setAppSecret(secretKey(id), JSON.stringify(next))
+        return next.accessToken
+      } catch (err) {
+        if (err instanceof NotionError && err.auth) this.markProblem(id, err.message)
+        throw err
+      } finally {
+        this.refreshing.delete(id)
+      }
+    })()
+    this.refreshing.set(id, refresh)
+    return refresh
+  }
+
+  /** Who a Notion connection is now, refreshing its token when needed (checking a connection). */
+  private async notionCheck(id: string): Promise<ConnectionIdentity> {
+    const token = await this.accessToken(id)
+    try {
+      return await this.notionIdentity(token)
+    } catch (err) {
+      if (!(err instanceof NotionError && err.auth)) throw err
+      // Refused before its time: refresh once and ask again.
+      return this.notionIdentity(await this.accessToken(id, token))
+    }
+  }
+
+  /** Asks Notion's MCP who an access token is (`notion-get-self`). */
+  private async notionIdentity(accessToken: string): Promise<ConnectionIdentity> {
+    let text: string
+    try {
+      const upstream = await (this.deps.upstream ?? sdkUpstream)(NOTION_MCP_URL, accessToken)
+      try {
+        const result = await upstream.callTool('notion-get-self', {})
+        text = resultText(result)
+        if (result.isError) throw new NotionError(`Notion: ${text || 'it didn’t say who this is'}`)
+      } finally {
+        void upstream.close().catch(() => undefined)
+      }
+    } catch (err) {
+      if (err instanceof NotionError) throw err
+      if (unauthorized(err)) throw new NotionError('Notion refused this sign-in. Sign in to Notion again in Settings → Connections → Integrations.', true)
+      throw new NotionError(`Couldn’t reach Notion: ${err instanceof Error ? err.message : String(err)}`)
+    }
+    return notionIdentityFrom(text)
   }
 
   /** Checks every connection, quietly (at startup and now and then). */
@@ -592,6 +760,8 @@ export class Integrations {
     state.rules = state.rules.filter((r) => r.connectionId !== id)
     if (c.service === 'slack' && c.identity?.orgId) state.people = state.people.filter((p) => p.slackTeamId !== c.identity!.orgId || state.connections.some((x) => x.identity?.orgId === p.slackTeamId))
     // Repositories that chose it keep the choice, so they show it as removed rather than quietly using the default.
+    const notion = c.auth.kind === 'oauth' ? parseNotionCredential(this.secret(id)) : undefined
+    if (notion) void revokeNotion(notion, this.fetch)
     this.deps.secrets.setAppSecret(secretKey(id), null)
     this.save()
   }

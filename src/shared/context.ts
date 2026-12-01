@@ -57,7 +57,7 @@ export interface AssembledAdditions {
   }
 }
 
-const SERVICE_LABEL: Record<IntegrationService, string> = { github: 'GitHub', linear: 'Linear', slack: 'Slack', langfuse: 'Langfuse', vercel: 'Vercel', docker: 'Docker', e2b: 'E2B', daytona: 'Daytona' }
+const SERVICE_LABEL: Record<IntegrationService, string> = { github: 'GitHub', linear: 'Linear', notion: 'Notion', slack: 'Slack', langfuse: 'Langfuse', vercel: 'Vercel', docker: 'Docker', e2b: 'E2B', daytona: 'Daytona' }
 
 // The labels and sources are in `t`'s language; main records them in English.
 export function contextParts(a: AssembledAdditions, t: TFunction = enT): ContextPart[] {

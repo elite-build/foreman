@@ -1,8 +1,8 @@
 // The integration bridge. Each turn of an agent that takes stdio
-// MCP servers gets `foreman-linear` (and `foreman-slack`, `foreman-langfuse`), whose command is Foreman's own CLI in bridge mode. The CLI
+// MCP servers gets `foreman-linear` (and `foreman-notion`, `foreman-slack`, `foreman-langfuse`), whose command is Foreman's own CLI in bridge mode. The CLI
 // holds no credential: it shows this table's grant id over the app's owner-only socket, and the
-// app answers MCP requests, forwarding allowed tool calls to Linear's hosted MCP with the real
-// key. So the key never reaches an agent, an MCP server process or argv; the grant id does
+// app answers MCP requests, forwarding allowed tool calls to Linear's or Notion's hosted MCP with the real
+// key (Notion's: an OAuth access token main keeps fresh). So the key never reaches an agent, an MCP server process or argv; the grant id does
 // (agents put MCP config on their command line), which is why it's scoped, checked on every call
 // against the repository's connection as it is now, and dropped when the session closes.
 // Hosted MCP servers (docs/hosted-mcp.md) go through the same bridge as `foreman-<slug>` (`mcp-bridge mcp-<id>`): their
@@ -19,9 +19,11 @@ import {
   sameHostedServer,
   changedIdentities,
   INTEGRATION_SERVICES,
+  isNotionReadOnlyTool,
   isReadOnlyTool,
   LINEAR_MCP_READONLY_URL,
   LINEAR_MCP_URL,
+  NOTION_MCP_URL,
   snapshotOf,
   slackEscape,
   toolsOn,
@@ -60,14 +62,41 @@ export interface Upstream {
   close(): Promise<void>
 }
 
+/**
+ * A bearer token, or a source of one asked on every request: called with nothing for the current token, or with a
+ * token the server just refused to get a fresh one (Notion's access tokens run out every few hours).
+ */
+export type TokenSource = string | ((stale?: string) => Promise<string>)
+
 /** Opens an MCP session to a hosted server with a bearer token. */
-export type UpstreamFactory = (url: string, token: string) => Promise<Upstream>
+export type UpstreamFactory = (url: string, token: TokenSource) => Promise<Upstream>
+
+/** A fetch that sends the source's current token, and on a 401 asks it once for a fresh one and tries again. */
+export function bearerFetch(token: (stale?: string) => Promise<string>, doFetch: typeof fetch = fetch): typeof fetch {
+  return async (input, init) => {
+    const send = async (value: string) => {
+      const headers = new Headers(init?.headers)
+      headers.set('Authorization', `Bearer ${value}`)
+      return doFetch(input, { ...init, headers, redirect: 'error' })
+    }
+    const first = await token()
+    const res = await send(first)
+    if (res.status !== 401) return res
+    const fresh = await token(first)
+    return fresh === first ? res : send(fresh)
+  }
+}
 
 export const sdkUpstream: UpstreamFactory = async (url, token) => {
   const { Client } = await import('@modelcontextprotocol/sdk/client/index.js')
   const { StreamableHTTPClientTransport } = await import('@modelcontextprotocol/sdk/client/streamableHttp.js')
   const client = new Client({ name: 'foreman', version: '1' })
-  await client.connect(new StreamableHTTPClientTransport(new URL(url), { requestInit: { headers: { Authorization: `Bearer ${token}` }, redirect: 'error' } }))
+  await client.connect(
+    new StreamableHTTPClientTransport(
+      new URL(url),
+      typeof token === 'string' ? { requestInit: { headers: { Authorization: `Bearer ${token}` }, redirect: 'error' } } : { requestInit: { redirect: 'error' }, fetch: bearerFetch(token) }
+    )
+  )
   return {
     listTools: async () => (await client.listTools()).tools as UpstreamTool[],
     callTool: async (name, args) => (await client.callTool({ name, arguments: args })) as Record<string, unknown>,
@@ -387,7 +416,7 @@ export class IntegrationBridge {
     }
     if (r.connection.rev !== grant.rev) return { refused: `${label} access changed since this turn started. Start a new turn to use it.` }
     const token = this.deps.integrations.secret(r.connection.id)
-    if (!token) return { refused: `${label}’s key is missing. Replace it in Settings → Connections → Integrations.` }
+    if (!token) return { refused: r.connection.auth.kind === 'oauth' ? `${label}’s sign-in is missing. Sign in again in Settings → Connections → Integrations.` : `${label}’s key is missing. Replace it in Settings → Connections → Integrations.` }
     // The stricter of what the turn started with and what's allowed now.
     const access: AgentAccess = r.connection.agentAccess === 'off' || grant.access === 'off' ? 'off' : r.connection.agentAccess === 'write' && grant.access === 'write' ? 'write' : 'read'
     if (access === 'off') return { refused: `Agents can’t use ${label} tools for this connection.` }
@@ -395,7 +424,10 @@ export class IntegrationBridge {
   }
 
   private upstream(connection: Connection, token: string, access: AgentAccess): Promise<Upstream> {
-    const url = access === 'write' ? LINEAR_MCP_URL : LINEAR_MCP_READONLY_URL
+    // Notion has one endpoint for reading and writing (Foreman keeps read-only connections to the reading tools), and its
+    // access token is asked of main on every request, so a session outlives the token it started with.
+    const notion = connection.service === 'notion'
+    const url = notion ? NOTION_MCP_URL : access === 'write' ? LINEAR_MCP_URL : LINEAR_MCP_READONLY_URL
     const key = `${connection.id}:${connection.rev}:${url}`
     let hit = this.upstreams.get(key)
     if (!hit) {
@@ -406,7 +438,7 @@ export class IntegrationBridge {
           void v.then((u) => u.close()).catch(() => undefined)
         }
       }
-      hit = this.upstreamFactory(url, token)
+      hit = this.upstreamFactory(url, notion ? (stale) => this.deps.integrations.accessToken(connection.id, stale) : token)
       hit.catch(() => this.upstreams.delete(key))
       this.upstreams.set(key, hit)
     }
@@ -424,7 +456,7 @@ export class IntegrationBridge {
     const hit = this.toolCache.get(key)
     if (hit) return hit
     const all = await (await this.upstream(connection, token, access)).listTools()
-    const tools = all.filter((t) => toolAllowed(access, t.name))
+    const tools = connection.service === 'notion' ? all.filter((t) => access === 'write' || (access === 'read' && isNotionReadOnlyTool(t))) : all.filter((t) => toolAllowed(access, t.name))
     this.toolCache.set(key, tools)
     return tools
   }
@@ -533,7 +565,9 @@ export class IntegrationBridge {
         const ok = this.check(grant)
         if ('refused' in ok) return reply({ tools: [] })
         try {
-          const tools = await this.tools(ok.connection, ok.token, ok.access)
+          let tools = await this.tools(ok.connection, ok.token, ok.access)
+          // An AI employee's run only reads Notion (its changes aren't recorded or held), so it isn't offered the rest.
+          if (grant.service === 'notion' && this.brokerFor(grant)) tools = tools.filter(isNotionReadOnlyTool)
           return reply({ tools: tools.map((t) => ({ name: t.name, ...(t.title ? { title: t.title } : {}), description: t.description, inputSchema: t.inputSchema, ...(t.annotations ? { annotations: t.annotations } : {}) })) })
         } catch (err) {
           return fail(-32603, `${label} didn’t answer: ${err instanceof Error ? err.message : String(err)}`)
@@ -549,7 +583,20 @@ export class IntegrationBridge {
         if (grant.probe) return refuse('This is a status check; tools can’t run here.')
         const ok = this.check(grant)
         if ('refused' in ok) return refuse(ok.refused)
-        if (!toolAllowed(ok.access, name)) return refuse(`“${name}” changes ${label}, and agents may only read with “${ok.connection.name}”. The user can allow writing in Settings → Connections → Integrations.`)
+        if (grant.service === 'notion') {
+          // Notion's tools change over time: a call is allowed only for a tool in the list this access allows.
+          let listed: UpstreamTool | undefined
+          try {
+            listed = (await this.tools(ok.connection, ok.token, ok.access)).find((t) => t.name === name)
+          } catch (err) {
+            return refuse(`${label} didn’t answer: ${err instanceof Error ? err.message : String(err)}`)
+          }
+          // An AI employee's Notion changes aren't recorded or held (docs/ai-employees.md §9), so its runs only read.
+          const employee = Boolean(this.brokerFor(grant))
+          if (!listed && ok.access === 'read') return refuse(`“${name}” isn’t a Notion tool that only reads, and agents may only read with “${ok.connection.name}”. The user can allow writing in Settings → Connections → Integrations.`)
+          if (!listed) return refuse(`“${name}” isn’t one of Notion’s tools.`)
+          if (employee && !isNotionReadOnlyTool(listed)) return refuse(`AI employees may only read Notion; “${name}” changes it.`)
+        } else if (!toolAllowed(ok.access, name)) return refuse(`“${name}” changes ${label}, and agents may only read with “${ok.connection.name}”. The user can allow writing in Settings → Connections → Integrations.`)
         try {
           if (grant.service === 'slack') {
             if (name !== 'slack_post' || ok.access !== 'write') return refuse('Slack posting is not allowed for this connection.')
