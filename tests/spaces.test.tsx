@@ -9,7 +9,7 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Organization } from '../src/shared/organizations'
-import { SpaceTiles } from '../src/renderer/src/components/spaces/SpaceTiles'
+import { SpaceMenu, SpaceTiles } from '../src/renderer/src/components/spaces/SpaceTiles'
 import { CreateOrganizationDialog } from '../src/renderer/src/components/spaces/CreateOrganizationDialog'
 import { AddToForemanDialog, CloneRepoDialog, QuickStartDialog } from '../src/renderer/src/components/AddRepository'
 import { NewList } from '../src/renderer/src/components/Overlays'
@@ -107,6 +107,39 @@ describe('the rail’s spaces', () => {
     fakeState.space = 'gone'
     render(<SpaceTiles />)
     expect(screen.getByRole('button', { name: 'Personal' }).getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('holds the modes in the shown space’s card, and no other', () => {
+    setSnapshot([org('o1', 'Foreman'), org('o2', 'XYZ')])
+    fakeState.space = 'o1'
+    render(<SpaceTiles modes={<span data-testid="modes">modes</span>} />)
+    const card = screen.getByTestId('modes').closest('.rail-space-card') as HTMLElement
+    expect(card).toBeTruthy()
+    expect(within(card).getByRole('button', { name: 'Foreman' }).getAttribute('aria-pressed')).toBe('true')
+    expect(within(card).queryByRole('button', { name: 'Personal' })).toBeNull()
+    expect(document.querySelectorAll('.rail-space-card')).toHaveLength(1)
+  })
+})
+
+describe('the list’s title, the space switcher', () => {
+  it('names the shown space and opens every space, what waits, Add and Manage spaces', async () => {
+    const user = userEvent.setup()
+    setSnapshot([org('o1', 'Foreman'), org('o2', 'XYZ')])
+    fakeState.space = 'o1'
+    render(<SpaceMenu />)
+    const trigger = screen.getByRole('button', { name: 'Foreman' })
+    expect(trigger.getAttribute('aria-haspopup')).toBe('menu')
+    await user.click(trigger)
+    const menu = await screen.findByRole('menu', { name: 'Spaces' })
+    const spaces = within(menu).getAllByRole('menuitemradio')
+    expect(spaces.map((i) => [i.querySelector('.ui-menu__label')?.textContent, i.getAttribute('aria-checked')])).toEqual([
+      ['Personal', 'false'],
+      ['Foreman', 'true'],
+      ['XYZ', 'false']
+    ])
+    expect(within(menu).getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Add a repository or organization', 'Manage spaces…'])
+    await user.click(spaces[2])
+    expect(spy('setSpace')).toHaveBeenCalledWith('o2')
   })
 })
 

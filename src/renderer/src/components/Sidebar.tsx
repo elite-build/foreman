@@ -70,7 +70,7 @@ import { employeeOf, openEmployeeItem, rowWords } from './needsYouWords'
 import { actionNoun } from './employees/words'
 import { NewMenu } from './NewMenu'
 import { SidebarSection } from './SidebarSection'
-import { SpaceTiles } from './spaces/SpaceTiles'
+import { SpaceMenu, SpaceTiles } from './spaces/SpaceTiles'
 import { TeamList } from './employees/TeamSection'
 import { ChannelList } from './employees/ProjectsSection'
 import { SIDEBAR_MODE_LABEL, shownMode, sidebarModes, workView } from '../sidebarModes'
@@ -868,16 +868,18 @@ export function Sidebar({ resize, side = 'left', views, list = true }: { resize?
           {/* The spaces and modes scroll when a short window (or 200% zoom) can't hold them; the tools under them never do. */}
           <div ref={railScroll} className="rail-scroll" data-more-above={railEdges.above ? '' : undefined} data-more-below={railEdges.below ? '' : undefined}>
             {views}
-            <SpaceTiles />
-            <span className="rail-divider" aria-hidden />
+            {/* The space shown holds its modes: they sit in its card, so they read as that space's. */}
+            <SpaceTiles modes={<ModeTabs modes={modes} waiting={{ inbox: spaceNeeds.length, channels: channelWaits }} />} />
             {/* The list is hidden (folded, or the Editor layout's other views): New stays reachable here, by the work, as one
                 button that opens the list of everything to make. */}
             {!list && (
-              <span className="rail-item">
-                <NewMenu rail />
-              </span>
+              <>
+                <span className="rail-divider" aria-hidden />
+                <span className="rail-item">
+                  <NewMenu rail />
+                </span>
+              </>
             )}
-            <ModeTabs modes={modes} waiting={{ inbox: spaceNeeds.length, channels: channelWaits }} />
           </div>
           <RailTools />
         </div>
@@ -924,7 +926,7 @@ export function Sidebar({ resize, side = 'left', views, list = true }: { resize?
               ) : (
                 <>
                   <h2 className="sidebar-title">
-                    <span className="sidebar-title-space">{spaceName}</span>
+                    <SpaceMenu />
                     <span className="sidebar-title-mode">{t(SIDEBAR_MODE_LABEL[mode])}</span>
                   </h2>
                   {mode === 'work' && (

@@ -843,7 +843,10 @@ describe('the sidebar’s heading, rows and counts', () => {
   it('puts Group by and Find in the top row, New under it; Automations and the Assistant at the rail’s foot', () => {
     render(<Sidebar />)
     const top = document.querySelector('.sidebar-top') as HTMLElement
-    expect(within(top).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Group by', 'Find'])
+    // The space's name is the switcher (a menu of the spaces), then Group by and Find.
+    const [space, ...tools] = within(top).getAllByRole('button')
+    expect(space.closest('.sidebar-title') && space.getAttribute('aria-haspopup')).toBe('menu')
+    expect(tools.map((b) => b.getAttribute('aria-label'))).toEqual(['Group by', 'Find'])
     expect(top.nextElementSibling?.matches('.sidebar-new')).toBe(true)
     const rail = document.querySelector('.sidebar-rail') as HTMLElement
     // Automations and the Assistant are icons whose names carry what the entries' rows said.
