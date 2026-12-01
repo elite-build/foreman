@@ -2,6 +2,61 @@
 
 Notable changes to Foreman, newest first. Versions follow [semver](https://semver.org/); see "Releases" in [docs/maintenance.md](docs/maintenance.md) for how a release is made. Each release's sections come in the order a reader needs them: **Before you update** (anything to do or know first), **Security**, **Fixed**, **Added**, **Changed**, and **Development** (for contributors only, left out of the release's notes in the app). Releases up to 1.2.12 list them as Added, Changed, Fixed, Security and Development.
 
+## 1.2.16 (2026-12-01)
+
+### Security
+
+- Foreman keeps a hosted MCP server's sign-in on this computer and decides each of its calls. A tool set to ask shows the usual approval card in the chat for every agent, and Claude Code no longer asks a second time. ([#285](https://github.com/elite-build/foreman/pull/285))
+- Notion's sign-in is kept encrypted on this computer and refreshed by Foreman. Agents never see it, AI employees can only read Notion, and removing the connection ends its access at Notion. ([#284](https://github.com/elite-build/foreman/pull/284))
+
+### Fixed
+
+- On Windows, **Add a repository** can now clone a repository with very deep folders; before, the checkout stopped with "Filename too long". To finish a clone that already failed, run `git config core.longpaths true` and then `git restore --source=HEAD :/` in its folder. ([#287](https://github.com/elite-build/foreman/pull/287))
+- Screen readers no longer re-read Home's **Needs you** list every minute; they announce only a change in how many things need you. ([#281](https://github.com/elite-build/foreman/pull/281))
+- **New workspace** keeps what you typed when you close it and brings it back with **Draft kept · Discard**. A click outside it no longer closes it. ([#281](https://github.com/elite-build/foreman/pull/281))
+- **Blocked sites** in Settings saves when you leave the field instead of dropping unsaved edits, and **Reset** can be undone. ([#281](https://github.com/elite-build/foreman/pull/281))
+- After you jump to a setting from search, keyboard focus is on that setting. ([#281](https://github.com/elite-build/foreman/pull/281))
+
+### Added
+
+- **Settings → Connections → Integrations → MCP servers**: add Notion, Sentry, Atlassian or any hosted MCP server once, sign in once in your browser (or with a key), and every agent in the repositories you choose gets its tools. Claude Code, Codex, OpenCode and the chat agents are all supported, on macOS and Windows. ([#285](https://github.com/elite-build/foreman/pull/285))
+- **Tools…** on an MCP server sets what agents may do: **Read only**, **Read, and ask before changes** or **Read and write**, or Allow, Ask or Off for any one tool. It also shows what each tool costs an agent in tokens and the recent calls. Tools a server adds later start off until you look. ([#285](https://github.com/elite-build/foreman/pull/285))
+- **Repository settings → Integrations** turns each MCP server on or off for that repository. While it's on, your own Claude Code or Codex server for the same service is switched off there unless you choose **Let it run too**. ([#285](https://github.com/elite-build/foreman/pull/285))
+- **Settings → Integrations → Add Notion workspace**: **Sign in with Notion** opens Notion in your browser, where you choose the workspace and pages agents may see. Agents in repositories that use it get Notion's tools, read only unless you choose **Read and write**. ([#284](https://github.com/elite-build/foreman/pull/284))
+- `foreman connections add notion` signs in to Notion from the terminal by opening your browser. ([#284](https://github.com/elite-build/foreman/pull/284))
+- A chat's message box has a microphone button beside **Send**. Press it to dictate into the box and press it again to stop; the words heard so far show under your text, and nothing is sent until you press Enter. ([#279](https://github.com/elite-build/foreman/pull/279))
+- With the caret in a message box, the line under it names the dictation keys (Ctrl+Alt+V, or Cmd+Option+V on macOS). ([#279](https://github.com/elite-build/foreman/pull/279))
+- The chat's scrollbar marks each message you sent. Hover a mark to read the message, or click it to go there. ([#283](https://github.com/elite-build/foreman/pull/283))
+- When you scroll up in a chat, **Your message** and **Latest** buttons take you back. **Latest** counts what arrived while you were up, and the scrollbar marks where it starts. ([#283](https://github.com/elite-build/foreman/pull/283))
+- Every command is in the menu bar with its shortcut, on macOS and Windows, and **Settings…** is in the macOS app menu. On Windows the menu bar is now always shown. ([#281](https://github.com/elite-build/foreman/pull/281))
+- With the system's **Increase contrast** setting on, panel edges and secondary text are stronger. ([#281](https://github.com/elite-build/foreman/pull/281))
+- The space's name at the top of the sidebar list opens a menu of every space, with what waits in each, **Add a repository or organization** and **Manage spaces…**. ([#286](https://github.com/elite-build/foreman/pull/286))
+
+### Changed
+
+- Foreman starts faster: the window loads only the language it shows, and the full icon set and the list of workspace namesakes load only when needed. ([#280](https://github.com/elite-build/foreman/pull/280))
+- While agents work, the diff, git status and branches open sooner, and Foreman starts fewer git processes for checkpoints and organization memory. ([#280](https://github.com/elite-build/foreman/pull/280))
+- While agents work, the window is sent only what changed in the app's state, rather than all of it several times a second. ([#280](https://github.com/elite-build/foreman/pull/280))
+- The space you're in holds its **Inbox**, **Work**, **Team** and **Channels** in a card on the rail, so which space is shown is clear at a glance, even with the list hidden. Before, only a slightly heavier outline on its tile said so. ([#286](https://github.com/elite-build/foreman/pull/286))
+- Settings is one page per category (11 instead of about 72 pages) and reopens where you left it; **Quick** is shown the first time. ([#281](https://github.com/elite-build/foreman/pull/281))
+- The rail's foot holds **Automations**, the **Assistant** and Settings. The command palette, keyboard shortcuts, **Report a problem** and the tour are now under the Settings gear. ([#281](https://github.com/elite-build/foreman/pull/281))
+- The open workspace is marked by a bar at its row's edge, and the message box has a clear edge and a blue focus ring. ([#281](https://github.com/elite-build/foreman/pull/281))
+- Interface labels are larger (13px), and the buttons in bars are 28px. ([#281](https://github.com/elite-build/foreman/pull/281))
+- Hiring an employee lists what it does that leaves the computer and can't be undone, and **You** shows as your initial rather than a hard hat. ([#281](https://github.com/elite-build/foreman/pull/281))
+- **New organization** takes two steps: name and folder, then people. ([#281](https://github.com/elite-build/foreman/pull/281))
+- Chat tabs that don't fit go in a **+N** menu, and the side panel's title says where the branch stands (**3 not committed**). ([#281](https://github.com/elite-build/foreman/pull/281))
+- In the **Flow** and **Lineage** tabs, steps are listed with **Open graph** for the drawing, and graph titles use the interface font and wrap. ([#281](https://github.com/elite-build/foreman/pull/281))
+- Messages say **this computer** instead of **this Mac**. ([#281](https://github.com/elite-build/foreman/pull/281))
+- The chat's scrollbar is quieter: a faint band instead of the system scrollbar. ([#283](https://github.com/elite-build/foreman/pull/283))
+- The first time you dictate from a chat without the speech model, Foreman offers the download there, with its size and source, and starts listening when it's ready. Before, it showed an error that pointed to **Settings › Accessibility**. ([#279](https://github.com/elite-build/foreman/pull/279))
+
+### Development
+
+- Added **ScrollMarks** to the design system, a scrollbar that marks where things are in what it scrolls. ([#282](https://github.com/elite-build/foreman/pull/282))
+- One command table drives both shortcuts and the native menus (`shared/menuBar.ts`, `shared/shortcutKeys.ts`), and new `ui/` variants are documented in `docs/design-system.md`. ([#281](https://github.com/elite-build/foreman/pull/281))
+- New performance meter timings `git.wait`, `git.wait.view` and `state.patch`, and the count `state.patched` (docs/telemetry.md). ([#280](https://github.com/elite-build/foreman/pull/280))
+- A `space-menu` screen in the screenshot fixture shows the space switcher open. ([#286](https://github.com/elite-build/foreman/pull/286))
+
 ## 1.2.15 (2026-11-27)
 
 ### Before you update
