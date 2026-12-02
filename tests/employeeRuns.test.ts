@@ -378,8 +378,8 @@ describe('an AI employee’s own tools, through its turn’s grant', { timeout: 
     expect(a.failures).toEqual([])
     const run = (await core.api.listEmployeeRuns(org.id))[0]
 
-    // Its own tools, and only those.
-    expect(names).toEqual([...EMPLOYEE_TOOL_NAMES].sort())
+    // Its own tools, and only those, with read_cut_result for any of their results that was cut.
+    expect(names).toEqual([...EMPLOYEE_TOOL_NAMES, 'read_cut_result'].sort())
     // Reads are framed as data, and see the run's own writes.
     expect(r.read.text).toContain('<foreman-memory path="memory/bots/e-max1/MEMORY.md" version="')
     expect(r.read.text).toContain('The audience is developers.')
