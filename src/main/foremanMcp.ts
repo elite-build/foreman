@@ -18,6 +18,8 @@ import { FOREMAN_CLI_TOOL } from '../shared/foremanCli'
 import { EMPLOYEE_TOOL_NAMES, EMPLOYEE_TOOLS } from '../shared/employeeTools'
 import type { EmployeeTools } from './employeeTools'
 import { BROWSER_TOOLS, BROWSER_TOOL_NAMES, type BrowserToolName } from '../shared/browserLink'
+import { READ_CUT_RESULT_TOOL } from '../shared/cutResults'
+import { CutResults } from './cutResults'
 
 // `cap`: the turn's own (docs/agent-access.md §4), which its start_task and send_task pass on.
 interface Grant { id: string; sessionId: string; workspaceId: string; readOnly: boolean; cap?: TurnCap }
@@ -52,6 +54,8 @@ export class ForemanMcp {
   employeeTools?: EmployeeTools
   private grants = new Map<string, Grant>()
   private connections = new Map<net.Socket, string>()
+  // A result too long for the agent's context is cut, and kept for read_cut_result (shared/cutResults.ts).
+  private cut = new CutResults()
 
   constructor(private deps: Deps) {}
 
@@ -129,13 +133,40 @@ export class ForemanMcp {
           const scope = this.scope(grantId)
           if (!this.employeeTools) throw new Error('Foreman’s employee tools aren’t available.')
           const result = await this.employeeTools.call(scope.sessionId, name, args as Record<string, unknown>)
-          return { content: [{ type: 'text' as const, text: result.text }], ...(result.isError ? { isError: true } : {}) }
+          return result.isError ? { content: [{ type: 'text' as const, text: result.text }], isError: true } : this.answer(grantId, result.text)
         } catch (err) {
           return { content: [{ type: 'text' as const, text: err instanceof Error ? err.message : String(err) }], isError: true }
         }
       })
     }
+    this.registerReadCut(server, grantId)
     return server
+  }
+
+  /**
+   * A successful text answer, cut when it is too long for the agent's context (its whole text kept for the calling
+   * chat). Tools with their own budget (run_foreman, read_chat_history, the past chat tools) answer without it.
+   */
+  private answer(grantId: string, text: string) {
+    // The grant as it was given: a call that outlived its turn answers as it did before, and the chat keeps the result.
+    const sessionId = this.grants.get(grantId)?.sessionId
+    return { content: [{ type: 'text' as const, text: sessionId ? this.cut.give(sessionId, text) : text }] }
+  }
+
+  /** read_cut_result: reads only what was cut in the calling chat, which the grant names. */
+  private registerReadCut(server: McpServer, grantId: string): void {
+    server.registerTool(READ_CUT_RESULT_TOOL.name, {
+      description: READ_CUT_RESULT_TOOL.description,
+      inputSchema: READ_CUT_RESULT_TOOL.schema,
+      annotations: { readOnlyHint: true }
+    }, async (args) => {
+      try {
+        const result = this.cut.read(this.scope(grantId).sessionId, args)
+        return { content: [{ type: 'text' as const, text: result.text }], ...(result.isError ? { isError: true } : {}) }
+      } catch (err) {
+        return { content: [{ type: 'text' as const, text: err instanceof Error ? err.message : String(err) }], isError: true }
+      }
+    })
   }
 
   /** The turn's tools, each checking the grant (and the chat's live read-only state) when it is called. */
@@ -166,7 +197,7 @@ export class ForemanMcp {
       }, async (args, extra) => {
         try {
           const result = await this.delegation!.call(name, args, { ...this.scope(grantId), refresh: () => this.scope(grantId), signal: extra.signal })
-          return { content: [{ type: 'text' as const, text: JSON.stringify(result) }] }
+          return this.answer(grantId, JSON.stringify(result))
         } catch (err) {
           return { content: [{ type: 'text' as const, text: err instanceof Error ? err.message : String(err) }], isError: true }
         }
@@ -233,7 +264,7 @@ export class ForemanMcp {
         try {
           const scope = this.scope(grantId)
           const result = await this.deps.actions.call(name, { workspaceId: scope.workspaceId }, scope)
-          return { content: [{ type: 'text' as const, text: JSON.stringify(result) }] }
+          return this.answer(grantId, JSON.stringify(result))
         } catch (err) {
           return { content: [{ type: 'text' as const, text: err instanceof Error ? err.message : String(err) }], isError: true }
         }
@@ -254,13 +285,14 @@ export class ForemanMcp {
             const scope = this.scope(grantId)
             const result = await this.deps.browser!.call(scope.workspaceId, name, args as Record<string, unknown>)
             if (result.png) return { content: [{ type: 'image' as const, data: result.png, mimeType: 'image/png' }] }
-            return { content: [{ type: 'text' as const, text: result.text ?? '' }] }
+            return this.answer(grantId, result.text ?? '')
           } catch (err) {
             return { content: [{ type: 'text' as const, text: err instanceof Error ? err.message : String(err) }], isError: true }
           }
         })
       }
     }
+    this.registerReadCut(server, grantId)
     return server
   }
 

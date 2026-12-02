@@ -163,7 +163,7 @@ describe('Foreman MCP over the local CLI socket', () => {
 
   it('exposes scoped tools, rejects extra arguments, and runs the existing services', async () => {
     const { call, api } = await setup()
-    expect((await call('tools/list')).result?.tools?.map((t) => t.name)).toEqual(['get_workspace_status', 'get_check_results', 'open_preview', 'run_checks'])
+    expect((await call('tools/list')).result?.tools?.map((t) => t.name)).toEqual(['get_workspace_status', 'get_check_results', 'open_preview', 'run_checks', 'read_cut_result'])
     expect((await call('tools/call', { name: 'open_preview', arguments: { workspaceId: 'other' } })).result?.isError).toBe(true)
     expect(api.openPreview).not.toHaveBeenCalled()
     expect((await call('tools/call', { name: 'run_checks', arguments: { approve: true } })).result?.isError).toBe(true)
@@ -180,7 +180,7 @@ describe('Foreman MCP over the local CLI socket', () => {
     expect(api.runChecks).not.toHaveBeenCalled()
     const next = bridge.forTurn(session, false)['foreman-app']
     const fresh = agent(next.env)
-    expect((await fresh('tools/list')).result?.tools?.map((t) => t.name)).toEqual(['get_workspace_status', 'get_check_results'])
+    expect((await fresh('tools/list')).result?.tools?.map((t) => t.name)).toEqual(['get_workspace_status', 'get_check_results', 'read_cut_result'])
     const stale = agent(config.env)
     expect((await stale('tools/call', { name: 'open_preview' })).result?.isError).toBe(true)
     bridge.endSession(session.id)
@@ -221,7 +221,7 @@ describe('Foreman MCP for an AI employee’s run (docs/ai-employees.md §6)', ()
     const config = bridge.forTurn(session, false)['foreman-app']
     const call = agent(config.env)
     await call('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } })
-    expect((await call('tools/list')).result?.tools?.map((t) => t.name).sort()).toEqual([...EMPLOYEE_TOOL_NAMES].sort())
+    expect((await call('tools/list')).result?.tools?.map((t) => t.name).sort()).toEqual([...EMPLOYEE_TOOL_NAMES, 'read_cut_result'].sort())
     const read = await call('tools/call', { name: 'memory_read', arguments: { path: 'memory/org/PROJECT.md' } })
     expect(read.result?.content?.[0].text).toBe('did memory_read')
     expect(calls).toEqual([['s', 'memory_read', { path: 'memory/org/PROJECT.md' }]])
@@ -243,7 +243,7 @@ describe('Foreman MCP for an AI employee’s run (docs/ai-employees.md §6)', ()
     local.employeeTools = { call: async (_s: string, name: string) => ({ text: name === 'memory_write' ? 'conflict' : 'ok', isError: name === 'memory_write' }) } as unknown as EmployeeTools
     session.unattended = mark
     const client = await inProcessClient(local.inProcessForTurn(session)['foreman-app'])
-    expect((await client.listTools()).tools.map((t) => t.name).sort()).toEqual([...EMPLOYEE_TOOL_NAMES].sort())
+    expect((await client.listTools()).tools.map((t) => t.name).sort()).toEqual([...EMPLOYEE_TOOL_NAMES, 'read_cut_result'].sort())
     // A refusal from the service is an error result the model reads.
     const out = await client.callTool({ name: 'memory_write', arguments: { path: 'memory/bots/e-max1/a.md', text: 'x', expected: null } })
     expect(out.isError).toBe(true)
@@ -415,7 +415,65 @@ describe('Foreman MCP in-process (Claude turns in the app)', () => {
     session.planMode = true
     const local = new ForemanMcp({ actions, session: (id) => state.sessions.find((s) => s.id === id), launch: () => null, socket: () => null })
     const client = await inProcessClient(local.inProcessForTurn(session)['foreman-app'])
-    expect((await client.listTools()).tools.map((t) => t.name)).toEqual(['get_workspace_status', 'get_check_results'])
+    expect((await client.listTools()).tools.map((t) => t.name)).toEqual(['get_workspace_status', 'get_check_results', 'read_cut_result'])
+  })
+})
+
+describe('long results from Foreman’s tools (shared/cutResults.ts)', () => {
+  const mark = { employeeRunId: 'run-1', employeeId: 'e-max1', orgId: 'o1', persona: { readOnly: true, mcp: [] } }
+  const long = Array.from({ length: 3_000 }, (_, i) => `line ${i} ${'x'.repeat(30)}`).join('\n') + '\n\nversion: abc123'
+  const text = (out: unknown) => ((out as { content: { text: string }[] }).content[0].text)
+
+  function rigFor(reply: { text: string; isError?: boolean }) {
+    const { actions, state, session } = rig()
+    const other = { ...session, id: 's2' } as Session
+    state.sessions.push(other)
+    const local = new ForemanMcp({ actions, session: (id) => state.sessions.find((s) => s.id === id), launch: () => null, socket: () => null })
+    local.employeeTools = { call: async () => reply } as unknown as EmployeeTools
+    session.unattended = mark
+    other.unattended = mark
+    return { local, session, other }
+  }
+
+  it('cuts a long result to its start and end, and reads the rest in slices for that chat only, across its turns', async () => {
+    const { local, session, other } = rigFor({ text: long })
+    const client = await inProcessClient(local.inProcessForTurn(session)['foreman-app'])
+    const tool = (await client.listTools()).tools.find((t) => t.name === 'read_cut_result')
+    expect(tool?.annotations?.readOnlyHint).toBe(true)
+    const given = text(await client.callTool({ name: 'memory_read', arguments: { path: 'memory/org/PROJECT.md' } }))
+    expect(given.length).toBeLessThan(20_000)
+    expect(given.startsWith('line 0 ')).toBe(true)
+    expect(given.endsWith('version: abc123')).toBe(true)
+    const id = /"id": "(cut-[0-9a-f]+)"/.exec(given)![1]
+    const offset = Number(/"offset": (\d+)/.exec(given)![1])
+    expect(long.startsWith(given.slice(0, given.indexOf('\n\n[Foreman cut')))).toBe(true)
+    // A later turn of the same chat reads it, slice by slice, back to the whole text.
+    const next = await inProcessClient(local.inProcessForTurn(session)['foreman-app'])
+    let read = long.slice(0, offset)
+    let at = offset
+    for (;;) {
+      const slice = text(await next.callTool({ name: 'read_cut_result', arguments: { id, offset: at } }))
+      const body = slice.slice(slice.indexOf(']\n\n') + 3)
+      read += body
+      at += body.length
+      if (slice.includes('That is the end.')) break
+    }
+    expect(read).toBe(long)
+    // Another chat can't read it, and an unknown id says to call the tool again.
+    const elsewhere = await inProcessClient(local.inProcessForTurn(other)['foreman-app'])
+    const refused = await elsewhere.callTool({ name: 'read_cut_result', arguments: { id } })
+    expect(refused.isError).toBe(true)
+    expect(text(refused)).toContain('Call the tool that gave it again')
+    expect((await next.callTool({ name: 'read_cut_result', arguments: { id: 'cut-00000000' } })).isError).toBe(true)
+  })
+
+  it('leaves short results and errors whole', async () => {
+    const short = rigFor({ text: 'ok' })
+    expect(text(await (await inProcessClient(short.local.inProcessForTurn(short.session)['foreman-app'])).callTool({ name: 'memory_read', arguments: { path: 'a.md' } }))).toBe('ok')
+    const failed = rigFor({ text: long, isError: true })
+    const out = await (await inProcessClient(failed.local.inProcessForTurn(failed.session)['foreman-app'])).callTool({ name: 'memory_read', arguments: { path: 'a.md' } })
+    expect(out.isError).toBe(true)
+    expect(text(out)).toBe(long)
   })
 })
 
