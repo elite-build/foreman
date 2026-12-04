@@ -3665,11 +3665,21 @@ export class Core {
     }
   }
 
+  /** A removed account's keys go, and so does every workspace's pick of it (#294: its later chats would only stop on it). */
+  private forgetInstance(id: string): void {
+    this.secrets.forgetInstance(id)
+    for (const ws of this.store.state.workspaces) {
+      if (!ws.agentInstances || !Object.values(ws.agentInstances).includes(id)) continue
+      const picks = Object.fromEntries(Object.entries(ws.agentInstances).filter(([, pick]) => pick !== id))
+      ws.agentInstances = Object.keys(picks).length ? picks : undefined
+    }
+  }
+
   private async restoreSettings(patch: Partial<Settings>): Promise<Settings> {
     const { agentInstances, ...rest } = patch
     if (agentInstances !== undefined) {
       const next = parseAgentInstances(agentInstances)
-      for (const old of this.store.state.settings.agentInstances) if (!next.some((i) => i.id === old.id)) this.secrets.forgetInstance(old.id)
+      for (const old of this.store.state.settings.agentInstances) if (!next.some((i) => i.id === old.id)) this.forgetInstance(old.id)
       this.store.state.settings.agentInstances = next
     }
     return this.api.updateSettings(rest)
@@ -4797,7 +4807,7 @@ export class Core {
       if (slot >= 0) throw new Error(t('agentAccounts.error.inUseLoadout', { label: instance.label, slot: slot + 1 }))
       if (settings.reviewModel.instance === id) throw new Error(t('agentAccounts.error.inUseReview', { label: instance.label }))
       settings.agentInstances = settings.agentInstances.filter((i) => i.id !== id)
-      this.secrets.forgetInstance(id)
+      this.forgetInstance(id)
       this.changed()
     },
     agentSignInStatus: (agent) => this.agentCatalog.signInStatus(agent),

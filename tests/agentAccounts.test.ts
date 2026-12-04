@@ -199,6 +199,16 @@ describe('which account a new chat starts on', () => {
     expect(() => h.sessions.createSession(h.ws.id, { agent: 'claude', instanceId: 'ai-gone0001' })).toThrow(/no longer exists/)
     expect(() => h.sessions.createSession(h.ws.id, { agent: 'codex', instanceId: work.id })).toThrow(/no longer exists/)
   })
+
+  it('#294: not on an account removed since the workspace or loadout 1 picked it', async () => {
+    const h = await harness()
+    h.ws.agentInstances = { claude: 'ai-gone0001' }
+    h.store.state.settings.loadouts = [{ agent: 'claude', model: 'claude-opus-5-5[1m]', fast: false, instance: keyed.id }]
+    // The workspace's pick is gone: loadout 1's account, as with no pick.
+    expect(h.sessions.createSession(h.ws.id, { agent: 'claude' }).instanceId).toBe(keyed.id)
+    h.store.state.settings.loadouts = [{ agent: 'claude', model: 'claude-opus-5-5[1m]', fast: false, instance: 'ai-gone0002' }]
+    expect(h.sessions.createSession(h.ws.id, { agent: 'claude' }).instanceId).toBeUndefined()
+  })
 })
 
 describe('a turn on an account', () => {
@@ -306,6 +316,34 @@ describe('changing a chat’s account', () => {
     await expect(h.sessions.updateSession(h.session.id, { instanceId: 'ai-gone0001' })).rejects.toThrow(/no longer exists/)
     await expect(h.sessions.updateSession(h.session.id, { agent: 'codex', instanceId: work.id })).rejects.toThrow(/no longer exists/)
     expect(tab(h).agent).toBe('claude')
+  })
+
+  it('#294: a chat on a removed account takes a model choice that names it, and goes on once another account is chosen', async () => {
+    const requests = agents()
+    const h = await harness()
+    const chat = h.sessions.createSession(h.ws.id, { agent: 'claude', instanceId: work.id })
+    h.store.state.settings.agentInstances = [keyed]
+    // The picker sends the chat's account back with every model of its agent: that is no move, so it isn't refused.
+    await h.sessions.updateSession(chat.id, { agent: 'claude', model: 'claude-sonnet-5-5[1m]', instanceId: work.id })
+    expect(tab(h, chat.id)).toMatchObject({ model: 'claude-sonnet-5-5[1m]', instanceId: work.id })
+    // Nothing falls back: the turn still stops on the removed account.
+    await say(h, 'hello', chat.id)
+    expect(requests).toEqual([])
+    // The default account, chosen in the picker, runs it.
+    await h.sessions.updateSession(chat.id, { instanceId: null })
+    expect(tab(h, chat.id).instanceId).toBeUndefined()
+    await say(h, 'again', chat.id)
+    expect(requests.at(-1)!.prompt.endsWith('again')).toBe(true)
+    expect(requests.at(-1)!.env.CLAUDE_CONFIG_DIR).toBeUndefined()
+  })
+
+  it('#294: switching to an agent whose workspace pick was removed lands on its default account', async () => {
+    agents()
+    const h = await harness()
+    h.ws.agentInstances = { codex: 'ai-gone0001' }
+    await h.sessions.updateSession(h.session.id, { agent: 'codex', model: 'gpt-6.2-sol' })
+    expect(tab(h)).toMatchObject({ agent: 'codex' })
+    expect(tab(h).instanceId).toBeUndefined()
   })
 
   it('a fork stays on the chat’s account', async () => {
