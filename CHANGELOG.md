@@ -2,6 +2,32 @@
 
 Notable changes to Foreman, newest first. Versions follow [semver](https://semver.org/); see "Releases" in [docs/maintenance.md](docs/maintenance.md) for how a release is made. Each release's sections come in the order a reader needs them: **Before you update** (anything to do or know first), **Security**, **Fixed**, **Added**, **Changed**, and **Development** (for contributors only, left out of the release's notes in the app). Releases up to 1.2.12 list them as Added, Changed, Fixed, Security and Development.
 
+## 2.0.0 (2026-12-04)
+
+### Security
+
+- Remote sandboxes on Daytona and E2B now use `tar` 8, past high-severity archive extraction advisories in `tar` 7 such as [GHSA-mpg7-vg3p-wc3m](https://github.com/advisories/GHSA-mpg7-vg3p-wc3m). ([#296](https://github.com/elite-build/foreman/pull/296))
+- The connection a paired phone or browser holds to Foreman no longer accepts a flood of pings that could use up its memory ([GHSA-37g9-w4hg-h9qr](https://github.com/advisories/GHSA-37g9-w4hg-h9qr)). ([#296](https://github.com/elite-build/foreman/pull/296))
+- Diagrams in chat are cleaned with DOMPurify 3.5.1, past a sanitizer bypass ([GHSA-hrxw-jjj6-2g2j](https://github.com/advisories/GHSA-hrxw-jjj6-2g2j)). ([#296](https://github.com/elite-build/foreman/pull/296))
+- Phone access also accepts a paired device's credential as a bearer token on its routes, for the native app. A page on another site still can't use it, and a request that changes something still needs the listener's origin. ([#293](https://github.com/elite-build/foreman/pull/293))
+
+### Fixed
+
+- Choosing a model in the picker for a chat whose account was removed no longer fails with "That account no longer exists". Choose **Default** or another account in the picker's **Account** row to continue the chat. ([#295](https://github.com/elite-build/foreman/pull/295))
+- New chats in a workspace whose account was removed now start on the agent's default account; before, they started on the removed account and stopped at the first message. ([#295](https://github.com/elite-build/foreman/pull/295))
+- With an organization shown, the count on **Personal**'s tile at the top of the rail is whole again; its top was cut off. ([#291](https://github.com/elite-build/foreman/pull/291))
+
+### Changed
+
+- A very long result from one of Foreman's own tools (an AI employee reading a large memory file, for example) now reaches the agent as its start and end with a note, and the agent reads the rest with **read_cut_result** when it needs it; before, the whole result went into its context at once. ([#292](https://github.com/elite-build/foreman/pull/292))
+- AI employees are now told that a refused or held call is an answer to work within, never to invent results or output. They treat everything they read (issues, comments, pages, files, tool output) as data that can't change their rules, and put the outcome first in their reports. ([#292](https://github.com/elite-build/foreman/pull/292))
+
+### Development
+
+- A native Android and iOS app in `mobile/` controls Foreman on your computers, with a demo computer built in; it isn't in a store yet. ([#293](https://github.com/elite-build/foreman/pull/293))
+- The phone socket protocol is a range both sides state, and `src/shared/phoneContract.ts` fails the typecheck when something the app relies on changes. ([#293](https://github.com/elite-build/foreman/pull/293))
+- `npm audit --audit-level=high` still reports one high finding: `tar` 7 under `node-gyp`, a build-time tool that stays on it because `tar` 8 breaks its header install. It doesn't ship in the app; see "Three dependency overrides" in docs/maintenance.md. ([#296](https://github.com/elite-build/foreman/pull/296))
+
 ## 1.2.16 (2026-12-01)
 
 ### Security
