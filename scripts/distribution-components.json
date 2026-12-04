@@ -23,7 +23,7 @@
       "reason": "The package ships the MPL Exhibit A header only; the full license text accompanies it here."
     },
     {
-      "packages": ["@aws-sdk/credential-provider-http@3.972.78", "@aws-sdk/credential-provider-login@3.972.83", "@aws-sdk/nested-clients@3.997.50"],
+      "packages": ["@aws-sdk/credential-provider-http@3.972.89", "@aws-sdk/credential-provider-login@3.972.94", "@aws-sdk/nested-clients@3.998.5"],
       "license": "Apache-2.0",
       "notices": ["LICENSE"],
       "source": "https://github.com/aws/aws-sdk-js-v3",
@@ -37,10 +37,10 @@
       "reason": "LICENSE at the release gitHead. The BSD-3-Clause notice for code derived from Google's protobuf ships inside the package (dist/*/google/varint.js)."
     },
     {
-      "packages": ["@bufbuild/protobuf@2.16.0"],
+      "packages": ["@bufbuild/protobuf@2.17.0"],
       "license": "(Apache-2.0 AND BSD-3-Clause)",
-      "notices": ["docs/licenses/bufbuild-protobuf-2.16.0.txt"],
-      "source": "https://github.com/bufbuild/protobuf-es/tree/b3b232f7f466eda27c66e8f63c82f930578b6cc6",
+      "notices": ["docs/licenses/bufbuild-protobuf-2.17.0.txt"],
+      "source": "https://github.com/bufbuild/protobuf-es/tree/01a8c3b7c95d17758c641b2b9e8ee2f14a3ee9d7",
       "reason": "LICENSE at the release gitHead. The BSD-3-Clause notice for code derived from Google's protobuf ships inside the package (dist/*/wire/varint.js)."
     },
     {
@@ -51,17 +51,17 @@
       "reason": "LICENSE at the release gitHead; the packages ship none."
     },
     {
-      "packages": ["@connectrpc/connect@2.2.0", "@connectrpc/connect-web@2.2.0"],
+      "packages": ["@connectrpc/connect@2.3.0", "@connectrpc/connect-web@2.3.0"],
       "license": "Apache-2.0",
-      "notices": ["docs/licenses/connect-es-2.2.0.txt"],
-      "source": "https://github.com/connectrpc/connect-es/tree/378bb8fde1209afc3ab6a9b0aa97c00d0db58c24",
+      "notices": ["docs/licenses/connect-es-2.3.0.txt"],
+      "source": "https://github.com/connectrpc/connect-es/tree/6b7c593d1a26db0be3c2c35500f50e9925354444",
       "reason": "LICENSE at the release gitHead; the packages ship none."
     },
     {
-      "packages": ["@daytona/analytics-api-client@0.226.1", "@daytona/api-client@0.226.1", "@daytona/toolbox-api-client@0.226.1"],
+      "packages": ["@daytona/analytics-api-client@0.234.3", "@daytona/api-client@0.234.3", "@daytona/toolbox-api-client@0.234.3"],
       "license": "Apache-2.0",
       "notices": ["docs/licenses/daytona-clients.txt"],
-      "source": "https://github.com/daytona/clients/tree/81c9f87b3233f050250a835b913ce828df9cb049",
+      "source": "https://github.com/daytona/clients/tree/cbf14b20e9a4c53cf6205e4fcd061edb9fc393ec",
       "reason": "LICENSE at the release gitHead. Only the repository's cli/ directory is AGPL-3.0; these generated API clients are outside it and Apache-2.0."
     },
     {
