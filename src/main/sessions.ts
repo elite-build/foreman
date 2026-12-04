@@ -379,7 +379,9 @@ export class SessionService {
     const model = patch.model ?? (sameAgent ? loadout.model : defaultModel(agent))
     // #130: the account asked for (null: the default one), else the workspace's pick for this agent, else loadout 1's.
     if (patch.instanceId && resolveInstance(settings.agentInstances, agent, patch.instanceId).kind === 'missing') throw new Error(this.t()('agentAccounts.error.gone'))
-    const instanceId = patch.instanceId !== undefined ? patch.instanceId || undefined : (this.store.state.workspaces.find((w) => w.id === workspaceId)?.agentInstances?.[agent] ?? (sameAgent ? loadout.instance : undefined))
+    // #294: an account only inherited (the workspace's pick, loadout 1's) that was removed since is no pick: a new chat has no conversation on it to keep.
+    const loadoutAccount = sameAgent && resolveInstance(settings.agentInstances, agent, loadout.instance).kind === 'instance' ? loadout.instance : undefined
+    const instanceId = patch.instanceId !== undefined ? patch.instanceId || undefined : (this.workspacePick(workspaceId, agent) ?? loadoutAccount)
     const session: Session = {
       id: randomUUID(),
       workspaceId,
@@ -511,12 +513,12 @@ export class SessionService {
       if (active || session.turnId || this.starting.has(id)) throw new Error('Wait for this turn to finish before switching agents')
       if (session.importedMode === 'history') throw new Error('This chat was imported as history only. Open a new chat to continue the work.')
       // The account it would run on: the one asked for, else the parked conversation's, else the workspace's (the default account when none).
-      const landing = patch.instanceId !== undefined ? patch.instanceId || undefined : (session.parked?.[patch.agent]?.instanceId ?? this.workspaces.workspace(session.workspaceId).agentInstances?.[patch.agent])
+      const landing = patch.instanceId !== undefined ? patch.instanceId || undefined : (session.parked?.[patch.agent]?.instanceId ?? this.workspacePick(session.workspaceId, patch.agent))
       if (session.readOnly && !readOnlyEnforcement(this.record(patch.agent, landing))) throw new Error(`This chat is read-only, which ${AGENTS[patch.agent].label} can’t enforce`)
       // #130: an account asked for with the switch is checked before anything changes (the conversation it would resume, if one is parked).
       if (patch.instanceId !== undefined) {
         const back = session.parked?.[patch.agent]
-        const after = { agent: patch.agent, instanceId: back ? back.instanceId : this.workspaces.workspace(session.workspaceId).agentInstances?.[patch.agent], conversationKey: back?.conversationKey, agentSessionId: back?.agentSessionId }
+        const after = { agent: patch.agent, instanceId: back ? back.instanceId : this.workspacePick(session.workspaceId, patch.agent), conversationKey: back?.conversationKey, agentSessionId: back?.agentSessionId }
         if (this.accountMove(after, patch.instanceId ?? undefined).move === 'blocked') throw new Error(this.t()('agentAccounts.error.blocked', { agent: AGENTS[patch.agent].label }))
       }
 
@@ -635,7 +637,7 @@ export class SessionService {
     if (back) delete parked[to]
     session.parked = Object.keys(parked).length ? parked : undefined
     // #130: back on its own conversation, on the account it ran on; otherwise on the workspace's pick for that agent.
-    session.instanceId = back ? back.instanceId : this.workspaces.workspace(session.workspaceId).agentInstances?.[to]
+    session.instanceId = back ? back.instanceId : this.workspacePick(session.workspaceId, to)
     session.conversationKey = back?.conversationKey
     session.agentSessionId = back?.agentSessionId
     session.lastAssistantUuid = back?.lastAssistantUuid
@@ -716,6 +718,15 @@ export class SessionService {
 
   // ---- #130: accounts ----
 
+  /**
+   * The workspace's pick of account for that agent's chats that start a conversation there, while the account exists. #294: a
+   * removed one is no pick (its chats would only stop on it), so they start on the default account, which the picker shows.
+   */
+  private workspacePick(workspaceId: string, agent: AgentKind): string | undefined {
+    const id = this.store.state.workspaces.find((w) => w.id === workspaceId)?.agentInstances?.[agent]
+    return resolveInstance(this.store.state.settings.agentInstances, agent, id).kind === 'instance' ? id : undefined
+  }
+
   /** The account a chat runs on: its agent's default one, one of its others, or one that was removed. */
   private accountOf(session: Pick<Session, 'agent' | 'instanceId'>): ResolvedInstance {
     return resolveInstance(this.store.state.settings.agentInstances, session.agent, session.instanceId)
@@ -780,12 +791,17 @@ export class SessionService {
     })
   }
 
-  /** What moving the chat (or how it will be after an agent switch) to that account does; a removed account is refused. */
+  /**
+   * What moving the chat (or how it will be after an agent switch) to that account does; a removed account is refused.
+   * #294: the account the chat is already on is no move, even a removed one: the picker sends it back with every model
+   * choice, and the turn's own notice already says to choose another account there.
+   */
   private accountMove(session: Pick<Session, 'agent' | 'instanceId' | 'conversationKey' | 'agentSessionId'>, to: string | undefined): { move: ReturnType<typeof instanceMove>; target: ResolvedInstance; toKey: string } {
     const { settings } = this.store.state
     const target = resolveInstance(settings.agentInstances, session.agent, to)
-    if (target.kind === 'missing') throw new Error(this.t()('agentAccounts.error.gone'))
     const fromKey = session.conversationKey ?? this.conversationKeyOf(session.agent, this.accountOf(session))
+    if ((to ?? '') === (session.instanceId ?? '')) return { move: 'same', target, toKey: fromKey }
+    if (target.kind === 'missing') throw new Error(this.t()('agentAccounts.error.gone'))
     const toKey = this.conversationKeyOf(session.agent, target)
     const rule = settings.agentPrefs?.[session.agent]?.moveChats ?? DEFAULT_MOVE_RULE
     return { move: instanceMove({ from: session.instanceId, to, fromKey, toKey, rule, hasConversation: Boolean(session.agentSessionId) }), target, toKey }
