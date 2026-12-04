@@ -55,7 +55,8 @@ const SIGN_IN_PAGE = `<!doctype html>
 
 type Mode = 'private' | 'lan'
 type Kind = 'phone' | 'browser'
-type Pending = { id: string; name: string; kind: Kind; code: string; mode: Mode; expiresAt: number; state: 'waiting' | 'approved' | 'denied'; deviceId?: string; auth?: string }
+// `app`: the native phone app (mobile/), which can't read a cookie and so is handed its credential in the status reply.
+type Pending = { id: string; name: string; kind: Kind; code: string; mode: Mode; expiresAt: number; state: 'waiting' | 'approved' | 'denied'; deviceId?: string; auth?: string; app?: boolean }
 type Pairing = { mode: Mode; token: string; expiresAt: number; url: string; qr: string }
 type MobileDeps = {
   store: Store
@@ -381,8 +382,8 @@ export class MobileService {
     } catch { throw new HttpError(400, 'Invalid request.') }
   }
   /**
-   * The paired device a request comes from, by its cookie. A socket upgrade with no cookie may instead carry the same
-   * `<id>.<secret>` as `Authorization: Bearer`, for a client that is not a browser.
+   * The paired device a request comes from, by its cookie. A socket upgrade or an /api route with no cookie may instead
+   * carry the same `<id>.<secret>` as `Authorization: Bearer`, for a client that is not a browser (the native app).
    */
   private auth(req: IncomingMessage, mode: Mode, bearer = false): MobileDevice | null {
     const cookie = /(?:^|;\s*)foreman_mobile=([^;]+)/.exec(req.headers.cookie ?? '')?.[1]
@@ -611,7 +612,8 @@ export class MobileService {
       const kind: Kind = body.kind ?? 'phone'
       const fallback = kind === 'browser' ? 'Browser' : 'Phone'
       const name = typeof body.name === 'string' ? body.name.trim().slice(0, 50) : fallback
-      const pending: Pending = { id, name: name || fallback, kind, mode, code: String(randomInt(0, 1_000_000)).padStart(6, '0'), expiresAt: Date.now() + PAIR_MS, state: 'waiting' }
+      if (body.client !== undefined && (body.client !== 'app' || kind !== 'phone')) throw new HttpError(400, 'Invalid request.')
+      const pending: Pending = { id, name: name || fallback, kind, mode, code: String(randomInt(0, 1_000_000)).padStart(6, '0'), expiresAt: Date.now() + PAIR_MS, state: 'waiting', app: body.client === 'app' }
       this.pending.set(id, pending)
       this.deps.onChanged()
       return this.json(res, 200, { id, code: pending.code, expiresAt: pending.expiresAt })
@@ -620,12 +622,15 @@ export class MobileService {
       const p = this.pending.get(url.searchParams.get('id') ?? '')
       if (!p || p.mode !== mode || p.expiresAt <= Date.now()) throw new HttpError(410, 'Pairing expired.')
       if (p.state === 'approved' && p.deviceId && p.auth) {
-        res.setHeader('Set-Cookie', `foreman_mobile=${p.deviceId}.${p.auth}; Path=/; HttpOnly; ${mode === 'private' ? 'Secure; ' : ''}SameSite=Strict; Max-Age=${mode === 'private' ? 31536000 : 86400}`)
         this.pending.delete(p.id)
+        // The native app keeps it in the Keychain or Keystore and sends it as `Authorization: Bearer` on the socket upgrade.
+        if (p.app) return this.json(res, 200, { state: p.state, credential: `${p.deviceId}.${p.auth}` })
+        res.setHeader('Set-Cookie', `foreman_mobile=${p.deviceId}.${p.auth}; Path=/; HttpOnly; ${mode === 'private' ? 'Secure; ' : ''}SameSite=Strict; Max-Age=${mode === 'private' ? 31536000 : 86400}`)
       }
       return this.json(res, 200, { state: p.state })
     }
-    const device = this.auth(req, mode)
+    // The native app has no cookie: it sends its credential as a bearer, which a page on another site can't attach.
+    const device = this.auth(req, mode, true)
     if (!device) throw new HttpError(401, 'This phone is not paired.')
     if (req.method === 'GET' && pathname === '/api/state') return this.json(res, 200, this.state())
     // Who this device signed in as and what it may do, so the page offers only that. Any paired device may ask.

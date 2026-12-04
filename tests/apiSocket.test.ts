@@ -5,7 +5,7 @@ import { WebSocket, WebSocketServer } from 'ws'
 import { ApiDispatcher } from '../src/main/api/dispatch'
 import { ApiSocketServer, COALESCE_BYTES, DRAIN_MS, DROP_BYTES, HELLO_MS, MAX_INBOUND_BYTES, PING_MS } from '../src/main/api/socket'
 import { perf } from '../src/main/perf'
-import { API_PROTOCOL, type ApiSession, type Scope } from '../src/shared/api'
+import { API_PROTOCOL, API_PROTOCOL_MIN, type ApiSession, type Scope } from '../src/shared/api'
 import type { MainEvent } from '../src/shared/types'
 import { createSocketBridge, type SocketBridgeOptions } from '../src/renderer/src/socketBridge'
 
@@ -138,18 +138,31 @@ describe('the hello', () => {
     const client = await h.connect('?id=p9&scopes=read')
     expect(h.server.connections).toBe(1)
     expect(await client.hello({ version: '0.0.1' })).toEqual({
-      t: 'welcome', ok: true, session: { id: 'p9', kind: 'phone', name: 'Phone p9', scopes: ['read'] }, version: '1.2.3', platform: 'test', name: 'Desk', seq: 2
+      t: 'welcome', ok: true, session: { id: 'p9', kind: 'phone', name: 'Phone p9', scopes: ['read'] }, version: '1.2.3', platform: 'test', name: 'Desk', seq: 2, protocol: API_PROTOCOL
     })
     // Events after it carry the next numbers.
     h.emit(state(3))
     expect(await client.next()).toMatchObject({ t: 'event', seq: 3, event: { type: 'state' } })
   })
 
-  it('refuses another protocol and closes', async () => {
+  it('refuses a protocol it doesn’t speak, saying the range it does, and closes', async () => {
     const h = await harness()
     const client = await h.connect()
-    expect(await client.hello({ protocol: API_PROTOCOL + 1 })).toEqual({ t: 'welcome', ok: false, refused: 'protocol' })
+    expect(await client.hello({ protocol: API_PROTOCOL + 1 })).toEqual({ t: 'welcome', ok: false, refused: 'protocol', protocol: { min: API_PROTOCOL_MIN, max: API_PROTOCOL } })
     expect(await client.closed).toBe(1002)
+  })
+
+  it('talks in the highest protocol both speak when a client names a range (the native app, released on its own)', async () => {
+    const h = await harness()
+    const newer = await h.connect()
+    expect(await newer.hello({ protocol: API_PROTOCOL + 2, minProtocol: API_PROTOCOL })).toMatchObject({ t: 'welcome', ok: true, protocol: API_PROTOCOL })
+    const older = await h.connect()
+    expect(await older.hello({ protocol: API_PROTOCOL + 2, minProtocol: API_PROTOCOL + 1 })).toMatchObject({ t: 'welcome', ok: false, refused: 'protocol' })
+    // A range that isn't one is refused like a protocol it doesn't speak.
+    const garbled = await h.connect()
+    expect(await garbled.hello({ protocol: API_PROTOCOL, minProtocol: API_PROTOCOL + 1 })).toMatchObject({ t: 'welcome', ok: false, refused: 'protocol' })
+    const text = await h.connect()
+    expect(await text.hello({ protocol: String(API_PROTOCOL) })).toMatchObject({ t: 'welcome', ok: false, refused: 'protocol' })
   })
 
   it('closes a socket that sends no hello in time, or something else first', async () => {

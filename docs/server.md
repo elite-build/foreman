@@ -43,7 +43,7 @@ interface MobileDevice {     // src/shared/mobile.ts
 }
 ```
 
-These are the `MobileDevice` records in `state.json` (`mobileDevices`), extended with optional `kind` and `scopes`, so no migration is needed: a record without `scopes` is read as `['read', 'operate']`, which is what a phone could do before, and `window` is dropped even from a hand-edited record (`deviceScopes`). The credential stays what it was: a random secret in the vault under `mobile:<id>`, handed to the client once as the `foreman_mobile=<id>.<secret>` HttpOnly, `SameSite=Strict` cookie (`Secure` on the private connection). It is accepted only on the listener of the device's own transport. A cookie goes with the WebSocket upgrade from the same origin, so a browser client never handles a token. A client that is not a browser may instead send `Authorization: Bearer <id>.<secret>` on the upgrade (only there; the HTTP routes take the cookie), with an `Origin` that matches the listener.
+These are the `MobileDevice` records in `state.json` (`mobileDevices`), extended with optional `kind` and `scopes`, so no migration is needed: a record without `scopes` is read as `['read', 'operate']`, which is what a phone could do before, and `window` is dropped even from a hand-edited record (`deviceScopes`). The credential stays what it was: a random secret in the vault under `mobile:<id>`, handed to the client once as the `foreman_mobile=<id>.<secret>` HttpOnly, `SameSite=Strict` cookie (`Secure` on the private connection). It is accepted only on the listener of the device's own transport. A cookie goes with the WebSocket upgrade from the same origin, so a browser client never handles a token. A client that is not a browser may instead send `Authorization: Bearer <id>.<secret>` on the upgrade, with an `Origin` that matches the listener, and on the `/api` routes (a `POST` still needs the matching `Origin`); a page on another site can't attach that header, so it adds no cross-site path.
 
 **Signing in** is the pairing flow that exists: the desktop shows a QR code or link with a one-time secret, good for two minutes, the client opens it, both show a six-digit code, and the person at the desktop approves. The approval now also chooses the scopes, with **Operate** selected: Watch (`read`), Operate (`read`, `operate`), Full control (`read`, `operate`, `admin`). The name and kind come from the client's `POST /api/pair/start`; the dialog's button says **Sign in browser** for a browser.
 
@@ -98,15 +98,15 @@ The library is `ws` (MIT, now a direct dependency; it was already in the tree th
 
 ```ts
 // client → server
-{ t: 'hello', protocol: 1, version: string, client: { kind: 'phone' | 'browser', name: string }, view?: View }
+{ t: 'hello', protocol: number, minProtocol?: number, version: string, client: { kind: 'phone' | 'browser', name: string }, view?: View }
 { t: 'call', id: number, method: string, args: unknown[] }
 { t: 'signal', method: string, args: unknown[] }
 { t: 'view', view: View }            // { all: true } | { sessionId?: string; workspaceId?: string }
 { t: 'ping' }
 
 // server → client
-{ t: 'welcome', ok: true, session: { id, name, kind, scopes }, version, platform, name, seq }
-{ t: 'welcome', ok: false, refused: 'protocol' | 'version' | 'credential' | 'scope' }
+{ t: 'welcome', ok: true, session: { id, name, kind, scopes }, version, platform, name, seq, protocol }
+{ t: 'welcome', ok: false, refused: 'protocol' | 'version' | 'credential' | 'scope', protocol?: { min, max } }
 { t: 'reply', id, ok: true, value }
 { t: 'reply', id, ok: false, error: string, code?: 'refused' | 'unavailable' | 'failed' }  // the core's message, never a stack
 { t: 'event', seq: number, event: MainEvent }
@@ -114,7 +114,7 @@ The library is `ws` (MIT, now a direct dependency; it was already in the tree th
 { t: 'pong' }
 ```
 
-Rules: the first frame must be `hello`, within 5 seconds (`HELLO_MS`), or the socket closes with 1002. A `protocol` other than the server's is refused with `welcome ok: false, refused: 'protocol'`, the only refusal the server sends today: a bad credential is refused at the upgrade, and `version` and `scope` are reserved (the clients read `credential` and `scope` as signed out, the others as outdated). A different app `version` is accepted for phones and browsers because the server serves their code, and the welcome carries the version so a client can say so. After the hello, a frame the server can't read is ignored. The server pings every 20 seconds (`PING_MS`) and cuts the socket when two pings in a row go unanswered; the clients send a `ping` frame every 25 seconds too, so a NAT keeps the path open. A `call` to a method whose scope the session lacks is answered `refused`; a `window` method is answered `unavailable`. Replies are matched by `id`; a connection that closes rejects every pending call. Turning a listener off, or changing the same-Wi-Fi address, sends `bye` reason `off` to that transport's connections, and quitting sends `shutdown`. A closing handshake that takes longer than 2 seconds (`CLOSE_GRACE_MS`) is cut, so a stalled client can't hold a listener open.
+Rules: the first frame must be `hello`, within 5 seconds (`HELLO_MS`), or the socket closes with 1002. **Protocol versions** (`src/shared/protocol.ts`): the server speaks `API_PROTOCOL_MIN` to `API_PROTOCOL`, and a client names the newest it speaks as `protocol` and its oldest as `minProtocol` (absent: only `protocol`, as the window's own pages send, since the server serves their code). They talk in the highest protocol both speak, which the welcome names; when the ranges don't meet, the refusal is `welcome ok: false, refused: 'protocol'` with the server's `{ min, max }`, so the native app (`mobile/`), released on its own schedule, can say whether the computer or the app has to update. Adding a method, an optional field or an event is no bump; renaming or removing something a client uses, or changing a shape or a meaning, bumps `API_PROTOCOL`, and `API_PROTOCOL_MIN` stays until phones have had time to update. What the app relies on is pinned in `src/shared/phoneContract.ts`, which fails `npm run typecheck` when one of those methods or fields changes. A protocol refusal is the only one the server sends today: a bad credential is refused at the upgrade, and `version` and `scope` are reserved (the clients read `credential` and `scope` as signed out, the others as outdated). A different app `version` is accepted for phones and browsers because the server serves their code, and the welcome carries the version so a client can say so. After the hello, a frame the server can't read is ignored. The server pings every 20 seconds (`PING_MS`) and cuts the socket when two pings in a row go unanswered; the clients send a `ping` frame every 25 seconds too, so a NAT keeps the path open. A `call` to a method whose scope the session lacks is answered `refused`; a `window` method is answered `unavailable`. Replies are matched by `id`; a connection that closes rejects every pending call. Turning a listener off, or changing the same-Wi-Fi address, sends `bye` reason `off` to that transport's connections, and quitting sends `shutdown`. A closing handshake that takes longer than 2 seconds (`CLOSE_GRACE_MS`) is cut, so a stalled client can't hold a listener open.
 
 ## 7. The clients
 
@@ -180,7 +180,7 @@ Installing and removing never start or stop a process. Installing writes the reg
 ## 9. What is not in this design
 
 - An event log or cursor replay. Snapshot plus live events, with a fresh snapshot on reconnect, is enough at Foreman's state size.
-- A native phone app. The live PWA and the browser client are the surfaces.
+- A native phone app. The live PWA and the browser client are the surfaces. (Since reversed: the native app in `mobile/` pairs with `client: 'app'`, which hands it its credential in the `GET /api/pair/status` reply instead of a cookie, and uses the bearer upgrade above; see docs/decisions.md, 2026-11-25.)
 - Exposing the CLI socket or the CLI's policy over the network.
 - Hosted relays, push through anything but the user's own Tailscale HTTPS, or any Foreman account.
 - Moving paired computers onto the WebSocket frames. Their channel works and is encrypted end to end; only their authorisation now shares the dispatcher.

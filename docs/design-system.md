@@ -733,7 +733,7 @@ Foreman's own text can be shown in English, 简体中文, 日本語, 한국어, 
 6. A new key shows in English in every other language until someone translates it, so the build never breaks. Each language's percentage in Settings drops until then, and `tests/i18nCatalogue.test.ts` fails until every locale has it (or it is listed in that test's `LEFT_ENGLISH`, with a reason).
 7. Dates, times and ages: never hand-write "12m ago" or call `toLocaleString()` with no locale. Use `src/shared/i18n/time.ts` (`timeAgo`, `timeWaited`, `formatClock`, `formatDate`, `formatDateTime`, `formatNumber`) with `t.locale`, or `store.ts`'s `timeAgo(iso)` / `timeWaited(iso)`. English keeps the compact "just now · 12m ago · 3h ago · 2d ago"; other languages get `Intl.RelativeTimeFormat`'s words ("hace 12 min", "12分前").
 8. Shared helpers that return display text take an optional last `t: TFunction` that defaults to English, so `foreman` CLI output and existing tests stay English while the renderer passes its own `t`. Main uses the user's language for notifications, native dialogs, the app menu and the tray.
-9. What stays English: prompts and instructions sent to agents, the Report a problem report, errors thrown in main (they also go to logs and the CLI), `foreman` CLI output and the phone web app.
+9. What stays English: prompts and instructions sent to agents, the Report a problem report, errors thrown in main (they also go to logs and the CLI), `foreman` CLI output, the phone web app and, for its first version, the native phone app in `mobile/`.
 
 **Adding or finishing a locale (translators)**
 

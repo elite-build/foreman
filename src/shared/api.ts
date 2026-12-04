@@ -3,9 +3,10 @@
 // the frames are what a socket client says. Pure, so main, the renderer, the phone and the tests read the same rules.
 import { hostForwards } from './remote'
 import type { Api, MainEvent, Signals } from './types'
+import type { ProtocolRange } from './protocol'
 
-/** Bumped when the frames below change. */
-export const API_PROTOCOL = 1
+// The protocol range and when it goes up: src/shared/protocol.ts.
+export { API_PROTOCOL, API_PROTOCOL_MIN } from './protocol'
 
 /** The largest frame a client may send; the server closes the socket past it, so a client checks before sending. */
 export const MAX_CLIENT_FRAME_BYTES = 1024 * 1024
@@ -288,15 +289,17 @@ export type ApiRefusal = 'protocol' | 'version' | 'credential' | 'scope'
 export type ApiByeReason = 'revoked' | 'slow' | 'shutdown' | 'off'
 
 export type ApiClientFrame =
-  | { t: 'hello'; protocol: number; version: string; client: { kind: 'phone' | 'browser'; name: string }; view?: View }
+  // protocol: the newest the client speaks; minProtocol: its oldest (absent: only `protocol`, as the window's own pages send).
+  | { t: 'hello'; protocol: number; minProtocol?: number; version: string; client: { kind: 'phone' | 'browser'; name: string }; view?: View }
   | { t: 'call'; id: number; method: string; args: unknown[] }
   | { t: 'signal'; method: string; args: unknown[] }
   | { t: 'view'; view: View }
   | { t: 'ping' }
 
 export type ApiWelcome =
-  | { t: 'welcome'; ok: true; session: ApiSession; version: string; platform: string; name: string; seq: number }
-  | { t: 'welcome'; ok: false; refused: ApiRefusal }
+  // protocol: the one agreed. A protocol refusal carries the range this server speaks, so the client can say which side to update.
+  | { t: 'welcome'; ok: true; session: ApiSession; version: string; platform: string; name: string; seq: number; protocol: number }
+  | { t: 'welcome'; ok: false; refused: ApiRefusal; protocol?: ProtocolRange }
 
 export type ApiServerFrame =
   | ApiWelcome

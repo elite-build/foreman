@@ -527,6 +527,56 @@ describe('paired mobile access', () => {
     expect(await live.next()).toMatchObject({ t: 'event', event: { type: 'pty-data', ptyId: 'p1', data: 'compiled' } })
   })
 
+  it('hands the native app its credential once, in the status reply, and that credential opens the socket', async () => {
+    const credentials = new Map<string, string>()
+    const state = { settings: { mobileEnabled: false, mobileUrl: '' }, mobileDevices: [] as MobileDevice[] }
+    const store = { state, save: vi.fn() } as unknown as Store
+    const secrets = {
+      appSecret: (key: string) => credentials.get(key),
+      setAppSecret: (key: string, value: string | null) => value === null ? credentials.delete(key) : credentials.set(key, value)
+    } as unknown as SecretStore
+    const snapshot = { repos: [], workspaces: [], sessions: [], settings: { ...state.settings, promptTemplates: [] } } as unknown as AppSnapshot
+    const service = new MobileService({
+      store, secrets, ...serving({} as Api), snapshot: () => snapshot, approvals: () => [], consentNeeded: () => [],
+      appPath: process.cwd(), onChanged: vi.fn(), onEnabledChange: vi.fn()
+    }, 0)
+    services.push(service)
+    const origin = 'https://foreman.example.ts.net'
+    const base = `http://127.0.0.1:${(await service.configure(true, origin)).port}`
+    const start = async (body: Record<string, unknown>) => {
+      const token = new URL((await service.startPairing()).pairing!.url).hash.slice('#pair='.length)
+      return fetch(base + '/api/pair/start', { method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' }, body: JSON.stringify({ token, ...body }) })
+    }
+    // Only a phone may be the app, and `client` takes no other value.
+    expect((await start({ name: 'Pixel', kind: 'browser', client: 'app' })).status).toBe(400)
+    expect((await start({ name: 'Pixel', client: 'widget' })).status).toBe(400)
+
+    const started = await start({ name: 'Pixel', client: 'app' })
+    const { id } = await started.json() as { id: string }
+    const waiting = await fetch(base + '/api/pair/status?id=' + id)
+    expect(await waiting.json()).toEqual({ state: 'waiting' })
+    service.approve(id, true)
+    const approved = await fetch(base + '/api/pair/status?id=' + id)
+    expect(approved.headers.get('set-cookie')).toBeNull()
+    const { state: answer, credential } = await approved.json() as { state: string; credential: string }
+    expect(answer).toBe('approved')
+    expect(credential).toBe(`${state.mobileDevices[0].id}.${credentials.get(`mobile:${state.mobileDevices[0].id}`)}`)
+    expect(state.mobileDevices[0]).toMatchObject({ name: 'Pixel', kind: 'phone' })
+    // Once: asking again finds no request.
+    expect((await fetch(base + '/api/pair/status?id=' + id)).status).toBe(410)
+
+    const ws = base.replace('http:', 'ws:') + '/api/ws'
+    const live = await upgrade(ws, { Authorization: `Bearer ${credential}`, Origin: origin })
+    if (!('ws' in live)) throw new Error(`Refused with ${live.status}`)
+    live.ws.send(JSON.stringify(hello))
+    expect(await live.next()).toMatchObject({ t: 'welcome', ok: true, session: { name: 'Pixel', kind: 'phone', scopes: ['read', 'operate'] } })
+    expect(await upgrade(ws, { Authorization: `Bearer ${credential}x`, Origin: origin })).toEqual({ status: 401 })
+    // The routes take it too, so the app can tell signed out from unreachable; a POST still needs the origin.
+    expect((await fetch(base + '/api/session', { headers: { Authorization: `Bearer ${credential}` } })).status).toBe(200)
+    expect((await fetch(base + '/api/session', { headers: { Authorization: `Bearer ${credential}x` } })).status).toBe(401)
+    expect((await fetch(base + '/api/workspace/w/archive', { method: 'POST', headers: { Authorization: `Bearer ${credential}`, 'Content-Type': 'application/json' }, body: '{}' })).status).toBe(403)
+  })
+
   it('serves the phone page’s own live.js a welcome, its calls and the broadcasts of the chat it views', async () => {
     const credentials = new Map<string, string>()
     const state = { settings: { mobileEnabled: false, mobileUrl: '' }, mobileDevices: [] as MobileDevice[] }
