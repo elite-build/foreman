@@ -7042,6 +7042,7 @@ export const ja: Catalogue = {
   'agentAccounts.choice.blocked': '設定 → エージェントとモデル → {agent} で、チャットは元のアカウントに固定されます',
   'agentAccounts.choice.newChatSub': '{account} で空の状態から始まります。このチャットはそのままです',
   'agentAccounts.notice.same': '{account} アカウントに切り替えました · 同じ {agent} の会話',
+  'agentAccounts.notice.released': 'このチャットのアカウントは削除されたため、デフォルトのアカウントで続行します · 同じ {agent} の会話',
   'agentAccounts.notice.moved': '{account} アカウントに切り替えました',
   'agentAccounts.notice.carried': '{account} アカウントに移しました · 以前のメッセージは {agent} にテキストとして渡されました',
   'agentAccounts.notice.homeChanged': 'このアカウントの設定フォルダーが変更されたため、{agent} はここで新しい会話を始め、以前のメッセージがテキストとして渡されます。',

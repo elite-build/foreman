@@ -7789,6 +7789,7 @@ export const en = {
   'agentAccounts.choice.blocked': 'Settings → Agents & models → {agent} keeps chats on their account',
   'agentAccounts.choice.newChatSub': 'Starts empty on {account}; this chat stays as it is',
   'agentAccounts.notice.same': 'Now on the account {account} · same {agent} conversation',
+  'agentAccounts.notice.released': 'This chat’s account was removed, so it goes on with the default account · same {agent} conversation',
   'agentAccounts.notice.moved': 'Now on the account {account}',
   'agentAccounts.notice.carried': 'Moved to the account {account} · earlier messages passed to {agent} as text',
   'agentAccounts.notice.homeChanged': 'This account’s config folder changed, so {agent} starts a new conversation here, given the earlier messages as text.',

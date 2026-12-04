@@ -7042,6 +7042,7 @@ export const ko: Catalogue = {
   'agentAccounts.choice.blocked': '설정 → 에이전트 및 모델 → {agent}에서 채팅을 해당 계정에 고정합니다',
   'agentAccounts.choice.newChatSub': '{account}에서 빈 상태로 시작합니다. 이 채팅은 그대로 유지됩니다',
   'agentAccounts.notice.same': '이제 {account} 계정 사용 중 · 같은 {agent} 대화',
+  'agentAccounts.notice.released': '이 채팅의 계정이 삭제되어 기본 계정으로 계속합니다 · 같은 {agent} 대화',
   'agentAccounts.notice.moved': '이제 {account} 계정 사용 중',
   'agentAccounts.notice.carried': '{account} 계정으로 옮김 · 이전 메시지가 {agent}에 텍스트로 전달됨',
   'agentAccounts.notice.homeChanged': '이 계정의 설정 폴더가 바뀌어 {agent}이(가) 여기서 새 대화를 시작하며, 이전 메시지가 텍스트로 전달됩니다.',

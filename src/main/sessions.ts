@@ -54,7 +54,7 @@ import { commentsBlock } from '../shared/prompts'
 import { carriedHistory, forkCut, forkCutBefore, forkNoticeText, type ForkCut } from '../shared/fork'
 import type { TFunction } from '../shared/i18n'
 import { mainLocale, mainT } from './i18n'
-import { answeredBy, isMixed, lastTurnOf, modelDivider, otherAgentTurns, parkedAfterRewind, turnAuthors, type AgentSwitch, type PendingHandOff } from '../shared/switchAgent'
+import { answeredBy, isMixed, lastTurnOf, modelDivider, otherAgentTurns, parkedAfterRewind, turnAuthors, type AgentSwitch, type ParkedSession, type PendingHandOff } from '../shared/switchAgent'
 import { buildHandOff, chooseStrategy, clampBudget, handOffRecord, readChatHistory, renderHandOff, type ChatHandOff, type HandOffBuild, type HandOffParty, type HandOffStrategy, type ReadHistoryArgs, type ReadHistoryResult } from '../shared/chatHandOff'
 import { catalogAgent, DEFAULT_AGENT } from '../shared/agentCatalog'
 import { waitingOnLimit, withWindows, type LimitWindow } from '../shared/limits'
@@ -732,11 +732,55 @@ export class SessionService {
     return resolveInstance(this.store.state.settings.agentInstances, session.agent, session.instanceId)
   }
 
-  /** The account a turn runs on (undefined: the default one). A removed account stops the turn; nothing falls back to another. */
+  /**
+   * The account a turn runs on (undefined: the default one). A removed account goes over to the default one when that
+   * keeps the conversation (releaseRemovedAccount); otherwise it stops the turn, and the picker's Account row is the way on.
+   */
   private turnAccount(session: Session): AgentInstance | undefined {
+    if (this.releaseRemovedAccount(session)) this.changed()
     const resolved = this.accountOf(session)
     if (resolved.kind === 'missing') throw new Error(this.t()('agentAccounts.error.missing', { agent: AGENTS[session.agent].label }))
     return resolved.kind === 'instance' ? resolved.instance : undefined
+  }
+
+  /**
+   * #294: chats on an account that was removed go on with their agent's default account wherever that loses nothing:
+   * no conversation yet, or one the default account keeps in the same place (an account with no config folder of its
+   * own). Their parked conversations too. Run once accounts are known (startup) and after one is removed. Returns
+   * whether anything changed.
+   */
+  releaseRemovedAccounts(): boolean {
+    let changed = false
+    for (const session of this.store.state.sessions) if (this.releaseRemovedAccount(session)) changed = true
+    if (changed) this.changed()
+    return changed
+  }
+
+  private releaseRemovedAccount(session: Session): boolean {
+    const { agentInstances } = this.store.state.settings
+    // A conversation that doesn't say where it lives (begun before accounts said so) stays put: it may not be there.
+    const keepsOnDefault = (agent: AgentKind, conversation: { agentSessionId?: string; conversationKey?: string }) =>
+      !conversation.agentSessionId || conversation.conversationKey === this.conversationKeyOf(agent, { kind: 'default' })
+    let changed = false
+    for (const [agent, parked] of Object.entries(session.parked ?? {}) as [AgentKind, ParkedSession | undefined][]) {
+      if (!parked?.instanceId || resolveInstance(agentInstances, agent, parked.instanceId).kind !== 'missing' || !keepsOnDefault(agent, parked)) continue
+      parked.instanceId = undefined
+      changed = true
+    }
+    if (session.instanceId && this.accountOf(session).kind === 'missing' && keepsOnDefault(session.agent, session)) {
+      session.instanceId = undefined
+      changed = true
+      // A chat with a conversation says where it went on; one without has nothing to keep, and the picker shows Default.
+      if (session.agentSessionId) {
+        this.emit(session.id, {
+          kind: 'notice',
+          id: `account:${randomUUID()}`,
+          level: 'info',
+          text: this.t()('agentAccounts.notice.released', { agent: AGENTS[session.agent].label })
+        })
+      }
+    }
+    return changed
   }
 
   /** Where the conversations of a chat's account live (see continuationKey). */

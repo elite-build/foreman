@@ -227,14 +227,42 @@ describe('a turn on an account', () => {
     expect(user).toMatchObject({ instance: work.id })
   })
 
-  it('stops on a removed account instead of running as another one', async () => {
+  it('stops on a removed account whose conversation the default account doesn’t keep, instead of running as another one', async () => {
     const requests = agents()
     const h = await harness()
     const chat = h.sessions.createSession(h.ws.id, { agent: 'claude', instanceId: work.id })
+    await say(h, 'first', chat.id)
     h.store.state.settings.agentInstances = []
     await say(h, 'hello', chat.id)
-    expect(requests).toEqual([])
+    expect(requests).toHaveLength(1)
+    expect(tab(h, chat.id).instanceId).toBe(work.id)
     expect((await noticesOf(h, chat.id)).join('\n')).toMatch(/account was removed/)
+  })
+
+  it('#294: goes on with the default account, same conversation, when a removed account shared its config folder', async () => {
+    const requests = agents()
+    const h = await harness()
+    const chat = h.sessions.createSession(h.ws.id, { agent: 'claude', instanceId: keyed.id })
+    await say(h, 'first', chat.id)
+    const conversation = tab(h, chat.id).agentSessionId
+    h.store.state.settings.agentInstances = [work]
+    await say(h, 'again', chat.id)
+    expect(tab(h, chat.id).instanceId).toBeUndefined()
+    expect(requests.at(-1)).toMatchObject({ resume: conversation })
+    expect(requests.at(-1)!.env.ANTHROPIC_API_KEY).toBeUndefined()
+    expect((await noticesOf(h, chat.id)).at(-1)).toBe('This chat’s account was removed, so it goes on with the default account · same Claude Code conversation')
+  })
+
+  it('#294: a chat with no conversation yet just starts on the default account once its account is removed', async () => {
+    const requests = agents()
+    const h = await harness()
+    const chat = h.sessions.createSession(h.ws.id, { agent: 'claude', instanceId: work.id })
+    h.store.state.settings.agentInstances = [keyed]
+    await say(h, 'hello', chat.id)
+    expect(requests).toHaveLength(1)
+    expect(requests[0].env.CLAUDE_CONFIG_DIR).toBeUndefined()
+    expect(tab(h, chat.id).instanceId).toBeUndefined()
+    expect(await noticesOf(h, chat.id)).toEqual([])
   })
 
   it('stops on an API-key account with no key saved', async () => {
@@ -321,20 +349,42 @@ describe('changing a chat’s account', () => {
   it('#294: a chat on a removed account takes a model choice that names it, and goes on once another account is chosen', async () => {
     const requests = agents()
     const h = await harness()
+    h.store.state.settings.agentPrefs = { claude: { moveChats: 'as-text' } }
     const chat = h.sessions.createSession(h.ws.id, { agent: 'claude', instanceId: work.id })
+    await say(h, 'first', chat.id)
     h.store.state.settings.agentInstances = [keyed]
     // The picker sends the chat's account back with every model of its agent: that is no move, so it isn't refused.
     await h.sessions.updateSession(chat.id, { agent: 'claude', model: 'claude-sonnet-5-5[1m]', instanceId: work.id })
     expect(tab(h, chat.id)).toMatchObject({ model: 'claude-sonnet-5-5[1m]', instanceId: work.id })
-    // Nothing falls back: the turn still stops on the removed account.
+    // Its conversation is in the removed account's own folder: the turn still stops there.
     await say(h, 'hello', chat.id)
-    expect(requests).toEqual([])
+    expect(requests).toHaveLength(1)
     // The default account, chosen in the picker, runs it.
     await h.sessions.updateSession(chat.id, { instanceId: null })
     expect(tab(h, chat.id).instanceId).toBeUndefined()
     await say(h, 'again', chat.id)
     expect(requests.at(-1)!.prompt.endsWith('again')).toBe(true)
     expect(requests.at(-1)!.env.CLAUDE_CONFIG_DIR).toBeUndefined()
+  })
+
+  it('#294: once an account is removed, its chats and parked conversations that the default account keeps go over to it', async () => {
+    agents()
+    const h = await harness()
+    const shared = h.sessions.createSession(h.ws.id, { agent: 'claude', instanceId: keyed.id })
+    await say(h, 'first', shared.id)
+    const own = h.sessions.createSession(h.ws.id, { agent: 'claude', instanceId: work.id })
+    await say(h, 'first', own.id)
+    const parked = h.sessions.createSession(h.ws.id, { agent: 'claude', instanceId: keyed.id })
+    await say(h, 'first', parked.id)
+    await h.sessions.updateSession(parked.id, { agent: 'codex', model: 'gpt-6.1-sol' })
+    expect(tab(h, parked.id).parked?.claude).toMatchObject({ instanceId: keyed.id })
+    h.store.state.settings.agentInstances = []
+    expect(h.sessions.releaseRemovedAccounts()).toBe(true)
+    expect(tab(h, shared.id).instanceId).toBeUndefined()
+    expect(tab(h, parked.id).parked?.claude?.instanceId).toBeUndefined()
+    // Its own folder's conversation can't follow: that chat stays, and still says so when it runs.
+    expect(tab(h, own.id).instanceId).toBe(work.id)
+    expect(h.sessions.releaseRemovedAccounts()).toBe(false)
   })
 
   it('#294: switching to an agent whose workspace pick was removed lands on its default account', async () => {

@@ -7042,6 +7042,7 @@ export const fr: Catalogue = {
   'agentAccounts.choice.blocked': 'Réglages → Agents et modèles → {agent} garde les discussions sur leur compte',
   'agentAccounts.choice.newChatSub': 'Démarre à vide sur {account} ; cette discussion reste telle quelle',
   'agentAccounts.notice.same': 'Maintenant sur le compte {account} · même conversation {agent}',
+  'agentAccounts.notice.released': 'Le compte de ce chat a été supprimé : il continue donc avec le compte par défaut · même conversation {agent}',
   'agentAccounts.notice.moved': 'Maintenant sur le compte {account}',
   'agentAccounts.notice.carried': 'Déplacée vers le compte {account} · messages précédents transmis à {agent} sous forme de texte',
   'agentAccounts.notice.homeChanged': 'Le dossier de configuration de ce compte a changé : {agent} démarre donc ici une nouvelle conversation, avec les messages précédents sous forme de texte.',
