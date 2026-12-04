@@ -40,21 +40,21 @@
     "@anthropic-ai/claude-agent-sdk": "0.3.330",
     "@anthropic-ai/sdk": "^0.135.0",
     "@cursor/sdk": "^1.0.37",
-    "@daytonaio/sdk": "^0.226.1",
+    "@daytonaio/sdk": "^0.234.3",
     "@modelcontextprotocol/sdk": "^1.32.1",
     "@openai/codex": "^0.171.0",
     "@opencode-ai/sdk": "1.19.6",
     "@vercel/sandbox": "^3.9.0",
     "@xterm/addon-search": "^0.16.0",
     "@xterm/addon-serialize": "^0.14.0",
-    "e2b": "^2.59.0",
+    "e2b": "^2.67.1",
     "electron-updater": "^6.8.11",
     "node-pty": "^1.1.0",
     "qrcode": "^1.5.4",
     "sherpa-onnx-node": "^2.0.0",
     "smol-toml": "1.9.1",
     "web-push": "^3.6.7",
-    "ws": "^8.22.0",
+    "ws": "^8.23.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
@@ -97,7 +97,12 @@
     "cross-spawn": "^7.1.2",
     "@vercel/sandbox": {
       "@vercel/oidc": "3.2.0"
-    }
+    },
+    "tar": "^8.1.2",
+    "node-gyp": {
+      "tar": "^7.5.24"
+    },
+    "ws": "$ws"
   },
   "type": "module",
   "build": {
