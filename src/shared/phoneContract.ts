@@ -1,0 +1,107 @@
+// What the native phone app (mobile/) relies on: the methods it calls and the fields it reads. Apps already on people's
+// phones were built against these, and the desktop releases on its own schedule (src/shared/protocol.ts), so a change
+// here breaks phones that haven't updated. Each line fails `npm run typecheck` when its method or field is renamed,
+// removed or changes type. Then either keep the old shape too (add the new name beside the old) or bump API_PROTOCOL
+// and keep serving the old protocol until phones have updated.
+//
+// Objects may gain fields and lists of values (states, kinds) may grow: an older app ignores a field it doesn't read and
+// shows a value it doesn't know plainly. Only what is listed below is pinned, never a whole object.
+// When the app starts using another method or field, add it here in the same change.
+import type { FlowGateShow, FlowPickChoice } from './flows'
+import type {
+  Api, AppSnapshot, ApprovalRequest, ApprovalResponse, ChatItem, CreateWorkspaceOptions, DiffFile, DiffHunk, DiffLine, DiffScope, DiffStat,
+  MainEvent, Question, QueuedMessage, Repo, SendDisposition, SendOptions, Session, Workspace, WorkspaceDiff
+} from './types'
+
+type Same<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false
+/** Every value the app knows is still one of the type's (more may be added). */
+type Keeps<Union, Known> = [Known] extends [Union] ? true : false
+type Pin<T extends true> = T
+
+// ---- calls ----
+export type PhoneCalls = Pin<Same<Pick<Api, 'getSnapshot' | 'pendingApprovals' | 'getChat' | 'getDiff' | 'respondApproval' | 'sendMessage' | 'cancel' | 'steerQueued' | 'removeQueued' | 'createWorkspace'>, {
+  getSnapshot(): Promise<AppSnapshot>
+  pendingApprovals(): Promise<ApprovalRequest[]>
+  getChat(sessionId: string, live?: boolean): Promise<ChatItem[]>
+  getDiff(workspaceId: string, scope: DiffScope, commits?: string[]): Promise<WorkspaceDiff>
+  respondApproval(id: string, response: ApprovalResponse, via?: 'window' | 'phone'): Promise<void>
+  sendMessage(sessionId: string, text: string, options?: SendOptions): Promise<SendDisposition>
+  cancel(sessionId: string): Promise<void>
+  steerQueued(sessionId: string, messageId: string): Promise<void>
+  removeQueued(sessionId: string, messageId: string): Promise<void>
+  createWorkspace(repoId: string, options?: CreateWorkspaceOptions): Promise<Workspace>
+}>>
+export type PhoneCallOptions = [
+  Pin<Same<CreateWorkspaceOptions['prompt'], string | undefined>>,
+  Pin<Same<SendOptions['mode'], 'queue' | 'steer' | 'interrupt' | undefined>>,
+  Pin<Keeps<DiffScope, 'all'>>,
+  Pin<Keeps<SendDisposition, 'started' | 'steered' | 'queued'>>
+]
+
+// ---- the snapshot ----
+export type PhoneSnapshot = Pin<Same<Pick<AppSnapshot, 'repos' | 'workspaces' | 'sessions'>, { repos: Repo[]; workspaces: Workspace[]; sessions: Session[] }>>
+export type PhoneRepo = Pin<Same<Pick<Repo, 'id' | 'name'>, { id: string; name: string }>>
+export type PhoneWorkspace = [
+  Pin<Same<Pick<Workspace, 'id' | 'repoId' | 'name' | 'branch' | 'statusAt' | 'diffStat'>, { id: string; repoId: string; name: string; branch: string; statusAt?: string; diffStat?: DiffStat }>>,
+  Pin<Keeps<Workspace['state'], 'ready' | 'archived' | 'history' | 'error' | 'setup-failed'>>,
+  Pin<Keeps<NonNullable<Workspace['status']>, 'done'>>,
+  Pin<Keeps<NonNullable<Workspace['prInfo']>['state'], 'MERGED'>>,
+  Pin<Same<DiffStat['files'], number>>
+]
+export type PhoneSession = [
+  Pin<Same<Pick<Session, 'id' | 'workspaceId' | 'title' | 'model' | 'status' | 'queue'>, { id: string; workspaceId: string; title?: string; model: string; status: 'idle' | 'running'; queue: QueuedMessage[] }>>,
+  Pin<Same<Session['agent'] extends string ? true : false, true>>,
+  Pin<Same<Pick<QueuedMessage, 'id' | 'text'>, { id: string; text: string }>>,
+  Pin<Same<NonNullable<Session['lastTurn']>['endedAt'], string>>
+]
+
+// ---- requests ----
+type Request<K extends ApprovalRequest['kind']> = Extract<ApprovalRequest, { kind: K }>
+export type PhoneRequests = [
+  Pin<Keeps<ApprovalRequest['kind'], 'tool' | 'question' | 'plan' | 'gate' | 'pick'>>,
+  Pin<Same<Pick<ApprovalRequest, 'id' | 'sessionId'>, { id: string; sessionId: string }>>,
+  Pin<Same<Pick<Request<'tool'>, 'toolName' | 'input' | 'reason' | 'alwaysScope'>, { toolName: string; input: Record<string, unknown>; reason?: string; alwaysScope?: string }>>,
+  Pin<Keeps<NonNullable<Request<'tool'>['alternate']>, 'edits-for-session' | 'always-allow'>>,
+  Pin<Same<Request<'plan'>['plan'], string>>,
+  Pin<Same<Request<'question'>['questions'], Question[]>>,
+  Pin<Same<Pick<Question, 'question' | 'header' | 'multiSelect' | 'options'>, { question: string; header?: string; multiSelect?: boolean; options: { label: string; description?: string }[] }>>,
+  Pin<Same<Pick<Request<'gate'>, 'flowName' | 'step' | 'ask' | 'show'>, { flowName: string; step: string; ask: string; show: FlowGateShow[] }>>,
+  Pin<Same<FlowGateShow['summary'], string>>,
+  Pin<Same<Pick<Request<'pick'>, 'ask' | 'choices'>, { ask: string; choices: FlowPickChoice[] }>>,
+  Pin<Same<Pick<FlowPickChoice, 'step' | 'workspaceId' | 'summary'>, { step: string; workspaceId: string; summary: string }>>,
+  // What the app answers with.
+  Pin<Keeps<ApprovalResponse, { kind: 'tool'; allow: boolean } | { kind: 'tool'; allow: boolean; alternate: boolean } | { kind: 'tool'; allow: boolean; message: string }>>,
+  Pin<Keeps<ApprovalResponse, { kind: 'plan'; approve: boolean } | { kind: 'plan'; approve: boolean; feedback: string }>>,
+  Pin<Keeps<ApprovalResponse, { kind: 'question'; answers: Record<string, string> } | { kind: 'question'; skipped: boolean; answers: Record<string, string> }>>,
+  Pin<Keeps<ApprovalResponse, { kind: 'gate'; answer: 'continued' | 'sent-back' | 'stopped' }>>,
+  Pin<Keeps<ApprovalResponse, { kind: 'pick'; chosen: string | null }>>
+]
+
+// ---- chats ----
+type Item<K extends ChatItem['kind']> = Extract<ChatItem, { kind: K }>
+export type PhoneChat = [
+  Pin<Keeps<ChatItem['kind'], 'user' | 'assistant' | 'thinking' | 'tool' | 'notice' | 'turn-end'>>,
+  Pin<Same<Pick<Item<'user'>, 'id' | 'text' | 'steered'>, { id: string; text: string; steered?: boolean }>>,
+  Pin<Same<Pick<Item<'assistant'>, 'id' | 'text' | 'streaming' | 'parentToolUseId'>, { id: string; text: string; streaming?: boolean; parentToolUseId?: string }>>,
+  Pin<Same<Pick<Item<'thinking'>, 'id' | 'text'>, { id: string; text: string }>>,
+  Pin<Same<Pick<Item<'tool'>, 'id' | 'name' | 'input' | 'status'>, { id: string; name: string; input: unknown; status: 'running' | 'done' | 'error' }>>,
+  Pin<Same<Pick<Item<'notice'>, 'id' | 'level' | 'text'>, { id: string; level: 'info' | 'error'; text: string }>>,
+  Pin<Same<Pick<Item<'turn-end'>, 'id' | 'durationMs' | 'restartedBy'>, { id: string; durationMs?: number; restartedBy?: string }>>,
+  // The events that keep an open chat current, and the requests list.
+  Pin<Same<Pick<Extract<MainEvent, { type: 'chat-item' }>, 'type' | 'sessionId' | 'item'>, { type: 'chat-item'; sessionId: string; item: ChatItem }>>,
+  Pin<Same<Pick<Extract<MainEvent, { type: 'chat-append' }>, 'type' | 'sessionId' | 'itemId' | 'from' | 'text'>, { type: 'chat-append'; sessionId: string; itemId: string; from: number; text: string }>>,
+  Pin<Same<Pick<Extract<MainEvent, { type: 'chat-reset' }>, 'type' | 'sessionId' | 'items'>, { type: 'chat-reset'; sessionId: string; items: ChatItem[] }>>,
+  Pin<Same<Pick<Extract<MainEvent, { type: 'state' }>, 'type' | 'snapshot'>, { type: 'state'; snapshot: AppSnapshot }>>,
+  Pin<Same<Pick<Extract<MainEvent, { type: 'approval' }>, 'type' | 'request'>, { type: 'approval'; request: ApprovalRequest }>>,
+  Pin<Same<Pick<Extract<MainEvent, { type: 'approval-resolved' }>, 'type' | 'id'>, { type: 'approval-resolved'; id: string }>>
+]
+
+// ---- changes ----
+export type PhoneDiff = [
+  Pin<Same<Pick<WorkspaceDiff, 'files' | 'truncated'>, { files: DiffFile[]; truncated: boolean }>>,
+  Pin<Same<Pick<DiffFile, 'path' | 'additions' | 'deletions' | 'binary' | 'hunks'>, { path: string; additions: number; deletions: number; binary: boolean; hunks: DiffHunk[] }>>,
+  Pin<Keeps<DiffFile['status'], 'added' | 'deleted' | 'modified' | 'renamed'>>,
+  Pin<Same<Pick<DiffHunk, 'header' | 'lines'>, { header: string; lines: DiffLine[] }>>,
+  Pin<Same<Pick<DiffLine, 'text' | 'oldNo' | 'newNo'>, { text: string; oldNo?: number; newNo?: number }>>,
+  Pin<Keeps<DiffLine['type'], 'add' | 'del' | 'ctx'>>
+]

@@ -70,7 +70,7 @@ The repository is one npm package with `package-lock.json`, TypeScript in strict
 - **Remote workspaces.** A cloud workspace is not a local filesystem path: use the existing workspace target/runtime helpers. Background reads must not wake sleeping sandboxes.
 - **AI employees.** `src/main/memory.ts` is the only writer of an organization's memory repository.
 - **Integrations.** Extend the existing service and credential selection paths.
-- **Phone.** `resources/mobile/` is a separate small web client; the desktop UI catalogue does not govern its stylesheet.
+- **Phone.** `resources/mobile/` is a separate small web client, and `mobile/` the native app with its own `package.json` (commands in `mobile/README.md`); the desktop UI catalogue governs neither. The app imports `src/shared` types, and at runtime only pure, import-free helpers (`protocol.ts`, `chatAppend.ts`). Installed apps lag the desktop: `src/shared/phoneContract.ts` fails the typecheck when a method or field the app uses changes, and then the old shape stays or `API_PROTOCOL` goes up (`src/shared/protocol.ts`).
 
 For an API change, trace the shared contract → main implementation → preload exposure → renderer caller and events. Keep method allowlists and tests consistent; do not expose raw Node or Electron capabilities to the renderer. Keep side effects in services and domain decisions in reusable helpers. Follow the surrounding TypeScript style (type imports, single quotes, no semicolons) rather than reformatting unrelated files.
 

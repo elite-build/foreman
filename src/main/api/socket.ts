@@ -3,7 +3,8 @@
 // signals through the dispatcher, the events the session's view lets through, backpressure, pings and the goodbyes.
 // It never opens a port of its own and knows nothing of cookies, so it can be driven by a test with a plain `ws` pair.
 import type { RawData, WebSocket } from 'ws'
-import { API_PROTOCOL, ApiRefused, MAX_CLIENT_FRAME_BYTES, sentToView, type ApiByeReason, type ApiServerFrame, type ApiSession, type View } from '../../shared/api'
+import { API_PROTOCOL, API_PROTOCOL_MIN, ApiRefused, MAX_CLIENT_FRAME_BYTES, sentToView, type ApiByeReason, type ApiServerFrame, type ApiSession, type View } from '../../shared/api'
+import { agreeProtocol } from '../../shared/protocol'
 import type { MainEvent } from '../../shared/types'
 import { perf } from '../perf'
 import type { ApiDispatcher } from './dispatch'
@@ -209,15 +210,21 @@ export class ApiSocketServer {
     conn.hello?.cancel()
     conn.hello = null
     if (!frame || frame.t !== 'hello') return this.end(conn, 1002)
-    if (frame.protocol !== API_PROTOCOL) {
-      this.sendFrame(conn, { t: 'welcome', ok: false, refused: 'protocol' })
+    // The highest protocol both speak (shared/protocol.ts): a phone app released before a bump keeps working while the
+    // oldest one is still served. A client that names only `protocol` speaks only that one.
+    const server = { min: API_PROTOCOL_MIN, max: API_PROTOCOL }
+    const max = frame.protocol
+    const min = frame.minProtocol === undefined ? max : frame.minProtocol
+    const agreed = Number.isInteger(max) && Number.isInteger(min) && (min as number) <= (max as number) ? agreeProtocol(server, { min: min as number, max: max as number }) : null
+    if (agreed === null) {
+      this.sendFrame(conn, { t: 'welcome', ok: false, refused: 'protocol', protocol: server })
       return this.end(conn, 1002)
     }
     // A different app version is fine: this server serves the phone's and the browser's code, and the welcome says which.
     conn.greeted = true
     conn.view = readView(frame.view) ?? {}
     const { id, kind, name, scopes } = conn.session
-    this.sendFrame(conn, { t: 'welcome', ok: true, session: { id, kind, name, scopes: [...scopes] }, version: this.deps.version, platform: this.deps.platform, name: this.deps.name(), seq: this.seq })
+    this.sendFrame(conn, { t: 'welcome', ok: true, session: { id, kind, name, scopes: [...scopes] }, version: this.deps.version, platform: this.deps.platform, name: this.deps.name(), seq: this.seq, protocol: agreed })
   }
 
   private async call(conn: Connection, id: number, method: string, args: unknown[]): Promise<void> {

@@ -74,6 +74,26 @@ Don't delete or rewrite an entry that no longer holds. Add a new entry, and put 
 
 **Revisit when.** A regression reaches `main` that a local run would have caught, or Foreman has many more users.
 
+## 2026-11-25: The socket protocol is a range both sides state, and the app's versions are its own
+
+**Decision.** Server and client each speak a range of protocols (`src/shared/protocol.ts`) and talk in the highest both speak. The native app has its own version numbers (1.0.0 on), unrelated to the desktop's; the protocol alone decides whether they can work together. What the app calls and reads is pinned in `src/shared/phoneContract.ts`, so a change to it fails the typecheck.
+
+**Why.** The desktop releases once or twice a day and the app through store review. An exact protocol match would cut off every phone at each bump until its update ships; most desktop releases don't touch the phone contract at all.
+
+**Turned down.** Matching the app's version to the desktop's (the store can't keep pace, and equal numbers don't mean compatible). The exact protocol match (fine while the desktop served the phone's code, not for a store app).
+
+**Revisit when.** The app needs features a desktop can lack within one protocol often enough to want a capability list in the welcome.
+
+## 2026-11-25: The phone gets a native app in mobile/, built with Expo, alongside the web app
+
+**Decision.** A React Native (Expo) app for iOS and Android lives in `mobile/`, with its own `package.json`, in this repository. It controls Foreman on the user's computers over the existing pairing and `/api/ws` socket, imports the API types from `src/shared` (types only), and carries its whole interface in the binary. It gets data, never code, from a computer. The web app in `resources/mobile/` stays.
+
+**Why.** Answering from the lock screen, widgets, the share sheet, one inbox across several computers and reliable alerts need a native app. The same repository keeps the app and the API it calls changing together.
+
+**Turned down.** Wrapping the web app in a web view (App Review's minimum-functionality risk, none of the native features). Loading the interface from the paired computer (any paired computer could serve code holding every computer's credential). A separate repository (the API would drift). A hosted relay, for now.
+
+**Revisit when.** The relay or push service is designed, or the app needs its interface to change faster than store releases allow.
+
 ## 2026-11-24: Release notes are ordered by what the reader has to do, one bullet per effect, and releases stay small
 
 **Decision.** A release's sections go in this order: **Before you update**, **Security**, **Fixed**, **Added**, **Changed**, then **Development**, which stays in `CHANGELOG.md` and out of **What's new**. Each bullet is one effect. A change to how something worked says before, now and what to do. Foreman keeps releasing once or twice a day.
