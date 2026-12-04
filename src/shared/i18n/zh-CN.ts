@@ -7043,6 +7043,7 @@ export const zhCN: Catalogue = {
   'agentAccounts.choice.blocked': '“设置 → 智能体与模型 → {agent}”让对话保留在原账户',
   'agentAccounts.choice.newChatSub': '在 {account} 上从空白开始；此对话保持不变',
   'agentAccounts.notice.same': '现在使用账户 {account} · 同一个 {agent} 会话',
+  'agentAccounts.notice.released': '此聊天的账户已被移除，因此改用默认账户继续 · 同一个 {agent} 会话',
   'agentAccounts.notice.moved': '现在使用账户 {account}',
   'agentAccounts.notice.carried': '已转到账户 {account} · 之前的消息已以文本形式交给 {agent}',
   'agentAccounts.notice.homeChanged': '此账户的配置文件夹已更改，因此 {agent} 会在此开始新会话，并以文本形式带上之前的消息。',

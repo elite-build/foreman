@@ -814,6 +814,8 @@ export class Core {
       }
     }, this.repoMcp, this.claudeMirror, this.agentHost, this.agentReports)
     this.sessions.integrations = this.bridge
+    // #294: chats left on an account removed before this repair go on with the default account where that keeps their conversation.
+    this.sessions.releaseRemovedAccounts()
     this.foremanActions = new ForemanActions({ state: () => store.state, api: this.api, record: (input) => this.agentReports.record(input) })
     this.foremanMcp = new ForemanMcp({
       actions: this.foremanActions,
@@ -3665,7 +3667,10 @@ export class Core {
     }
   }
 
-  /** A removed account's keys go, and so does every workspace's pick of it (#294: its later chats would only stop on it). */
+  /**
+   * A removed account's keys go, and so does every workspace's pick of it (#294: its later chats would only stop on it).
+   * Called once the account is out of the settings, so its chats can go on with the default account.
+   */
   private forgetInstance(id: string): void {
     this.secrets.forgetInstance(id)
     for (const ws of this.store.state.workspaces) {
@@ -3673,14 +3678,16 @@ export class Core {
       const picks = Object.fromEntries(Object.entries(ws.agentInstances).filter(([, pick]) => pick !== id))
       ws.agentInstances = Object.keys(picks).length ? picks : undefined
     }
+    this.sessions.releaseRemovedAccounts()
   }
 
   private async restoreSettings(patch: Partial<Settings>): Promise<Settings> {
     const { agentInstances, ...rest } = patch
     if (agentInstances !== undefined) {
       const next = parseAgentInstances(agentInstances)
-      for (const old of this.store.state.settings.agentInstances) if (!next.some((i) => i.id === old.id)) this.forgetInstance(old.id)
+      const gone = this.store.state.settings.agentInstances.filter((old) => !next.some((i) => i.id === old.id))
       this.store.state.settings.agentInstances = next
+      for (const old of gone) this.forgetInstance(old.id)
     }
     return this.api.updateSettings(rest)
   }

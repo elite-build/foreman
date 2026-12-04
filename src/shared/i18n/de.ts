@@ -7042,6 +7042,7 @@ export const de: Catalogue = {
   'agentAccounts.choice.blocked': 'Einstellungen → Agenten & Modelle → {agent} hält Chats bei ihrem Konto',
   'agentAccounts.choice.newChatSub': 'Startet leer mit {account}; dieser Chat bleibt, wie er ist',
   'agentAccounts.notice.same': 'Jetzt mit dem Konto {account} · gleiche {agent}-Unterhaltung',
+  'agentAccounts.notice.released': 'Das Konto dieses Chats wurde entfernt, daher geht er mit dem Standardkonto weiter · gleiche {agent}-Unterhaltung',
   'agentAccounts.notice.moved': 'Jetzt mit dem Konto {account}',
   'agentAccounts.notice.carried': 'Auf das Konto {account} verschoben · frühere Nachrichten als Text an {agent} übergeben',
   'agentAccounts.notice.homeChanged': 'Der Konfigurationsordner dieses Kontos hat sich geändert, daher beginnt {agent} hier eine neue Unterhaltung, mit den früheren Nachrichten als Text.',

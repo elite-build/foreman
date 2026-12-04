@@ -7042,6 +7042,7 @@ export const ptBR: Catalogue = {
   'agentAccounts.choice.blocked': 'Configurações → Agentes e modelos → {agent} mantém os chats na conta deles',
   'agentAccounts.choice.newChatSub': 'Começa vazio em {account}; este chat continua como está',
   'agentAccounts.notice.same': 'Agora na conta {account} · mesma conversa do {agent}',
+  'agentAccounts.notice.released': 'A conta deste chat foi removida, então ele continua com a conta padrão · mesma conversa do {agent}',
   'agentAccounts.notice.moved': 'Agora na conta {account}',
   'agentAccounts.notice.carried': 'Movido para a conta {account} · mensagens anteriores passadas ao {agent} como texto',
   'agentAccounts.notice.homeChanged': 'A pasta de configuração desta conta mudou, então o {agent} começa aqui uma nova conversa, com as mensagens anteriores como texto.',
