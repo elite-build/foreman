@@ -1737,7 +1737,6 @@ export const ptBR: Catalogue = {
   'repoMcp.agent.server': 'Recebe. Passados na configuração que o Foreman dá ao servidor dele a cada turno, só com as variáveis declaradas. O {agent} os inicia; sua própria configuração do {agent} nunca é alterada.',
 
   // ---- Switch agent mid-conversation: the picker's choice, the chat's divider, the composer ----
-  'switchAgent.row.switches': 'Troca de agente',
   'switchAgent.terminalNote': 'Abre {agent} em uma nova aba de terminal. Agentes de terminal não podem continuar um chat.',
   'switchAgent.choice.label': 'Continuar aqui ou abrir um novo chat',
   'switchAgent.choice.head': '{model} é um modelo do {agent}; este chat é com {current}.',
@@ -3975,6 +3974,11 @@ export const ptBR: Catalogue = {
   'agentPicker.loadouts': 'Combinações',
   'agentPicker.footer': '{cycleKey} alterna {effort} · {fastKey} rápido',
   'agentPicker.editLoadouts': 'Editar combinações',
+  'agentPicker.now': 'Agora {model} em {agent}',
+  'agentPicker.agents': 'Agentes',
+  'agentPicker.modelsOf': 'Modelos de {agent}',
+  'agentPicker.note.now': 'Troca na hora.',
+  'agentPicker.note.asks': 'Outro agente: pergunta antes.',
   'agentPicker.triggerTitle': 'Trocar agente e modelo ({key})',
 
   // ---- The prompt template picker ----

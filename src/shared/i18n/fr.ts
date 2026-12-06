@@ -1737,7 +1737,6 @@ export const fr: Catalogue = {
   'repoMcp.agent.server': 'Les reçoit. Transmis dans la configuration que Foreman donne à son serveur à chaque tour, avec uniquement leurs variables déclarées. {agent} les démarre ; ta propre configuration de {agent} n’est jamais modifiée.',
 
   // ---- Switch agent mid-conversation: the picker's choice, the chat's divider, the composer ----
-  'switchAgent.row.switches': 'Change d’agent',
   'switchAgent.terminalNote': 'Ouvre {agent} dans un nouvel onglet de terminal. Les agents de terminal ne peuvent pas poursuivre une discussion.',
   'switchAgent.choice.label': 'Continuer ici ou ouvrir une nouvelle discussion',
   'switchAgent.choice.head': '{model} est un modèle {agent} ; cette discussion se fait avec {current}.',
@@ -3975,6 +3974,11 @@ export const fr: Catalogue = {
   'agentPicker.loadouts': 'Configurations',
   'agentPicker.footer': '{cycleKey} {effort} suivant · {fastKey} rapide',
   'agentPicker.editLoadouts': 'Modifier les configurations',
+  'agentPicker.now': 'Actuellement {model} sur {agent}',
+  'agentPicker.agents': 'Agents',
+  'agentPicker.modelsOf': 'Modèles de {agent}',
+  'agentPicker.note.now': 'Change tout de suite.',
+  'agentPicker.note.asks': 'Autre agent : demande d’abord.',
   'agentPicker.triggerTitle': 'Changer d’agent et de modèle ({key})',
 
   // ---- The prompt template picker ----

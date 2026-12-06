@@ -1737,7 +1737,6 @@ export const ja: Catalogue = {
   'repoMcp.agent.server': '受け取ります。Foreman がサーバーに渡す設定でターンごとに渡され、宣言された変数だけが含まれます。サーバーは {agent} が起動します。あなた自身の {agent} の設定は変更されません。',
 
   // ---- Switch agent mid-conversation: the picker's choice, the chat's divider, the composer ----
-  'switchAgent.row.switches': 'エージェントを切り替え',
   'switchAgent.terminalNote': '新しいターミナルタブで {agent} を開きます。ターミナルエージェントはチャットを継続できません。',
   'switchAgent.choice.label': 'ここで続けるか、新しいチャットを開く',
   'switchAgent.choice.head': '{model} は {agent} のモデルです。このチャットは{current}と行っています。',
@@ -3975,6 +3974,11 @@ export const ja: Catalogue = {
   'agentPicker.loadouts': 'ロードアウト',
   'agentPicker.footer': '{cycleKey} で{effort}を切り替え · {fastKey} で高速',
   'agentPicker.editLoadouts': 'ロードアウトを編集',
+  'agentPicker.now': '現在: {agent} の {model}',
+  'agentPicker.agents': 'エージェント',
+  'agentPicker.modelsOf': '{agent} のモデル',
+  'agentPicker.note.now': 'すぐに切り替わります。',
+  'agentPicker.note.asks': '別のエージェント: 先に確認します。',
   'agentPicker.triggerTitle': 'エージェントとモデルを変更（{key}）',
 
   // ---- The prompt template picker ----

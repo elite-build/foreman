@@ -1931,7 +1931,6 @@ export const en = {
   'repoMcp.agent.server': 'Gets them. Passed in the config Foreman gives its server at each turn, with only their declared variables. {agent} starts them; your own {agent} config is never changed.',
   // O1
   // ---- Switch agent mid-conversation: the picker's choice, the chat's divider, the composer ----
-  'switchAgent.row.switches': 'Switches agent',
   'switchAgent.terminalNote': 'Opens {agent} in a new terminal tab. Terminal agents can’t continue a chat.',
   'switchAgent.choice.label': 'Continue here or open a new chat',
   'switchAgent.choice.head': '{model} is a {agent} model; this chat is with {current}.',
@@ -4471,6 +4470,13 @@ export const en = {
   // {cycleKey} and {fastKey} are shortcuts; {effort} is the agent's word for effort, lowercase ("effort", "reasoning").
   'agentPicker.footer': '{cycleKey} cycle {effort} · {fastKey} fast',
   'agentPicker.editLoadouts': 'Edit loadouts',
+  // {model} is the chat's model with its effort ("Opus 5.5 · High"); {agent} the agent's name.
+  'agentPicker.now': 'Now {model} on {agent}',
+  'agentPicker.agents': 'Agents',
+  'agentPicker.modelsOf': 'Models of {agent}',
+  // Under an agent's models: what picking one does to this chat (another agent's model asks "continue here or new chat").
+  'agentPicker.note.now': 'Switches right away.',
+  'agentPicker.note.asks': 'Another agent: asks first.',
   'agentPicker.triggerTitle': 'Change agent and model ({key})',
   // ---- The prompt template picker ----
   'templatePicker.title': 'Insert a prompt template',

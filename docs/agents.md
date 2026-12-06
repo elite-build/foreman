@@ -275,7 +275,7 @@ interface ChatHandOff {            // src/shared/chatHandOff.ts
 
 ### 5.4 Blocked moves
 
-`continueBlock` already refuses some moves; it grows the account rule (`moveChats: 'never'`) and cloud (a cloud workspace needs the default account). The agent picker keeps its shape (agent tabs and the Account `Select`); a blocked choice shows its reason on a line of its own under it, before anything changes (a disabled row dims its contents, so the reason can't live inside it).
+`continueBlock` already refuses some moves; it grows the account rule (`moveChats: 'never'`) and cloud (a cloud workspace needs the default account). The agent picker keeps its shape (agents in a list on the left, the chosen agent's models on the right, and the Account `Select` in the footer); the choice for another agent's model opens under its row, and a blocked choice shows its reason on a line of its own under it, before anything changes (a disabled row dims its contents, so the reason can't live inside it).
 
 ### 5.5 Where it shows
 

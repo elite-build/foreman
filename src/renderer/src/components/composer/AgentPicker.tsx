@@ -1,5 +1,5 @@
-import { ArrowRightLeft, Braces, Check, ChevronDown, EyeOff, MessageSquarePlus, MousePointer2, Search, Settings2, Sparkle, SquareTerminal, Zap, type LucideIcon } from 'lucide-react'
-import { useEffect, useId, useMemo, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { ArrowRightLeft, Braces, Check, ChevronDown, ChevronRight, EyeOff, MessageSquarePlus, MousePointer2, Search, Settings2, Sparkle, SquareTerminal, Star, Zap, type LucideIcon } from 'lucide-react'
+import { Fragment, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import {
   AGENT_ORDER,
   AGENTS,
@@ -129,15 +129,18 @@ export interface ModelChooserProps {
   label?: string
   // Extra classes on the popover, e.g. "below" to open downwards.
   className?: string
-  // Shown above the agent tabs while not searching (the composer's loadouts).
+  // The composer's loadouts: a "Loadouts" entry at the top of the agent list, whose models column shows them (not while searching).
   top?: ReactNode
-  // Text at the end of a model row, e.g. "Opens in new chat".
-  note?: (model: ModelInfo) => ReactNode
+  // What picking from an agent's models does ("Switches right away."), under the models column's top and on each agent's heading while searching.
+  agentNote?: (agent: AgentKind) => string | null
+  // A "Now <model> on <agent>" line under the search box: what the chat is on before it changes.
+  showNow?: boolean
   footer?: ReactNode
   fastHint?: string
   // #22: start a Terminal agent (shown only where there's a workspace to run it in).
   onTerminalAgent?: (agent: string) => void
-  // O1: a model of another agent waiting on "Continue here or open a new chat" (its row is marked), and that choice, shown in place of the controls.
+  // O1: a model of another agent waiting on "Continue here or open a new chat": its agent's models open, its row is marked and
+  // `choice` opens under it (or at the top of the list when the row isn't shown, a hidden model). Effort and Fast stay put.
   pending?: Pick<Loadout, 'agent' | 'model'>
   choice?: ReactNode
   // O1: the Terminal agents' hover note in a chat they can't continue.
@@ -150,8 +153,8 @@ export interface ModelChooserProps {
 
 const NO_HIDDEN: HiddenModels = {}
 
-/** Search, agent tabs, model list, effort and fast mode: the body of every model picker. */
-export function ModelChooser({ value, onChoose, onEffort, onFast, onClose, label, className, top, note, footer, fastHint, onTerminalAgent, pending, choice, terminalNote, inPopover, onKeyDown }: ModelChooserProps) {
+/** Search, the agent list beside its models, effort and fast mode: the body of every model picker. */
+export function ModelChooser({ value, onChoose, onEffort, onFast, onClose, label, className, top, agentNote, showNow, footer, fastHint, onTerminalAgent, pending, choice, terminalNote, inPopover, onKeyDown }: ModelChooserProps) {
   const t = useT()
   const available = useStore((s) => availableAgents(s))
   // Subscribing re-renders the chooser when an agent reports new models.
@@ -165,11 +168,23 @@ export function ModelChooser({ value, onChoose, onEffort, onFast, onClose, label
   const accounts = instancesFor(instances, value.agent)
   const [revealHidden, setRevealHidden] = useState(false)
   const [query, setQuery] = useState('')
-  const [agentTab, setAgentTab] = useState<AgentKind>(value.agent)
+  // The list's selection: an agent (its models show on the right) or the composer's loadouts. It opens on the chat's own agent.
+  const [tab, setTab] = useState<AgentKind | 'loadouts'>(value.agent)
+  const agentTab: AgentKind = tab === 'loadouts' ? value.agent : tab
+  const loadoutCount = useStore((s) => s.snapshot!.settings.loadouts.length)
+  const agentsColumn = useRef<HTMLDivElement>(null)
+  const modelsColumn = useRef<HTMLDivElement>(null)
   const entry = catalog.agents[agentTab]
   const model = modelInfo(value.agent, value.model)
   const effort = value.effort ?? model.defaultEffort
   const q = query.trim()
+
+  // A model waiting on its choice opens its own agent's models, where its row carries the choice.
+  useEffect(() => {
+    if (pending) setTab(pending.agent)
+    // Only a change of the waiting model matters, not a new object for the same one.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pending?.agent, pending?.model])
 
   // The first time a tab is opened without a list, ask the agent for one.
   useEffect(() => {
@@ -204,7 +219,58 @@ export function ModelChooser({ value, onChoose, onEffort, onFast, onClose, label
     openSettingsPage({ section: 'agents', agent })
   }
 
-  const showEditChosen = !q && chosenModels(agentTab, chosenSettings) !== undefined
+  const showEditChosen = !q && tab !== 'loadouts' && chosenModels(agentTab, chosenSettings) !== undefined
+  const showLoadouts = Boolean(top) && loadoutCount > 0
+  const inLoadouts = tab === 'loadouts' && showLoadouts && !q
+  const effortText = effort && model.efforts.length > 0 ? ` · ${effortLabel(effort, t)}` : ''
+
+  // Up and Down move through a column; Right goes from the agents into their models and Left comes back to the selected agent.
+  const columnKeys = (side: 'agents' | 'models') => (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.nativeEvent.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || !(e.target instanceof HTMLButtonElement)) return
+    const buttons = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'))
+    const at = buttons.indexOf(e.target)
+    if (at < 0) return
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault()
+      buttons[Math.max(0, Math.min(buttons.length - 1, at + (e.key === 'ArrowDown' ? 1 : -1)))]?.focus()
+    } else if (side === 'agents' && e.key === 'ArrowRight') {
+      const first = modelsColumn.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')
+      if (!first) return
+      e.preventDefault()
+      first.focus()
+    } else if (side === 'models' && e.key === 'ArrowLeft') {
+      const selected = agentsColumn.current?.querySelector<HTMLButtonElement>('button[aria-current="true"]') ?? agentsColumn.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')
+      if (!selected) return
+      e.preventDefault()
+      selected.focus()
+    }
+  }
+
+  const pendingModel = (m: ModelInfo) => Boolean(pending && m.agent === pending.agent && isSameModel(m.agent, m.id, pending.model))
+  const choiceHasRow = Boolean(choice && listed.some(pendingModel))
+
+  const modelRow = (m: ModelInfo) => {
+    const current = m.agent === value.agent && isSameModel(m.agent, m.id, value.model)
+    const waiting = pendingModel(m)
+    const parts = modelParts(m)
+    return (
+      <Fragment key={`${m.agent}:${m.id}`}>
+        <ActionRow selected={current} pending={waiting} onPress={() => choose(m)} primaryProps={{ className: 'picker-row-main' }}>
+          <AgentIcon agent={m.agent} />
+          <span className="picker-row-label">{parts ? parts.name : m.label}</span>
+          {parts && <span className="faint small picker-row-meta">{parts.providerLabel}</span>}
+          {isModelHidden(hiddenModels, m.agent, m.id) && <span className="faint small picker-row-meta">{t('models.picker.hiddenTag')}</span>}
+          <span className="spacer" />
+          {current && <Check size={13} className="picker-current" aria-hidden />}
+        </ActionRow>
+        {waiting && choice}
+      </Fragment>
+    )
+  }
+
+  // Searching spans every agent, so the columns give way to one list under each agent's heading.
+  const searchGroups = q ? AGENT_ORDER.map((agent) => ({ agent, models: listed.filter((m) => m.agent === agent) })).filter((g) => g.models.length > 0) : []
+  const note = (agent: AgentKind) => agentNote?.(agent) ?? null
 
   return (
     // Standalone (the callers that place it themselves) it is a named group; in a Popover the panel is the dialog.
@@ -213,82 +279,96 @@ export function ModelChooser({ value, onChoose, onEffort, onFast, onClose, label
         <Search size={13} aria-hidden />
         <TextInput autoFocus aria-label={t('agentPicker.search')} placeholder={t('agentPicker.search')} value={query} onChange={(e) => setQuery(e.target.value)} />
       </div>
-
-      {!q && top}
-
-      {/* #22: enabled agents only, grouped Full / Chat / Terminal. */}
-      {!q && (
-        <PickerAgentGroups
-          current={agentTab}
-          onPick={(agent) => setAgentTab(agent)}
-          onSetUp={openAgentSettings}
-          terminalNote={terminalNote}
-          onTerminal={
-            onTerminalAgent &&
-            ((agent) => {
-              onClose()
-              onTerminalAgent(agent)
-            })
-          }
-        />
+      {showNow && (
+        <div className="picker-now faint small">
+          {t.rich('agentPicker.now', { model: <b key="m">{`${modelName(model)}${effortText}`}</b>, agent: AGENTS[value.agent].label })}
+        </div>
       )}
 
-      <div className="picker-section picker-models">
-        {listed.length === 0 && !showEditChosen && (
-          <div className="faint small pad">{entry?.loading && !q ? t('agentPicker.asking', { agent: AGENTS[agentTab].label }) : t('agentPicker.noModels')}</div>
-        )}
-        {!q && entry?.error && (
-          <div className="picker-error small">
-            <span>{t('agentPicker.refreshFailed', { error: entry.error })}</span>
-            <LinkButton size="sm" onClick={() => void attempt(() => api.refreshModels(agentTab))}>
-              {t('common.retry')}
-            </LinkButton>
+      <div className={`picker-cols${q ? ' picker-cols-search' : ''}`}>
+        {/* #22: enabled agents only, grouped Full / Chat / Terminal. */}
+        {!q && (
+          <div className="picker-col picker-col-agents" ref={agentsColumn} role="group" aria-label={t('agentPicker.agents')} onKeyDown={columnKeys('agents')}>
+            {showLoadouts && (
+              <ActionRow selected={inLoadouts} onPress={() => setTab('loadouts')} primaryProps={{ className: 'picker-row-main' }}>
+                <Star size={13} aria-hidden />
+                <span className="picker-row-label">{t('agentPicker.loadouts')}</span>
+                <span className="spacer" />
+                <span className="faint small">{loadoutCount}</span>
+                <ChevronRight size={12} className="faint" aria-hidden />
+              </ActionRow>
+            )}
+            <PickerAgentGroups
+              current={inLoadouts ? '' : agentTab}
+              onPick={(agent) => setTab(agent)}
+              onSetUp={openAgentSettings}
+              terminalNote={terminalNote}
+              onTerminal={
+                onTerminalAgent &&
+                ((agent) => {
+                  onClose()
+                  onTerminalAgent(agent)
+                })
+              }
+            />
           </div>
         )}
-        {listed.map((m) => {
-          const current = m.agent === value.agent && isSameModel(m.agent, m.id, value.model)
-          const waiting = pending && m.agent === pending.agent && isSameModel(m.agent, m.id, pending.model)
-          const parts = modelParts(m)
-          return (
-            <ActionRow
-              key={`${m.agent}:${m.id}`}
-              selected={current}
-              pending={Boolean(waiting)}
-              onPress={() => choose(m)}
-              primaryProps={{ className: 'picker-row-main' }}
-            >
-              <AgentIcon agent={m.agent} />
-              <span className="picker-row-label">{parts ? parts.name : m.label}</span>
-              {parts ? (
-                <span className="faint small picker-row-meta">{parts.providerLabel}</span>
-              ) : (
-                q && <span className="faint small picker-row-meta">{AGENTS[m.agent].label}</span>
+
+        <div
+          className="picker-col picker-col-models"
+          ref={modelsColumn}
+          role="group"
+          aria-label={inLoadouts ? t('agentPicker.loadouts') : t('agentPicker.modelsOf', { agent: AGENTS[agentTab].label })}
+          onKeyDown={columnKeys('models')}
+        >
+          {inLoadouts ? (
+            top
+          ) : (
+            <>
+              {!q && note(agentTab) && <div className="picker-agent-note faint small">{note(agentTab)}</div>}
+              {listed.length === 0 && !showEditChosen && (
+                <div className="faint small pad">{entry?.loading && !q ? t('agentPicker.asking', { agent: AGENTS[agentTab].label }) : t('agentPicker.noModels')}</div>
               )}
-              {isModelHidden(hiddenModels, m.agent, m.id) && <span className="faint small picker-row-meta">{t('models.picker.hiddenTag')}</span>}
-              <span className="spacer" />
-              {note?.(m)}
-              {current && <Check size={13} className="picker-current" aria-hidden />}
-            </ActionRow>
-          )
-        })}
-        {hiddenLeft > 0 && (
-          <ActionRow onPress={() => setRevealHidden(true)} primaryProps={{ className: 'picker-row-main' }}>
-            <EyeOff size={12} aria-hidden />
-            <span className="faint small">{t('models.picker.hidden', { count: hiddenLeft })}</span>
-          </ActionRow>
-        )}
-        {showEditChosen && (
-          <ActionRow onPress={() => openAgentSettings(agentTab)} primaryProps={{ className: 'picker-row-main' }}>
-            <Settings2 size={13} aria-hidden />
-            <span>{t('agentPicker.chooseOpencode')}</span>
-          </ActionRow>
-        )}
+              {!q && entry?.error && (
+                <div className="picker-error small">
+                  <span>{t('agentPicker.refreshFailed', { error: entry.error })}</span>
+                  <LinkButton size="sm" onClick={() => void attempt(() => api.refreshModels(agentTab))}>
+                    {t('common.retry')}
+                  </LinkButton>
+                </div>
+              )}
+              {choice && !choiceHasRow && choice}
+              {q
+                ? searchGroups.map((g) => (
+                    <div key={g.agent} role="group" aria-label={AGENTS[g.agent].label}>
+                      <div className="picker-agent-head">
+                        <AgentIcon agent={g.agent} />
+                        <span>{AGENTS[g.agent].label}</span>
+                        {note(g.agent) && <span className="faint">· {note(g.agent)}</span>}
+                      </div>
+                      {g.models.map(modelRow)}
+                    </div>
+                  ))
+                : listed.map(modelRow)}
+              {hiddenLeft > 0 && (
+                <ActionRow onPress={() => setRevealHidden(true)} primaryProps={{ className: 'picker-row-main' }}>
+                  <EyeOff size={12} aria-hidden />
+                  <span className="faint small">{t('models.picker.hidden', { count: hiddenLeft })}</span>
+                </ActionRow>
+              )}
+              {showEditChosen && (
+                <ActionRow onPress={() => openAgentSettings(agentTab)} primaryProps={{ className: 'picker-row-main' }}>
+                  <Settings2 size={13} aria-hidden />
+                  <span>{t('agentPicker.chooseOpencode')}</span>
+                </ActionRow>
+              )}
+            </>
+          )}
+        </div>
       </div>
 
-      {choice ?? (
-      <>
       <div className="picker-section picker-controls">
-        <div className="picker-control">
+        <div className="picker-control picker-control-effort">
           <span className="picker-label">{effortAxisLabel(value.agent, t)}</span>
           {model.efforts.length === 0 ? (
             <span className="faint small">{t('agentPicker.notSupported')}</span>
@@ -315,7 +395,7 @@ export function ModelChooser({ value, onChoose, onEffort, onFast, onClose, label
           />
         </div>
         {(accounts.length > 0 || missingAccount) && (
-          <div className="picker-control">
+          <div className="picker-control picker-control-account">
             <span className="picker-label">{t('agentAccounts.chooser.label')}</span>
             <Select<string>
               label={t('agentAccounts.chooser.label')}
@@ -332,8 +412,6 @@ export function ModelChooser({ value, onChoose, onEffort, onFast, onClose, label
       </div>
 
       <ManageAgentsRow onClose={onClose} />
-      </>
-      )}
       {footer}
     </div>
   )
@@ -438,8 +516,10 @@ export function AgentPicker({
             {loadout.instance && <span className="faint small picker-row-meta">{instanceLabel(instances, loadout.agent, loadout.instance) ?? t('agentAccounts.chooser.removed')}</span>}
             {loadout.effort && <span className="faint">{effortLabel(loadout.effort, t)}</span>}
             {loadout.fast && <Zap size={11} className="fast-on" aria-hidden />}
+            {/* Another agent's loadout says whose it is; picking it asks the same way a model of that agent does. */}
+            {loadout.agent !== session.agent && <span className="faint small picker-row-meta">{AGENTS[loadout.agent].label}</span>}
             <span className="spacer" />
-            {switches(loadout.agent) ? <span className="faint small switch-note">{t('switchAgent.row.switches')}</span> : <Kbd>{platform === 'darwin' ? `⌘⌃${n + 1}` : `Ctrl+Shift+${n + 1}`}</Kbd>}
+            <Kbd>{platform === 'darwin' ? `⌘⌃${n + 1}` : `Ctrl+Shift+${n + 1}`}</Kbd>
           </ActionRow>
         )
       })}
@@ -487,7 +567,8 @@ export function AgentPicker({
         onFast={setFast}
         onClose={() => onOpenChange(false)}
         top={loadoutSection}
-        note={(m) => (switches(m.agent) ? <span className="faint small switch-note">{t('switchAgent.row.switches')}</span> : null)}
+        showNow
+        agentNote={(agent) => (switches(agent) ? t('agentPicker.note.asks') : t('agentPicker.note.now'))}
         footer={footer}
         onTerminalAgent={(agent) => {
           openTerminalAgent(session.workspaceId, agent)

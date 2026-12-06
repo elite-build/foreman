@@ -17,7 +17,8 @@
   bottom: calc(100% + 8px);
   left: 0;
   z-index: 20;
-  width: 360px;
+  width: 560px;
+  max-width: calc(100vw - 32px);
   max-height: min(560px, 70vh);
   display: flex;
   flex-direction: column;
@@ -27,7 +28,12 @@
   box-shadow: 0 16px 40px var(--shadow);
   overflow: hidden;
 }
-/* The same chooser inside a Popover, which draws the panel. */
+/* The same chooser inside a Popover, which draws the panel. The Popover's own width is a :where() default, so this wins. */
+.picker-panel {
+  width: 560px;
+  max-width: calc(100vw - 32px);
+  max-height: min(640px, 80vh);
+}
 .picker-body {
   display: flex;
   flex: 1;
@@ -51,10 +57,66 @@
   padding: 6px;
   border-bottom: 1px solid var(--border);
 }
-.picker-models {
-  overflow-y: auto;
+/* Agents on the left, the chosen agent's models on the right; each column scrolls on its own. */
+.picker-cols {
+  display: grid;
   flex: 1;
-  min-height: 60px;
+  grid-template-columns: 188px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  min-height: 120px;
+  border-bottom: 1px solid var(--border);
+}
+.picker-cols-search {
+  grid-template-columns: minmax(0, 1fr);
+}
+.picker-col {
+  min-height: 0;
+  padding: 6px;
+  overflow-y: auto;
+}
+.picker-now {
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.picker-now b {
+  color: var(--text);
+  font-weight: 600;
+}
+/* What picking from this agent does, above its models; and an agent's heading while searching. */
+.picker-agent-note {
+  padding: 2px 8px 4px;
+}
+.picker-agent-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 8px 3px;
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+.picker-agent-head .faint {
+  font-weight: 400;
+}
+/* The choice for a model of another agent opens under its row, set in from the list's edge. */
+.picker-col-models .switch-choice {
+  margin: 2px 4px 6px 14px;
+  padding: 4px 4px 4px 8px;
+  border-left: 1px solid var(--border);
+}
+/* The divider between the columns: a vertical line beside each other, a horizontal one when stacked in a narrow window. */
+@media (min-width: 621px) {
+  .picker-col-agents {
+    border-right: 1px solid var(--border);
+  }
+}
+@media (max-width: 620px) {
+  .picker-cols {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 40%) minmax(0, 1fr);
+  }
+  .picker-col-agents {
+    border-bottom: 1px solid var(--border);
+  }
 }
 .picker-label {
   display: inline-flex;
@@ -85,17 +147,11 @@
   font-size: var(--text-xs);
   color: var(--text-faint);
 }
-.picker-agents {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  padding: 8px;
-  border-bottom: 1px solid var(--border);
-}
 .picker-controls {
   display: flex;
-  flex-direction: column;
-  gap: 6px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
 }
 .picker-control {
   display: flex;
@@ -103,6 +159,15 @@
   justify-content: space-between;
   gap: 8px;
   padding: 0 4px;
+}
+/* Effort takes the room Fast leaves; the account row sits on a line of its own. */
+.picker-control-effort {
+  flex: 1;
+  justify-content: flex-start;
+  gap: 12px;
+}
+.picker-control-account {
+  flex-basis: 100%;
 }
 .picker-footer {
   display: flex;

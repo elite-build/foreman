@@ -1,9 +1,8 @@
-// #22: the agent rows of the model picker, grouped Full / Chat / Terminal, and
+// #22: the agent list of the model picker, grouped Full / Chat / Terminal, and
 // "Manage agents… · N of M enabled" at the bottom. Only enabled agents are
 // listed. A Chat agent's hover note says which controls it lacks; a Terminal
 // agent opens a terminal tab in the workspace instead of choosing a model.
-import { Settings2 } from 'lucide-react'
-import { Fragment } from 'react'
+import { ChevronRight, Settings2 } from 'lucide-react'
 import { useAgentStatuses } from '../../agentReadiness'
 import { catalogAgent, type Capability, type IntegrationLevel } from '../../../../shared/agentCatalog'
 import { enabledCount, noteCapabilities, pickerGroups, type PickerAgent } from '../../../../shared/agentPicker'
@@ -11,7 +10,7 @@ import type { AgentKind } from '../../../../shared/agents'
 import type { PlainKey } from '../../../../shared/i18n'
 import { useT, type RendererT } from '../../i18n'
 import { openSettingsPage, useStore } from '../../store'
-import { ActionRow, ChipButton, LinkButton } from '../../ui'
+import { ActionRow, LinkButton } from '../../ui'
 import { AgentIcon } from '../composer/AgentPicker'
 import './catalog.css'
 
@@ -51,6 +50,11 @@ function usePickerGroups() {
   return pickerGroups(prefs, { cursor, opencode, statuses })
 }
 
+/**
+ * The left column of the model picker: the enabled agents in a list, grouped Full / Chat / Terminal. Picking a Full or Chat
+ * agent shows its models beside the list (nothing changes in the chat until a model is picked); a Terminal agent opens a
+ * terminal tab; an agent that isn't set up opens its settings.
+ */
 export function PickerAgentGroups({
   current,
   onPick,
@@ -72,46 +76,46 @@ export function PickerAgentGroups({
   return (
     <div className="picker-agent-groups">
       {groups.map((group) => (
-        <div key={group.level} className="picker-agent-group">
-          <div className="picker-label">{t(LEVEL_LABEL[group.level])}</div>
-          <div className="picker-agents">
-            {group.agents.map((agent) => {
-              const name = catalogAgent(agent.id)?.name ?? agent.id
-              const note = capabilityNote(agent, t)
-              if (group.level === 'terminal') {
-                return (
-                  <ChipButton key={agent.id} title={terminalNote?.(name) ?? t('agentCatalog.picker.terminalNote', { agent: name })} onClick={() => onTerminal?.(agent.id)}>
-                    <AgentIcon agent={agent.id} /> {name}
-                  </ChipButton>
-                )
-              }
-              if (!agent.ready) {
-                return (
-                  <ChipButton key={agent.id} title={t('agentCatalog.picker.setUp', { agent: name })} onClick={() => onSetUp(agent.id)}>
-                    <span className="faint">+ {name}</span>
-                  </ChipButton>
-                )
-              }
-              const evidence = agent.readiness
-              const chip = (
-                <ChipButton key={agent.id} pressed={agent.id === current} title={note} onClick={() => onPick(agent.id as AgentKind)}>
-                  <AgentIcon agent={agent.id} /> {name}
-                  {/* Wording by evidence. Only what needs attention is shown; the rest is for screen readers. */}
-                  {evidence && evidence.evidenceKey !== 'agentReadiness.checking' && (evidence.attention ? <span className="faint small"> · {t(evidence.evidenceKey)}</span> : <span className="sr-only">, {t(evidence.evidenceKey)}</span>)}
-                </ChipButton>
-              )
-              // A signed-out agent stays selectable; the link beside it goes to its sign-in.
-              if (!evidence?.needsSignIn) return chip
-              return (
-                <Fragment key={agent.id}>
-                  {chip}
-                  <LinkButton size="sm" aria-label={t('chat.notice.signIn', { agent: name })} onClick={() => onSetUp(agent.id)}>
-                    {t('agentReadiness.signIn')}
-                  </LinkButton>
-                </Fragment>
-              )
-            })}
+        <div key={group.level} className="picker-agent-group" role="group" aria-label={t(LEVEL_LABEL[group.level])}>
+          <div className="picker-label" aria-hidden>
+            {t(LEVEL_LABEL[group.level])}
           </div>
+          {group.agents.map((agent) => {
+            const name = catalogAgent(agent.id)?.name ?? agent.id
+            const note = capabilityNote(agent, t)
+            if (group.level === 'terminal') {
+              return (
+                <ActionRow key={agent.id} onPress={() => onTerminal?.(agent.id)} primaryProps={{ className: 'picker-row-main', title: terminalNote?.(name) ?? t('agentCatalog.picker.terminalNote', { agent: name }) }}>
+                  <AgentIcon agent={agent.id} />
+                  <span className="picker-row-label">{name}</span>
+                </ActionRow>
+              )
+            }
+            if (!agent.ready) {
+              return (
+                <ActionRow key={agent.id} onPress={() => onSetUp(agent.id)} primaryProps={{ className: 'picker-row-main', title: t('agentCatalog.picker.setUp', { agent: name }) }}>
+                  <span className="faint">+ {name}</span>
+                </ActionRow>
+              )
+            }
+            const evidence = agent.readiness
+            // A signed-out agent stays selectable; the link beside it goes to its sign-in.
+            const signIn = evidence?.needsSignIn && (
+              <LinkButton size="sm" aria-label={t('chat.notice.signIn', { agent: name })} onClick={() => onSetUp(agent.id)}>
+                {t('agentReadiness.signIn')}
+              </LinkButton>
+            )
+            return (
+              <ActionRow key={agent.id} selected={agent.id === current} onPress={() => onPick(agent.id as AgentKind)} primaryProps={{ className: 'picker-row-main', title: note }} actions={signIn || undefined}>
+                <AgentIcon agent={agent.id} />
+                <span className="picker-row-label">{name}</span>
+                {/* Wording by evidence. Only what needs attention is shown; the rest is for screen readers. */}
+                {evidence && evidence.evidenceKey !== 'agentReadiness.checking' && (evidence.attention ? <span className="faint small"> · {t(evidence.evidenceKey)}</span> : <span className="sr-only">, {t(evidence.evidenceKey)}</span>)}
+                <span className="spacer" />
+                <ChevronRight size={12} className="faint" aria-hidden />
+              </ActionRow>
+            )
+          })}
         </div>
       ))}
     </div>

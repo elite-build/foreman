@@ -1737,7 +1737,6 @@ export const zhCN: Catalogue = {
   'repoMcp.agent.server': '会获得。每个轮次在 Foreman 提供给其服务器的配置中传入，仅附带其声明的变量。由 {agent} 启动它们；你自己的 {agent} 配置不会被更改。',
 
   // ---- Switch agent mid-conversation: the picker's choice, the chat's divider, the composer ----
-  'switchAgent.row.switches': '切换智能体',
   'switchAgent.terminalNote': '在新的终端标签页中打开 {agent}。终端智能体无法继续对话。',
   'switchAgent.choice.label': '在此继续或打开新对话',
   'switchAgent.choice.head': '{model} 是 {agent} 的模型；此对话使用的是 {current}。',
@@ -3975,6 +3974,11 @@ export const zhCN: Catalogue = {
   'agentPicker.loadouts': '预设',
   'agentPicker.footer': '{cycleKey} 切换{effort} · {fastKey} 快速',
   'agentPicker.editLoadouts': '编辑预设',
+  'agentPicker.now': '当前：{agent} 的 {model}',
+  'agentPicker.agents': '智能体',
+  'agentPicker.modelsOf': '{agent} 的模型',
+  'agentPicker.note.now': '立即切换。',
+  'agentPicker.note.asks': '其他智能体：会先询问。',
   'agentPicker.triggerTitle': '更改智能体和模型（{key}）',
 
   // ---- The prompt template picker ----
