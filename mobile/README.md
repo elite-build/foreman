@@ -42,17 +42,18 @@ npm run web:export    # a web build, used only for screenshots of the demo
 
 ## How it is put together
 
-- `app/`: screens, by Expo Router (a file is a route).
+- `app/`: screens, by Expo Router (a file is a route): the conversations (`index.tsx`), one workspace as a conversation (`workspace/`), its changes (`changes/`), New chat (`new.tsx`), pairing and computers.
 - `src/api/connection.ts`: one computer, live. The socket at `/api/ws` (`docs/server.md` §6), its snapshot and requests, and `call(method, ...args)` into the same API the desktop window uses, under the access this phone was approved with.
 - `src/api/pairing.ts`: the pairing link, the six-digit code, and the credential the computer hands the app once (`client: 'app'`).
-- `src/store/`: paired computers in the Keychain / Keystore (`computers.ts`), the provider every screen reads (`AppProvider.tsx`), what the inbox and lists show across all computers (`select.ts`), a chat followed live (`useChat.ts`).
+- `src/store/`: paired computers in the Keychain / Keystore (`computers.ts`), the provider every screen reads (`AppProvider.tsx`), what the conversation list shows across all computers (`select.ts`, `requestText.ts`), a chat followed live (`useChat.ts`).
 - `src/demo/`: the demo computer. Not named `mock`: the repository refuses paths with that name.
+- `src/components/`: what the conversation is made of (`thread/`: the messages, the answer bar, the composer) and the list row.
 - `src/ui/`: the app's components. Screens compose them; colours, sizes and type come from `src/theme.ts` (the desktop's tokens), never raw values.
 
 ## Rules
 
 - Import from the desktop with `@shared/...`. Use `import type` for types. A runtime import is only for a pure helper with no Node or Electron dependency (today `@shared/chatAppend`); Metro bundles it from `../src/shared`.
-- Every control has an accessible label and role, a touch target of at least 44 points, and works with VoiceOver and TalkBack. State is shape, colour and a word, never colour alone. Coral (`accent`) is the Foreman mark only.
+- Every control has an accessible label and role, a touch target of at least 48 points (Android's), and works with VoiceOver and TalkBack. State is shape, colour and a word, never colour alone. Coral (`accent`) is the Foreman mark only.
 - Requests are answered where they appear. Nothing that can't be undone happens without a confirmation.
 - English only for this first version (`docs/design-system.md`, i18n).
 

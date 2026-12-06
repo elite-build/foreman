@@ -19,8 +19,8 @@ export function EmptyState({ icon: Icon, title, body, action }: EmptyStateProps)
     <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: size.gap }}>
       {Icon ? <Icon size={ICON} color={theme.textMuted} strokeWidth={1.75} /> : null}
       <Text variant="heading" style={{ textAlign: 'center' }}>{title}</Text>
-      {body ? <Text variant="muted" style={{ textAlign: 'center' }}>{body}</Text> : null}
-      {action}
+      {body ? <Text variant="muted" style={{ textAlign: 'center', maxWidth: 320 }}>{body}</Text> : null}
+      {action ? <View style={{ alignSelf: 'stretch', gap: size.gap, marginTop: size.gap }}>{action}</View> : null}
     </View>
   )
 }

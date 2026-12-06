@@ -3,7 +3,7 @@
     "name": "Foreman",
     "slug": "foreman",
     "scheme": "foreman",
-    "version": "1.0.1",
+    "version": "1.1.1",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -19,14 +19,14 @@
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#1d1916",
+        "backgroundColor": "#1E1B19",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
       "package": "dev.foreman.mobile",
-      "versionCode": 3
+      "versionCode": 5
     },
     "web": {
       "favicon": "./assets/favicon.png",

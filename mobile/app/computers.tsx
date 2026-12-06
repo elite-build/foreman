@@ -1,13 +1,23 @@
 // Computers and settings: each paired computer's connection and this phone's access, with retry, pairing again and removal.
 // Removing asks first. The demo computer is turned off here, not removed.
-import { Alert, Platform, View } from 'react-native'
+import { Alert, Platform, ScrollView, View } from 'react-native'
 import { useRouter } from 'expo-router'
-import { ChevronLeft } from 'lucide-react-native'
+import { ArrowLeft } from 'lucide-react-native'
 import { APP_VERSION, type ComputerLink } from '../src/api/connection'
 import { useApp, useLinks } from '../src/store/AppProvider'
 import { accessName, clock, linkState } from '../src/store/format'
 import { size, useTheme } from '../src/theme'
-import { AppBar, Button, Card, IconButton, Screen, StatusMark, Text } from '../src/ui'
+import { AppBar, Button, IconButton, Screen, StatusLine, StatusMark, Text } from '../src/ui'
+
+function Detail({ label, value }: { label: string; value: string }) {
+  const theme = useTheme()
+  return (
+    <View style={{ flexDirection: 'row', gap: size.gap }}>
+      <Text variant="muted" style={{ width: 96 }}>{label}</Text>
+      <Text variant="muted" selectable style={{ flex: 1, color: theme.textSoft }}>{value}</Text>
+    </View>
+  )
+}
 
 export default function ComputersScreen() {
   const router = useRouter()
@@ -30,59 +40,44 @@ export default function ComputersScreen() {
   }
 
   return (
-    <Screen scroll>
-      <AppBar
-        title="Computers"
-        large
-        left={<IconButton icon={ChevronLeft} label="Back" onPress={() => router.back()} />}
-      />
-
-      {links.map((link) => {
-        const state = linkState(link)
-        const isDemo = link.computer.demo === true
-        return (
-          <Card key={link.computer.id}>
-            <View style={{ gap: size.gap }}>
+    <Screen edges={['top']}>
+      <AppBar left={<IconButton icon={ArrowLeft} label="Back" onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} />} title="Computers" />
+      <ScrollView contentContainerStyle={{ padding: size.pad, paddingTop: 4, gap: 12 }}>
+        {links.map((link) => {
+          const state = linkState(link)
+          const isDemo = link.computer.demo === true
+          return (
+            <View key={link.computer.id} style={{ backgroundColor: theme.panel, borderWidth: 1, borderColor: theme.lineStrong, borderRadius: 16, paddingVertical: 14, paddingHorizontal: 14, gap: 10 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: size.gap }}>
                 <Text variant="heading" numberOfLines={1} accessibilityRole="header" style={{ flex: 1 }}>{link.serverName}</Text>
                 <StatusMark state={state.mark} label={state.word} />
               </View>
-              {!isDemo ? <Text variant="muted">Address: {link.computer.baseUrl}</Text> : null}
-              <Text variant="muted">This phone may: {accessName(link.scopes)}</Text>
-              {link.updatedAt ? <Text variant="muted">Last update: {clock(link.updatedAt)}</Text> : null}
-              {link.serverVersion && !link.computer.demo ? <Text variant="muted">Foreman {link.serverVersion}</Text> : null}
+              <View style={{ gap: 4 }}>
+                {!isDemo ? <Detail label="Address" value={link.computer.baseUrl} /> : null}
+                <Detail label="This phone may" value={accessName(link.scopes)} />
+                {link.updatedAt ? <Detail label="Last update" value={clock(link.updatedAt)} /> : null}
+                {link.serverVersion && !isDemo ? <Detail label="Foreman" value={link.serverVersion} /> : null}
+              </View>
               {state.line ? (
-                <Text
-                  variant="muted"
-                  style={{ color: state.line.tone === 'error' ? theme.red : state.line.tone === 'warn' ? theme.amber : theme.textMuted, fontWeight: state.line.tone === 'info' ? '400' : '600' }}
-                >
-                  {state.line.text}
-                </Text>
+                <View style={{ marginHorizontal: -2 }}>
+                  <StatusLine title={state.line.title} text={state.line.text} tone={state.line.tone} offline={link.status === 'reconnecting'} />
+                </View>
               ) : null}
-
-              <View style={{ gap: size.gap, marginTop: size.gap }}>
-                {state.action === 'retry' ? (
-                  <Button label="Retry" full onPress={() => link.retry()} />
-                ) : null}
-                {state.action === 'pair-again' ? (
-                  <Button label="Pair again" variant="primary" full onPress={() => router.push('/pair')} />
-                ) : null}
-                {isDemo ? (
-                  <Button label="Turn off demo data" full onPress={() => setDemo(false)} />
-                ) : (
-                  <Button label="Remove from this phone" variant="danger" full onPress={() => confirmRemove(link)} />
-                )}
+              <View style={{ gap: size.gap }}>
+                {state.action === 'retry' ? <Button label="Retry" full onPress={() => link.retry()} /> : null}
+                {state.action === 'pair-again' ? <Button label="Pair again" variant="primary" full onPress={() => router.push('/pair')} /> : null}
+                {isDemo ? <Button label="Turn off demo data" full onPress={() => setDemo(false)} /> : <Button label="Remove from this phone" variant="danger" full onPress={() => confirmRemove(link)} />}
               </View>
             </View>
-          </Card>
-        )
-      })}
+          )
+        })}
 
-      <View style={{ paddingHorizontal: size.pad, paddingVertical: size.pad, gap: size.gap }}>
-        <Button label="Pair a computer" variant="primary" full onPress={() => router.push('/pair')} />
-        {demo ? null : <Button label="Try with demo data" full onPress={() => setDemo(true)} />}
-        <Text variant="small" style={{ textAlign: 'center', marginTop: size.gap }}>Foreman for iOS and Android · version {APP_VERSION}</Text>
-      </View>
+        <View style={{ gap: size.gap, marginTop: size.gap }}>
+          <Button label="Pair a computer" variant="primary" full onPress={() => router.push('/pair')} />
+          {demo ? null : <Button label="Try with demo data" full onPress={() => setDemo(true)} />}
+          <Text variant="small" style={{ textAlign: 'center', marginTop: size.gap }}>Foreman for iOS and Android · version {APP_VERSION}</Text>
+        </View>
+      </ScrollView>
     </Screen>
   )
 }

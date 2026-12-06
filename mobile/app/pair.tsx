@@ -4,13 +4,19 @@ import { useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Platform, View } from 'react-native'
 import { CameraView, useCameraPermissions, type BarcodeScanningResult } from 'expo-camera'
 import { useRouter } from 'expo-router'
-import { ChevronLeft } from 'lucide-react-native'
+import { Check, ChevronRight, X } from 'lucide-react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { parsePairingLink, pairingState, startPairing, type PairingLink, type PairingRequest } from '../src/api/pairing'
 import { deviceName, useApp } from '../src/store/AppProvider'
 import { mono, size, useTheme } from '../src/theme'
-import { AppBar, Button, IconButton, Screen, StatusLine, Text, TextField } from '../src/ui'
+import { Button, IconButton, Screen, Sheet, StatusLine, Text, TextField } from '../src/ui'
 
 const POLL_MS = 1500
+// The camera's surround is black whatever the theme: it is the viewfinder, not Foreman.
+const VIEWFINDER = '#0d0c0b'
+const ON_VIEWFINDER = '#f2eeea'
+const FRAME = 220
+const CORNER = 40
 
 interface Pending {
   link: PairingLink
@@ -32,12 +38,38 @@ function spaced(code: string): string {
   return code.length === 6 ? `${code.slice(0, 3)} ${code.slice(3)}` : code
 }
 
+const CAN = ['Answer agents', 'Watch, steer, stop', 'Read changes', 'Start new chats']
+
+function Corners() {
+  const edge = { position: 'absolute', width: CORNER, height: CORNER, borderColor: ON_VIEWFINDER, borderWidth: 0 } as const
+  return (
+    <View style={{ width: FRAME, height: FRAME, alignSelf: 'center' }} importantForAccessibility="no-hide-descendants">
+      <View style={{ ...edge, top: 0, left: 0, borderTopWidth: 3, borderLeftWidth: 3, borderTopLeftRadius: 10 }} />
+      <View style={{ ...edge, top: 0, right: 0, borderTopWidth: 3, borderRightWidth: 3, borderTopRightRadius: 10 }} />
+      <View style={{ ...edge, bottom: 0, left: 0, borderBottomWidth: 3, borderLeftWidth: 3, borderBottomLeftRadius: 10 }} />
+      <View style={{ ...edge, bottom: 0, right: 0, borderBottomWidth: 3, borderRightWidth: 3, borderBottomRightRadius: 10 }} />
+    </View>
+  )
+}
+
+function Step({ n, label, on }: { n: number; label: string; on: boolean }) {
+  const theme = useTheme()
+  return (
+    <View style={{ flex: 1, gap: 6 }}>
+      <View style={{ height: 4, borderRadius: 2, backgroundColor: on ? theme.text : theme.lineStrong }} />
+      <Text variant="small" style={{ fontWeight: '600', color: on ? theme.text : theme.textMuted }}>{n} · {label}</Text>
+    </View>
+  )
+}
+
 export default function PairScreen() {
   const router = useRouter()
   const theme = useTheme()
+  const insets = useSafeAreaInsets()
   const { addComputer } = useApp()
   const [permission, requestPermission] = useCameraPermissions()
   const [input, setInput] = useState('')
+  const [pasting, setPasting] = useState(false)
   const [busy, setBusy] = useState(false)
   const [pending, setPending] = useState<Pending | null>(null)
   const [denied, setDenied] = useState(false)
@@ -63,6 +95,7 @@ export default function PairScreen() {
     }
     locked.current = true
     setFailure(null)
+    setPasting(false)
     setBusy(true)
     try {
       const request = await startPairing(link, deviceName)
@@ -114,42 +147,54 @@ export default function PairScreen() {
   }, [pending, denied, addComputer, router])
 
   const cameraOn = Platform.OS !== 'web'
+  const scanning = !pending && !busy
+  const step = pending ? 2 : 1
 
   return (
-    <Screen scroll>
-      <AppBar
-        title="Pair a computer"
-        left={<IconButton icon={ChevronLeft} label="Back" onPress={() => router.back()} />}
-      />
-      {failure ? (
-        <StatusLine
-          text={failure.text}
-          tone="error"
-          action={failure.label ? { label: failure.label, onPress: reset } : undefined}
-        />
-      ) : null}
+    <Screen edges={[]}>
+      <View style={{ height: 356 + insets.top, backgroundColor: VIEWFINDER }}>
+        {scanning && cameraOn && permission?.granted ? (
+          <CameraView style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }} facing="back" barcodeScannerSettings={{ barcodeTypes: ['qr'] }} onBarcodeScanned={onScanned} />
+        ) : null}
+        <View style={{ paddingTop: insets.top, flexDirection: 'row', alignItems: 'center', height: 60 + insets.top, paddingLeft: 4 }}>
+          <IconButton icon={X} label="Close" color={ON_VIEWFINDER} onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} />
+          <Text variant="heading" accessibilityRole="header" style={{ color: ON_VIEWFINDER, marginLeft: 4 }}>Pair a computer</Text>
+        </View>
+        <View style={{ flex: 1, justifyContent: 'center' }}>
+          <Corners />
+        </View>
+        <Text variant="muted" style={{ color: ON_VIEWFINDER, textAlign: 'center', paddingBottom: 38 }}>
+          {pending ? 'Waiting for the computer…' : busy ? 'Asking the computer…' : 'Point at the code on your computer’s screen'}
+        </Text>
+      </View>
 
-      <View style={{ paddingHorizontal: size.pad, paddingBottom: size.pad, gap: size.pad }}>
+      <View style={{ flex: 1, marginTop: -24, backgroundColor: theme.sheet, borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingTop: 18, paddingHorizontal: 20, paddingBottom: Math.max(insets.bottom, 16) }}>
+        <View style={{ flexDirection: 'row', gap: 6 }}>
+          <Step n={1} label="Scan" on={step === 1} />
+          <Step n={2} label="Allow on the computer" on={step === 2} />
+          <Step n={3} label="Done" on={false} />
+        </View>
+
+        {failure ? (
+          <View style={{ marginHorizontal: -8, marginTop: 12 }}>
+            <StatusLine text={failure.text} tone="error" action={failure.label ? { label: failure.label, onPress: reset } : undefined} />
+          </View>
+        ) : null}
+
         {pending ? (
           denied ? (
-            <View style={{ gap: size.gap }}>
-              <Text variant="heading">The computer said no.</Text>
-              <Text variant="muted">Nothing was paired. Start again to show a new code.</Text>
+            <View style={{ gap: size.gap, marginTop: 16 }}>
+              <Text variant="title">The computer said no.</Text>
+              <Text variant="soft">Nothing was paired. Start again to show a new code.</Text>
               <Button label="Start again" variant="primary" full onPress={reset} />
             </View>
           ) : (
-            <View style={{ gap: size.gap, alignItems: 'center' }}>
-              <Text variant="heading" style={{ alignSelf: 'stretch' }}>Check the code</Text>
-              <Text
-                accessibilityLabel={`Pairing code ${pending.request.code}`}
-                variant="display"
-                style={{ fontFamily: mono, letterSpacing: 4, textAlign: 'center', marginVertical: size.pad }}
-              >
+            <View style={{ gap: size.gap, marginTop: 16, alignItems: 'center' }}>
+              <Text variant="title" style={{ alignSelf: 'stretch' }}>Check the code</Text>
+              <Text accessibilityLabel={`Pairing code ${pending.request.code}`} variant="display" style={{ fontFamily: mono, letterSpacing: 4, textAlign: 'center', marginVertical: size.pad }}>
                 {spaced(pending.request.code)}
               </Text>
-              <Text variant="muted" style={{ textAlign: 'center' }}>
-                Check that your computer shows the same code, then approve this phone there.
-              </Text>
+              <Text variant="soft" style={{ textAlign: 'center' }}>Check that your computer shows the same code, then approve this phone there.</Text>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: size.gap, marginTop: size.gap }}>
                 <ActivityIndicator color={theme.textMuted} />
                 <Text variant="muted">Waiting for approval…</Text>
@@ -158,58 +203,51 @@ export default function PairScreen() {
           )
         ) : (
           <>
-            <View style={{ gap: size.gap }}>
-              <Text variant="heading">Scan</Text>
-              <Text variant="muted">
-                On your computer, open Foreman, choose the device chip at the top of the sidebar, then Phone, and show the QR code. Same Wi-Fi works at home; Tailscale works anywhere.
-              </Text>
+            <Text variant="title" style={{ marginTop: 16 }}>Open Foreman on the computer</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginTop: 10, marginBottom: 14 }}>
+              {['Foreman', 'device chip', 'Phone'].map((part, i) => (
+                <View key={part} style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  {i > 0 ? <ChevronRight size={12} color={theme.textMuted} strokeWidth={2.2} /> : null}
+                  <View style={{ paddingVertical: 4, paddingHorizontal: 10, borderWidth: 1, borderColor: theme.lineStrong, borderRadius: 8, backgroundColor: theme.panel }}>
+                    <Text variant="muted" style={{ color: theme.text, fontWeight: '600' }}>{part}</Text>
+                  </View>
+                </View>
+              ))}
+            </View>
+            <Text variant="soft" style={{ marginBottom: 10 }}>Then you'll be able to, on that computer:</Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', rowGap: 8 }}>
+              {CAN.map((item) => (
+                <View key={item} style={{ width: '50%', flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <Check size={15} color={theme.green} strokeWidth={2.4} />
+                  <Text variant="muted" style={{ color: theme.textSoft }}>{item}</Text>
+                </View>
+              ))}
             </View>
 
-            {busy ? (
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: size.gap }}>
-                <ActivityIndicator color={theme.textMuted} />
-                <Text variant="muted">Asking the computer…</Text>
-              </View>
-            ) : null}
-
-            {!busy && cameraOn && permission?.granted ? (
-              <CameraView
-                style={{ height: 320, borderRadius: size.radiusLg, overflow: 'hidden' }}
-                facing="back"
-                barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
-                onBarcodeScanned={onScanned}
-              />
-            ) : null}
-            {!busy && cameraOn && permission && !permission.granted && permission.status === 'undetermined' ? (
-              <View style={{ gap: size.gap }}>
+            {cameraOn && permission && !permission.granted && permission.status === 'undetermined' ? (
+              <View style={{ gap: size.gap, marginTop: 16 }}>
                 <Button label="Allow the camera" variant="primary" full onPress={() => void requestPermission()} />
                 <Text variant="muted">Foreman uses the camera only to scan the pairing code.</Text>
               </View>
             ) : null}
-            {!busy && cameraOn && permission && !permission.granted && permission.status !== 'undetermined' ? (
-              <Text variant="muted">Camera access is off. Paste the link instead, or allow the camera in Settings.</Text>
+            {cameraOn && permission && !permission.granted && permission.status !== 'undetermined' ? (
+              <Text variant="muted" style={{ marginTop: 16 }}>Camera access is off. Paste the link instead, or allow the camera in Settings.</Text>
             ) : null}
 
-            <View style={{ gap: size.gap }}>
-              <Text variant="muted" style={{ fontWeight: '600', color: theme.textSoft }}>Paste the link instead</Text>
-              <TextField
-                label="Pairing link"
-                value={input}
-                onChangeText={setInput}
-                placeholder="https://…?pair=…"
-                onSubmitEditing={() => void begin(input)}
-              />
-              <Button
-                label="Continue"
-                full
-                disabled={!input.trim() || busy}
-                busy={busy}
-                onPress={() => void begin(input)}
-              />
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 'auto' }}>
+              <Text variant="small" style={{ flex: 1 }}>Same Wi-Fi, or anywhere over Tailscale</Text>
+              <Button label="Paste a link" variant="quiet" small onPress={() => setPasting(true)} />
             </View>
           </>
         )}
       </View>
+
+      <Sheet visible={pasting} onClose={() => setPasting(false)} title="Paste the pairing link">
+        <View style={{ paddingHorizontal: 24, paddingBottom: 8, gap: size.gap }}>
+          <TextField label="Pairing link" value={input} onChangeText={setInput} placeholder="https://…#pair=…" onSubmitEditing={() => void begin(input)} autoFocus />
+          <Button label="Continue" variant="primary" full disabled={!input.trim() || busy} busy={busy} onPress={() => void begin(input)} />
+        </View>
+      </Sheet>
     </Screen>
   )
 }

@@ -1,198 +1,134 @@
-import { useState, type ReactNode } from 'react'
+import { useMemo, type ReactNode } from 'react'
 import { View } from 'react-native'
-import { Bell, Check, Cloud, Plus, Settings, Trash2, X } from 'lucide-react-native'
-import { RequestCard } from '../src/components/RequestCard'
+import { Bell, Plus, Settings } from 'lucide-react-native'
+import type { ApprovalRequest } from '@shared/types'
+import { AnswerBar } from '../src/components/thread/AnswerBar'
+import { RequestMessage } from '../src/components/thread/RequestMessage'
+import { useAnswer } from '../src/components/thread/useAnswer'
 import { DemoLink } from '../src/demo/demoLink'
 import { size, useTheme } from '../src/theme'
-import type { ApprovalRequest } from '@shared/types'
-import {
-  AppBar,
-  Button,
-  Card,
-  Chip,
-  CodeBlock,
-  EmptyState,
-  IconButton,
-  Row,
-  Screen,
-  SectionHeader,
-  Segmented,
-  Sheet,
-  StatusLine,
-  StatusMark,
-  Tabs,
-  Text,
-  TextField
-} from '../src/ui'
+import { Avatar, Button, Chip, IconButton, Screen, StatusLine, StatusMark, Text, type MarkState } from '../src/ui'
 
-// A development screen: every component in its states, and one request card per kind. Not linked from the app.
+// A development screen: the kit in its states, and one request per kind as the conversation shows it with its answer bar.
+// Not linked from the app.
 
-const GATE: ApprovalRequest = {
-  id: 'gallery-gate',
-  sessionId: 's-gallery',
-  kind: 'gate',
-  flowRunId: 'run-gallery',
-  flowName: 'Ship a fix',
-  step: 'review',
-  ask: 'Tests failed in one file. Continue to the pull request, or send it back to the agent?',
-  show: [
-    { kind: 'checks.results', summary: 'Tests failed, Types passed' },
-    { kind: 'diff', summary: '3 files changed, 64 added, 12 removed' }
-  ]
-}
-
-const PICK: ApprovalRequest = {
-  id: 'gallery-pick',
-  sessionId: 's-gallery',
-  kind: 'pick',
-  flowRunId: 'run-gallery',
-  flowName: 'Ship a fix',
-  step: 'choose',
-  ask: 'Two attempts finished. Which one should the run go on in?',
-  choices: [
-    { step: 'attempt-a', workspaceId: 'w-a', summary: 'Smaller diff, tests pass' },
-    { step: 'attempt-b', workspaceId: 'w-b', summary: 'Larger diff, one test skipped' }
-  ]
-}
+const REQUESTS: { title: string; request: ApprovalRequest }[] = [
+  {
+    title: 'A command',
+    request: { id: 'g-tool', sessionId: 's-gallery', kind: 'tool', toolName: 'Bash', input: { command: 'npm run db:migrate' }, reason: 'The return path needs its own column on sessions.', alternate: 'always-allow', alwaysScope: 'npm run db:migrate' }
+  },
+  {
+    title: 'A file edit',
+    request: { id: 'g-edit', sessionId: 's-gallery', kind: 'tool', toolName: 'Edit', input: { file_path: 'src/auth/session.ts' }, alternate: 'edits-for-session' }
+  },
+  {
+    title: 'A question with several answers',
+    request: { id: 'g-question', sessionId: 's-gallery', kind: 'question', questions: [{ question: 'Which checks should run?', header: 'Checks', multiSelect: true, options: [{ label: 'Types', description: 'tsc, about a minute' }, { label: 'Tests', description: '340 tests' }, { label: 'Lint' }] }] }
+  },
+  {
+    title: 'A plan',
+    request: { id: 'g-plan', sessionId: 's-gallery', kind: 'plan', plan: '1. Add a SearchIndex interface in src/search/index.ts\n2. Move the old search behind it (no behaviour change)\n3. Write the new trigram index, built on startup\n4. Fall back to the old search until the index is built' }
+  },
+  {
+    title: 'A flow gate',
+    request: {
+      id: 'g-gate', sessionId: 's-gallery', kind: 'gate', flowRunId: 'run-gallery', flowName: 'Ship a fix', step: 'review',
+      ask: 'Tests failed in one file. Continue to the pull request, or send it back to the agent?',
+      show: [{ kind: 'checks.results', summary: 'Tests failed, Types passed' }, { kind: 'diff', summary: '3 files changed, 64 added, 12 removed' }]
+    } as ApprovalRequest
+  },
+  {
+    title: 'A flow pick',
+    request: {
+      id: 'g-pick', sessionId: 's-gallery', kind: 'pick', flowRunId: 'run-gallery', flowName: 'Ship a fix', step: 'choose',
+      ask: 'Two attempts finished. Which one should the run go on in?',
+      choices: [{ step: 'attempt-a', workspaceId: 'w-a', summary: 'Smaller diff, tests pass' }, { step: 'attempt-b', workspaceId: 'w-b', summary: 'Larger diff, one test skipped' }]
+    } as ApprovalRequest
+  }
+]
 
 function Block({ title, children }: { title: string; children: ReactNode }) {
   return (
     <View style={{ gap: size.gap, paddingBottom: size.pad }}>
-      <SectionHeader title={title} />
-      <View style={{ gap: size.gap, paddingHorizontal: size.pad }}>{children}</View>
+      <Text variant="label">{title}</Text>
+      {children}
     </View>
   )
 }
 
+function Requested({ request }: { request: ApprovalRequest }) {
+  const link = useMemo(() => new DemoLink(), [])
+  const answer = useAnswer(link, request)
+  return (
+    <View style={{ gap: size.gap }}>
+      <RequestMessage request={request} answer={answer} when="2 min" />
+      {answer ? <AnswerBar answer={answer} count={1} onMore={() => {}} /> : null}
+    </View>
+  )
+}
+
+const MARKS: MarkState[] = ['needs-you', 'working', 'ready', 'done', 'failed', 'idle', 'offline']
+
 export default function Gallery() {
   const theme = useTheme()
-  const [link] = useState(() => new DemoLink())
-  const [segment, setSegment] = useState('all')
-  const [tab, setTab] = useState('running')
-  const [chipOn, setChipOn] = useState(true)
-  const [text, setText] = useState('')
-  const [sheet, setSheet] = useState(false)
-
   return (
-    <Screen scroll>
-      <AppBar title="Components" large subtitle="Development gallery" />
+    <Screen scroll edges={['top']}>
+      <View style={{ padding: size.pad }}>
+        <Text variant="title" style={{ marginBottom: size.pad }}>Gallery</Text>
 
-      <Block title="Text">
-        <Text variant="display">Display 30</Text>
-        <Text variant="title">Title 20</Text>
-        <Text variant="heading">Heading 17</Text>
-        <Text variant="body">Body 15</Text>
-        <Text variant="soft">Soft body 15</Text>
-        <Text variant="muted">Muted 13</Text>
-        <Text variant="small">Small 12</Text>
-        <Text variant="mono">mono 13: npm run typecheck</Text>
-      </Block>
+        <Block title="Buttons">
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: size.gap }}>
+            <Button label="Approve" variant="primary" onPress={() => {}} />
+            <Button label="Deny" variant="secondary" onPress={() => {}} />
+            <Button label="Skip" variant="quiet" onPress={() => {}} />
+            <Button label="Tonal" variant="tonal" onPress={() => {}} />
+            <Button label="Stop" variant="danger" onPress={() => {}} />
+            <Button label="Busy" variant="primary" busy onPress={() => {}} />
+            <Button label="Disabled" variant="primary" disabled onPress={() => {}} />
+          </View>
+          <View style={{ flexDirection: 'row', gap: size.gap }}>
+            <IconButton icon={Bell} label="Bell" onPress={() => {}} />
+            <IconButton icon={Settings} label="Settings" variant="outline" onPress={() => {}} />
+            <IconButton icon={Plus} label="Add" variant="tonal" onPress={() => {}} />
+            <IconButton icon={Plus} label="Add" variant="filled" onPress={() => {}} />
+          </View>
+        </Block>
 
-      <Block title="Buttons">
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: size.gap }}>
-          <Button label="Primary" variant="primary" icon={Check} onPress={() => undefined} />
-          <Button label="Secondary" onPress={() => undefined} />
-          <Button label="Quiet" variant="quiet" onPress={() => undefined} />
-          <Button label="Danger" variant="danger" icon={Trash2} onPress={() => undefined} />
-        </View>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: size.gap }}>
-          <Button label="Busy" busy onPress={() => undefined} />
-          <Button label="Disabled" disabled onPress={() => undefined} />
-          <Button label="Small" small variant="quiet" onPress={() => undefined} />
-          <Button label="Full width" full onPress={() => undefined} />
-        </View>
-        <View style={{ flexDirection: 'row', gap: size.gap }}>
-          <IconButton icon={Plus} label="Add" onPress={() => undefined} />
-          <IconButton icon={Settings} label="Settings" variant="boxed" onPress={() => undefined} />
-          <IconButton icon={Bell} label="Notifications" variant="filled" onPress={() => undefined} />
-          <IconButton icon={X} label="Disabled close" disabled onPress={() => undefined} />
-        </View>
-      </Block>
+        <Block title="State: shape, colour and a word">
+          <View style={{ gap: 6 }}>{MARKS.map((state) => <StatusMark key={state} state={state} />)}</View>
+        </Block>
 
-      <Block title="Chips and segments">
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: size.gap }}>
-          <Chip label="Static" icon={Cloud} />
-          <Chip label="Selected" selected />
-          <Chip label="Pressable" onPress={() => setChipOn((v) => !v)} selected={chipOn} />
-        </View>
-        <Segmented
-          label="Show"
-          value={segment}
-          onChange={setSegment}
-          options={[
-            { value: 'all', label: 'All' },
-            { value: 'needs', label: 'Needs you' },
-            { value: 'done', label: 'Done' }
-          ]}
-        />
-        <Tabs
-          value={tab}
-          onChange={setTab}
-          tabs={[
-            { value: 'running', label: 'Running', count: 3 },
-            { value: 'review', label: 'Review' }
-          ]}
-        />
-      </Block>
+        <Block title="Agents">
+          <View style={{ flexDirection: 'row', gap: 16, alignItems: 'center' }}>
+            <Avatar agent="claude" computer />
+            <Avatar agent="codex" computer />
+            <Avatar agent="claude" size="sm" />
+            <Avatar agent="codex" size="xs" />
+          </View>
+        </Block>
 
-      <Block title="Status">
-        <StatusMark state="needs-you" />
-        <StatusMark state="working" />
-        <StatusMark state="done" />
-        <StatusMark state="failed" />
-        <StatusMark state="idle" />
-        <StatusMark state="asleep" />
-        <StatusMark state="offline" />
-        <StatusMark state="working" label="Running tests" />
-        <StatusMark state="done" hideWord />
-        <StatusLine text="Showing saved data from 18:05" />
-        <StatusLine text="Reconnecting to your computer" tone="warn" action={{ label: 'Retry', onPress: () => undefined }} />
-        <StatusLine text="The computer refused this phone" tone="error" />
-      </Block>
+        <Block title="Chips">
+          <View style={{ flexDirection: 'row', gap: size.gap }}>
+            <Chip label="Claude (Opus)" menu leading={<Avatar agent="claude" size="xs" />} onPress={() => {}} />
+            <Chip label="acme-web" menu onPress={() => {}} />
+          </View>
+        </Block>
 
-      <Block title="Rows and cards">
-        <Card>
-          <Row title="First row" subtitle="No divider above the first row" meta="2m" first chevron onPress={() => undefined} />
-          <Row title="Second row" subtitle="A subtitle can run to two lines, then it is cut off so the list stays even." trailing={<StatusMark state="needs-you" hideWord />} footer={<Text variant="small">acme-web · main</Text>} />
-          <Row title="Plain row" leading={<Cloud size={18} color={theme.text} />} meta="now" />
-        </Card>
-        <Card tone="raised"><Text variant="body">Raised card</Text></Card>
-        <Card tone="attention"><Text variant="body">Attention card</Text></Card>
-      </Block>
+        <Block title="Notices">
+          <View style={{ marginHorizontal: -12 }}>
+            <StatusLine tone="info" text="Showing what it said at 9:12." title="Connecting to Studio Mac…" />
+            <StatusLine tone="warn" offline title="Work PC isn't reachable" text="Last seen 9:12. It may be asleep or off this network." action={{ label: 'Retry', onPress: () => {} }} />
+            <StatusLine tone="error" text="The computer did not take that." />
+          </View>
+        </Block>
 
-      <Block title="Fields and code">
-        <TextField label="Message" value={text} onChangeText={setText} placeholder="Say something" />
-        <TextField label="Notes" value={text} onChangeText={setText} multiline hideLabel />
-        <CodeBlock text={'npm run db:migrate\n-- adds return_to to sessions'} maxLines={3} />
-      </Block>
-
-      <Block title="Empty state">
-        <Card>
-          <EmptyState icon={Cloud} title="Nothing waiting" body="Requests from your computers show up here." action={<Button label="Refresh" variant="secondary" onPress={() => undefined} />} />
-        </Card>
-      </Block>
-
-      <Block title="Sheet">
-        <Button label="Open sheet" variant="secondary" onPress={() => setSheet(true)} />
-        <Sheet visible={sheet} onClose={() => setSheet(false)} title="Sheet title">
-          <Text variant="body">Sheet content goes here.</Text>
-          <Button label="Done" onPress={() => setSheet(false)} />
-        </Sheet>
-      </Block>
-
-      <Block title="Requests, one per kind">
-        {link.approvals.map((request) => (
-          <RequestCard key={request.id} link={link} request={request} />
+        {REQUESTS.map(({ title, request }) => (
+          <Block key={request.id} title={title}>
+            <Requested request={request} />
+          </Block>
         ))}
-        <RequestCard link={link} request={GATE} />
-        <RequestCard link={link} request={PICK} />
-      </Block>
-
-      <Block title="Requests, compact (inbox)">
-        {link.approvals.map((request) => (
-          <RequestCard key={`compact-${request.id}`} link={link} request={request} compact />
-        ))}
-      </Block>
+        <View style={{ height: 1, backgroundColor: theme.line }} />
+      </View>
     </Screen>
   )
 }
