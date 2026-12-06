@@ -303,15 +303,8 @@ button.si-agent {
 }
 /* ---- picker ---- */
 
-.picker-agent-groups {
-  padding: 4px 0;
-  border-bottom: 1px solid var(--border);
-}
 .picker-agent-group .picker-label {
-  padding: 4px 10px 0;
-}
-.picker-agent-group .picker-agents {
-  border-bottom: none;
+  padding: 8px 8px 2px;
 }
 
 /* ---- Terminal agent tab ---- */

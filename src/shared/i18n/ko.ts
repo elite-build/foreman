@@ -1737,7 +1737,6 @@ export const ko: Catalogue = {
   'repoMcp.agent.server': '받습니다. Foreman이 서버에 주는 설정으로 턴마다 전달되며, 선언된 변수만 포함됩니다. 서버는 {agent}이(가) 시작하며, 내 {agent} 설정은 바뀌지 않습니다.',
 
   // ---- Switch agent mid-conversation: the picker's choice, the chat's divider, the composer ----
-  'switchAgent.row.switches': '에이전트 전환',
   'switchAgent.terminalNote': '새 터미널 탭에서 {agent}을(를) 엽니다. 터미널 에이전트는 채팅을 이어갈 수 없습니다.',
   'switchAgent.choice.label': '여기서 계속하거나 새 채팅 열기',
   'switchAgent.choice.head': '{model}은(는) {agent} 모델이며, 이 채팅은 {current}와(과) 진행 중입니다.',
@@ -3975,6 +3974,11 @@ export const ko: Catalogue = {
   'agentPicker.loadouts': '로드아웃',
   'agentPicker.footer': '{cycleKey} {effort} 전환 · {fastKey} 빠른 모드',
   'agentPicker.editLoadouts': '로드아웃 편집',
+  'agentPicker.now': '현재 {agent}의 {model}',
+  'agentPicker.agents': '에이전트',
+  'agentPicker.modelsOf': '{agent} 모델',
+  'agentPicker.note.now': '바로 전환됩니다.',
+  'agentPicker.note.asks': '다른 에이전트: 먼저 확인합니다.',
   'agentPicker.triggerTitle': '에이전트 및 모델 변경({key})',
 
   // ---- The prompt template picker ----

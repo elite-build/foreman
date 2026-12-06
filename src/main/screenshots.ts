@@ -612,6 +612,9 @@ export const SCREENS = [
   'settings-agent-accounts',
   'agent-account-dialog',
   'picker-account',
+  // The model picker: agents beside their models, and the choice for another agent's model under its row.
+  'picker',
+  'picker-switch',
   // The Codex tab: its sign-in (the browser button, with the terminal as the fallback).
   'settings-agents-codex',
   'settings-appearance',

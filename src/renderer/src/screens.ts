@@ -412,6 +412,24 @@ const SCREENS: Record<string, (f: Fixture) => Promise<string | null> | string | 
     openWorkspace(f)
     return (await openPicker()) ? '.picker-controls .ui-select' : null
   },
+  // The composer's model picker: agents on the left, the chat's agent's models on the right.
+  picker: async (f) => {
+    openWorkspace(f)
+    return (await openPicker()) ? '.picker-panel' : null
+  },
+  // Another agent picked in a chat with history: Continue here / Open a new chat opens under its model.
+  'picker-switch': async (f) => {
+    openWorkspace(f)
+    if (!(await openPicker())) return null
+    const agent = await waitFor(() => Array.from(document.querySelectorAll<HTMLButtonElement>('.picker-col-agents button')).find((b) => b.textContent?.includes('Codex')))
+    if (!agent) return null
+    agent.click()
+    // The models column shows Codex's models only after the click has rendered.
+    const model = await waitFor(() => document.querySelector<HTMLButtonElement>('.picker-col-models[aria-label="Models of Codex"] .ui-action-row button'))
+    if (!model) return null
+    model.click()
+    return (await waitFor(element('.picker-col-models .switch-choice'))) ? '.picker-panel' : null
+  },
   // The Codex tab, scrolled to its sign-in.
   'settings-agents-codex': async () => {
     openSettingsPage({ section: 'agents', agent: 'codex' })
