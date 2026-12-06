@@ -1,60 +1,39 @@
 import type { ReactNode } from 'react'
-import { Pressable, View, type StyleProp, type ViewStyle } from 'react-native'
-import type { LucideIcon } from 'lucide-react-native'
+import { Pressable, View } from 'react-native'
+import { ChevronDown } from 'lucide-react-native'
 import { size, useTheme } from '../theme'
 import { Text } from './Text'
 
 export interface ChipProps {
   label: string
-  icon?: LucideIcon
-  selected?: boolean
-  onPress?: () => void
-  trailing?: ReactNode
+  /** An avatar or an icon before the label. */
+  leading?: ReactNode
+  /** A chevron after the label: tapping it opens a choice. */
+  menu?: boolean
+  onPress(): void
   accessibilityLabel?: string
 }
 
-const ICON = 14
-// The pill is 36 high; with the hit slop its target is 44.
-const SLOP = 4
+const HEIGHT = 34
 
-export function Chip({ label, icon: Icon, selected = false, onPress, trailing, accessibilityLabel }: ChipProps) {
+// A token in a row of choices (agent · repository · computer): a soft pill, 48 to tap.
+export function Chip({ label, leading, menu = false, onPress, accessibilityLabel }: ChipProps) {
   const theme = useTheme()
-  const pill: StyleProp<ViewStyle> = {
-    flexDirection: 'row',
-    alignItems: 'center',
-    alignSelf: 'flex-start',
-    gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: size.radiusFull,
-    borderWidth: 1,
-    backgroundColor: selected ? theme.bgSelected : theme.bgRaised,
-    borderColor: selected ? theme.selectedBorder : theme.borderStrong
-  }
-  const body = (
-    <>
-      {Icon ? <Icon size={ICON} color={theme.textSoft} strokeWidth={2} /> : null}
-      <Text variant="soft" numberOfLines={1} style={selected ? { fontWeight: '700', color: theme.text } : undefined}>{label}</Text>
-      {trailing}
-    </>
-  )
-  if (!onPress) {
-    return (
-      <View accessible accessibilityLabel={accessibilityLabel ?? label} accessibilityState={{ selected }} style={pill}>
-        {body}
-      </View>
-    )
-  }
+  const slop = (size.touch - HEIGHT) / 2
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
-      accessibilityState={{ selected }}
-      hitSlop={{ top: SLOP, bottom: SLOP, left: 0, right: 0 }}
+      hitSlop={{ top: slop, bottom: slop }}
       onPress={onPress}
-      style={({ pressed }) => [pill, pressed && { opacity: 0.7 }]}
+      style={({ pressed }) => [
+        { height: HEIGHT, flexDirection: 'row', alignItems: 'center', gap: 7, paddingLeft: leading ? 6 : 12, paddingRight: menu ? 8 : 12, borderRadius: HEIGHT / 2, backgroundColor: theme.selected },
+        pressed && { opacity: 0.7 }
+      ]}
     >
-      {body}
+      {leading ? <View>{leading}</View> : null}
+      <Text variant="body" numberOfLines={1} style={{ fontSize: size.textSm + 0.5, fontWeight: '600', flexShrink: 1 }}>{label}</Text>
+      {menu ? <ChevronDown size={14} color={theme.textMuted} strokeWidth={2.2} /> : null}
     </Pressable>
   )
 }

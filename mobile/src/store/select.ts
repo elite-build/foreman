@@ -1,6 +1,8 @@
 // What the screens list, gathered from every computer: the requests waiting on the person, and the workspaces.
 import type { ApprovalRequest, Repo, Session, Workspace } from '@shared/types'
 import type { ComputerLink } from '../api/connection'
+import { agoWords } from './format'
+import { requestLine, type RowText } from './requestText'
 
 export interface InboxEntry {
   link: ComputerLink
@@ -71,4 +73,65 @@ export function mood(entry: WorkspaceEntry): WorkspaceMood {
 export function mainSession(entry: WorkspaceEntry): Session | null {
   const waiting = new Set(entry.link.approvals.map((a) => a.sessionId))
   return entry.sessions.find((s) => waiting.has(s.id)) ?? entry.sessions.find((s) => s.status === 'running') ?? entry.sessions[entry.sessions.length - 1] ?? null
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000
+
+/** Where a workspace sits in the conversation list: what needs the person first, then what is running, then the rest. */
+export type Group = 'needs-you' | 'failed' | 'working' | 'ready' | 'quiet'
+
+export const GROUP_ORDER: readonly Group[] = ['needs-you', 'failed', 'working', 'ready', 'quiet']
+
+export function group(entry: WorkspaceEntry, now = Date.now()): Group {
+  const m = mood(entry)
+  if (m === 'needs-you') return 'needs-you'
+  if (m === 'failed') return 'failed'
+  if (m === 'working') return 'working'
+  if (m === 'done') return 'quiet'
+  // Finished work with changes to read, or one in review, is ready for the person; anything older goes quiet.
+  const turn = mainSession(entry)?.lastTurn
+  const recent = turn !== undefined && now - Date.parse(turn.endedAt) <= DAY_MS
+  const changed = (entry.workspace.diffStat?.files ?? 0) > 0
+  if (entry.workspace.status === 'in-review' || (changed && recent)) return 'ready'
+  return 'quiet'
+}
+
+/** The request of this workspace that has waited longest, or null. */
+export function firstRequest(entry: WorkspaceEntry): ApprovalRequest | null {
+  const ids = new Set(entry.sessions.map((s) => s.id))
+  return entry.link.approvals.find((a) => ids.has(a.sessionId)) ?? null
+}
+
+/** Every request waiting in a workspace's chats, oldest first. */
+export function requestsOf(link: ComputerLink, workspaceId: string): ApprovalRequest[] {
+  const ids = new Set((link.snapshot?.sessions ?? []).filter((s) => s.workspaceId === workspaceId).map((s) => s.id))
+  return link.approvals.filter((a) => ids.has(a.sessionId))
+}
+
+export interface RowSummary {
+  mark: 'needs-you' | 'working' | 'ready' | 'done' | 'failed' | 'idle'
+  text: RowText
+}
+
+/** The state and the one line a workspace's row shows in the list. */
+export function summarize(entry: WorkspaceEntry, now = Date.now()): RowSummary {
+  const g = group(entry, now)
+  const session = mainSession(entry)
+  const stat = entry.workspace.diffStat
+  switch (g) {
+    case 'needs-you': {
+      const request = firstRequest(entry)
+      return { mark: 'needs-you', text: request ? requestLine(request) : { lead: 'Waiting on you' } }
+    }
+    case 'failed':
+      return { mark: 'failed', text: { lead: entry.workspace.state === 'setup-failed' ? 'Setup failed' : 'Something went wrong' } }
+    case 'working':
+      return { mark: 'working', text: { lead: session?.title?.trim() || 'Working' } }
+    case 'ready':
+      return { mark: 'ready', text: stat && stat.files > 0 ? { lead: `${stat.files} ${stat.files === 1 ? 'file' : 'files'}`, add: stat.additions, del: stat.deletions } : { lead: session?.title?.trim() || 'In review' } }
+    case 'quiet': {
+      const done = mood(entry) === 'done'
+      return { mark: done ? 'done' : 'idle', text: { lead: done ? 'Done' : `Idle since ${agoWords(entry.workspace.statusAt)}` } }
+    }
+  }
 }

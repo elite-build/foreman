@@ -7,6 +7,7 @@
 // Objects may gain fields and lists of values (states, kinds) may grow: an older app ignores a field it doesn't read and
 // shows a value it doesn't know plainly. Only what is listed below is pinned, never a whole object.
 // When the app starts using another method or field, add it here in the same change.
+import type { Loadout } from './agents'
 import type { FlowGateShow, FlowPickChoice } from './flows'
 import type {
   Api, AppSnapshot, ApprovalRequest, ApprovalResponse, ChatItem, CreateWorkspaceOptions, DiffFile, DiffHunk, DiffLine, DiffScope, DiffStat,
@@ -35,7 +36,12 @@ export type PhoneCallOptions = [
   Pin<Same<CreateWorkspaceOptions['prompt'], string | undefined>>,
   Pin<Same<SendOptions['mode'], 'queue' | 'steer' | 'interrupt' | undefined>>,
   Pin<Keeps<DiffScope, 'all'>>,
-  Pin<Keeps<SendDisposition, 'started' | 'steered' | 'queued'>>
+  Pin<Keeps<SendDisposition, 'started' | 'steered' | 'queued'>>,
+  // New chat: the computer's default models, and the one picked for the first chat (passed on as the computer sent it).
+  Pin<Same<CreateWorkspaceOptions['loadout'], Loadout | undefined>>,
+  Pin<Same<AppSnapshot['settings']['loadouts'], Loadout[]>>,
+  Pin<Same<Pick<Loadout, 'model' | 'fast'>, { model: string; fast: boolean }>>,
+  Pin<Same<Loadout['agent'] extends string ? true : false, true>>
 ]
 
 // ---- the snapshot ----
@@ -44,7 +50,7 @@ export type PhoneRepo = Pin<Same<Pick<Repo, 'id' | 'name'>, { id: string; name: 
 export type PhoneWorkspace = [
   Pin<Same<Pick<Workspace, 'id' | 'repoId' | 'name' | 'branch' | 'statusAt' | 'diffStat'>, { id: string; repoId: string; name: string; branch: string; statusAt?: string; diffStat?: DiffStat }>>,
   Pin<Keeps<Workspace['state'], 'ready' | 'archived' | 'history' | 'error' | 'setup-failed'>>,
-  Pin<Keeps<NonNullable<Workspace['status']>, 'done'>>,
+  Pin<Keeps<NonNullable<Workspace['status']>, 'done' | 'in-review'>>,
   Pin<Keeps<NonNullable<Workspace['prInfo']>['state'], 'MERGED'>>,
   Pin<Same<DiffStat['files'], number>>
 ]
@@ -52,7 +58,9 @@ export type PhoneSession = [
   Pin<Same<Pick<Session, 'id' | 'workspaceId' | 'title' | 'model' | 'status' | 'queue'>, { id: string; workspaceId: string; title?: string; model: string; status: 'idle' | 'running'; queue: QueuedMessage[] }>>,
   Pin<Same<Session['agent'] extends string ? true : false, true>>,
   Pin<Same<Pick<QueuedMessage, 'id' | 'text'>, { id: string; text: string }>>,
-  Pin<Same<NonNullable<Session['lastTurn']>['endedAt'], string>>
+  Pin<Same<NonNullable<Session['lastTurn']>['endedAt'], string>>,
+  // How long a turn has run, in the conversation's header.
+  Pin<Same<Session['turnStartedAt'], string | undefined>>
 ]
 
 // ---- requests ----
@@ -81,12 +89,13 @@ export type PhoneRequests = [
 type Item<K extends ChatItem['kind']> = Extract<ChatItem, { kind: K }>
 export type PhoneChat = [
   Pin<Keeps<ChatItem['kind'], 'user' | 'assistant' | 'thinking' | 'tool' | 'notice' | 'turn-end'>>,
-  Pin<Same<Pick<Item<'user'>, 'id' | 'text' | 'steered'>, { id: string; text: string; steered?: boolean }>>,
+  Pin<Same<Pick<Item<'user'>, 'id' | 'text' | 'at' | 'steered'>, { id: string; text: string; at: string; steered?: boolean }>>,
   Pin<Same<Pick<Item<'assistant'>, 'id' | 'text' | 'streaming' | 'parentToolUseId'>, { id: string; text: string; streaming?: boolean; parentToolUseId?: string }>>,
   Pin<Same<Pick<Item<'thinking'>, 'id' | 'text'>, { id: string; text: string }>>,
   Pin<Same<Pick<Item<'tool'>, 'id' | 'name' | 'input' | 'status'>, { id: string; name: string; input: unknown; status: 'running' | 'done' | 'error' }>>,
   Pin<Same<Pick<Item<'notice'>, 'id' | 'level' | 'text'>, { id: string; level: 'info' | 'error'; text: string }>>,
   Pin<Same<Pick<Item<'turn-end'>, 'id' | 'durationMs' | 'restartedBy'>, { id: string; durationMs?: number; restartedBy?: string }>>,
+  Pin<Keeps<Item<'turn-end'>['outcome'], 'completed' | 'error' | 'cancelled' | 'interrupted'>>,
   // The events that keep an open chat current, and the requests list.
   Pin<Same<Pick<Extract<MainEvent, { type: 'chat-item' }>, 'type' | 'sessionId' | 'item'>, { type: 'chat-item'; sessionId: string; item: ChatItem }>>,
   Pin<Same<Pick<Extract<MainEvent, { type: 'chat-append' }>, 'type' | 'sessionId' | 'itemId' | 'from' | 'text'>, { type: 'chat-append'; sessionId: string; itemId: string; from: number; text: string }>>,
