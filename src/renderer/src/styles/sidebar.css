@@ -808,3 +808,37 @@
 .awake-chip.allowed svg {
   color: var(--text-faint);
 }
+
+/* Labels (components/labels.tsx): the marks at the end of a row's second line, the Labels list at the foot of Work, and the
+   label dialog's small rows. Layout only; the tags, rows and dialogs bring their own look. */
+.label-marks {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+}
+.labels-section {
+  display: block;
+}
+.label-row .sb-row-end {
+  margin-left: auto;
+}
+.ws-card-line:has(> .ui-tag) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.label-dialog-text {
+  margin: 0;
+}
+.label-dialog-icon {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+}
+.label-dialog-current {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}

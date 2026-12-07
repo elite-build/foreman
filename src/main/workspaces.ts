@@ -53,6 +53,7 @@ import { NO_HOOKS } from './worktreeBundle'
 import { isHistoryOnly, wsPath } from '../shared/workspacePath'
 import { gitlabHostFor } from '../shared/scm'
 import { parseLater } from '../shared/later'
+import { labelIdsFor } from '../shared/labels'
 import { memoryOwner } from '../shared/organizations'
 import { mainT } from './i18n'
 
@@ -851,6 +852,7 @@ export class WorkspaceService {
       path: tree.path, portBase: await this.newPorts(), state: 'ready', adopted: true,
       ...(tree.isMain ? { direct: true } : {}),
       ...(entry.pinned ? { pinned: true } : {}),
+      ...(labelIdsFor(entry.labels, this.state.labels ?? []).length ? { labels: labelIdsFor(entry.labels, this.state.labels ?? []) } : {}),
       ...(entry.status ? { status: entry.status } : {}),
       createdAt: new Date().toISOString()
     }
@@ -1142,6 +1144,12 @@ export class WorkspaceService {
       else delete ws.status
     }
     if (patch.pinned !== undefined) ws.pinned = patch.pinned
+    // Labels: known ones only, each once, in the list's order.
+    if (patch.labels !== undefined) {
+      const ids = labelIdsFor(patch.labels, this.state.labels ?? [])
+      if (ids.length) ws.labels = ids
+      else delete ws.labels
+    }
     // Foreman for Chrome: the browser this workspace's agents use (a BrowserLinkInfo id, or 'none'); null goes back to the default.
     if (patch.browser === null) delete ws.browser
     else if (typeof patch.browser === 'string') ws.browser = patch.browser

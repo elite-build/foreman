@@ -61,7 +61,9 @@ import {
 } from '../store'
 import { LATER_CHOICES, putAway, waitingLater } from '../../../shared/later'
 import { bringBackNow, laterChoiceLabel, laterWhen, saveForLater, takeOutOfLater, useLaterWake } from '../later'
-import { BUCKET_LABEL, compareFoldKey, foldedBuckets, listsWorkspace, projectWorkspaceIds, repoFoldKey, repoGroups, sidebarGroups, sidebarOrder, STATUS_LABEL, type Triage } from '../triage'
+import { BUCKET_LABEL, compareFoldKey, foldedBuckets, labelFoldKey, labelGroups, listsWorkspace, projectWorkspaceIds, repoFoldKey, repoGroups, sidebarGroups, sidebarOrder, STATUS_LABEL, type Triage } from '../triage'
+import { LabelDialogs, LabelFilterStrip, LabelGlyph, LabelMarks, LabelsSection, LabelTags, useLabels, WorkspaceLabelItems } from './labels'
+import { labelsOf } from '../../../shared/labels'
 import { promptTitle } from '../../../shared/compare'
 import { matchesWorkspace, workspacePurpose, type CompareSection } from '../../../shared/triage'
 import { inChannel, itemsInSpace, projectNeeds, projectTaskIds, type NeedsYouItem } from '../../../shared/needsYou'
@@ -92,7 +94,7 @@ import { PrGlyphView } from './Attention'
 import { GitlabMark } from './GitlabMark'
 import { cloudAction, CloudSub } from './cloud/CloudBits'
 import { isGitlabWorkspace } from '../../../shared/scm'
-import { ActionRow, Button, ContextMenu, Glyph, HardHat, HoverCard, IconButton, LinkButton, MenuButton, MenuGroup, MenuItem, MenuLabel, MenuRadioItem, MenuSeparator, Spinner, Status, Tab, TabList, TabPanel, Tabs, TextInput, type HardHatColour, type HoverCardTriggerProps, type StatusTone } from '../ui'
+import { ActionRow, Button, ContextMenu, Glyph, HardHat, HoverCard, IconButton, LinkButton, MenuButton, MenuGroup, MenuItem, MenuRadioItem, MenuSeparator, Spinner, Status, Tab, TabList, TabPanel, Tabs, TextInput, type HardHatColour, type HoverCardTriggerProps, type StatusTone } from '../ui'
 
 export function RepoIconView({ icon, size = 14 }: { icon?: RepoIcon; size?: number }) {
   const Icon = useLucideIcon(icon?.kind === 'lucide' ? icon.name : undefined)
@@ -140,31 +142,44 @@ function WorkspaceMenu({ ws, x, y, onRename, dismiss }: { ws: Workspace; x: numb
   const unread = useStore((s) => Boolean(s.unread[ws.id]))
   // Hand off moves the workspace to another paired computer, so it waits until there is one.
   const paired = useStore((s) => (s.snapshot!.pairedDevices?.length ?? 0) > 0)
+  const setLabels = labelsOf(ws.labels, useLabels())
   return (
     <ContextMenu x={x} y={y} label={ws.name} onClose={dismiss}>
       <MenuItem onSelect={onRename}>{t('common.rename')}</MenuItem>
       <MenuItem onSelect={() => void attempt(() => api.updateWorkspace(ws.id, { pinned: !ws.pinned }))}>{ws.pinned ? t('sidebar.menu.unpin') : t('sidebar.menu.pin')}</MenuItem>
       <MenuItem onSelect={() => markWorkspaceUnread(ws.id, !unread)}>{unread ? t('sidebar.menu.markRead') : t('sidebar.menu.markUnread')}</MenuItem>
       <MenuSeparator />
-      <MenuLabel>{t('sidebar.menu.status')}</MenuLabel>
-      <MenuGroup label={t('sidebar.menu.status')}>
-        {(Object.keys(STATUS_LABEL) as WorkspaceStatus[]).map((status) => (
+      {/* Labels, Status and Save for later are one line each that opens to the side and says what is set. */}
+      <MenuItem hint={setLabels.length ? `${setLabels[0]!.name}${setLabels.length > 1 ? ` +${setLabels.length - 1}` : ''}` : undefined} submenuLabel={t('labels.title')} submenu={<WorkspaceLabelItems workspaceId={ws.id} current={ws.labels} />}>
+        {t('labels.title')}
+      </MenuItem>
+      <MenuItem
+        hint={ws.status ? t(STATUS_LABEL[ws.status]) : undefined}
+        submenuLabel={t('sidebar.menu.status')}
+        submenu={(Object.keys(STATUS_LABEL) as WorkspaceStatus[]).map((status) => (
           <MenuRadioItem key={status} checked={ws.status === status} onSelect={() => void attempt(() => api.updateWorkspace(ws.id, { status }))}>
             {t(STATUS_LABEL[status])}
           </MenuRadioItem>
         ))}
-      </MenuGroup>
-      <MenuSeparator />
-      <MenuLabel>{t('later.menu')}</MenuLabel>
-      <MenuGroup label={t('later.menu')}>
-        {ws.later && <MenuItem onSelect={() => void bringBackNow(ws)}>{t('later.menu.now')}</MenuItem>}
-        {LATER_CHOICES.map((choice) => (
-          <MenuItem key={choice} onSelect={() => void saveForLater(ws, choice, t)}>
-            {laterChoiceLabel(choice, t)}
-          </MenuItem>
-        ))}
-        {ws.later && <MenuItem onSelect={() => void takeOutOfLater(ws, t)}>{t('later.menu.remove')}</MenuItem>}
-      </MenuGroup>
+      >
+        {t('sidebar.menu.status')}
+      </MenuItem>
+      <MenuItem
+        submenuLabel={t('later.menu')}
+        submenu={
+          <>
+            {ws.later && <MenuItem onSelect={() => void bringBackNow(ws)}>{t('later.menu.now')}</MenuItem>}
+            {LATER_CHOICES.map((choice) => (
+              <MenuItem key={choice} onSelect={() => void saveForLater(ws, choice, t)}>
+                {laterChoiceLabel(choice, t)}
+              </MenuItem>
+            ))}
+            {ws.later && <MenuItem onSelect={() => void takeOutOfLater(ws, t)}>{t('later.menu.remove')}</MenuItem>}
+          </>
+        }
+      >
+        {t('later.menu')}
+      </MenuItem>
       <MenuSeparator />
       {/* A cloud workspace has no folder here to export or hand off; its sandbox sleeps and wakes instead. */}
       {!ws.cloud && clientKind === 'window' && <MenuItem onSelect={() => openExportDialog(ws.id)}>{t('sidebar.menu.export')}</MenuItem>}
@@ -235,7 +250,7 @@ const ARCHIVE_STEP: Record<ArchiveProgressStep, PlainKey> = {
   sandbox: 'cloud.archive.step.sandbox'
 }
 
-function WorkspaceRow({ t, index }: { t: Triage; index: number }) {
+function WorkspaceRow({ t, index, hideLabel }: { t: Triage; index: number; hideLabel?: string }) {
   const { ws } = t
   const tr = useT()
   // While the Assistant covers the workspace, its entry is the one thing selected; the workspace stays chosen for when it closes.
@@ -330,6 +345,8 @@ function WorkspaceRow({ t, index }: { t: Triage; index: number }) {
         }
         actions={
           <span className="ws-end">
+            {/* Labels: their icons and names, two at most; the hover card has them all. Under its own label's group, that one is left out. */}
+            <LabelMarks ids={ws.labels} hide={hideLabel} />
             <PrGlyphView ws={ws} />
             {ws.diffStat && !archiving && <DiffBadge additions={ws.diffStat.additions} deletions={ws.diffStat.deletions} muted={!coloredDiffs && !selected} />}
             {index >= 0 && index < 9 && (
@@ -403,6 +420,11 @@ function WorkspaceRow({ t, index }: { t: Triage; index: number }) {
               {detail ? `${said} · ${detail}` : said}
             </span>
           )}
+          {ws.labels?.length ? (
+            <span className="ws-card-line">
+              <LabelTags ids={ws.labels} />
+            </span>
+          ) : null}
           {index >= 0 && index < 9 && <span className="ws-card-key">{tr('sidebar.row.opensWith', { key: `${modKey(platform)}${index + 1}` })}</span>}
         </HoverCard>
       )}
@@ -673,6 +695,11 @@ export function Sidebar({ resize, side = 'left', views, list = true }: { resize?
   useLaterWake()
   const now = Date.now()
   const laterCount = spaceTriage.filter((x) => waitingLater(x.ws, now)).length
+  // Labels: how many of the space's workspaces wear each, and, while Work is narrowed to one, the line that says so.
+  const labels = useLabels()
+  const labelCounts = Object.fromEntries(labels.map((l) => [l.id, spaceTriage.filter((x) => x.ws.labels?.includes(l.id)).length]))
+  const filterLabel = labels.find((l) => l.id === view.label)
+  const filterStrip = filterLabel ? <LabelFilterStrip label={filterLabel} /> : null
   const later = view.filter === 'later'
   const laterLabel = (x: Triage): Triage => (later && putAway(x, now) ? { ...x, label: laterWhen(x.ws, t), tone: undefined } : x)
   const foldedGroups = foldedBuckets(view, snapshot.settings)
@@ -681,7 +708,7 @@ export function Sidebar({ resize, side = 'left', views, list = true }: { resize?
   // An employee's decisions with no workspace row of their own (a held push, a memory proposal…) are rows beside the
   // workspaces that wait: they leave the computer, or change what every employee reads.
   const decisions = spaceNeeds.filter((i) => i.kind !== 'workspace' && (!query || titleOf(i).includes(query)))
-  const row = (x: Triage) => <WorkspaceRow key={x.ws.id} t={x} index={order.indexOf(x.ws.id)} />
+  const row = (x: Triage, hideLabel?: string) => <WorkspaceRow key={x.ws.id} t={x} index={order.indexOf(x.ws.id)} hideLabel={hideLabel} />
   // Oldest first, workspaces and decisions together.
   const waitingRows = (items: Triage[], extra: NeedsYouItem[]) =>
     [...items.map((x) => ({ since: x.since, node: row(x) })), ...extra.map((i) => ({ since: i.since, node: <NeedsYouRow key={i.id} item={i} /> }))]
@@ -763,6 +790,7 @@ export function Sidebar({ resize, side = 'left', views, list = true }: { resize?
             <span className="sb-row-line">{t('sidebar.inbox.strip', { count: spaceNeeds.length, space: spaceName })}</span>
           </ActionRow>
         )}
+        {filterStrip}
         {groups.map(({ repo, items }) => (
           <SidebarSection
             key={repo.id}
@@ -796,6 +824,7 @@ export function Sidebar({ resize, side = 'left', views, list = true }: { resize?
     const compareViews = compares.map((c) => <CompareGroupView key={c.id} section={c} order={order} folded={foldedGroups.has(compareFoldKey(c.id))} foldable={foldable} />)
     return (
       <>
+        {filterStrip}
         {listed.map((group) => {
           const count = group.items.length + (group.bucket === 'attention' ? extra.length : 0)
           return (
@@ -822,9 +851,37 @@ export function Sidebar({ resize, side = 'left', views, list = true }: { resize?
       </>
     )
   }
+  // Work, by label: a group per label in the order they are kept, then what has none. A workspace with two labels is in both.
+  const byLabel = () => {
+    const { groups, hiddenFinished } = labelGroups(input, view)
+    return (
+      <>
+        {filterStrip}
+        {groups.map(({ label, items }) => (
+          <SidebarSection
+            key={label?.id ?? 'none'}
+            card
+            className="ws-group label"
+            name={label?.name ?? t('labels.none')}
+            icon={label ? <LabelGlyph icon={label.icon} size={15} /> : undefined}
+            count={items.length}
+            needs={items.filter((x) => x.bucket === 'attention').length}
+            open={!foldedGroups.has(labelFoldKey(label?.id ?? null))}
+            onToggle={() => toggleSidebarGroup(labelFoldKey(label?.id ?? null))}
+            foldable={foldable}
+          >
+            <div className="ws-group-rows">{items.map((x) => row(laterLabel(x), label?.id))}</div>
+          </SidebarSection>
+        ))}
+        {groups.length === 0 && <p className="sidebar-empty">{workEmpty()}</p>}
+        {workLinks(hiddenFinished)}
+      </>
+    )
+  }
   const workEmpty = () => (query ? t('sidebar.empty.noMatch') : later ? t('sidebar.empty.later') : snapshot.repos.length ? t('sidebar.empty.noWorkspaces') : t('sidebar.empty.noRepos'))
   const workLinks = (hiddenFinished: number) => (
     <>
+      <LabelsSection counts={labelCounts} active={view.label ?? null} open={!foldedGroups.has('labels')} onToggle={() => toggleSidebarGroup('labels')} foldable={foldable} />
       {later ? (
         <LinkButton size="sm" className="sidebar-more" onClick={() => setSidebarFilter('all')}>
           {t('sidebar.later.back')}
@@ -851,6 +908,7 @@ export function Sidebar({ resize, side = 'left', views, list = true }: { resize?
 
   return (
     <aside className="sidebar" aria-label={t('sidebar.label')}>
+      <LabelDialogs />
       {resize && list && <ResizeHandle panel={resize} edge={side === 'right' ? 'left' : 'right'} label={t('sidebar.resize')} />}
       <div className="titlebar drag sidebar-titlebar">
         {list && (
@@ -932,11 +990,14 @@ export function Sidebar({ resize, side = 'left', views, list = true }: { resize?
                   {mode === 'work' && (
                     <MenuButton look="icon" iconOnly small portal label={t('sidebar.groupBy')} trigger={<Layers size={14} aria-hidden />}>
                       <MenuGroup label={t('sidebar.groupBy')}>
-                        <MenuRadioItem checked={view.groupBy !== 'state'} onSelect={() => setSidebarGroupBy('repository')}>
+                        <MenuRadioItem checked={view.groupBy !== 'state' && view.groupBy !== 'label'} onSelect={() => setSidebarGroupBy('repository')}>
                           {t('sidebar.groupBy.repository')}
                         </MenuRadioItem>
                         <MenuRadioItem checked={view.groupBy === 'state'} onSelect={() => setSidebarGroupBy('state')}>
                           {t('sidebar.groupBy.state')}
+                        </MenuRadioItem>
+                        <MenuRadioItem checked={view.groupBy === 'label'} onSelect={() => setSidebarGroupBy('label')}>
+                          {t('sidebar.groupBy.label')}
                         </MenuRadioItem>
                       </MenuGroup>
                     </MenuButton>
@@ -959,7 +1020,7 @@ export function Sidebar({ resize, side = 'left', views, list = true }: { resize?
                 </div>
               )}
               {mode === 'inbox' && inbox()}
-              {mode === 'work' && (view.groupBy === 'state' ? byState() : byRepository())}
+              {mode === 'work' && (view.groupBy === 'state' ? byState() : view.groupBy === 'label' ? byLabel() : byRepository())}
               {mode === 'team' && <TeamList />}
               {mode === 'channels' && <ChannelList />}
             </TabPanel>

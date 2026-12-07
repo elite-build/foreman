@@ -241,6 +241,51 @@ function MenusDemo() {
         <MenuButton label="Disabled menu" trigger="Disabled" disabled>
           <MenuItem>Never shown</MenuItem>
         </MenuButton>
+        <MenuButton label="Workspace actions" trigger={<>With submenus {ChevronIcon}</>} placement="bottom-start">
+          <MenuItem icon={PencilIcon} hint="F2">
+            Rename
+          </MenuItem>
+          <MenuSeparator />
+          <MenuItem
+            hint="Important"
+            submenuLabel="Labels"
+            submenu={
+              <>
+                <MenuCheckboxItem checked onCheckedChange={() => {}}>
+                  Important
+                </MenuCheckboxItem>
+                <MenuCheckboxItem checked={false} onCheckedChange={() => {}}>
+                  Someday
+                </MenuCheckboxItem>
+                <MenuSeparator />
+                <MenuItem icon={PlusIcon}>New label…</MenuItem>
+              </>
+            }
+          >
+            Labels
+          </MenuItem>
+          <MenuItem
+            hint="In progress"
+            submenuLabel="Status"
+            submenu={
+              <>
+                <MenuRadioItem checked={false} onSelect={() => {}}>
+                  Backlog
+                </MenuRadioItem>
+                <MenuRadioItem checked onSelect={() => {}}>
+                  In progress
+                </MenuRadioItem>
+                <MenuRadioItem checked={false} onSelect={() => {}}>
+                  Done
+                </MenuRadioItem>
+              </>
+            }
+          >
+            Status
+          </MenuItem>
+          <MenuSeparator />
+          <MenuItem variant="danger">Archive…</MenuItem>
+        </MenuButton>
       </div>
       <div style={row}>
         <Menu label="Every item type" onClose={() => {}} initialFocus="none" style={inline}>

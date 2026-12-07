@@ -135,6 +135,8 @@ export const METHOD_SCOPES = {
   importKeyFromShell: 'admin', setProviderKey: 'admin', setAgentKey: 'admin', importAgentKey: 'admin', importProviderKey: 'admin',
   // #130: an agent's accounts are setup, like its keys.
   saveAgentInstance: 'admin', removeAgentInstance: 'admin',
+  // Labels only mark workspaces for the person: setting them up is admin, so no agent turn holds it.
+  saveLabel: 'admin', moveLabel: 'admin', removeLabel: 'admin',
   cloudSetClaudeToken: 'admin', setGithubToken: 'admin', testGitlabHost: 'admin', saveGitlabToken: 'admin', removeGitlabHost: 'admin',
   useGlabToken: 'admin',
 

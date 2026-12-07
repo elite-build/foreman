@@ -350,3 +350,17 @@ describe('diff', () => {
     ])
   })
 })
+
+describe('labels on a workspace', () => {
+  it('keeps the ids of known labels once each in the list’s order, and clears with none', async () => {
+    const { store, service } = await setup()
+    const repo = await service.addRepo(await makeRepo())
+    const a = await service.createWorkspace(repo.id)
+    await waitForState(a, ['ready'])
+    expect(store.state.labels?.map((l) => l.id)).toEqual(['lb-important', 'lb-someday'])
+    service.updateWorkspace(a.id, { labels: ['lb-someday', 'gone', 'lb-important', 'lb-someday'] })
+    expect(a.labels).toEqual(['lb-important', 'lb-someday'])
+    service.updateWorkspace(a.id, { labels: [] })
+    expect(a.labels).toBeUndefined()
+  })
+})

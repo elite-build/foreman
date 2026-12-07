@@ -18,6 +18,7 @@ import { parseAgentPrefs, parseProviderKeyAgents } from '../shared/agentCatalog'
 import { DEFAULT_ACCOUNT, EVERY_ACCOUNT } from '../shared/agentCapabilities'
 import { isSlotSetting, MAX_IDLE_COMPACT_TOKENS } from '../shared/agentSlots'
 import { parseAgentInstances } from '../shared/agentInstances'
+import { parseLabels, type Label } from '../shared/labels'
 import { defaultFromEditorCommand, isOpenInChoice } from '../shared/openIn'
 import type { PairedDevice, Transfer } from '../shared/transfer'
 import type { MobileDevice } from '../shared/mobile'
@@ -102,6 +103,8 @@ export interface PersistedState {
   // Organizations (docs/ai-employees.md §3 and §12): each repository's space is `Repo.spaceId` in `repos`. Configuration,
   // kept whether or not AI employees are on.
   organizations?: Organization[]
+  // Labels (shared/labels.ts): the one list for all of Foreman, on this computer. Never in Settings, so the CLI, agents and the phone don't read it.
+  labels?: Label[]
   // AI employees' lifecycle and approvals on this computer (docs/ai-employees.md §12); their definitions are in each
   // organization's memory repository. Approvals never travel with it.
   employees?: EmployeeRecord[]
@@ -319,6 +322,8 @@ function migrate(state: PersistedState, raw: Record<string, unknown>): Session[]
   delete (state.settings as { aiEmployees?: unknown }).aiEmployees
   // Organizations checked entry by entry; a memory repository or a space that points nowhere is let go (nothing on disk).
   state.organizations = parseOrganizations(state.organizations)
+  // Labels: malformed entries dropped; a computer that never had any starts with Important and Someday.
+  state.labels = parseLabels(state.labels)
   reconcileSpaces(state.organizations, state.repos)
   // Employee records checked entry by entry; an approved state without its fingerprint starts again as a draft.
   state.employees = parseEmployeeRecords(state.employees)
