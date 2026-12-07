@@ -24,6 +24,10 @@ Claude Code; an OpenAI model writes for Codex. Nothing falls back to another mod
 leaves the message. Failures are rare; the work the prompt sets up is where a model can fall short, so that is where the
 ladder lives (below).
 
+With **Auto** chosen in the dialog's Model select, the model isn't known until the message is sent, so Opus 5.5 writes the
+prompt (docs/router.md, section 20.5). Having the writer report what Auto needs and decide for itself is designed there
+(20.3) and not built.
+
 Claude answers through its one-shot path (the Agent SDK, no tools, one turn). Codex answers through `answerOnce`:
 `codex exec` in an empty temporary folder, read-only, `--ephemeral`, the system prompt as `developer_instructions`, the
 request on stdin, and `--output-schema` holding the answer to `PROMPT_WRITER_ANSWER_SCHEMA`. It is a separate driver
