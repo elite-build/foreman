@@ -1,6 +1,7 @@
 import { ChevronDown, CircleDot, FolderGit2, FolderOpen, FolderRoot, GitBranch, GitPullRequest, History, Paperclip, Pencil, Undo2, Wand } from 'lucide-react'
 import { useEffect, useId, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { AGENTS, DEFAULT_MODEL, isSameModel, modelInfo, modelsFor, type AgentKind, type Loadout } from '../../../shared/agents'
+import { autoLoadout } from '../../../shared/router/auto'
 import { catalogAgent, chosenModels, enabledAgentIds } from '../../../shared/agentCatalog'
 import { pickerModels, type HiddenModels } from '../../../shared/modelVisibility'
 import { fillIssuePlaceholders, intakeLine, type GithubLinkInfo } from '../../../shared/githubLink'
@@ -365,11 +366,15 @@ function FileThumb({ file, onRemove }: { file: PendingFile; onRemove: () => void
 
 /** G1: the "Terminal agent" choice in the Model select: `terminal:<id>`. */
 const TERMINAL_PREFIX = 'terminal:'
+/** "Auto" in the Model select (docs/router.md, section 20): Foreman picks the model from the first message. */
+const AUTO_VALUE = 'auto'
 
 function WorkspaceModelSelect({
   value,
   onChange,
   note,
+  auto,
+  onAuto,
   terminalAgent,
   onTerminalAgent,
   onSignIn
@@ -377,6 +382,9 @@ function WorkspaceModelSelect({
   value: Loadout
   onChange: (choice: Loadout) => void
   note?: string
+  // Auto is chosen, and the way to choose it (offered only where a chat can start on it: a Claude Code sign-in that offers Opus).
+  auto?: boolean
+  onAuto?: () => void
   terminalAgent?: string | null
   onTerminalAgent?: (id: string) => void
   // Open Settings → Agents & models for an agent whose sign-in is missing.
@@ -423,7 +431,7 @@ function WorkspaceModelSelect({
       label={t('newWorkspace.model.label')}
       description={
         <>
-          {terminalAgent ? t('newWorkspace.model.terminalHint', { agent: catalogAgent(terminalAgent)?.name ?? terminalAgent }) : note}
+          {terminalAgent ? t('newWorkspace.model.terminalHint', { agent: catalogAgent(terminalAgent)?.name ?? terminalAgent }) : auto ? t('newWorkspace.model.autoHint') : note}
           {chosenSignedOut && (
             <span className="nw-signin">
               <Status tone="warn" label={t('agentReadiness.notSignedIn')} /> {t('newWorkspace.model.signedOut', { agent: AGENTS[value.agent].label })}{' '}
@@ -441,14 +449,17 @@ function WorkspaceModelSelect({
         <Select
           {...control}
           className="dlg-fill"
-          value={terminalAgent ? `${TERMINAL_PREFIX}${terminalAgent}` : `${value.agent}:${selected?.id ?? value.model}`}
+          value={terminalAgent ? `${TERMINAL_PREFIX}${terminalAgent}` : auto ? AUTO_VALUE : `${value.agent}:${selected?.id ?? value.model}`}
           onFocus={refresh}
           onChange={(next) => {
+            if (next === AUTO_VALUE) return onAuto?.()
             if (next.startsWith(TERMINAL_PREFIX)) return onTerminalAgent?.(next.slice(TERMINAL_PREFIX.length))
             const model = groups.flatMap((group) => group.models).find((model) => `${model.agent}:${model.id}` === next)
             if (model) onChange({ agent: model.agent, model: model.id, effort: model.defaultEffort, fast: false })
           }}
           options={[
+            // Auto is not one agent's model but a choice among Claude's, so it stands above the agent groups.
+            ...(onAuto && autoLoadout(modelsFor('claude'), 'opus') ? [{ value: AUTO_VALUE, label: t('newWorkspace.model.auto') }] : []),
             ...groups.flatMap(({ agent, models }) => models.map((model) => ({ value: `${agent}:${model.id}`, label: model.label || t('common.default'), group: signedOut(agent) ? `${AGENTS[agent].label} · ${t('agentReadiness.notSignedIn')}` : AGENTS[agent].label }))),
             ...terminals.map((id) => ({ value: `${TERMINAL_PREFIX}${id}`, label: catalogAgent(id)?.name ?? id, group: t('newWorkspace.model.terminalGroup') }))
           ]}
@@ -521,6 +532,9 @@ export function NewWorkspaceDialog({ repoId: initialRepoId, initialPrompt, initi
   const [loadout, setLoadout] = useState<Loadout>(() => settings.loadouts[0] ?? { agent: 'claude', model: DEFAULT_MODEL.claude, fast: false })
   // Set once the user picks a model themselves; from then on it beats a template's start model.
   const [modelChosen, setModelChosen] = useState(false)
+  // "Auto" picked in the Model select: Foreman chooses the first chat's model from the first message. An explicit choice, so
+  // it outranks a template's start model; it needs a chat to start on, so a Terminal agent clears it.
+  const [auto, setAuto] = useState(false)
   // G1: a Terminal agent to open in the new workspace instead of a chat (it runs its own CLI in a terminal tab).
   const [terminalAgent, setTerminalAgent] = useState<string | null>(null)
   // Integrations switched away from the repository's defaults for this workspace.
@@ -714,7 +728,8 @@ export function NewWorkspaceDialog({ repoId: initialRepoId, initialPrompt, initi
     if (paths?.length) addFiles(paths.slice(0, MAX_ADDED).map((path) => ({ path, name: path.split(/[\\/]/).pop() || path, kind: fileKind(path) })))
   }
   // The model the workspace will start on writes the prompt, for itself, on its account; offered for Claude Code and Codex only.
-  const startOn = templateModel ?? loadout
+  // Auto: Opus writes it (Auto's pick isn't known until the message is sent).
+  const startOn = (auto ? autoLoadout(modelsFor('claude'), 'opus') : undefined) ?? templateModel ?? loadout
   const writeOffered = Boolean(promptTargetFor(startOn.agent, startOn.model))
   const writeFullPrompt = async (answers?: { question: string; answer: string }[]) => {
     const request = answers && asked ? asked.request : prompt
@@ -807,7 +822,8 @@ export function NewWorkspaceDialog({ repoId: initialRepoId, initialPrompt, initi
     const fromTemplate = text ? templateId : undefined
     const attachments = terminalAgent || only || !files.length ? undefined : files.map((f) => f.path)
     // The template's start model is applied by the app when no model was chosen here.
-    const sendLoadout = templateModel ? undefined : loadout
+    const sendLoadout = auto || templateModel ? undefined : loadout
+    const sendAuto = auto && !terminalAgent ? { auto: true as const } : {}
     // Every switchable integration as it was shown, so later changes to the defaults don't flip this workspace.
     const chosenTools: WorkspaceIntegrations | undefined = offerTools ? Object.fromEntries(tools.map((x) => [x.service, x.on])) : undefined
     let ok: boolean
@@ -821,7 +837,7 @@ export function NewWorkspaceDialog({ repoId: initialRepoId, initialPrompt, initi
       ok = true
     } else if (repo.plain) {
       // A folder outside git has one place to work, the folder; 'direct' also keeps a PR link to its text.
-      ok = await createWorkspace(repo.id, { branch: { kind: 'direct', name: '' }, runSetup: hasSetup && runSetup, prompt: text, templateId: fromTemplate, attachments, loadout: sendLoadout, githubUrl, linearIssue, integrations: chosenTools })
+      ok = await createWorkspace(repo.id, { branch: { kind: 'direct', name: '' }, runSetup: hasSetup && runSetup, prompt: text, templateId: fromTemplate, attachments, loadout: sendLoadout, ...sendAuto, githubUrl, linearIssue, integrations: chosenTools })
     } else if (mode === 'new') {
       const name = newName.trim()
       ok = await createWorkspace(repo.id, {
@@ -831,15 +847,16 @@ export function NewWorkspaceDialog({ repoId: initialRepoId, initialPrompt, initi
         templateId: fromTemplate,
         attachments,
         loadout: sendLoadout,
+        ...sendAuto,
         githubUrl,
         linearIssue,
         integrations: chosenTools,
         ...(inCloud ? { location: 'cloud' as const } : {})
       })
     } else if (mode === 'folder') {
-      ok = await createWorkspace(repo.id, { branch: { kind: 'direct', name: direct }, runSetup: hasSetup && runSetup, prompt: text, templateId: fromTemplate, attachments, loadout: sendLoadout, githubUrl, linearIssue, integrations: chosenTools })
+      ok = await createWorkspace(repo.id, { branch: { kind: 'direct', name: direct }, runSetup: hasSetup && runSetup, prompt: text, templateId: fromTemplate, attachments, loadout: sendLoadout, ...sendAuto, githubUrl, linearIssue, integrations: chosenTools })
     } else {
-      ok = await adoptWorktree(repo.id, chosenPath!, { runSetup: hasSetup && runSetup, prompt: text, templateId: fromTemplate, attachments, loadout: sendLoadout, integrations: chosenTools })
+      ok = await adoptWorktree(repo.id, chosenPath!, { runSetup: hasSetup && runSetup, prompt: text, templateId: fromTemplate, attachments, loadout: sendLoadout, ...sendAuto, integrations: chosenTools })
     }
     // createWorkspace and adoptWorktree select the new workspace.
     const created = getState().selectedWorkspaceId
@@ -1080,9 +1097,18 @@ export function NewWorkspaceDialog({ repoId: initialRepoId, initialPrompt, initi
               setLoadout(choice)
               setModelChosen(true)
               setTerminalAgent(null)
+              setAuto(false)
+            }}
+            auto={auto && !terminalAgent}
+            onAuto={() => {
+              setAuto(true)
+              setTerminalAgent(null)
             }}
             terminalAgent={terminalAgent}
-            onTerminalAgent={setTerminalAgent}
+            onTerminalAgent={(id) => {
+              setTerminalAgent(id)
+              setAuto(false)
+            }}
             onSignIn={(agent) => {
               close()
               openSettingsPage({ section: 'agents', agent })

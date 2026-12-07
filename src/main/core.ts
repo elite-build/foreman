@@ -75,11 +75,12 @@ import { deleteCheckpoints, restoreCheckpoint, saveCheckpoint, sharedWorkingTree
 import { runScript, type RunningScript } from './scripts'
 import { endCheckpointId } from './turnDelta'
 import { turnAnswer } from '../shared/handOff'
-import { AGENTS, builtinCommands, DEFAULT_MODEL, modelInfo } from '../shared/agents'
+import { AGENTS, builtinCommands, DEFAULT_MODEL, modelInfo, modelsFor } from '../shared/agents'
 import { branchCommitCount, branchCommits, sourceDiff, sourceInfo, type PrTarget } from './diffSources'
 import { CommitAttribution } from './commitAttribution'
 import { AutoArchive } from './autoArchive'
 import { AutoChecks } from './autoChecks'
+import { AutoStart } from './autoStart'
 import { ChecksError, ChecksService } from './checks'
 import { GitActions } from './gitActions'
 import { HandOffService } from './handOffs'
@@ -436,6 +437,7 @@ export class Core {
   readonly baseWatch: BaseWatcher
   readonly checks: ChecksService
   readonly autoChecks: AutoChecks
+  readonly autoStart: AutoStart
   readonly handOffs: HandOffService
   readonly compare: CompareService
   readonly repoMcp: RepoMcp
@@ -783,6 +785,8 @@ export class Core {
         const ended = this.store.state.workspaces.find((w) => w.id === session.workspaceId)
         if (ended && !ended.prInfo && this.slack.hasRules() && this.workspaces.repo(ended.repoId).hasOrigin) void this.prs.get(ended, { fresh: true })
         this.autoChecks.turnEnded(session.workspaceId, outcome)
+        // Auto (docs/router.md, section 20): a Haiku chat's first turn is judged by the repository's checks.
+        void this.autoStart.turnEnded(sessionId, outcome).catch((err: unknown) => console.error('Auto takeover:', err))
         this.schedules.turnEnded(sessionId, outcome)
         void this.flows.turnEnded(sessionId, session.lastTurn?.turnId, outcome).catch(() => undefined)
         void this.employeeWork.turnEnded(sessionId, session.lastTurn?.turnId, outcome).catch((err: unknown) => console.error('Employee run:', err))
@@ -1313,6 +1317,31 @@ export class Core {
       enabled: (repoId) => this.workspaces.settingsFor(repoId).checksAfterTurn,
       // #1: no check run starts after a turn while Foreman quits once the running work ends.
       busy: (workspaceId) => this.sessions.isBusy(workspaceId) || Boolean(this.stopSafely?.isDraining),
+      changed
+    })
+    this.autoStart = new AutoStart({
+      session: (id) => this.store.state.sessions.find((s) => s.id === id),
+      models: () => modelsFor('claude'),
+      checks: (workspaceId) => ({ configured: this.workspaces.settingsFor(this.workspaces.workspace(workspaceId).repoId).checks.length, unapproved: this.checks.consentNeeded(workspaceId).length }),
+      // Waits for a run that is already going (checks after each turn), then runs them; a command nobody approved is never run here.
+      runChecks: async (workspaceId, wanted) => {
+        try {
+          const start = await this.checks.startWhenFree(workspaceId, { startedBy: 'auto' }, wanted)
+          if (start.kind !== 'started') return { kind: 'unavailable' }
+          await start.done
+          const failing = this.checks.failing(workspaceId)
+          return failing.length ? { kind: 'failed', names: failing.map((r) => r.name) } : { kind: 'passed' }
+        } catch {
+          return { kind: 'unavailable' }
+        }
+      },
+      readChat: (sessionId) => this.store.readChat(sessionId),
+      restore: (sessionId, turnId) => this.sessions.restore(sessionId, turnId),
+      setModel: (sessionId, loadout) => this.sessions.updateSession(sessionId, { model: loadout.model, effort: loadout.effort }),
+      send: (sessionId, text) => this.sessions.send(sessionId, text),
+      notice: (sessionId, text) => this.sessions.notice(sessionId, text),
+      t: () => mainT(this.store.state.settings),
+      save: () => this.store.save(),
       changed
     })
     // O2: GitHub repos as their linked gh account; GitLab repos with their host's token from the vault.
@@ -2959,12 +2988,16 @@ export class Core {
     }
   }
 
-  private startChat(workspaceId: string, prompt?: string, loadout?: Loadout, templateId?: string, intake?: IntakeFile, internal?: InternalStart, files?: string[]): string {
+  private startChat(workspaceId: string, prompt?: string, loadout?: Loadout, templateId?: string, intake?: IntakeFile, internal?: InternalStart, files?: string[], auto?: true): string {
     // An explicit model wins; otherwise the template's start model, which only ever applies to a chat started here.
     const template = this.workspaces.template(templateId)
+    // Auto (docs/router.md, section 20) was picked in the New workspace dialog, so only a person's own start counts: not a
+    // schedule, a flow, an employee or an outside agent. It is an explicit choice, so it outranks the template's start model.
+    const attended = !internal?.scheduled && !internal?.flowRun && !internal?.flowWorkspace && !internal?.employeeRun && !internal?.startedBy
+    const autoResult = auto && attended && !loadout ? this.autoStart.decide(workspaceId, prompt ?? '', Boolean(prompt?.trim()) && !files?.length && !intake && !this.workspaces.workspace(workspaceId).cloud) : undefined
     // Get started: a workspace started from a template (a scheduled run is not the person trying one).
     if (template && !internal?.scheduled && !internal?.flowRun && !internal?.flowWorkspace && !internal?.employeeRun) this.recordMilestone('template')
-    const start = chooseStartLoadout(loadout, template)
+    const start = chooseStartLoadout(autoResult?.loadout ?? loadout, template)
     const chosen = start.loadout
     const session = this.sessions.createSession(workspaceId, {
       ...(chosen ? { agent: chosen.agent, model: chosen.model, effort: chosen.effort, fastMode: chosen.fast } : {}),
@@ -2973,6 +3006,10 @@ export class Core {
       // A scheduled run never starts in plan mode: nobody is there to review a plan.
       ...(internal?.scheduled || internal?.flowRun || internal?.flowWorkspace || internal?.employeeRun ? { planMode: false } : {})
     })
+    if (autoResult) {
+      session.auto = autoResult.auto
+      this.autoStart.announce(session.id, autoResult)
+    }
     // #130: the first chat's account is the workspace's pick for that agent's later chats.
     if (session.instanceId) {
       const ws = this.workspaces.workspace(workspaceId)
@@ -3050,7 +3087,7 @@ export class Core {
     const integrations = this.startingIntegrations(repoId, options?.integrations)
     if (integrations) ws.integrations = integrations
     if (internal?.scheduled || internal?.flowRun || internal?.flowWorkspace || internal?.startedBy || integrations) this.store.save()
-    this.startChat(ws.id, options?.prompt, options?.loadout, options?.templateId, intake, internal, options?.attachments)
+    this.startChat(ws.id, options?.prompt, options?.loadout, options?.templateId, intake, internal, options?.attachments, options?.auto)
     return ws
   }
 
@@ -3724,7 +3761,7 @@ export class Core {
       ws.integrations = integrations
       this.store.save()
     }
-    this.startChat(ws.id, options.prompt, options.loadout, options.templateId, undefined, cap ? { cap } : undefined, options.attachments)
+    this.startChat(ws.id, options.prompt, options.loadout, options.templateId, undefined, cap ? { cap } : undefined, options.attachments, options.auto)
     return ws
   }
 

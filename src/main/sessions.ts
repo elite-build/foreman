@@ -346,6 +346,11 @@ export class SessionService {
     this.events.changed()
   }
 
+  /** A line of Foreman's own in a chat (Auto's choice and its takeover), already in the app's language. */
+  notice(sessionId: string, text: string): void {
+    this.emit(sessionId, { kind: 'notice', id: `auto:${randomUUID()}`, level: 'info', text })
+  }
+
   /** #16: Foreman's own chat notices in the app's language. */
   private t(): TFunction {
     return mainT(this.store.state.settings)
