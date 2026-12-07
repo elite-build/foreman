@@ -320,6 +320,16 @@ const SCREENS: Record<string, (f: Fixture) => Promise<string | null> | string | 
     existing.click()
     return '.nw-branch-shelf'
   },
+  // New workspace with Auto chosen in the Model select: the line under it says what Auto does (docs/router.md, section 20).
+  'new-workspace-auto': async (f) => {
+    showRepoHome(null)
+    openNewWorkspace(f.repoId)
+    const select = await waitFor(() => [...document.querySelectorAll<HTMLSelectElement>('.nw-modal select')].find((s) => [...s.options].some((o) => o.value === 'auto')))
+    if (!select) return null
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')?.set?.call(select, 'auto')
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+    return '.nw-modal'
+  },
   // Write a full prompt's questions (main answers writePrompt with three for the run): the message folded to a line,
   // the questions in their own scrolling box, Write prompt and Skip questions under it.
   'new-workspace-questions': async (f) => {
