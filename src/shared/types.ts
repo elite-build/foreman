@@ -866,6 +866,9 @@ export interface CreateWorkspaceOptions {
   attachments?: string[]
   // Agent and model for the first chat; defaults to loadout slot 1.
   loadout?: Loadout
+  // "Auto" chosen in the New workspace dialog: Foreman picks the first chat's model from the first message (docs/router.md, section 20).
+  // Honoured only for a plain message in a local workspace; it outranks a template's start model and takes no loadout.
+  auto?: true
   // Create the worktree but hold before setup until continueSetup (Compare restores a checkpoint first).
   deferSetup?: boolean
   // A GitHub issue or PR URL. Its text is attached to the first message as a file; a PR's head is checked out.
@@ -915,6 +918,8 @@ export interface AdoptWorktreeOptions {
   templateId?: string
   attachments?: string[]
   loadout?: Loadout
+  // As CreateWorkspaceOptions.auto.
+  auto?: true
   integrations?: import('./integrations').WorkspaceIntegrations
 }
 
@@ -1058,6 +1063,9 @@ export interface Session {
   employeeRun?: { orgId: string; employeeId: string; runId: string; taskId: string; projectId?: string; endedAt?: string }
   // #17: this tab is an auto review's read-only reviewer; its turns never start another review.
   autoReview?: { reviewId: string }
+  // Auto chose this chat's model from its first message (docs/router.md, section 20), and what became of "Opus takes over when
+  // checks fail". Kept on the chat so a restart or a repeated turn end can't take over twice.
+  auto?: { pick: import('./router/auto').AutoPick; reason: import('./router/auto').AutoReason; takeover?: import('./router/auto').AutoTakeover }
   // Closed tabs stay restorable until the workspace is archived.
   closedAt?: string
   // Set when this session came from an export file.
