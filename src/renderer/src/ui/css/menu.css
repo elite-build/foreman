@@ -125,6 +125,14 @@
 .ui-menu__hint + .ui-menu__check {
   margin-left: 0;
 }
+/* A submenu's ›. */
+.ui-menu__chevron {
+  flex: none;
+  color: var(--text-muted);
+}
+.ui-menu__item[aria-expanded='true'] {
+  background: var(--bg-hover);
+}
 
 .ui-menu__heading {
   padding: 4px 9px 2px;

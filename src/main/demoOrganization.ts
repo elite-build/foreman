@@ -101,9 +101,9 @@ async function seedTeam(seed: OrganizationSeed): Promise<void> {
     id, repoId, name, branch, baseBranch: 'main', path: wsPath, portBase: 50050, state: 'ready', createdAt: at(minutes), ...extra
   })
   store.state.workspaces.push(
-    workspace('ws-sapporo', BILLING_REPO, 'sapporo', 'annual-plans', sapporo, 200, { status: 'in-progress', statusAt: at(150), diffStat: { files: 1, additions: 1, deletions: 0 } }),
+    workspace('ws-sapporo', BILLING_REPO, 'sapporo', 'annual-plans', sapporo, 200, { status: 'in-progress', labels: ['lb-important'], statusAt: at(150), diffStat: { files: 1, additions: 1, deletions: 0 } }),
     workspace('ws-porto', DOCS_REPO, 'porto', 'rate-limit-guide', porto, 90, { diffStat: { files: 1, additions: 3, deletions: 1 } }),
-    workspace('ws-nairobi', MOBILE_REPO, 'nairobi', 'offline-cache', nairobi, 45, { status: 'in-progress', statusAt: at(40), diffStat: { files: 1, additions: 3, deletions: 0 } })
+    workspace('ws-nairobi', MOBILE_REPO, 'nairobi', 'offline-cache', nairobi, 45, { status: 'in-progress', labels: ['lb-someday'], statusAt: at(40), diffStat: { files: 1, additions: 3, deletions: 0 } })
   )
 
   // ---- six more employees, approved, Priya the program manager ----

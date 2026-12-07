@@ -25,6 +25,7 @@ import { AssistantService } from './assistant'
 import { TerminalAgents } from './terminalAgents'
 import { AGENT_CATALOG, catalogAgent, DEFAULT_AGENT, parseAgentPrefs, parseProviderKeyAgents, staticCapabilities } from '../shared/agentCatalog'
 import { updateArgs } from '../shared/agentVersions'
+import { changeLabel, moveLabel, withoutLabel, type Label, type LabelInput } from '../shared/labels'
 import { argsProblem, INSTANCE_FIELDS, instancesFor, MAX_INSTANCE_LABEL, parseAgentInstances, resolveInstance, sameLabel, takesInstances, type AgentInstance, type AgentInstanceInput } from '../shared/agentInstances'
 import { HAND_OFF_BUDGET } from '../shared/chatHandOff'
 import { continueOptions } from '../shared/limits'
@@ -3424,6 +3425,7 @@ export class Core {
       occurrences: this.schedules.occurrences,
       flowRuns: settings.flows ? this.flows.runs : [],
       organizations: this.store.state.organizations ?? [],
+      labels: this.store.state.labels ?? [],
       memory: this.memory.statuses(),
       employees: this.employees.rosters(),
       employeeWork: this.employeeWork.views(),
@@ -3596,6 +3598,14 @@ export class Core {
     } catch {
       // Limits are advisory: a read that fails leaves what was known.
     }
+  }
+
+  /** A new label or a renamed one (shared/labels.ts changeLabel). */
+  private saveLabel(input: LabelInput): Label {
+    const changed = changeLabel(this.store.state.labels ?? [], input, () => `lb-${randomUUID().replace(/-/g, '').slice(0, 8)}`)
+    this.store.state.labels = changed.labels
+    this.changed()
+    return changed.label
   }
 
   private instance(agent: string, id: string): AgentInstance {
@@ -4840,6 +4850,24 @@ export class Core {
       settings.agentInstances = at < 0 ? [...kept, instance] : [...kept.slice(0, at), instance, ...kept.slice(at)]
       this.changed()
       return instance
+    },
+    saveLabel: async (input) => this.saveLabel(input),
+    moveLabel: async (id, direction) => {
+      this.store.state.labels = moveLabel(this.store.state.labels ?? [], id, direction)
+      this.changed()
+    },
+    removeLabel: async (id) => {
+      const labels = this.store.state.labels ?? []
+      if (!labels.some((l) => l.id === id)) return
+      this.store.state.labels = labels.filter((l) => l.id !== id)
+      // It comes off every workspace, archived ones included, so a restored one doesn't carry a label that is gone.
+      for (const ws of this.store.state.workspaces) {
+        if (!ws.labels?.includes(id)) continue
+        const rest = withoutLabel(ws.labels, id)
+        if (rest) ws.labels = rest
+        else delete ws.labels
+      }
+      this.changed()
     },
     removeAgentInstance: async (id) => {
       const t = mainT(this.store.state.settings)

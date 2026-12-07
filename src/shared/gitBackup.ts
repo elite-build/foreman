@@ -40,12 +40,15 @@ export interface GitBackupWorkspace {
   path: string
   direct?: boolean
   pinned?: boolean
+  // The ids of its labels (shared/labels.ts); the list itself is in the settings file.
+  labels?: string[]
   status?: WorkspaceStatus
 }
 
 export interface GitBackupFiles {
   manifest: { format: 'foreman-git-backup'; version: number; createdAt: string }
-  settings: Omit<Settings, 'promptTemplates'>
+  // `labels` is the one list of labels (shared/labels.ts), kept in this file though it is not a setting: restoring it adds the ones this computer lacks.
+  settings: Omit<Settings, 'promptTemplates'> & { labels?: import('./labels').Label[] }
   templates: PromptTemplate[]
   repositories: GitBackupRepo[]
   workspaces: GitBackupWorkspace[]

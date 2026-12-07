@@ -565,6 +565,8 @@ export interface Workspace {
   // #21: when the status was last set, for the board's Done window. Absent for statuses set before #21.
   statusAt?: string
   pinned?: boolean
+  // Labels (shared/labels.ts): the ids of the labels this workspace wears, in the list's order. Only the window sees them.
+  labels?: string[]
   // Save for later (later.ts): when it was saved, and when it comes back (none: it waits until taken out).
   later?: { at: string; until?: string }
   diffStat?: DiffStat
@@ -2313,6 +2315,8 @@ export interface AppSnapshot {
   flowRuns?: FlowRun[]
   // Organizations (docs/ai-employees.md §3), kept whether or not AI employees are on; the window shows them only while on.
   organizations: import('./organizations').Organization[]
+  // The one list of labels for all of Foreman (shared/labels.ts), in the order the person keeps them.
+  labels: import('./labels').Label[]
   // Each organization's memory repository as last looked at, by organization id (docs/ai-employees.md §4). Only while AI
   // employees are on, and only for organizations with a memory repository that has been looked at.
   memory?: Record<string, import('./memory').MemoryStatus>
@@ -2473,7 +2477,7 @@ export type MainEvent =
 export type RepoPatch = Partial<Pick<Repo, 'name' | 'defaultBranch' | 'remote' | 'setupHintDismissed'>> & { icon?: RepoIcon | null; cloud?: Partial<Omit<RepoCloud, 'build'>> | null }
 
 // G2: `status: null` clears the status (the board's Undo, back to a workspace that had none).
-export type WorkspacePatch = Partial<Pick<Workspace, 'name' | 'pinned'>> & { status?: WorkspaceStatus | null; later?: { until?: string } | null; browser?: string | null }
+export type WorkspacePatch = Partial<Pick<Workspace, 'name' | 'pinned' | 'labels'>> & { status?: WorkspaceStatus | null; later?: { until?: string } | null; browser?: string | null }
 
 export type SessionPatch = Partial<
   Pick<Session, 'title' | 'agent' | 'model' | 'effort' | 'fastMode' | 'planMode' | 'autoAcceptEdits' | 'includeNote'>
@@ -3350,6 +3354,10 @@ export interface Api {
   importAgentKey(agent: string, instanceId?: string): Promise<boolean>
   // #130: add (no id) or change one of an agent's other accounts; returns it as saved. Its key is set with setAgentKey.
   saveAgentInstance(input: import('./agentInstances').AgentInstanceInput): Promise<import('./agentInstances').AgentInstance>
+  // Labels (shared/labels.ts): a new label or a renamed one; a label's place in the list; a label removed from the list and from every workspace.
+  saveLabel(input: import('./labels').LabelInput): Promise<import('./labels').Label>
+  moveLabel(id: string, direction: 'up' | 'down'): Promise<void>
+  removeLabel(id: string): Promise<void>
   // #130: remove an account and its key. Refused while a loadout uses it; chats on it stop with a message until moved.
   removeAgentInstance(id: string): Promise<void>
   // #22: the agent's own sign-in check, for CLIs that have one; null when it has none or the answer wasn't clear.
@@ -3487,7 +3495,7 @@ export const API_METHODS = [
   'attachFiles', 'attachData', 'stageAttachment', 'listFiles', 'getDiff', 'diffSources', 'branchCommitCount', 'branchCommits', 'getAlertDiff', 'dismissAlert', 'closeAgentReport', 'workspaceUsage', 'setFileViewed', 'revertFile', 'setSpotlight', 'openPreview',
   'gitStatus', 'checksStatus', 'runChecks', 'cancelChecks', 'fixChecks', 'reviewThreads', 'sendReviewThreads', 'gitAction', 'setPrWatch', 'fixCi', 'resolveBaseMoved', 'baseWatchSupport', 'probePreview', 'ackCiFailure', 'autoFixPreview', 'setAutoFix', 'autoReviewPreview', 'setAutoReview', 'sendAutoReviewFindings', 'dismissAutoReview', 'addComment', 'sendDiffSelection', 'resendDiffSelection', 'updateComment', 'deleteComment',
   'ptySpawn', 'savedTerminals', 'terminalOutput', 'savedCommandConsent', 'approveSavedCommand', 'detectShells', 'agentStatus', 'codexSignIn', 'codexSignInCancel', 'reportDiagnostics', 'refreshModels',
-  'agentCatalog', 'setAgentKey', 'revealAgentKey', 'importAgentKey', 'saveAgentInstance', 'removeAgentInstance', 'agentSignInStatus', 'importProviderKey', 'revealProviderKey', 'terminalAgentRuns',
+  'agentCatalog', 'setAgentKey', 'revealAgentKey', 'importAgentKey', 'saveAgentInstance', 'removeAgentInstance', 'saveLabel', 'moveLabel', 'removeLabel', 'agentSignInStatus', 'importProviderKey', 'revealProviderKey', 'terminalAgentRuns',
   'openPath', 'openFile', 'openInEditor', 'openInApps', 'openInIcons', 'openIn', 'openExternal', 'updateSettings', 'resetSettings', 'recordOnboardingMilestone',
   'attentionHistory', 'markAttentionSeen', 'refreshPullRequest',
   'assistantState', 'assistantItems', 'assistantSend', 'assistantCancel', 'assistantDeleteThread', 'assistantClearHistory', 'assistantConfirmRun', 'assistantCancelRun',
