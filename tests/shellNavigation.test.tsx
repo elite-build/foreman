@@ -227,9 +227,14 @@ describe('sidebar rows', () => {
     render(<Sidebar />)
     fireEvent.contextMenu(row(), { clientX: 10, clientY: 10 })
     const menu = await screen.findByRole('menu')
-    const radios = within(menu).getAllByRole('menuitemradio')
+    // Status is one line that says what is set and opens its choices beside the menu.
+    const line = within(menu).getByRole('menuitem', { name: /^Status/ })
+    expect(line.textContent).toContain('In review')
+    await user.click(line)
+    const status = screen.getByRole('menu', { name: 'Status' })
+    const radios = within(status).getAllByRole('menuitemradio')
     expect(radios.filter((r) => r.getAttribute('aria-checked') === 'true')).toHaveLength(1)
-    await user.click(within(menu).getAllByRole('menuitemradio', { checked: false })[0])
+    await user.click(within(status).getAllByRole('menuitemradio', { checked: false })[0])
     expect(fakeApi.updateWorkspace).toHaveBeenCalledWith('w1', { status: expect.any(String) })
   })
 
@@ -282,7 +287,8 @@ describe('sidebar filters and search', () => {
     const menu = screen.getByRole('menu', { name: 'Group by' })
     expect(within(menu).getAllByRole('menuitemradio').map((i) => [i.textContent, i.getAttribute('aria-checked')])).toEqual([
       ['Repository', 'true'],
-      ['State', 'false']
+      ['State', 'false'],
+      ['Label', 'false']
     ])
     await user.click(within(menu).getByRole('menuitemradio', { name: 'State' }))
     expect(spy('setSidebarGroupBy')).toHaveBeenCalledWith('state')
