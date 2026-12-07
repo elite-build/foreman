@@ -34,6 +34,16 @@ A heading with the date and the decision as a statement, then four short paragra
 
 Don't delete or rewrite an entry that no longer holds. Add a new entry, and put `**Superseded** by <new entry's heading>.` as the old entry's first line.
 
+## 2026-12-07: Labels only mark a workspace, and are made and kept from a right-click in the sidebar
+
+**Decision.** A label is an icon and a word a person puts on a workspace to find it again, and it never does anything: no label changes what Foreman does, sorts, notifies, archives or sends to an agent. There is one list for all of Foreman, kept on this computer (`state.json`, not Settings), starting with Important and Someday; a workspace holds the ids of its labels. They show in the sidebar and nowhere else: on a row (two at most, then +N; the hover card lists them all), as Work's third Group by (a workspace with two labels is in both groups), and as the Labels list at the foot of Work, where one narrows Work to it. The CLI, agents, MCP tools, the phone and Home never see them. Making, renaming, re-iconing, ordering and deleting are all a right-click (the workspace's menu, a label, the Labels heading); there is no Settings page. Deleting one asks first and takes it off every workspace, archived ones included; archived workspaces keep theirs. The workspace's menu became three one-line submenus (Labels, Status, Save for later) that show what is set, so it stays short however many labels there are.
+
+**Why.** The person wanted a way to tell workspaces apart that costs nothing to ignore. A first design gave each label a job (Important replacing Pin, Bug set from an issue, Blocked leaving the needs-you count); they asked for none of that, and a mark that does something is a setting in disguise.
+
+**Turned down.** Labels that do something. A colour per label (the four hues each already mean a state, and a hue per label needs Tag tones and a contrast test each). Settings → Labels (hidden from where they are used otherwise). Labels in the CLI or for agents. Labels on Home, the board or tiles. Important replacing Pin, and Someday replacing Save for later → No date: both pairs stay, as a mark and as an action. A per-space list. The Menu's submenus as a new component: they are `MenuItem`'s `submenu` prop.
+
+**Revisit when.** People want a label to do one thing (then add that behaviour to that label, one at a time), or want them on Home.
+
 ## 2026-12-01: The space shown holds its modes on the rail, and its name heads the list as the switcher
 
 **Decision.** On the rail, the space shown opens into a card (`ui/Card`) round its tile and its modes (Inbox, Work, Team, Channels); the other spaces stay tiles. The list's title is the space's name with ▾, a menu of every space (what it is, what waits in it), Add to Foreman and Manage spaces.

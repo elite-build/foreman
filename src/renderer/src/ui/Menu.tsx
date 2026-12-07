@@ -1,4 +1,4 @@
-import { Check } from 'lucide-react'
+import { Check, ChevronRight } from 'lucide-react'
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type HTMLAttributes, type KeyboardEvent, type ReactNode, type Ref, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import type { ChipTone } from './ChipButton'
@@ -8,7 +8,8 @@ import { createTypeahead, nextIndex, typeahead } from './keys'
 // (Tab lets focus move on from the trigger, and a click has already put focus where the user wanted it).
 export type MenuCloseReason = 'escape' | 'select' | 'tab' | 'outside'
 
-type MenuContextValue = { close: (reason: MenuCloseReason) => void }
+// `sub` is which submenu of this menu is open (the id of its item), one at a time.
+type MenuContextValue = { close: (reason: MenuCloseReason) => void; sub: { open: string | null; set: (id: string | null) => void } }
 const MenuContext = createContext<MenuContextValue | null>(null)
 // Inside a MenuControlRow, items stay open by default.
 const RowContext = createContext(false)
@@ -30,6 +31,8 @@ function setRef<T>(ref: Ref<T> | undefined, node: T | null) {
 
 const ITEM = '[role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]'
 const ROW = '[data-ui-menu-row]'
+// A submenu's panel sits inside its parent's DOM so a click in it isn't "outside", but its items are its own menu's stops.
+const SUBMENU = '[data-ui-submenu]'
 
 const isOff = (el: HTMLElement) => (el as HTMLButtonElement).disabled || el.getAttribute('aria-disabled') === 'true'
 // An item that is off but says why (`reason`): ↑ ↓ still reach it, so its reason is read, but it never activates.
@@ -37,7 +40,10 @@ const isExplained = (el: HTMLElement) => el.hasAttribute('data-reason')
 
 // The up/down stops in DOM order: every item, with a control row counting as one stop.
 function stopsOf(root: HTMLElement): HTMLElement[] {
-  return Array.from(root.querySelectorAll<HTMLElement>(`${ITEM}, ${ROW}`)).filter((el) => el.matches(ROW) || !el.closest(ROW))
+  return Array.from(root.querySelectorAll<HTMLElement>(`${ITEM}, ${ROW}`)).filter((el) => {
+    const sub = el.closest(SUBMENU)
+    return (!sub || sub === root) && (el.matches(ROW) || !el.closest(ROW))
+  })
 }
 
 const itemsOf = (row: HTMLElement) => Array.from(row.querySelectorAll<HTMLElement>(ITEM)).filter((el) => !isOff(el))
@@ -76,6 +82,7 @@ export function Menu({ label, onClose, initialFocus = 'first', ignore, closeOnVi
     closeRef.current = onClose
   })
   const type = useRef(createTypeahead())
+  const [openSub, setOpenSub] = useState<string | null>(null)
 
   useLayoutEffect(() => {
     const root = local.current
@@ -156,7 +163,7 @@ export function Menu({ label, onClose, initialFocus = 'first', ignore, closeOnVi
   }
 
   return (
-    <MenuContext value={{ close: (reason) => closeRef.current(reason) }}>
+    <MenuContext value={{ close: (reason) => closeRef.current(reason), sub: { open: openSub, set: setOpenSub } }}>
       <div
         {...rest}
         ref={(node) => {
@@ -197,7 +204,7 @@ type ItemBase = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'type' | 'role' | 
 
 type ItemRole = 'menuitem' | 'menuitemcheckbox' | 'menuitemradio'
 
-function Item({ role, checked, onActivate, closeOnSelect, icon, hint, description, reason, indent, disabled, className, children, ref, ...rest }: ItemBase & { role: ItemRole; checked?: boolean; onActivate?: () => void }) {
+function Item({ role, checked, onActivate, closeOnSelect, icon, hint, description, reason, indent, disabled, hasSub, className, children, ref, onPointerEnter, ...rest }: ItemBase & { role: ItemRole; checked?: boolean; onActivate?: () => void; hasSub?: boolean }) {
   const menu = useMenu(role === 'menuitem' ? 'MenuItem' : role === 'menuitemradio' ? 'MenuRadioItem' : 'MenuCheckboxItem')
   const inRow = useContext(RowContext)
   const closes = closeOnSelect ?? !inRow
@@ -216,6 +223,11 @@ function Item({ role, checked, onActivate, closeOnSelect, icon, hint, descriptio
       data-reason={explained ? '' : undefined}
       className={join('ui-menu__item', className)}
       data-indent={indent || undefined}
+      // Moving onto another item closes a submenu that hover opened.
+      onPointerEnter={(e) => {
+        onPointerEnter?.(e)
+        if (!hasSub) menu.sub.set(null)
+      }}
       onClick={() => {
         if (explained) return
         // Close first: focus goes back to the trigger, and then the action may move it elsewhere (open a dialog).
@@ -235,6 +247,7 @@ function Item({ role, checked, onActivate, closeOnSelect, icon, hint, descriptio
       </span>
       {hint && <span className="ui-menu__hint">{hint}</span>}
       {checked && <Check className="ui-menu__check" size={14} aria-hidden="true" />}
+      {hasSub && <ChevronRight className="ui-menu__chevron" size={14} aria-hidden="true" />}
     </button>
   )
 }
@@ -243,10 +256,119 @@ export type MenuItemProps = ItemBase & {
   onSelect?: () => void
   // danger: a destructive action; value: the readout button in a control row (the zoom percentage).
   variant?: 'default' | 'danger' | 'value'
+} & (
+    | { submenu?: undefined; submenuLabel?: undefined }
+    // The items of a submenu this item opens beside the menu (MenuItems, MenuCheckboxItems, MenuRadioItems, separators,
+    // groups). The item is then not an action: it opens the submenu and draws a ›. `hint` says what is set in it.
+    | { submenu: ReactNode; submenuLabel: string }
+  )
+
+export function MenuItem({ onSelect, variant = 'default', submenu, submenuLabel, ...rest }: MenuItemProps) {
+  if (submenu !== undefined && submenuLabel !== undefined) return <SubmenuItem {...rest} label={submenuLabel} submenu={submenu} />
+  return <Item {...rest} role="menuitem" data-variant={variant === 'default' ? undefined : variant} onActivate={onSelect} />
 }
 
-export function MenuItem({ onSelect, variant = 'default', ...rest }: MenuItemProps) {
-  return <Item {...rest} role="menuitem" data-variant={variant === 'default' ? undefined : variant} onActivate={onSelect} />
+function focusFirst(panel: HTMLElement | null) {
+  const first = panel ? Array.from(panel.querySelectorAll<HTMLElement>(ITEM)).find((el) => !isOff(el)) : undefined
+  first?.focus()
+}
+
+// An item that opens a submenu: click, Enter, Space or → opens it with focus on its first item; the pointer resting on
+// the item opens it without moving focus, and moving onto another item closes it. ← and Escape close it and return to
+// the item (Escape does not close the menu too); choosing an item in it closes the whole menu. The panel is drawn
+// fixed beside the item, on the other side when there is no room, and kept on screen.
+function SubmenuItem({ submenu, label, onKeyDown, onPointerEnter, disabled, ref, ...rest }: ItemBase & { submenu: ReactNode; label: string }) {
+  const menu = useMenu('MenuItem')
+  const id = useId()
+  const open = menu.sub.open === id
+  const trigger = useRef<HTMLButtonElement | null>(null)
+  const panel = useRef<HTMLDivElement | null>(null)
+  const [start, setStart] = useState<'first' | 'none'>('first')
+  const show = () => {
+    if (open) return focusFirst(panel.current)
+    setStart('first')
+    menu.sub.set(id)
+  }
+  return (
+    <>
+      <Item
+        {...rest}
+        role="menuitem"
+        hasSub
+        disabled={disabled}
+        closeOnSelect={false}
+        ref={(node) => {
+          trigger.current = node
+          setRef(ref, node)
+        }}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={open ? id : undefined}
+        onActivate={show}
+        onPointerEnter={(e) => {
+          onPointerEnter?.(e)
+          if ((e.pointerType && e.pointerType !== 'mouse') || disabled || open) return
+          setStart('none')
+          menu.sub.set(id)
+        }}
+        onKeyDown={(e) => {
+          onKeyDown?.(e)
+          if (e.defaultPrevented || disabled || e.key !== 'ArrowRight') return
+          e.preventDefault()
+          e.stopPropagation()
+          show()
+        }}
+      />
+      {open && (
+        <Submenu id={id} label={label} trigger={trigger} start={start} panelRef={panel}>
+          {submenu}
+        </Submenu>
+      )}
+    </>
+  )
+}
+
+function Submenu({ id, label, trigger, start, panelRef, children }: { id: string; label: string; trigger: RefObject<HTMLButtonElement | null>; start: 'first' | 'none'; panelRef: RefObject<HTMLDivElement | null>; children: ReactNode }) {
+  const parent = useMenu('MenuItem')
+  const local = useRef<HTMLDivElement | null>(null)
+  // Beside the item, its first row level with it (the parent's padding and border are 5px); on the left when the right has no room.
+  const at = usePlaced(local, (size) => {
+    const rect = trigger.current?.getBoundingClientRect() ?? { left: 0, right: 0, top: 0, bottom: 0 }
+    const right = rect.right + 3
+    const fits = size.width === 0 || right + size.width <= window.innerWidth - GAP
+    return { left: fits ? right : rect.left - size.width - 3, top: rect.top - 5 }
+  })
+  return (
+    <Menu
+      id={id}
+      ref={(node) => {
+        local.current = node
+        panelRef.current = node
+      }}
+      label={label}
+      initialFocus={start}
+      ignore={trigger}
+      data-ui-submenu=""
+      className="ui-menu--fixed ui-menu--sub"
+      style={{ left: at.left, top: at.top }}
+      onKeyDown={(e) => {
+        // Nothing typed in the submenu reaches the parent's keys.
+        e.stopPropagation()
+        if (e.key !== 'ArrowLeft') return
+        e.preventDefault()
+        parent.sub.set(null)
+        trigger.current?.focus()
+      }}
+      onClose={(reason) => {
+        // Choosing an item or Tab leaves the whole menu; Escape and a click outside only close this panel.
+        if (reason === 'select' || reason === 'tab') return parent.close(reason)
+        parent.sub.set(null)
+        if (reason === 'escape') trigger.current?.focus()
+      }}
+    >
+      {children}
+    </Menu>
+  )
 }
 
 export type MenuCheckboxItemProps = ItemBase & {

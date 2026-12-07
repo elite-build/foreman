@@ -24,7 +24,8 @@ const MARKER = '.foreman-demo'
 // The demo data's version. A demo kept from an earlier one opens as it was, with a line in the log saying a reset shows
 // the current one: never wiped unasked, as people add their own repositories and workspaces to it.
 // 2: two organizations, eight repositories, channels and flows that move, and work held at a usage limit.
-export const DEMO_VERSION = 2
+// 3: two workspaces wear the starting labels, Important and Someday.
+export const DEMO_VERSION = 3
 const READY = `ready ${DEMO_VERSION}`
 
 /** What this launch was asked to start with: `full` unless a scenario is named. A name nobody knows ends the launch. */

@@ -295,7 +295,7 @@ let state: State = {
   chatJump: null,
   unread: {},
   unreadSessions: {},
-  sidebarView: { repo: loadPref('sidebarRepo', null), filter: loadPref('sidebarFilter', 'all'), query: '', showFinished: loadPref('showFinished', false), folded: loadPref('sidebarFolded', []), groupBy: loadPref<SidebarGroupBy>('sidebarGroupBy', 'repository') },
+  sidebarView: { repo: loadPref('sidebarRepo', null), filter: loadPref('sidebarFilter', 'all'), query: '', showFinished: loadPref('showFinished', false), folded: loadPref('sidebarFolded', []), groupBy: loadPref<SidebarGroupBy>('sidebarGroupBy', 'repository'), label: loadPref<string | null>('sidebarLabel', null) },
   space: loadPref<string | null>('space', null),
   createOrganizationOpen: false,
   leftPanelOpen: loadPref('leftPanelOpen', true),
@@ -1374,10 +1374,16 @@ export function setSidebarMode(mode: SidebarMode): void {
   if (state.leftPanelOpen && !state.narrowList && listFolds(window.innerWidth, state.snapshot?.settings.windowLayout)) setState({ narrowList: true })
 }
 
-/** The sidebar's Work list by repository or by state; kept for next time. */
+/** The sidebar's Work list by repository, by state or by label; kept for next time. */
 export function setSidebarGroupBy(groupBy: SidebarGroupBy): void {
   savePref('sidebarGroupBy', groupBy)
   updateSidebarView({ groupBy })
+}
+
+/** Work lists only the workspaces with this label (its id; null: all of them); kept for next time. */
+export function setSidebarLabel(label: string | null): void {
+  savePref('sidebarLabel', label)
+  updateSidebarView({ label })
 }
 
 /**

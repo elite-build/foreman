@@ -13,6 +13,7 @@ import { createT, type PlainKey, type TFunction } from './i18n'
 import { DEFAULT_DONE_DAYS } from './board'
 import { matchesView, resolveFilter, type ViewId } from './views'
 import { laterDue, putAway } from './later'
+import { labelsOf, type Label } from './labels'
 import { currentLoopBounds, runForWorkspace, type FlowRun } from './flows'
 import { needsPerson } from './employeeWork'
 import type { AppSnapshot, ApprovalRequest, PullRequestInfo, Session, Workspace, WorkspaceStatus } from './types'
@@ -105,11 +106,13 @@ export interface SidebarView {
   // Groups folded under their heading (remembered): buckets, compareFoldKey for a comparison's and repoFoldKey for a
   // repository's; see foldedBuckets for when they apply.
   folded?: string[]
-  // How the sidebar's Work list groups its workspaces: by repository (the default) or by state (needs you, working…).
+  // How the sidebar's Work list groups its workspaces: by repository (the default), by state (needs you, working…) or by label.
   groupBy?: SidebarGroupBy
+  // Only the workspaces with this label (its id), in Work; ignored when that label no longer exists. Only the sidebar's list reads it.
+  label?: string | null
 }
 
-export type SidebarGroupBy = 'repository' | 'state'
+export type SidebarGroupBy = 'repository' | 'state' | 'label'
 
 function approvalLabel(approval: ApprovalRequest, t: TFunction): string {
   if (approval.kind === 'plan') return t('triage.approval.plan')
@@ -634,11 +637,13 @@ export function sidebarGroups(
   // Put away for later: only the Later view and a search show it until its day.
   if (filter !== 'later' && !query) items = items.filter((t) => !putAway(t, opts.now))
   if (filter !== 'all') items = items.filter((t) => matchesView(filter, t, opts))
+  const labelId = liveLabel(input, view)
+  if (labelId) items = items.filter((t) => t.ws.labels?.includes(labelId))
   const compares = compareSections(items, input.snapshot.flowRuns, Boolean(settings?.flows))
   const grouped = new Set(compares.flatMap((c) => c.items.map((t) => t.ws.id)))
   const plain = items.filter((t) => !grouped.has(t.ws.id))
   // Any view but All shows what it holds, finished or not.
-  const showFinished = view.showFinished || filter !== 'all' || Boolean(query)
+  const showFinished = view.showFinished || filter !== 'all' || Boolean(query) || Boolean(labelId)
   const groups = BUCKETS.filter((bucket) => showFinished || bucket !== 'finished')
     .map((bucket) => ({ bucket, items: sortBucket(plain.filter((t) => t.bucket === bucket), bucket) }))
     .filter((g) => g.items.length > 0)
@@ -654,6 +659,21 @@ export function sidebarGroups(
  * sidebarGroups (a search, Later, a project's workspaces); comparisons and flow runs are plain rows in their repository here.
  */
 export function repoGroups(input: TriageInput, view: SidebarView): { groups: { repo: AppSnapshot['repos'][number]; items: Triage[] }[]; hiddenFinished: number } {
+  const { sorted, narrowed, hiddenFinished, repoId } = workList(input, view)
+  const groups = input.snapshot.repos
+    .filter((repo) => !repoId || repo.id === repoId)
+    .map((repo) => ({ repo, items: sorted.filter((t) => t.ws.repoId === repo.id) }))
+    .filter((g) => !narrowed || g.items.length > 0)
+  return { groups, hiddenFinished }
+}
+
+/** The label a view filters by, when it is still one of the labels. */
+function liveLabel(input: TriageInput, view: SidebarView): string | null {
+  return view.label && (input.snapshot.labels ?? []).some((l) => l.id === view.label) ? view.label : null
+}
+
+/** What Work lists before it is grouped: the search, the view, the label, what is put away or finished; by state. */
+function workList(input: TriageInput, view: SidebarView): { sorted: Triage[]; narrowed: boolean; hiddenFinished: number; repoId: string | null } {
   const query = view.query.trim().toLowerCase()
   const projectIds = projectWorkspaceIds(input.snapshot)
   const repoId = liveRepo(input.snapshot, view.repo)
@@ -664,18 +684,34 @@ export function repoGroups(input: TriageInput, view: SidebarView): { groups: { r
   const opts = { now: input.now ?? Date.now(), doneDays: settings?.homeDoneDays || DEFAULT_DONE_DAYS }
   if (filter !== 'later' && !query) items = items.filter((t) => !putAway(t, opts.now))
   if (filter !== 'all') items = items.filter((t) => matchesView(filter, t, opts))
-  const narrowed = filter !== 'all' || Boolean(query)
+  const labelId = liveLabel(input, view)
+  if (labelId) items = items.filter((t) => t.ws.labels?.includes(labelId))
+  const narrowed = filter !== 'all' || Boolean(query) || Boolean(labelId)
   const showFinished = view.showFinished || narrowed
   const hiddenFinished = showFinished ? 0 : items.filter((t) => t.bucket === 'finished').length
   if (!showFinished) items = items.filter((t) => t.bucket !== 'finished')
-  // By state first (BUCKETS' order), so filtering by repository keeps that order inside each group.
+  // By state first (BUCKETS' order), so grouping keeps that order inside each group.
   const sorted = BUCKETS.flatMap((bucket) => sortBucket(items.filter((t) => t.bucket === bucket), bucket))
-  const groups = input.snapshot.repos
-    .filter((repo) => !repoId || repo.id === repoId)
-    .map((repo) => ({ repo, items: sorted.filter((t) => t.ws.repoId === repo.id) }))
-    .filter((g) => !narrowed || g.items.length > 0)
+  return { sorted, narrowed, hiddenFinished, repoId }
+}
+
+/**
+ * Work grouped by label: a group per label in the order the person keeps them, then what has none. A workspace with two
+ * labels is in both groups. A label with nothing in it has no group, and neither has "no label" when every workspace has
+ * one. The same narrowing as repoGroups.
+ */
+export function labelGroups(input: TriageInput, view: SidebarView): { groups: { label: Label | null; items: Triage[] }[]; hiddenFinished: number } {
+  const { sorted, hiddenFinished } = workList(input, view)
+  const labels = input.snapshot.labels ?? []
+  const groups = [
+    ...labels.map((label) => ({ label: label as Label | null, items: sorted.filter((t) => t.ws.labels?.includes(label.id)) })),
+    { label: null, items: sorted.filter((t) => labelsOf(t.ws.labels, labels).length === 0) }
+  ].filter((g) => g.items.length > 0)
   return { groups, hiddenFinished }
 }
+
+/** The key a label's group folds under in `SidebarView.folded`; `null` is the group of workspaces with no label. */
+export const labelFoldKey = (id: string | null): string => `label:${id ?? 'none'}`
 
 /** The key a repository's group folds under in `SidebarView.folded`. */
 export const repoFoldKey = (id: string): string => `repo:${id}`
@@ -702,7 +738,7 @@ export function liveFoldKeys(folded: readonly string[], workspaces: readonly Wor
  * filter or a search lists exactly what was asked for.
  */
 export function foldedBuckets(view: SidebarView, settings?: Partial<AppSnapshot['settings']>): Set<string> {
-  if (!view.folded?.length || view.query.trim() || resolveFilter(view.filter, settings?.views) !== 'all') return new Set()
+  if (!view.folded?.length || view.query.trim() || view.label || resolveFilter(view.filter, settings?.views) !== 'all') return new Set()
   return new Set(view.folded)
 }
 
@@ -713,6 +749,8 @@ export function foldedBuckets(view: SidebarView, settings?: Partial<AppSnapshot[
 export function sidebarOrder(input: TriageInput, view: SidebarView): Workspace[] {
   const folded = foldedBuckets(view, input.snapshot.settings as Partial<AppSnapshot['settings']> | undefined)
   if (view.groupBy === 'repository') return repoGroups(input, view).groups.filter((g) => !folded.has(repoFoldKey(g.repo.id))).flatMap((g) => g.items.map((t) => t.ws))
+  // By label a workspace can be in two groups; it is numbered where it first appears.
+  if (view.groupBy === 'label') return [...new Map(labelGroups(input, view).groups.filter((g) => !folded.has(labelFoldKey(g.label?.id ?? null))).flatMap((g) => g.items.map((t) => [t.ws.id, t.ws] as const))).values()]
   const { groups: all, compares: allCompares } = sidebarGroups(input, view)
   const groups = all.filter((g) => !folded.has(g.bucket))
   const compares = allCompares.filter((c) => !folded.has(compareFoldKey(c.id)))

@@ -11,6 +11,7 @@ import { GIT_BACKUP_FOLDER, GIT_BACKUP_VERSION } from '../shared/gitBackup'
 import { normalizeRemoteUrl } from '../shared/portable'
 import { parseHiddenModels } from '../shared/modelVisibility'
 import { parseAgentInstances } from '../shared/agentInstances'
+import { parseLabels, type Label } from '../shared/labels'
 import { moveRetiredSettings } from '../shared/retiredAgents'
 import type { PromptTemplate, Repo, Settings } from '../shared/types'
 import { git, gitOut, hasRemote, isInsideWorkTree, repoEvidence, revParse, toplevel } from './git'
@@ -107,9 +108,15 @@ function validRepoLocal(local: Record<string, unknown>): boolean {
   })
 }
 
+/** This computer's labels first, then the backup's that don't repeat an id, a name or an icon. */
+function mergedLabels(current: readonly Label[] | undefined, saved: unknown): Label[] {
+  return parseLabels([...(current ?? []), ...(Array.isArray(saved) ? saved : [])])
+}
+
 function validWorkspace(v: unknown): v is GitBackupWorkspace {
   return object(v) && str(v.id) && str(v.repoId) && str(v.name) && str(v.branch) && str(v.baseBranch) && str(v.path) &&
     (v.direct === undefined || typeof v.direct === 'boolean') && (v.pinned === undefined || typeof v.pinned === 'boolean') &&
+    (v.labels === undefined || (Array.isArray(v.labels) && v.labels.every(str))) &&
     (v.status === undefined || ['backlog', 'in-progress', 'in-review', 'done', 'canceled'].includes(String(v.status)))
 }
 
@@ -130,6 +137,8 @@ export function parseGitBackup(raw: Record<string, unknown>): Payload {
   const defaults = defaultSettings() as unknown as Record<string, unknown>
   const cleanSettings: Record<string, unknown> = {}
   for (const [key, value] of Object.entries(settings)) {
+    // Labels are not a setting: the list is checked like a load's and kept beside the settings.
+    if (key === 'labels') { cleanSettings.labels = parseLabels(value); continue }
     if (key === 'promptTemplates' || !(key in defaults) || LOCAL_ONLY_SETTINGS.includes(key)) continue
     const expected = defaults[key]
     if (Array.isArray(expected) ? !Array.isArray(value) : object(expected) ? !object(value) : typeof value !== typeof expected)
@@ -163,7 +172,7 @@ function githubLoginOf(store: Store, repo: Store['state']['repos'][number]): str
 
 export function makeGitBackupFiles(store: Store, secrets: SecretStore, at: Date): Payload {
   const { promptTemplates, ...all } = store.state.settings
-  const settings = Object.fromEntries(Object.entries(all).filter(([key]) => !LOCAL_ONLY_SETTINGS.includes(key))) as Payload['settings']
+  const settings = { ...Object.fromEntries(Object.entries(all).filter(([key]) => !LOCAL_ONLY_SETTINGS.includes(key))), labels: store.state.labels ?? [] } as Payload['settings']
   const repositories: GitBackupRepo[] = store.state.repos.map((repo) => ({
     id: repo.id, name: repo.name, rootPath: repo.rootPath, ...(repo.remoteUrl ? { remoteUrl: repo.remoteUrl } : {}),
     ...(repo.rootCommit ? { rootCommit: repo.rootCommit } : {}), defaultBranch: repo.defaultBranch, remote: repo.remote,
@@ -173,7 +182,7 @@ export function makeGitBackupFiles(store: Store, secrets: SecretStore, at: Date)
   const workspaces: GitBackupWorkspace[] = store.state.workspaces
     .filter((ws) => ws.state !== 'archived' && ws.state !== 'history' && Boolean(ws.path))
     .map((ws) => ({ id: ws.id, repoId: ws.repoId, name: ws.name, branch: ws.branch, baseBranch: ws.baseBranch, path: ws.path!,
-      ...(ws.direct ? { direct: true } : {}), ...(ws.pinned ? { pinned: true } : {}), ...(ws.status ? { status: ws.status } : {}) }))
+      ...(ws.direct ? { direct: true } : {}), ...(ws.pinned ? { pinned: true } : {}), ...(ws.labels?.length ? { labels: ws.labels } : {}), ...(ws.status ? { status: ws.status } : {}) }))
     .sort((a, b) => a.id.localeCompare(b.id))
   const repos: Record<string, string[]> = {}
   for (const repo of repositories) repos[repo.id] = Object.keys(secrets.vars({ kind: 'repo', repoId: repo.id })).sort()
@@ -330,7 +339,7 @@ export class GitBackupService {
     }
     const preview: GitBackupPreview = {
       stageId, createdAt: files.manifest.createdAt,
-      settingsChanged: Object.entries(files.settings).filter(([key, value]) => JSON.stringify(current.settings[key as keyof Settings]) !== JSON.stringify(value)).map(([key]) => key),
+      settingsChanged: Object.entries(files.settings).filter(([key, value]) => JSON.stringify(key === 'labels' ? mergedLabels(current.labels, value) : current.settings[key as keyof Settings]) !== JSON.stringify(value)).map(([key]) => key),
       machinePaths,
       templates: files.templates.map((t) => {
         const here = current.settings.promptTemplates.find((x) => x.id === t.id)
@@ -368,7 +377,10 @@ export class GitBackupService {
     const result: GitBackupRestoreResult = { settings: 0, templates: 0, repositories: 0, workspaces: 0, skipped: [] }
     const { store, workspaces } = this.deps
     if (choice.categories.settings) {
-      const patch: Record<string, unknown> = { ...files.settings }
+      const { labels: savedLabels, ...saved } = files.settings
+      const patch: Record<string, unknown> = { ...saved }
+      // The labels this computer lacks are added after its own, never replacing them.
+      if (savedLabels) store.state.labels = mergedLabels(store.state.labels, savedLabels)
       for (const { key, available } of preview.machinePaths) if (!available && !key.startsWith('repo:')) {
         delete patch[key]
         result.skipped.push(`Setting ${key}: saved path is unavailable`)

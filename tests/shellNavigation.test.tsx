@@ -250,8 +250,10 @@ describe('save for later', () => {
     render(<Sidebar />)
     fireEvent.contextMenu(row(), { clientX: 10, clientY: 10 })
     const menu = await screen.findByRole('menu')
-    expect(within(menu).getByRole('group', { name: 'Save for later' })).toBeTruthy()
-    await user.click(within(menu).getByRole('menuitem', { name: /^Tomorrow · / }))
+    // Save for later is one line that opens its choices beside the menu.
+    await user.click(within(menu).getByRole('menuitem', { name: 'Save for later' }))
+    const later = screen.getByRole('menu', { name: 'Save for later' })
+    await user.click(within(later).getByRole('menuitem', { name: /^Tomorrow · / }))
     const [id, patch] = (fakeApi.updateWorkspace as ReturnType<typeof vi.fn>).mock.calls.at(-1)!
     expect(id).toBe('w1')
     const until = new Date(patch.later.until)
