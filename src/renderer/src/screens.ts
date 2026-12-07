@@ -328,6 +328,8 @@ const SCREENS: Record<string, (f: Fixture) => Promise<string | null> | string | 
     if (!select) return null
     Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')?.set?.call(select, 'auto')
     select.dispatchEvent(new Event('change', { bubbles: true }))
+    // The dialog's left column scrolls: bring the select and the line under its label into view.
+    select.scrollIntoView({ block: 'nearest' })
     return '.nw-modal'
   },
   // Write a full prompt's questions (main answers writePrompt with three for the run): the message folded to a line,

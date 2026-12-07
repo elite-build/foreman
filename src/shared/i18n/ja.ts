@@ -2834,7 +2834,7 @@ export const ja: Catalogue = {
   'newWorkspace.tree.browse': '別のフォルダーを参照',
   'newWorkspace.tree.note': '後でアーカイブしても、Foreman から削除されるだけです。フォルダーとブランチは残ります。',
   'newWorkspace.model.auto': 'Auto',
-  'newWorkspace.model.autoHint': 'Auto は、チェックでミスを検出できる場合は {haiku}、それ以外は {opus} を選びます。{haiku} の後にチェックが失敗した場合は、{opus} が一度だけ引き継ぎます。',
+  'newWorkspace.model.autoHint': 'メッセージとチェックの内容から Haiku か Opus を選びます。',
   'autoStart.haiku': 'Auto は {model} を選びました。チェックの対象なので、ミスは検出されます。失敗した場合は {opus} が引き継ぎます。',
   'autoStart.opus.notPlain': 'Auto は {model} を選びました。Auto が高速なモデルを使うのは、ローカルのワークスペースでの通常のメッセージの場合だけです。',
   'autoStart.opus.risk': 'Auto は {model} を選びました。リクエストがリスクのある内容（サインイン、シークレット、保存データ、マイグレーション）に関わっています。',

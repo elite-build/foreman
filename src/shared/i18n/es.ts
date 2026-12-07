@@ -2880,7 +2880,7 @@ export const es: Catalogue = {
   'newWorkspace.tree.browse': 'Buscar otra carpeta',
   'newWorkspace.tree.note': 'Archivarlo después solo lo quita de Foreman. La carpeta y la rama se quedan.',
   'newWorkspace.model.auto': 'Auto',
-  'newWorkspace.model.autoHint': 'Auto elige {haiku} cuando tus comprobaciones pueden detectar un fallo, y {opus} para todo lo demás. Si las comprobaciones fallan tras {haiku}, {opus} toma el relevo una sola vez.',
+  'newWorkspace.model.autoHint': 'Elige Haiku u Opus según tu mensaje y tus comprobaciones.',
   'autoStart.haiku': 'Auto eligió {model}: tus comprobaciones cubren esto, así que un fallo se detectaría. Si fallan, {opus} toma el relevo.',
   'autoStart.opus.notPlain': 'Auto eligió {model}: Auto solo usa un modelo más rápido para un mensaje simple en un espacio de trabajo local.',
   'autoStart.opus.risk': 'Auto eligió {model}: la petición toca algo delicado (inicio de sesión, secretos, datos almacenados o una migración).',

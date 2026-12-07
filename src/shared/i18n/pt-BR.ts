@@ -2834,7 +2834,7 @@ export const ptBR: Catalogue = {
   'newWorkspace.tree.browse': 'Procurar outra pasta',
   'newWorkspace.tree.note': 'Arquivá-lo depois só o remove do Foreman. A pasta e o branch continuam.',
   'newWorkspace.model.auto': 'Auto',
-  'newWorkspace.model.autoHint': 'O Auto escolhe {haiku} quando suas verificações conseguem detectar um erro e {opus} em todos os outros casos. Se as verificações falharem depois do {haiku}, o {opus} assume uma única vez.',
+  'newWorkspace.model.autoHint': 'Escolhe Haiku ou Opus com base na sua mensagem e nas suas verificações.',
   'autoStart.haiku': 'O Auto escolheu {model}: suas verificações cobrem isto, então um erro seria detectado. Se falharem, o {opus} assume.',
   'autoStart.opus.notPlain': 'O Auto escolheu {model}: o Auto só usa um modelo mais rápido para uma mensagem simples em um workspace local.',
   'autoStart.opus.risk': 'O Auto escolheu {model}: o pedido envolve algo sensível (login, segredos, dados armazenados ou uma migração).',

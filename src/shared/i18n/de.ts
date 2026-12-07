@@ -2834,7 +2834,7 @@ export const de: Catalogue = {
   'newWorkspace.tree.browse': 'Anderen Ordner auswählen',
   'newWorkspace.tree.note': 'Späteres Archivieren entfernt ihn nur aus Foreman. Ordner und Branch bleiben erhalten.',
   'newWorkspace.model.auto': 'Auto',
-  'newWorkspace.model.autoHint': 'Auto wählt {haiku}, wenn deine Prüfungen einen Fehler erkennen können, und sonst {opus}. Schlagen die Prüfungen nach {haiku} fehl, übernimmt {opus} einmalig.',
+  'newWorkspace.model.autoHint': 'Wählt Haiku oder Opus anhand deiner Nachricht und deiner Prüfungen.',
   'autoStart.haiku': 'Auto hat {model} gewählt: Deine Prüfungen decken das ab, ein Fehler fiele also auf. Schlagen sie fehl, übernimmt {opus}.',
   'autoStart.opus.notPlain': 'Auto hat {model} gewählt: Auto nutzt ein schnelleres Modell nur für eine einfache Nachricht in einem lokalen Workspace.',
   'autoStart.opus.risk': 'Auto hat {model} gewählt: Die Anfrage berührt etwas Riskantes (Anmeldung, Geheimnisse, gespeicherte Daten oder eine Migration).',

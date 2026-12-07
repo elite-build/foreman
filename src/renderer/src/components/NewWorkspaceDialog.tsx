@@ -1,7 +1,7 @@
 import { ChevronDown, CircleDot, FolderGit2, FolderOpen, FolderRoot, GitBranch, GitPullRequest, History, Paperclip, Pencil, Undo2, Wand } from 'lucide-react'
 import { useEffect, useId, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { AGENTS, DEFAULT_MODEL, isSameModel, modelInfo, modelsFor, type AgentKind, type Loadout } from '../../../shared/agents'
-import { autoLoadout, type AutoPick } from '../../../shared/router/auto'
+import { autoLoadout } from '../../../shared/router/auto'
 import { catalogAgent, chosenModels, enabledAgentIds } from '../../../shared/agentCatalog'
 import { pickerModels, type HiddenModels } from '../../../shared/modelVisibility'
 import { fillIssuePlaceholders, intakeLine, type GithubLinkInfo } from '../../../shared/githubLink'
@@ -369,12 +369,6 @@ const TERMINAL_PREFIX = 'terminal:'
 /** "Auto" in the Model select (docs/router.md, section 20): Foreman picks the model from the first message. */
 const AUTO_VALUE = 'auto'
 
-/** A model's name as the catalogue spells it, for the sentence about Auto. */
-function autoLabel(pick: AutoPick): string {
-  const loadout = autoLoadout(modelsFor('claude'), pick)
-  return loadout ? modelInfo('claude', loadout.model).label : pick
-}
-
 function WorkspaceModelSelect({
   value,
   onChange,
@@ -437,7 +431,7 @@ function WorkspaceModelSelect({
       label={t('newWorkspace.model.label')}
       description={
         <>
-          {terminalAgent ? t('newWorkspace.model.terminalHint', { agent: catalogAgent(terminalAgent)?.name ?? terminalAgent }) : auto ? t('newWorkspace.model.autoHint', { haiku: autoLabel('haiku'), opus: autoLabel('opus') }) : note}
+          {terminalAgent ? t('newWorkspace.model.terminalHint', { agent: catalogAgent(terminalAgent)?.name ?? terminalAgent }) : auto ? t('newWorkspace.model.autoHint') : note}
           {chosenSignedOut && (
             <span className="nw-signin">
               <Status tone="warn" label={t('agentReadiness.notSignedIn')} /> {t('newWorkspace.model.signedOut', { agent: AGENTS[value.agent].label })}{' '}

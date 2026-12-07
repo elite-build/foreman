@@ -2834,7 +2834,7 @@ export const fr: Catalogue = {
   'newWorkspace.tree.browse': 'Choisir un autre dossier',
   'newWorkspace.tree.note': 'L’archiver plus tard le retire seulement de Foreman. Le dossier et la branche restent.',
   'newWorkspace.model.auto': 'Auto',
-  'newWorkspace.model.autoHint': 'Auto choisit {haiku} lorsque vos vérifications peuvent détecter une erreur, et {opus} dans tous les autres cas. Si les vérifications échouent après {haiku}, {opus} prend le relais une seule fois.',
+  'newWorkspace.model.autoHint': 'Choisit Haiku ou Opus selon votre message et vos vérifications.',
   'autoStart.haiku': 'Auto a choisi {model} : vos vérifications couvrent ce cas, une erreur serait donc détectée. Si elles échouent, {opus} prend le relais.',
   'autoStart.opus.notPlain': 'Auto a choisi {model} : Auto n’utilise un modèle plus rapide que pour un message simple dans un espace de travail local.',
   'autoStart.opus.risk': 'Auto a choisi {model} : la demande touche à un point sensible (connexion, secrets, données stockées ou migration).',

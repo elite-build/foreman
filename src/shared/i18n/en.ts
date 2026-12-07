@@ -3143,7 +3143,7 @@ export const en = {
   'newWorkspace.tree.browse': 'Browse for another folder',
   'newWorkspace.tree.note': 'Archiving it later only removes it from Foreman. The folder and branch stay.',
   'newWorkspace.model.auto': 'Auto',
-  'newWorkspace.model.autoHint': 'Auto picks {haiku} when your checks can catch a miss, and {opus} for everything else. If the checks fail after {haiku}, {opus} takes over once.',
+  'newWorkspace.model.autoHint': 'Picks Haiku or Opus from your message and your checks.',
   'autoStart.haiku': 'Auto chose {model}: your checks cover this, so a miss is caught. If they fail, {opus} takes over.',
   'autoStart.opus.notPlain': 'Auto chose {model}: Auto only uses a faster model for a plain message in a local workspace.',
   'autoStart.opus.risk': 'Auto chose {model}: the request touches something risky (sign-in, secrets, stored data or a migration).',

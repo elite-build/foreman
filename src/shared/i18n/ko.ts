@@ -2834,7 +2834,7 @@ export const ko: Catalogue = {
   'newWorkspace.tree.browse': '다른 폴더 찾아보기',
   'newWorkspace.tree.note': '나중에 보관하면 Foreman에서만 제거됩니다. 폴더와 브랜치는 그대로 남습니다.',
   'newWorkspace.model.auto': 'Auto',
-  'newWorkspace.model.autoHint': 'Auto는 검사로 실수를 잡을 수 있으면 {haiku}를, 그렇지 않으면 {opus}를 선택합니다. {haiku} 이후 검사가 실패하면 {opus}가 한 번만 이어받습니다.',
+  'newWorkspace.model.autoHint': '메시지와 검사 내용에 따라 Haiku 또는 Opus를 선택합니다.',
   'autoStart.haiku': 'Auto가 {model}을(를) 선택했습니다. 검사가 이 작업을 다루므로 실수는 발견됩니다. 검사가 실패하면 {opus}가 이어받습니다.',
   'autoStart.opus.notPlain': 'Auto가 {model}을(를) 선택했습니다. Auto는 로컬 워크스페이스의 일반 메시지에만 더 빠른 모델을 사용합니다.',
   'autoStart.opus.risk': 'Auto가 {model}을(를) 선택했습니다. 요청이 민감한 영역(로그인, 비밀 값, 저장된 데이터, 마이그레이션)과 관련됩니다.',

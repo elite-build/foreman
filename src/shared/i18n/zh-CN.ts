@@ -2834,7 +2834,7 @@ export const zhCN: Catalogue = {
   'newWorkspace.tree.browse': '浏览其他文件夹',
   'newWorkspace.tree.note': '之后归档它只会将其从 Foreman 中移除，文件夹和分支会保留。',
   'newWorkspace.model.auto': 'Auto',
-  'newWorkspace.model.autoHint': 'Auto 在你的检查能发现错误时选择 {haiku}，其余情况选择 {opus}。如果 {haiku} 之后检查失败，{opus} 会接手一次。',
+  'newWorkspace.model.autoHint': '根据你的消息和检查内容选择 Haiku 或 Opus。',
   'autoStart.haiku': 'Auto 选择了 {model}：你的检查覆盖了这项任务，出错会被发现。如果检查失败，{opus} 会接手。',
   'autoStart.opus.notPlain': 'Auto 选择了 {model}：Auto 只会在本地工作区的普通消息中使用更快的模型。',
   'autoStart.opus.risk': 'Auto 选择了 {model}：这项请求涉及敏感内容（登录、密钥、已存储的数据或迁移）。',
