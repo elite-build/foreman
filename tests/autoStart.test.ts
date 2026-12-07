@@ -40,7 +40,8 @@ describe('the Auto rule', () => {
 
 // ---- the takeover, with every effect injected ----
 
-function user(turnId: string, text = 'Fix the failing test', checkpoint: string | undefined = 'cp-1'): ChatItem {
+// `checkpoint: null` is a message with nothing saved before it (an explicit undefined would take the default).
+function user(turnId: string, text = 'Fix the failing test', checkpoint: string | null = 'cp-1'): ChatItem {
   return { kind: 'user', id: `u-${turnId}`, turnId, text, at: '2026-12-07T10:00:00Z', ...(checkpoint ? { checkpoint } : {}) } as ChatItem
 }
 
@@ -126,7 +127,7 @@ describe('Opus takes over when the checks fail after Haiku', () => {
   })
 
   it('leaves a chat the person has already added to', async () => {
-    const twoMessages = setup({ items: [user('t1'), user('t2', 'and also this', undefined)] })
+    const twoMessages = setup({ items: [user('t1'), user('t2', 'and also this', null)] })
     await twoMessages.auto.turnEnded('s1', 'completed')
     expect(twoMessages.session.auto?.takeover).toBe('skipped')
     expect(twoMessages.log).not.toContain('checks')
@@ -137,7 +138,7 @@ describe('Opus takes over when the checks fail after Haiku', () => {
   })
 
   it('does not roll back when there is no checkpoint before the message', async () => {
-    const t = setup({ items: [user('t1', 'Fix the failing test', undefined)] })
+    const t = setup({ items: [user('t1', 'Fix the failing test', null)] })
     await t.auto.turnEnded('s1', 'completed')
     expect(t.session.auto?.takeover).toBe('skipped')
     expect(t.log).toEqual(['save'])
@@ -164,7 +165,7 @@ describe('Opus takes over when the checks fail after Haiku', () => {
     let reads = 0
     const t = setup()
     const first = [user('t1')]
-    const later = [user('t1'), user('t2', 'wait, also', undefined)]
+    const later = [user('t1'), user('t2', 'wait, also', null)]
     ;(t.auto as unknown as { deps: AutoStartDeps }).deps.readChat = async () => (++reads === 1 ? first : later)
     await t.auto.turnEnded('s1', 'completed')
     expect(t.session.auto?.takeover).toBe('skipped')
