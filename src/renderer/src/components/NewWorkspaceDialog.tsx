@@ -458,14 +458,9 @@ function WorkspaceModelSelect({
             if (model) onChange({ agent: model.agent, model: model.id, effort: model.defaultEffort, fast: false })
           }}
           options={[
-            ...groups.flatMap(({ agent, models }) => {
-              const group = signedOut(agent) ? `${AGENTS[agent].label} · ${t('agentReadiness.notSignedIn')}` : AGENTS[agent].label
-              const offerAuto = agent === 'claude' && Boolean(onAuto) && Boolean(autoLoadout(modelsFor('claude'), 'opus'))
-              return [
-                ...(offerAuto ? [{ value: AUTO_VALUE, label: t('newWorkspace.model.auto'), group }] : []),
-                ...models.map((model) => ({ value: `${agent}:${model.id}`, label: model.label || t('common.default'), group }))
-              ]
-            }),
+            // Auto is not one agent's model but a choice among Claude's, so it stands above the agent groups.
+            ...(onAuto && autoLoadout(modelsFor('claude'), 'opus') ? [{ value: AUTO_VALUE, label: t('newWorkspace.model.auto') }] : []),
+            ...groups.flatMap(({ agent, models }) => models.map((model) => ({ value: `${agent}:${model.id}`, label: model.label || t('common.default'), group: signedOut(agent) ? `${AGENTS[agent].label} · ${t('agentReadiness.notSignedIn')}` : AGENTS[agent].label }))),
             ...terminals.map((id) => ({ value: `${TERMINAL_PREFIX}${id}`, label: catalogAgent(id)?.name ?? id, group: t('newWorkspace.model.terminalGroup') }))
           ]}
         />
