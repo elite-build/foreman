@@ -1,23 +1,10 @@
-// Paired computers, kept in the Keychain (iOS) or Keystore (Android). Each computer is its own entry, since an entry
-// should stay small, and an index lists their ids. The web build (only for screenshots) keeps them in localStorage.
-import * as SecureStore from 'expo-secure-store'
-import { Platform } from 'react-native'
+// Paired computers, kept in the Keychain (iOS) or Keystore (Android), see storage.ts. Each computer is its own entry,
+// since an entry should stay small, and an index lists their ids.
 import type { Computer } from '../api/connection'
+import { storage } from './storage'
 
 const INDEX = 'foreman.computers'
 const entry = (id: string) => `foreman.computer.${id}`
-
-const storage = Platform.OS === 'web'
-  ? {
-      get: async (key: string) => globalThis.localStorage?.getItem(key) ?? null,
-      set: async (key: string, value: string) => { globalThis.localStorage?.setItem(key, value) },
-      remove: async (key: string) => { globalThis.localStorage?.removeItem(key) }
-    }
-  : {
-      get: (key: string) => SecureStore.getItemAsync(key),
-      set: (key: string, value: string) => SecureStore.setItemAsync(key, value, { keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY }),
-      remove: (key: string) => SecureStore.deleteItemAsync(key)
-    }
 
 async function ids(): Promise<string[]> {
   try {

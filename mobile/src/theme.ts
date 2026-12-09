@@ -1,6 +1,7 @@
 // The desktop's tokens (src/renderer/src/ui/tokens.css), for React Native. Screens never use a raw colour: they read
 // these through useTheme(). Coral (`accent`) is the brand's only: a Foreman mark, never a state, link or selection.
 import { Platform, useColorScheme } from 'react-native'
+import { useThemePreference } from './store/themePreference'
 
 export interface Theme {
   dark: boolean
@@ -130,6 +131,9 @@ export const size = {
 
 export const mono = Platform.select({ ios: 'Menlo', default: 'monospace' })
 
+/** The theme the phone chose in Computers → Theme: its own light or dark by default, or Light or Dark always. */
 export function useTheme(): Theme {
-  return useColorScheme() === 'dark' ? dark : light
+  const system = useColorScheme()
+  const preference = useThemePreference()
+  return (preference === 'system' ? system : preference) === 'dark' ? dark : light
 }
