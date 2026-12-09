@@ -1,13 +1,21 @@
-// Computers and settings: each paired computer's connection and this phone's access, with retry, pairing again and removal.
-// Removing asks first. The demo computer is turned off here, not removed.
+// Computers and settings: each paired computer's connection and this phone's access, with retry, pairing again and removal,
+// and the theme (System, Light or Dark). Removing asks first. The demo computer is turned off here, not removed.
+import { useState } from 'react'
 import { Alert, Platform, ScrollView, View } from 'react-native'
 import { useRouter } from 'expo-router'
-import { ArrowLeft } from 'lucide-react-native'
+import { ArrowLeft, Moon, Smartphone, Sun, type LucideIcon } from 'lucide-react-native'
 import { APP_VERSION, type ComputerLink } from '../src/api/connection'
 import { useApp, useLinks } from '../src/store/AppProvider'
 import { accessName, clock, linkState } from '../src/store/format'
+import { setThemePreference, useThemePreference, type ThemePreference } from '../src/store/themePreference'
 import { size, useTheme } from '../src/theme'
-import { AppBar, Button, IconButton, Screen, StatusLine, StatusMark, Text } from '../src/ui'
+import { AppBar, Button, Chip, IconButton, Screen, Sheet, SheetRow, StatusLine, StatusMark, Text } from '../src/ui'
+
+const THEMES: { value: ThemePreference; title: string; subtitle: string; icon: LucideIcon }[] = [
+  { value: 'system', title: 'System', subtitle: "Follow the phone's light or dark setting", icon: Smartphone },
+  { value: 'light', title: 'Light', subtitle: 'Always light', icon: Sun },
+  { value: 'dark', title: 'Dark', subtitle: 'Always dark', icon: Moon }
+]
 
 function Detail({ label, value }: { label: string; value: string }) {
   const theme = useTheme()
@@ -24,6 +32,9 @@ export default function ComputersScreen() {
   const theme = useTheme()
   const links = useLinks()
   const { demo, setDemo, removeComputer } = useApp()
+  const preference = useThemePreference()
+  const [picking, setPicking] = useState(false)
+  const chosen = THEMES.find((t) => t.value === preference) ?? THEMES[0]
 
   const confirmRemove = (link: ComputerLink) => {
     const name = link.serverName
@@ -72,12 +83,22 @@ export default function ComputersScreen() {
           )
         })}
 
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: size.gap, minHeight: size.touch, marginTop: size.gap }}>
+          <Text variant="heading" accessibilityRole="header">Theme</Text>
+          <Chip label={chosen.title} menu leading={<chosen.icon size={16} color={theme.textSoft} strokeWidth={2} />} accessibilityLabel={`Theme: ${chosen.title}. Change`} onPress={() => setPicking(true)} />
+        </View>
+
         <View style={{ gap: size.gap, marginTop: size.gap }}>
           <Button label="Pair a computer" variant="primary" full onPress={() => router.push('/pair')} />
           {demo ? null : <Button label="Try with demo data" full onPress={() => setDemo(true)} />}
           <Text variant="small" style={{ textAlign: 'center', marginTop: size.gap }}>Foreman for iOS and Android · version {APP_VERSION}</Text>
         </View>
       </ScrollView>
+      <Sheet visible={picking} onClose={() => setPicking(false)} title="Theme">
+        {THEMES.map((t) => (
+          <SheetRow key={t.value} icon={t.icon} title={t.title} subtitle={t.subtitle} selected={t.value === preference} onPress={() => { void setThemePreference(t.value); setPicking(false) }} />
+        ))}
+      </Sheet>
     </Screen>
   )
 }

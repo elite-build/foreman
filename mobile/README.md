@@ -45,7 +45,7 @@ npm run web:export    # a web build, used only for screenshots of the demo
 - `app/`: screens, by Expo Router (a file is a route): the conversations (`index.tsx`), one workspace as a conversation (`workspace/`), its changes (`changes/`), New chat (`new.tsx`), pairing and computers.
 - `src/api/connection.ts`: one computer, live. The socket at `/api/ws` (`docs/server.md` §6), its snapshot and requests, and `call(method, ...args)` into the same API the desktop window uses, under the access this phone was approved with.
 - `src/api/pairing.ts`: the pairing link, the six-digit code, and the credential the computer hands the app once (`client: 'app'`).
-- `src/store/`: paired computers in the Keychain / Keystore (`computers.ts`), the provider every screen reads (`AppProvider.tsx`), what the conversation list shows across all computers (`select.ts`, `requestText.ts`), a chat followed live (`useChat.ts`).
+- `src/store/`: paired computers in the Keychain / Keystore (`computers.ts`), the provider every screen reads (`AppProvider.tsx`), what the conversation list shows across all computers (`select.ts`, `requestText.ts`), a chat followed live (`useChat.ts`), and the theme the phone chose, System, Light or Dark (`themePreference.ts`, set in Computers → Theme; `useTheme()` in `src/theme.ts` reads it).
 - `src/demo/`: the demo computer. Not named `mock`: the repository refuses paths with that name.
 - `src/components/`: what the conversation is made of (`thread/`: the messages, the answer bar, the composer) and the list row.
 - `src/ui/`: the app's components. Screens compose them; colours, sizes and type come from `src/theme.ts` (the desktop's tokens), never raw values.
