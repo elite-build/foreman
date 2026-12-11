@@ -20,8 +20,7 @@ export const CHAT_AGENT_RECORDS: Record<ChatAgentId, AgentCapabilities> = {
   deepseek: chatRecord(),
   pi: chatRecord(),
   commandcode: chatRecord(),
-  omp: chatRecord(),
-  antigravity: chatRecord()
+  omp: chatRecord()
 }
 
 export const ACP_CHAT_AGENTS: CatalogAgent[] = [
@@ -82,13 +81,5 @@ export const ACP_CHAT_AGENTS: CatalogAgent[] = [
     acp: { args: ['acp'], source: 'reference' },
     auth: { login: { args: [], hint: 'agentCatalog.hint.login' }, confirmed: true },
     capabilities: capsOf(CHAT_AGENT_RECORDS.omp), docsUrl: 'https://github.com/can1357/oh-my-pi', scratch: ['.omp/']
-  },
-  {
-    // ACP is agy's own `agy acp` (agy 1.5.0 and later; Google's ACP docs). It reuses agy's saved Google sign-in, and takes a
-    // Gemini API key only once Foreman selects that method (main/agents/acp/catalogDrivers.ts). Gemini CLI's successor.
-    id: 'antigravity', name: 'Antigravity', monogram: 'Ag', level: 'chat', binaries: ['agy'], versionArgs: ['--version'],
-    acp: { args: ['acp'], expect: { name: 'Antigravity ACP Server', minVersion: '1.5.0' }, source: 'docs' },
-    auth: { login: { args: [], hint: 'agentCatalog.hint.browser' }, apiKey: { envVar: 'GEMINI_API_KEY', alsoStrip: ['GOOGLE_API_KEY'], keyUrl: 'https://aistudio.google.com/apikey' }, confirmed: true },
-    capabilities: capsOf(CHAT_AGENT_RECORDS.antigravity), docsUrl: 'https://github.com/google-antigravity/antigravity-cli', scratch: ['.agents/']
-  },
+  }
 ]

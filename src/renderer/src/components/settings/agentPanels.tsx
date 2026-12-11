@@ -163,10 +163,43 @@ function UseForNewRow({ agent }: { agent: AgentKind }) {
   )
 }
 
+function AntigravityPanel() {
+  const t = useT()
+  const settings = useSettings()
+  const hint = useStore((s) => s.snapshot!.agentKeyHints.antigravity)
+  const auth = useAuthMode('antigravity')
+  const state = useAgentStatus('antigravity', [auth.saved, hint ?? '', settings.agentPrefs?.antigravity?.path ?? ''].join('\n'))
+  const view = statusView('antigravity', state, auth.mode, hint !== undefined, t)
+
+  return (
+    <Section>
+      <Row id="agent-antigravity" label={t('agentCatalog.agent.auth')} help={t('agentCatalog.agent.authHelp', { agent: 'Antigravity' })} stacked>
+        <div className="ag-auth">
+          <AuthCards value={auth.mode} options={authOptions('antigravity', t)} onChange={(mode) => void auth.select(mode)} />
+          <AgentStatusBlock agent="antigravity" state={state} view={view} updatable />
+          {auth.mode === 'apiKey' ? (
+            <ApiKeyField agent="antigravity" label={t('agentCatalog.agent.keyLabel', { agent: 'Gemini' })} keyUrl="https://aistudio.google.com/apikey" />
+          ) : (
+            <LoginTerminal
+              command="login:antigravity"
+              commandLabel="agy login"
+              buttonLabel={view?.connected ? t('agentCatalog.agent.signInAgain') : t('agentCatalog.signin.signIn')}
+              primary={view !== null && !view.connected}
+              onDone={() => void state.refresh()}
+            />
+          )}
+        </div>
+      </Row>
+      {view?.connected && <UseForNewRow agent="antigravity" />}
+    </Section>
+  )
+}
+
 /** Each Full agent's panel. */
 export const AGENT_PANELS: Record<FullAgentId, ComponentType> = {
   claude: ClaudePanel,
   codex: CodexPanel,
   cursor: CursorPanel,
-  opencode: OpencodePanel
+  opencode: OpencodePanel,
+  antigravity: AntigravityPanel
 }

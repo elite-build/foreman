@@ -4735,7 +4735,9 @@ export class Core {
       }
       if (kind === 'command' && command?.startsWith('login:')) {
         const agent = command.slice('login:'.length)
-        return this.ptys.spawn('', os.homedir(), this.environment.forCatalogAgent(agent), cols, rows, catalogLoginCommand(agent, executablePathFor(this.store.state.settings, agent)))
+        const exe = executablePathFor(this.store.state.settings, agent)
+        const line = driverFor(agent as AgentKind).signInCommand?.(exe) ?? catalogLoginCommand(agent, exe)
+        return this.ptys.spawn('', os.homedir(), this.environment.forCatalogAgent(agent), cols, rows, line)
       }
       if (kind === 'command') {
         if (!command || !(LOGIN_COMMANDS as readonly string[]).includes(command)) throw new Error('Unknown command')
