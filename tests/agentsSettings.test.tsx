@@ -488,12 +488,12 @@ describe('Settings → Agents & models → an agent', () => {
 
   it('every Full agent has a panel in the map, and nothing else is looked up by name', async () => {
     const { AGENT_PANELS } = await import('../src/renderer/src/components/settings/agentPanels')
-    expect(Object.keys(AGENT_PANELS).sort()).toEqual(['claude', 'codex', 'cursor', 'opencode'])
+    expect(Object.keys(AGENT_PANELS).sort()).toEqual(['antigravity', 'claude', 'codex', 'cursor', 'opencode'])
   })
 
   it('a Chat agent’s page shows its Capabilities where the struck-through chips were', async () => {
     const { AgentsPage } = await import('../src/renderer/src/components/settings/AgentsPage')
-    render(<AgentsPage agent="antigravity" />)
+    render(<AgentsPage agent="qwen" />)
     expect(screen.getByRole('heading', { name: 'Capabilities' })).toBeTruthy()
     expect(screen.getByText('Enforced by: Foreman')).toBeTruthy()
     expect(screen.queryByText('What Foreman can do with it')).toBeNull()
