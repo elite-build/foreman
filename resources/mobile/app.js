@@ -684,15 +684,39 @@ async function startPairing(secret) {
     const then = pairThen()
     const name = then ? browserName() : /iPhone|iPad|Android/i.exec(navigator.userAgent)?.[0] || 'Phone'
     const p = await request('POST', '/api/pair/start', then ? { token: secret, name, kind: 'browser' } : { token: secret, name })
-    state.pairingId = p.id
-    state.pairCode = p.code
-    sessionStorage.setItem('pairingId', p.id)
-    sessionStorage.setItem('pairCode', p.code)
-    if (then) sessionStorage.setItem('pairThen', then)
-    else sessionStorage.removeItem('pairThen')
-    history.replaceState(null, '', '/')
-    render()
-    pollPair()
+    waitForApproval(p, then)
+  } catch (err) { history.replaceState(null, '', '/'); fail(err) }
+}
+// The code is on screen and the person at the computer approves it; pollPair sees when they have.
+function waitForApproval(p, then) {
+  state.pairingId = p.id
+  state.pairCode = p.code
+  sessionStorage.setItem('pairingId', p.id)
+  sessionStorage.setItem('pairCode', p.code)
+  if (then) sessionStorage.setItem('pairThen', then)
+  else sessionStorage.removeItem('pairThen')
+  history.replaceState(null, '', '/')
+  render()
+  pollPair()
+}
+// A ticket from the owner's hub (/?then=/app#ticket=…, docs/connect.md): it signs this browser in, with the computer's
+// approval unless that is switched off there. Already signed in, it goes straight on and the ticket is left unused.
+async function redeemTicket(ticket) {
+  try {
+    const then = pairThen()
+    if (then) {
+      let signed = false
+      try { await request('GET', '/api/session'); signed = true } catch {}
+      if (signed) { history.replaceState(null, '', '/'); return location.replace(then) }
+    }
+    const name = then ? browserName() : /iPhone|iPad|Android/i.exec(navigator.userAgent)?.[0] || 'Phone'
+    const p = await request('POST', '/api/connect/redeem', then ? { ticket, name, kind: 'browser' } : { ticket, name })
+    if (p.state === 'approved') {
+      history.replaceState(null, '', '/')
+      if (then) return location.replace(then)
+      await signedIn(); render(); return
+    }
+    waitForApproval(p, then)
   } catch (err) { history.replaceState(null, '', '/'); fail(err) }
 }
 function clearPairing() {
@@ -1122,8 +1146,11 @@ window.addEventListener('popstate', () => { if (state.view === 'thread') backToL
 
 ;(async () => {
   // The one-time secret is in the fragment (#pair=…), which the browser never sends to the server.
-  const secret = new URLSearchParams(location.hash.slice(1)).get('pair')
+  const hash = new URLSearchParams(location.hash.slice(1))
+  const secret = hash.get('pair')
+  const ticket = hash.get('ticket')
   if (secret) await startPairing(secret)
+  else if (ticket) await redeemTicket(ticket)
   else if (state.pairingId) { render(); pollPair() }
   else { await signedIn(); render() }
   document.addEventListener('visibilitychange', async () => {

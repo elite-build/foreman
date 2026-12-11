@@ -1373,6 +1373,12 @@ export interface Settings {
   mobileUrl: string
   mobileLanEnabled: boolean
   mobileLanAddress: string
+  // A hub of the owner's own may sign them in from anywhere (docs/connect.md): its public key, which a ticket is checked
+  // against (empty: no hub, the route is off), and whether the person here approves each new device a ticket brings.
+  connectHubKey: string
+  // The hub a GitHub sign-in registers with (src/shared/connectHub.ts): app.foremanapp.dev unless the owner runs their own.
+  connectHubUrl: string
+  connectRequireApproval: boolean
   // Closing the last window leaves Foreman running behind its tray, so agents, schedules, flows and phones keep working
   // (docs/server.md, "Headless"; main/headless.ts). Off by default: closing the window quits, as it always has.
   keepRunning: boolean
@@ -2465,6 +2471,9 @@ export type MainEvent =
   // Agents on this computer (docs/agent-access.md §9): a sign-in started waiting, ended or was approved, a sign-in was
   // revoked, or the listener started or stopped. What the Api's agentAccessInfo answers; it never holds a code.
   | { type: 'agent-access'; info: import('./agentAccess').AgentAccessInfo }
+  // The link to the hub changed (a sign-in started, finished or failed; joined, left or removed). Without the GitHub code: the
+  // window asks connectHubInfo for that, which only a session that may administer Foreman is given.
+  | { type: 'connect-hub'; info: Omit<import('./connectHub').ConnectHubInfo, 'signIn'> }
   // A computer this window isn't showing needs you (computerId null: this one, while another is shown).
   | { type: 'computer-notify'; computerId: string | null; computerName: string; workspaceId: string; sessionId: string; title: string; body: string; project?: { orgId: string; id: string } }
   // The window came back to this computer by itself: the other one ended control, turned it off, was unpaired, or the
@@ -3202,6 +3211,14 @@ export interface Api {
   // The approval also chooses what the phone or browser may do: read (Watch), operate (the default) or admin (Full control).
   mobileApprovePairing(id: string, allow: boolean, access?: MobileAccess): Promise<MobileInfo>
   mobileRevokeDevice(id: string): Promise<MobileInfo>
+  // The owner's hub (docs/connect.md): this computer's link to it, registering with the one-time code the hub shows, leaving.
+  connectHubInfo(): Promise<import('./connectHub').ConnectHubInfo>
+  connectHubRegister(hubUrl: string, code: string): Promise<import('./connectHub').ConnectHubInfo>
+  // Sign in with GitHub (its device flow): answers at once with the code to enter at github.com/login/device, then registers
+  // this computer when GitHub says yes; the progress is `connect-hub` events and connectHubInfo. Cancel gives up a code that is waiting.
+  connectHubSignIn(): Promise<import('./connectHub').ConnectHubInfo>
+  connectHubCancelSignIn(): Promise<import('./connectHub').ConnectHubInfo>
+  connectHubLeave(): Promise<import('./connectHub').ConnectHubInfo>
   // Agents on this computer (docs/agent-access.md §9): the listener, the sign-ins waiting (never their codes) and the
   // signed-in agents; turning it on or off and moving its port; approving a waiting sign-in with the code its browser page
   // shows, at a level; denying one; and ending a sign-in.
@@ -3490,7 +3507,7 @@ export const API_METHODS = [
   'createSession', 'updateSession', 'closeSession', 'reopenSession',
   'getChat', 'sendMessage', 'removeQueued', 'steerQueued', 'editQueued', 'moveQueued', 'cancel',
   'pendingApprovals', 'respondApproval', 'restoreCheckpoint', 'slashCommands', 'mcpStatus', 'reconnectMcpServer', 'stopChild', 'repoMcp', 'approveRepoMcp', 'saveSchedule', 'approveSchedule', 'scheduleFingerprint', 'pauseSchedule', 'resumeSchedule', 'deleteSchedule', 'stopScheduledRun', 'listFlows', 'savePersonalFlow', 'deletePersonalFlow', 'listPersonas', 'savePersonalPersona', 'deletePersonalPersona', 'flowRunPreview', 'startFlowRun', 'stopFlowRun', 'listFlowRuns', 'workspaceLineage', 'lineageFlowDraft', 'armLimitResume', 'cancelLimitResume', 'resumeLimitNow', 'refreshLimits', 'continueOnAccount', 'devicesInfo', 'setAcceptHandOffs', 'showPairingCode', 'cancelPairingCode', 'pairWith', 'unpairDevice', 'pingDevice', 'setRemoteControl', 'computers', 'viewComputer', 'answerControlRequest', 'disconnectController', 'startHandOffTo', 'cancelHandOff', 'reconcileHandOff',
-  'mobileInfo', 'mobileConfigure', 'mobileConfigureLan', 'mobileStartPairing', 'mobileApprovePairing', 'mobileRevokeDevice',
+  'mobileInfo', 'mobileConfigure', 'mobileConfigureLan', 'mobileStartPairing', 'mobileApprovePairing', 'mobileRevokeDevice', 'connectHubInfo', 'connectHubRegister', 'connectHubLeave', 'connectHubSignIn', 'connectHubCancelSignIn',
   'agentAccessInfo', 'agentAccessConfigure', 'agentAccessApprove', 'agentAccessDeny', 'agentAccessRevoke',
   'attachFiles', 'attachData', 'stageAttachment', 'listFiles', 'getDiff', 'diffSources', 'branchCommitCount', 'branchCommits', 'getAlertDiff', 'dismissAlert', 'closeAgentReport', 'workspaceUsage', 'setFileViewed', 'revertFile', 'setSpotlight', 'openPreview',
   'gitStatus', 'checksStatus', 'runChecks', 'cancelChecks', 'fixChecks', 'reviewThreads', 'sendReviewThreads', 'gitAction', 'setPrWatch', 'fixCi', 'resolveBaseMoved', 'baseWatchSupport', 'probePreview', 'ackCiFailure', 'autoFixPreview', 'setAutoFix', 'autoReviewPreview', 'setAutoReview', 'sendAutoReviewFindings', 'dismissAutoReview', 'addComment', 'sendDiffSelection', 'resendDiffSelection', 'updateComment', 'deleteComment',

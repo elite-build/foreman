@@ -22,6 +22,7 @@ import { FLOW_METHODS } from './flows'
 import { LINEAGE_METHODS } from './lineage'
 import { PERSONA_METHODS } from './personas'
 import { PHONE_METHODS } from './phone'
+import { CONNECT_METHODS } from './connect'
 import { AGENT_ACCESS_METHODS } from './agentAccess'
 import { SERVICE_METHODS } from './service'
 import { INTEGRATIONS_METHODS } from './integrations'
@@ -131,6 +132,7 @@ export const METHODS: Record<string, CliMethod> = {
   ...DATA_METHODS,
   // Phones and browsers signing in (docs/server.md): status and pending in read, everything that changes who may sign in in admin.
   ...PHONE_METHODS,
+  ...CONNECT_METHODS,
   // Agents on this computer signing in (docs/agent-access.md §9): the same tiers as the phone's.
   ...AGENT_ACCESS_METHODS,
   // The background service that starts Foreman at login (src/main/service.ts): status in read, install, uninstall and restart in admin.

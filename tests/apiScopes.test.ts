@@ -183,6 +183,23 @@ describe('ApiDispatcher', () => {
     expect(calls).toEqual([{ method: 'archiveWorkspace', args: ['w', false] }])
   })
 
+  it('never tells a session without admin the GitHub code a sign-in is waiting for: it decides which account the computer joins', async () => {
+    const info = { registered: false, phase: 'waiting', hubUrl: 'https://app.foremanapp.dev', signIn: { code: 'WDJB-MJHT', url: 'https://github.com/login/device', expiresAt: 1 } }
+    const dispatcher = new ApiDispatcher({ api: { connectHubInfo: async () => info }, signals: {} })
+    for (const scopes of [['read'], ['read', 'operate']] as Scope[][]) {
+      const seen = (await dispatcher.invoke(phone(scopes), 'connectHubInfo', [])) as Record<string, unknown>
+      expect(seen).toEqual({ registered: false, phase: 'waiting', hubUrl: 'https://app.foremanapp.dev' })
+      expect(JSON.stringify(seen)).not.toContain('WDJB-MJHT')
+    }
+    expect(await dispatcher.invoke(phone(['read', 'operate', 'admin']), 'connectHubInfo', [])).toEqual(info)
+    expect(await dispatcher.invoke(WINDOW_SESSION, 'connectHubInfo', [])).toEqual(info)
+    // And starting, cancelling, joining or leaving are the administrator's alone.
+    for (const method of ['connectHubSignIn', 'connectHubCancelSignIn', 'connectHubRegister', 'connectHubLeave'] as const) expect(METHOD_SCOPES[method], method).toBe('admin')
+    expect(METHOD_SCOPES.connectHubInfo).toBe('read')
+    // The event that says the link changed is for the window: it holds no code, and phones are not sent it at all.
+    expect(eventReach('connect-hub')).toBe('window')
+  })
+
   it('tells a session without admin who is paired but no pairing link or code, and leaves the window untimed when asked', async () => {
     const mobile = { devices: [{ id: 'd1' }], pairing: { mode: 'lan', url: 'http://x/#pair=SECRET', qr: 'data:', expiresAt: 1 }, pending: { id: 'p', code: '123456' } }
     const devices = { paired: [{ id: 'c1' }], pairing: { code: '654321', expiresAt: '' } }

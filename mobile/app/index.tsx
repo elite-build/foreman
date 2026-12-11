@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { FlatList, Pressable, View } from 'react-native'
 import { useRouter } from 'expo-router'
-import { ChevronDown, ChevronRight, EllipsisVertical, Laptop, MessageSquare, Monitor, Plus, QrCode, Search, X } from 'lucide-react-native'
+import { ChevronDown, ChevronRight, EllipsisVertical, Globe, Laptop, MessageSquare, Monitor, Plus, QrCode, Search, X } from 'lucide-react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { ConversationRow } from '../src/components/ConversationRow'
 import { useApp, useLinks } from '../src/store/AppProvider'
@@ -114,6 +114,7 @@ export default function ConversationsScreen() {
           action={
             <>
               <Button label="Pair a computer" variant="primary" full onPress={() => router.push('/pair')} />
+              <Button label="Sign in to see your computers" variant="secondary" full onPress={() => router.push('/hub')} />
               <Button label="Try with demo data" variant="secondary" full onPress={() => setDemo(true)} />
             </>
           }
@@ -157,6 +158,7 @@ export default function ConversationsScreen() {
       <Sheet visible={menu} onClose={() => setMenu(false)} title="Foreman">
         <SheetRow icon={Laptop} title="Computers" subtitle={links.length === 0 ? 'None paired yet' : links.map((l) => l.serverName).join(' · ')} onPress={() => { setMenu(false); router.push('/computers') }} />
         <SheetRow icon={QrCode} title="Pair a computer" subtitle="Scan the code Foreman shows on it" onPress={() => { setMenu(false); router.push('/pair') }} />
+        <SheetRow icon={Globe} title="Your computers" subtitle="Sign in with GitHub and pick one" onPress={() => { setMenu(false); router.push('/hub') }} />
       </Sheet>
     </Screen>
   )

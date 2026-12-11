@@ -310,6 +310,10 @@ export const SETTINGS_SCHEMA: readonly SettingSpec[] = [
   def('mobile-url', { page: 'devices', field: 'mobileUrl', type: 'string', apply: 'mobile' }),
   def('mobile-lan', { page: 'devices', field: 'mobileLanEnabled', type: 'boolean', apply: 'mobileLan' }),
   def('mobile-lan-address', { page: 'devices', field: 'mobileLanAddress', type: 'string', apply: 'mobileLan' }),
+  // The owner's hub (docs/connect.md): its ticket key, and whether a ticket still needs the person here to approve.
+  def('connect-hub-key', { page: 'devices', field: 'connectHubKey', type: 'string' }),
+  def('connect-hub-url', { page: 'devices', field: 'connectHubUrl', type: 'string' }),
+  def('connect-require-approval', { page: 'devices', field: 'connectRequireApproval', type: 'boolean' }),
   // Its row (`keep-running`) sits in the Computers section of Settings → Connections; the key stays with the devices it serves.
   def('keep-running', { page: 'devices', field: 'keepRunning', type: 'boolean' }),
   // Outside agents on this computer (docs/agent-access.md §5). Written through updateSettings, which starts or stops the

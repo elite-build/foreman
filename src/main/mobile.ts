@@ -26,6 +26,8 @@ import { ApiSocketServer, MAX_INBOUND_BYTES, type ApiSocketDeps } from './api/so
 import { continueOptions } from '../shared/limits'
 import { mainT } from './i18n'
 import { lanAddresses, onSameLan } from './lan'
+import { TicketGuard } from './connect'
+import { clientKey, RateLimiter } from './rateLimit'
 import type { Store } from './store'
 import type { SecretStore } from './secrets'
 
@@ -56,8 +58,12 @@ const SIGN_IN_PAGE = `<!doctype html>
 type Mode = 'private' | 'lan'
 type Kind = 'phone' | 'browser'
 // `app`: the native phone app (mobile/), which can't read a cookie and so is handed its credential in the status reply.
-type Pending = { id: string; name: string; kind: Kind; code: string; mode: Mode; expiresAt: number; state: 'waiting' | 'approved' | 'denied'; deviceId?: string; auth?: string; app?: boolean }
+type Pending = { id: string; name: string; kind: Kind; code: string; mode: Mode; expiresAt: number; state: 'waiting' | 'approved' | 'denied'; deviceId?: string; auth?: string; app?: boolean; connect?: MobileDevice['connect']; renew?: string }
 type Pairing = { mode: Mode; token: string; expiresAt: number; url: string; qr: string }
+/** A device that came in through the hub is signed out after this long unused, and this long at all (QR-paired ones are not). */
+const CONNECT_IDLE_MS = 30 * 86_400_000
+const CONNECT_MAX_MS = 365 * 86_400_000
+
 type MobileDeps = {
   store: Store
   secrets: SecretStore
@@ -71,6 +77,8 @@ type MobileDeps = {
   rendererPath?: string
   onChanged(): void
   onEnabledChange(on: boolean): void
+  /** A device came in through the hub with no one asked, because approval is off: the person is told. */
+  onDeviceSignedIn?(info: { name: string; user: string }): void
 } & Pick<ApiSocketDeps, 'onEvent' | 'version' | 'platform' | 'name' | 'setTimer'>
 
 class HttpError extends Error {
@@ -87,6 +95,9 @@ export class MobileService {
   private lanServer: Server | null = null
   private pairing: Pairing | null = null
   private pending = new Map<string, Pending>()
+  private tickets = new TicketGuard()
+  // What anyone who can reach the address may try: a wrong guess costs the person at the computer nothing but the limit.
+  private limits = { redeem: new RateLimiter(10, 60_000), pair: new RateLimiter(20, 60_000) }
   private stalled = new Set<string>()
   private timer: NodeJS.Timeout | null = null
   private vapid: { publicKey: string; privateKey: string } | null = null
@@ -273,15 +284,66 @@ export class MobileService {
     const p = this.pending.get(id)
     if (!p || p.state !== 'waiting' || p.expiresAt <= Date.now()) throw new Error('That pairing request expired.')
     if (allow) {
-      p.deviceId = randomUUID()
-      p.auth = token()
-      this.deps.secrets.setAppSecret(`mobile:${p.deviceId}`, p.auth)
-      this.deps.store.state.mobileDevices!.push({ id: p.deviceId, name: p.name, kind: p.kind, scopes: [...ACCESS_SCOPES[access]], pairedAt: new Date().toISOString(), transport: p.mode })
-      this.deps.store.save()
+      // A device this computer had on record under the same hub tag is renewed, not added twice: the person still said yes.
+      const device = (p.renew && this.renew(p.renew, p, access)) || this.enroll(p.name, p.kind, access, p.mode, p.connect)
+      p.deviceId = device.id
+      p.auth = device.auth
       p.state = 'approved'
     } else p.state = 'denied'
     this.deps.onChanged()
     return this.info()
+  }
+
+  /** A device signed in: its record and its secret in the vault. Pairing's approval and a hub ticket both end here. */
+  private enroll(name: string, kind: Kind, access: MobileAccess, transport: Mode, connect?: MobileDevice['connect']): { id: string; auth: string } {
+    const id = randomUUID()
+    const auth = token()
+    this.deps.secrets.setAppSecret(`mobile:${id}`, auth)
+    this.deps.store.state.mobileDevices!.push({ id, name, kind, scopes: [...ACCESS_SCOPES[access]], pairedAt: new Date().toISOString(), transport, ...(connect ? { connect } : {}) })
+    this.deps.store.save()
+    return { id, auth }
+  }
+
+  /** A device already on record signs in again: a new credential (the old one stops working), and what it may do as chosen now. */
+  private renew(id: string, p: Pending, access: MobileAccess): { id: string; auth: string } | null {
+    const device = (this.deps.store.state.mobileDevices ?? []).find((d) => d.id === id)
+    if (!device) return null
+    const auth = token()
+    this.deps.secrets.setAppSecret(`mobile:${id}`, auth)
+    device.name = p.name
+    device.kind = p.kind
+    device.scopes = [...ACCESS_SCOPES[access]]
+    device.pairedAt = new Date().toISOString()
+    device.lastSeen = device.pairedAt
+    if (p.connect) device.connect = p.connect
+    this.deps.store.save()
+    return { id, auth }
+  }
+
+  /** What a device asking to sign in says it is, checked; nothing is stored or shown yet. */
+  private describeDevice(body: Record<string, unknown>, mode: Mode, via?: string, connect?: MobileDevice['connect']): Pending {
+    const id = token()
+    // A phone unless it says it is a browser (docs/server.md, "Sessions"); the person approving sees which.
+    if (body.kind !== undefined && body.kind !== 'phone' && body.kind !== 'browser') throw new HttpError(400, 'Invalid request.')
+    const kind: Kind = body.kind ?? 'phone'
+    const fallback = kind === 'browser' ? 'Browser' : 'Phone'
+    const name = typeof body.name === 'string' ? body.name.replace(/[\p{Cc}\p{Cf}]/gu, '').trim().slice(0, 50) : fallback
+    if (body.client !== undefined && (body.client !== 'app' || kind !== 'phone')) throw new HttpError(400, 'Invalid request.')
+    const label = name || fallback
+    const pending: Pending = { id, name: via ? `${label} (${via})` : label, kind, mode, code: String(randomInt(0, 1_000_000)).padStart(6, '0'), expiresAt: Date.now() + PAIR_MS, state: 'waiting', app: body.client === 'app', ...(connect ? { connect } : {}) }
+    return pending
+  }
+
+  /** The device shows the code and the person here approves (or denies) it in the dialog. */
+  private requestPairing(body: Record<string, unknown>, mode: Mode, via?: string, connect?: MobileDevice['connect']): Pending {
+    const pending = this.describeDevice(body, mode, via, connect)
+    this.pending.set(pending.id, pending)
+    this.deps.onChanged()
+    return pending
+  }
+
+  private cookie(deviceId: string, auth: string, mode: Mode): string {
+    return `foreman_mobile=${deviceId}.${auth}; Path=/; HttpOnly; ${mode === 'private' ? 'Secure; ' : ''}SameSite=Strict; Max-Age=${mode === 'private' ? 31536000 : 86400}`
   }
 
   revoke(id: string): MobileInfo {
@@ -385,6 +447,13 @@ export class MobileService {
    * The paired device a request comes from, by its cookie. A socket upgrade or an /api route with no cookie may instead
    * carry the same `<id>.<secret>` as `Authorization: Bearer`, for a client that is not a browser (the native app).
    */
+  /** Unused for a month, or a year since the person last said yes: a device that came in through the hub asks again. */
+  private connectExpired(device: MobileDevice): boolean {
+    const now = Date.now()
+    const since = (iso: string | undefined) => (iso ? now - Date.parse(iso) : 0)
+    return since(device.lastSeen ?? device.pairedAt) > CONNECT_IDLE_MS || since(device.pairedAt) > CONNECT_MAX_MS
+  }
+
   private auth(req: IncomingMessage, mode: Mode, bearer = false): MobileDevice | null {
     const cookie = /(?:^|;\s*)foreman_mobile=([^;]+)/.exec(req.headers.cookie ?? '')?.[1]
     const presented = cookie ?? (bearer ? /^Bearer ([^\s]+)$/.exec(req.headers.authorization ?? '')?.[1] : undefined)
@@ -393,6 +462,7 @@ export class MobileService {
     const device = (this.deps.store.state.mobileDevices ?? []).find((d) => d.id === id)
     const secret = device && this.deps.secrets.appSecret(`mobile:${id}`)
     if (!device || (device.transport ?? 'private') !== mode || !secret || !same(credential, secret)) return null
+    if (device.connect && this.connectExpired(device)) return null
     if (!device.lastSeen || Date.now() - new Date(device.lastSeen).getTime() > 60_000) {
       device.lastSeen = new Date().toISOString()
       this.deps.store.save()
@@ -602,21 +672,46 @@ export class MobileService {
     if (req.method === 'GET' && files[pathname]) return this.staticFile(res, pathname.slice(1), files[pathname], mode)
     this.requireOrigin(req, mode)
     if (req.method === 'POST' && pathname === '/api/pair/start') {
+      if (!this.limits.pair.take(clientKey(req))) throw new HttpError(429, 'Too many tries. Wait a minute and try again.')
       const body = await this.body(req)
       const pairing = this.pairing
       if (!pairing || pairing.mode !== mode || pairing.expiresAt <= Date.now() || !same(String(body.token ?? ''), pairing.token)) throw new HttpError(410, 'This pairing link expired. Show a new QR code in Foreman.')
       this.pairing = null
-      const id = token()
-      // A phone unless it says it is a browser (docs/server.md, "Sessions"); the person approving sees which.
-      if (body.kind !== undefined && body.kind !== 'phone' && body.kind !== 'browser') throw new HttpError(400, 'Invalid request.')
-      const kind: Kind = body.kind ?? 'phone'
-      const fallback = kind === 'browser' ? 'Browser' : 'Phone'
-      const name = typeof body.name === 'string' ? body.name.trim().slice(0, 50) : fallback
-      if (body.client !== undefined && (body.client !== 'app' || kind !== 'phone')) throw new HttpError(400, 'Invalid request.')
-      const pending: Pending = { id, name: name || fallback, kind, mode, code: String(randomInt(0, 1_000_000)).padStart(6, '0'), expiresAt: Date.now() + PAIR_MS, state: 'waiting', app: body.client === 'app' }
-      this.pending.set(id, pending)
+      const pending = this.requestPairing(body, mode)
+      return this.json(res, 200, { id: pending.id, code: pending.code, expiresAt: pending.expiresAt })
+    }
+    // A ticket from the owner's hub (docs/connect.md §4): private address only, and only once a hub key is set.
+    if (req.method === 'POST' && pathname === '/api/connect/redeem') {
+      if (!this.limits.redeem.take(clientKey(req))) throw new HttpError(429, 'Too many tries. Wait a minute and try again.')
+      const settings = this.deps.store.state.settings
+      if (mode !== 'private' || !settings.connectHubKey) throw new HttpError(404, 'Not found.')
+      const body = await this.body(req)
+      const ticket = this.tickets.verify(String(body.ticket ?? ''), settings.connectHubKey, settings.mobileUrl, this.deps.store.state.connectHub?.userId)
+      if (!ticket) throw new HttpError(403, 'That sign-in link is not valid.')
+      // How this device came in: who the hub said, and the tag the hub gave that browser or phone, which is how this computer
+      // tells the hub which devices it approved (docs/connect.md).
+      const connect = { user: ticket.sub, ...(ticket.dev ? { tag: ticket.dev } : {}) }
+      const described = this.describeDevice(body, mode, ticket.sub, connect)
+      // A device this computer approved before (the same hub tag) is renewed, not added twice. The tag is the hub's word, and a
+      // hub that is wrong or taken over can say any tag, so a known one asks like a new one while approval is on; with
+      // approval off the ticket is the approval anyway. (A browser that still holds its cookie never gets here: the page
+      // checks /api/session first.)
+      const known = ticket.dev ? (this.deps.store.state.mobileDevices ?? []).find((d) => d.connect?.tag === ticket.dev && (d.transport ?? 'private') === 'private') : undefined
+      // A ticket made for the phone app is always asked about: the app's sign-in is GitHub's device flow, which a stranger can start
+      // with the hub's public client id and talk a person into completing, so "approval off" can't cover it.
+      if (settings.connectRequireApproval !== false || ticket.via === 'app') {
+        if (known) described.renew = known.id
+        this.pending.set(described.id, described)
+        this.deps.onChanged()
+        return this.json(res, 200, { id: described.id, code: described.code, expiresAt: described.expiresAt })
+      }
+      // Without the approval step the ticket is the approval: Operate, as pairing offers first, never more.
+      const device = (known && this.renew(known.id, described, 'operate')) || this.enroll(described.name, described.kind, 'operate', mode, connect)
       this.deps.onChanged()
-      return this.json(res, 200, { id, code: pending.code, expiresAt: pending.expiresAt })
+      this.deps.onDeviceSignedIn?.({ name: described.name, user: ticket.sub })
+      if (described.app) return this.json(res, 200, { state: 'approved', credential: `${device.id}.${device.auth}` })
+      res.setHeader('Set-Cookie', this.cookie(device.id, device.auth, mode))
+      return this.json(res, 200, { state: 'approved' })
     }
     if (req.method === 'GET' && pathname === '/api/pair/status') {
       const p = this.pending.get(url.searchParams.get('id') ?? '')
@@ -625,7 +720,7 @@ export class MobileService {
         this.pending.delete(p.id)
         // The native app keeps it in the Keychain or Keystore and sends it as `Authorization: Bearer` on the socket upgrade.
         if (p.app) return this.json(res, 200, { state: p.state, credential: `${p.deviceId}.${p.auth}` })
-        res.setHeader('Set-Cookie', `foreman_mobile=${p.deviceId}.${p.auth}; Path=/; HttpOnly; ${mode === 'private' ? 'Secure; ' : ''}SameSite=Strict; Max-Age=${mode === 'private' ? 31536000 : 86400}`)
+        res.setHeader('Set-Cookie', this.cookie(p.deviceId, p.auth, mode))
       }
       return this.json(res, 200, { state: p.state })
     }
