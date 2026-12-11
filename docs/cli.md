@@ -16,8 +16,8 @@ Chats          tabs, tab new|set|close|reopen|fork, chat, queue, rewind, resume-
                search
 Git & PRs      git (18 commands: foreman help git), diff, commits, comments, base-moved, ack-ci
 Repositories   repos, repo (22 commands: foreman help repo)
-Settings       templates, settings, env, keys, github, gitlab, phone, agent-access, loadouts,
-               review-model, models, agents, commands, schedules,
+Settings       templates, settings, env, keys, github, gitlab, phone, connect, agent-access,
+               loadouts, review-model, models, agents, commands, schedules,
                flow (9 commands: foreman help flow), persona list|show|add|remove, connections,
                slack rules|people|deliveries|answer|resend, linear issues, backup, git-backup
 Remote         cloud (12 commands: foreman help cloud)
@@ -4329,6 +4329,135 @@ Exit codes:
 Its open connections close at once and its credential is deleted; signing in again needs a new link.
 ```
 
+### foreman connect
+
+```text
+Sign this computer in with GitHub and add it to your list (or show how it stands, when it already is)
+
+Usage:
+  foreman connect [status]
+
+Arguments:
+  <verb>       status: how it stands, without signing in (one of: status) (optional)
+
+Common options:
+      --json   Print the result as JSON (FOREMAN_JSON=1 does the same)
+  -q, --quiet  Hide progress lines and notes
+  -y, --yes    Answer yes to confirmations
+  -h, --help   Show this command’s help
+
+Examples:
+  foreman connect
+  foreman connect --json
+
+Exit codes:
+  7  Private access is off or has no address
+  Every code: foreman help exit-codes
+
+The hub (app.foremanapp.dev unless `devices.connect-hub-url` says otherwise) lists your computers and signs a browser or
+phone in to the one you pick. `foreman connect` signs this computer in with GitHub: it prints a code to enter at
+github.com/login/device, and once GitHub says yes the computer is on your list and checks in every minute. A computer can also
+join with a one-time code from the hub's Add machine (`join`). The hub gets this computer's name, its private address, its
+platform, which devices came in through it and the time of each check-in. It never gets anything that opens this computer:
+signing in is a ticket the computer checks against the hub's public key and your GitHub account, which registering saves. The
+computer needs private access on first: `foreman settings set devices.mobile-url https://<this computer's public address>`,
+then `devices.mobile on`.
+
+Also: `foreman connect status`, `join <hub> <code>`, `cancel` and `leave`.
+```
+
+### foreman connect status
+
+```text
+Whether this computer is joined to a hub, its address there and its last check-in
+
+Usage:
+  foreman connect status [--json]
+
+Common options:
+      --json   Print the result as JSON (FOREMAN_JSON=1 does the same)
+  -q, --quiet  Hide progress lines and notes
+  -y, --yes    Answer yes to confirmations
+  -h, --help   Show this command’s help
+
+Examples:
+  foreman connect status
+  foreman connect status --json
+```
+
+### foreman connect cancel
+
+```text
+Stop waiting for GitHub: give up the code that is on screen
+
+Usage:
+  foreman connect cancel
+
+Common options:
+      --json   Print the result as JSON (FOREMAN_JSON=1 does the same)
+  -q, --quiet  Hide progress lines and notes
+  -y, --yes    Answer yes to confirmations
+  -h, --help   Show this command’s help
+
+Examples:
+  foreman connect cancel
+```
+
+### foreman connect join
+
+```text
+Join your hub with the one-time code its Add machine shows
+
+Usage:
+  foreman connect join <hub> <code>
+
+Arguments:
+  <hub>        The hub’s https address, like https://app.example.com
+  <code>       The one-time code, like FM-7KQ2P-9XDA4; it works once and lasts ten minutes
+
+Common options:
+      --json   Print the result as JSON (FOREMAN_JSON=1 does the same)
+  -q, --quiet  Hide progress lines and notes
+  -y, --yes    Answer yes to confirmations
+  -h, --help   Show this command’s help
+
+Examples:
+  foreman connect join https://app.example.com FM-7KQ2P-9XDA4
+
+Exit codes:
+  7  Private access is off or has no address, the hub refused the code, or the hub could not be reached
+  Every code: foreman help exit-codes
+
+The hub (app.foremanapp.dev unless `devices.connect-hub-url` says otherwise) lists your computers and signs a browser or
+phone in to the one you pick. `foreman connect` signs this computer in with GitHub: it prints a code to enter at
+github.com/login/device, and once GitHub says yes the computer is on your list and checks in every minute. A computer can also
+join with a one-time code from the hub's Add machine (`join`). The hub gets this computer's name, its private address, its
+platform, which devices came in through it and the time of each check-in. It never gets anything that opens this computer:
+signing in is a ticket the computer checks against the hub's public key and your GitHub account, which registering saves. The
+computer needs private access on first: `foreman settings set devices.mobile-url https://<this computer's public address>`,
+then `devices.mobile on`.
+```
+
+### foreman connect leave
+
+```text
+Leave the hub: stop checking in and refuse its tickets
+
+Usage:
+  foreman connect leave
+
+Common options:
+      --json   Print the result as JSON (FOREMAN_JSON=1 does the same)
+  -q, --quiet  Hide progress lines and notes
+  -y, --yes    Answer yes to confirmations
+  -h, --help   Show this command’s help
+
+Examples:
+  foreman connect leave
+
+Tells the hub if it can be reached, forgets the check-in secret and the hub’s ticket key. Remove the computer from the hub’s list too.
+```
+
 ### foreman agent-access
 
 ```text
@@ -7412,17 +7541,20 @@ Data
   data.backup-folder         path (empty: automatic)  Backup folder
 
 Devices
-  devices.accept-hand-offs    on | off            accept hand offs
-  devices.port                integer 1024-65535  port
-  devices.remote-control      on | off            remote control
-  devices.remote-control-ask  on | off            remote control ask
-  devices.mobile              on | off            mobile
-  devices.mobile-url          text                mobile url
-  devices.mobile-lan          on | off            mobile lan
-  devices.mobile-lan-address  text                mobile lan address
-  devices.keep-running        on | off            keep running
-  devices.agent-access        on | off            agent access
-  devices.agent-access-port   integer 1024-65535  agent access port
+  devices.accept-hand-offs          on | off            accept hand offs
+  devices.port                      integer 1024-65535  port
+  devices.remote-control            on | off            remote control
+  devices.remote-control-ask        on | off            remote control ask
+  devices.mobile                    on | off            mobile
+  devices.mobile-url                text                mobile url
+  devices.mobile-lan                on | off            mobile lan
+  devices.mobile-lan-address        text                mobile lan address
+  devices.connect-hub-key           text                connect hub key
+  devices.connect-hub-url           text                connect hub url
+  devices.connect-require-approval  on | off            connect require approval
+  devices.keep-running              on | off            keep running
+  devices.agent-access              on | off            agent access
+  devices.agent-access-port         integer 1024-65535  agent access port
 
 Remote workspaces
   cloud.workspaces        on | off               Remote workspaces

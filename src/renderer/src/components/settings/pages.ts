@@ -88,6 +88,7 @@ export const PAGE_PARTS: Partial<Record<PersonalSection, PartDef[]>> = {
   ],
   devices: [
     { key: 'computers', label: 'settings.pages.computers' },
+    { key: 'remote', label: 'settings.remote.title' },
     { key: 'agents', label: 'settings.data.agentAccess.section' }
   ]
 }

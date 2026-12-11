@@ -961,6 +961,9 @@ function handleEvent(event: MainEvent): void {
     case 'agent-access':
       for (const listener of agentAccessListeners) listener(event.info)
       return
+    case 'connect-hub':
+      for (const listener of connectHubListeners) listener()
+      return
     // Cloud workspaces: a repository's base build streams its output to whoever shows its log.
     case 'cloud-build-log':
       for (const listener of buildLogListeners) listener(event.repoId, event.buildId, event.chunk)
@@ -979,6 +982,13 @@ function handleEvent(event: MainEvent): void {
 
 const buildLogListeners = new Set<(repoId: string, buildId: string, chunk: string) => void>()
 const agentAccessListeners = new Set<(info: AgentAccessInfo) => void>()
+const connectHubListeners = new Set<() => void>()
+
+/** The link to the hub moved (a sign-in started or ended, a device came in, a check-in failed): ask again for what to show. */
+export function onConnectHub(listener: () => void): () => void {
+  connectHubListeners.add(listener)
+  return () => connectHubListeners.delete(listener)
+}
 
 /** Agents on this computer: the new state whenever a sign-in starts, ends or is approved or revoked, or the listener moves. */
 export function onAgentAccess(listener: (info: AgentAccessInfo) => void): () => void {

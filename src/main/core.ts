@@ -121,6 +121,7 @@ import { DeviceNet } from './deviceNet'
 import { RemoteHost } from './remote/host'
 import { RemoteComputers } from './remote/computers'
 import type { MobileService } from './mobile'
+import type { ConnectHub } from './connectHub'
 import { checkAgentAccessSettings, type AgentAccessService } from './agentAccess/server'
 import { WaitingNotices } from './agentAccess/notice'
 import { TransferService, type TransferLocal } from './transfers'
@@ -345,6 +346,8 @@ function stateText(snapshot: AppSnapshot): string | undefined {
 export class Core {
   private mobile: MobileService | null = null
   bindMobile(service: MobileService): void { this.mobile = service }
+  private connectHub: ConnectHub | null = null
+  bindConnectHub(service: ConnectHub): void { this.connectHub = service }
   // Agents on this computer (docs/agent-access.md): its listener follows agentAccessEnabled and agentAccessPort.
   private agentAccess: AgentAccessService | null = null
   bindAgentAccess(service: AgentAccessService): void {
@@ -4240,6 +4243,11 @@ export class Core {
     mobileStartPairing: (mode) => this.requireMobile().startPairing(mode),
     mobileApprovePairing: async (id, allow, access) => this.requireMobile().approve(id, allow, access),
     mobileRevokeDevice: async (id) => this.requireMobile().revoke(id),
+    connectHubInfo: () => this.requireConnectHub().describe(),
+    connectHubRegister: (hubUrl, code) => this.requireConnectHub().register(hubUrl, code),
+    connectHubLeave: () => this.requireConnectHub().leave(),
+    connectHubSignIn: () => this.requireConnectHub().signIn(),
+    connectHubCancelSignIn: async () => this.requireConnectHub().cancelSignIn(),
     agentAccessInfo: async () => this.requireAgentAccess().info(),
     agentAccessConfigure: async (enabled, port) => {
       const service = this.requireAgentAccess()
@@ -5167,6 +5175,22 @@ export class Core {
     this.host.broadcast({ type: 'notify', workspaceId: '', sessionId: '', title: t('agentAccess.notify.title'), body: t('agentAccess.notify.body', { name: asking.name }), action: 'agent-access', kind: 'info' })
   }
 
+  /** A device came in through the hub with no one asked, because approval is off: a notification says so. */
+  connectDeviceSignedIn(name: string): void {
+    const t = mainT(this.store.state.settings)
+    this.host.broadcast({ type: 'notify', workspaceId: '', sessionId: '', title: t('connect.notify.title'), body: t('connect.notify.body', { name }), kind: 'info' })
+  }
+
+  /** The link to the hub changed: every window redraws Settings. The GitHub code stays out of it. */
+  connectHubChanged(): void {
+    if (!this.connectHub) return
+    const { signIn: _code, ...info } = this.connectHub.info()
+    this.host.broadcast({ type: 'connect-hub', info })
+  }
+  private requireConnectHub(): ConnectHub {
+    if (!this.connectHub) throw new Error('The hub link is starting. Try again.')
+    return this.connectHub
+  }
   private requireMobile(): MobileService {
     if (!this.mobile) throw new Error('Mobile access is starting. Try again.')
     return this.mobile

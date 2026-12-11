@@ -24,6 +24,9 @@ import { SecretStore } from './secrets'
 import { allowPermission } from './speech/permissions'
 import { Store } from './store'
 import { MobileService } from './mobile'
+import { ConnectHub } from './connectHub'
+import { CloudflaredBinary, TunnelRunner } from './tunnel/cloudflared'
+import { DEFAULT_HUB_URL } from '../shared/connectHub'
 import { AgentAccessService } from './agentAccess/server'
 import { OutsideTools } from './agentAccess/tools'
 import { captureConsoleErrors, errorLine, errorLog, osName, rendererErrorLine } from './reportProblem'
@@ -73,6 +76,7 @@ let router: RemoteRouter | null = null
 const afterLoad: MainEvent[] = []
 let cliServer: Server | null = null
 let mobile: MobileService | null = null
+let connectHub: ConnectHub | null = null
 let agentAccess: AgentAccessService | null = null
 
 app.setName('Foreman')
@@ -749,7 +753,8 @@ async function main(): Promise<void> {
     approvals: () => core!.sessions.pendingApprovals(),
     consentNeeded: (workspaceId) => core!.checks.consentNeeded(workspaceId),
     appPath: app.getAppPath(),
-    onChanged: () => undefined, onEnabledChange: () => drawTray(),
+    onChanged: () => core?.connectHubChanged(), onEnabledChange: () => drawTray(),
+    onDeviceSignedIn: ({ name }) => core?.connectDeviceSignedIn(name),
     // The phone sockets hear every broadcast, as the command line does, and filter it by each session's view.
     onEvent: (listener) => {
       eventListeners.add(listener)
@@ -759,6 +764,27 @@ async function main(): Promise<void> {
   })
   core.bindMobile(mobile)
   if (!screensRoot && !demoRoot) await mobile.start()
+  // The hub (docs/connect.md §6): this computer signs in with GitHub or a one-time code and checks in each minute, so the hub
+  // lists it. One with no public address gets a tunnel from the hub, run here with a checksummed `cloudflared`.
+  const cloudflared = new CloudflaredBinary({ dir: path.join(app.getPath('userData'), 'cloudflared') })
+  const tunnel = new TunnelRunner({ binary: (progress) => cloudflared.ensure(progress), onChange: () => core?.connectHubChanged() })
+  connectHub = new ConnectHub({
+    store, secrets, platform: process.platform,
+    // The screenshot fixture and the demo stay off the network: no tunnel, so nothing asks the hub or fetches cloudflared.
+    ...(screensRoot || demoRoot ? {} : {
+      tunnel,
+      adoptAddress: async (url: string) => void (await mobile!.configure(true, url)),
+      releaseAddress: async () => void (await mobile!.configure(false, ''))
+    }),
+    address: () => store.state.settings.mobileUrl, enabled: () => store.state.settings.mobileEnabled,
+    name: () => core!.devices.self().name,
+    hubUrl: () => store.state.settings.connectHubUrl || DEFAULT_HUB_URL,
+    // The devices that came in through the hub, so it can say which browser or phone this computer has approved.
+    devices: () => (store.state.mobileDevices ?? []).flatMap((d) => (d.connect?.tag ? [{ tag: d.connect.tag, name: d.name, kind: d.kind ?? ('phone' as const), lastSeen: d.lastSeen ?? '' }] : [])),
+    onChange: () => core?.connectHubChanged()
+  })
+  core.bindConnectHub(connectHub)
+  if (!screensRoot && !demoRoot) connectHub.start()
   // Agents on this computer (docs/agent-access.md): a loopback listener of its own, never the phone's.
   // Revoking a sign-in drops what its tree queued (docs/agent-access.md §4).
   // Its changes reach every window, phone and browser, and a sign-in that starts waiting raises a notification.
@@ -1263,6 +1289,7 @@ app.on('before-quit', (event) => {
   // The service's Foreman comes back after the update as it was: in the background, with a window only if one is open now.
   const updating = installUpdate && service ? core.updates.readyVersion() : undefined
   const windowOpen = visibleWindows() > 0
+  connectHub?.close()
   void Promise.all([core.shutdown(), mobile?.close(), agentAccess?.close(), core.bridge.close(), perf.flushed(), diag.flushed()]).finally(() => {
     if (!installUpdate || !updateInstaller) return app.quit()
     if (updating) writeRelaunchNote(updating, windowOpen)

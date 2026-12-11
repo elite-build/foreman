@@ -25,7 +25,7 @@ const defaultPrefix = (session: ApiSession) => (session.kind === 'window' ? 'ipc
  * may only watch or operate sign in another device, or pair a computer, which then holds admin, while the person here
  * is pairing. Who is paired, and that a pairing is under way, stay readable.
  */
-const PAIRING_SECRETS: Partial<Record<keyof Api, readonly string[]>> = { mobileInfo: ['pairing', 'pending'], devicesInfo: ['pairing'] }
+const PAIRING_SECRETS: Partial<Record<keyof Api, readonly string[]>> = { mobileInfo: ['pairing', 'pending'], devicesInfo: ['pairing'], connectHubInfo: ['signIn'] }
 
 function withoutPairingSecrets(method: keyof Api, session: ApiSession, value: unknown): unknown {
   const fields = PAIRING_SECRETS[method]

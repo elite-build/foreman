@@ -90,6 +90,7 @@ export default function ComputersScreen() {
 
         <View style={{ gap: size.gap, marginTop: size.gap }}>
           <Button label="Pair a computer" variant="primary" full onPress={() => router.push('/pair')} />
+          <Button label="Add from your GitHub account" full onPress={() => router.push('/hub')} />
           {demo ? null : <Button label="Try with demo data" full onPress={() => setDemo(true)} />}
           <Text variant="small" style={{ textAlign: 'center', marginTop: size.gap }}>Foreman for iOS and Android · version {APP_VERSION}</Text>
         </View>

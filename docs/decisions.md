@@ -34,6 +34,32 @@ A heading with the date and the decision as a statement, then four short paragra
 
 Don't delete or rewrite an entry that no longer holds. Add a new entry, and put `**Superseded** by <new entry's heading>.` as the old entry's first line.
 
+## 2026-12-11: The hub signs in any GitHub account, once a day, and Foreman has no account of its own
+
+**Decision.** The hub (`app.foremanapp.dev`, a Cloudflare Worker kept in its own repository) lists a GitHub account's computers and signs a browser or phone in to one. Who may sign in is explicit: the ids in `ALLOWED_GITHUB_IDS`, or anyone with `OPEN_TO_ANYONE=true`; with neither, nobody. The hub's sign-in lasts a day. A computer signs in with GitHub's device flow from Settings → Remote access (or `foreman connect`), is registered under that account, and takes tickets for that account only. Foreman has no account, password or other provider, and it is not sold. The design is `docs/connect.md`.
+
+**Why.** The people who run coding agents have GitHub, so a GitHub id is an identity nobody has to make or remember, and the hub stores nothing about a person but that id and a login. A computer that pins its owner stops one account reaching another's, which a hub shared by several accounts would otherwise allow (one key signs for all of them, and an address is public). A day is long enough to be tolerable and short enough that a lost browser's hub session doesn't linger; an approved device stays approved at the computer, so the next day is sign in, then straight in.
+
+**Turned down.** A Foreman account or Google, Apple and email sign-in (issue #304: nobody needs them yet, and each adds recovery, abuse and a vendor). A sign-in service such as Clerk or WorkOS (a vendor holding the user base, for features nobody asked for). A hub that mints sessions instead of tickets (a hub breach would open every computer). Opening the hub when no allow-list is set (a half-configured hub would let the world create tunnels on its owner's account).
+
+**Revisit when.** People without a GitHub account want in; it is sold; passkeys, SSO or recovery are wanted.
+
+**Supersedes** 2026-12-07 below, which kept the hub to its owner.
+
+## 2026-12-07: A self-hosted hub signs the owner in to their computers from anywhere
+
+**Superseded** in part by 2026-12-11: the hub is no longer limited to its owner, and signing in is once a day. Its tickets, approval and pinned key stand.
+
+**Decision.** The owner may host a small hub (a Cloudflare Worker, in its own repository) at an address of their own. They sign in to it with GitHub, see their computers and open one; the hub signs a one-time ticket, and the computer, which holds the hub's public key, turns it into the same device session pairing gives. The hub is not in the data path and holds no credential for a computer. The design is `docs/connect.md`.
+
+**Why.** Reaching a computer from outside its network took a Tailscale setup and a QR code per device. The owner wants to open Foreman from any browser, tied to one sign-in, and has the domain and Cloudflare account to host it. Keeping the ticket one-use and the sign-in on the computer means a compromised hub can open a sign-in prompt, not a session.
+
+**Turned down.** A Foreman-run service for everyone (cost, abuse handling and an account system for what is one person's use). A relay that carries the traffic (its bandwidth and uptime in every call, and the tunnel does it for free). Sessions minted by the hub (a hub breach would mean control of every computer). Clerk or another sign-in service (one user).
+
+**Revisit when.** Someone other than the owner needs it, or push alerts need a service of their own.
+
+**Supersedes** the hosted-relay half of 2026-11-25 (below) and `docs/server.md` §9's "any Foreman account", for the owner's own hub only; Foreman still runs no hosted service and has no account.
+
 ## 2026-12-07: Labels only mark a workspace, and are made and kept from a right-click in the sidebar
 
 **Decision.** A label is an icon and a word a person puts on a workspace to find it again, and it never does anything: no label changes what Foreman does, sorts, notifies, archives or sends to an agent. There is one list for all of Foreman, kept on this computer (`state.json`, not Settings), starting with Important and Someday; a workspace holds the ids of its labels. They show in the sidebar and nowhere else: on a row (two at most, then +N; the hover card lists them all), as Work's third Group by (a workspace with two labels is in both groups), and as the Labels list at the foot of Work, where one narrows Work to it. The CLI, agents, MCP tools, the phone and Home never see them. Making, renaming, re-iconing, ordering and deleting are all a right-click (the workspace's menu, a label, the Labels heading); there is no Settings page. Deleting one asks first and takes it off every workspace, archived ones included; archived workspaces keep theirs. The workspace's menu became three one-line submenus (Labels, Status, Save for later) that show what is set, so it stays short however many labels there are.
@@ -95,6 +121,8 @@ Don't delete or rewrite an entry that no longer holds. Add a new entry, and put 
 **Revisit when.** The app needs features a desktop can lack within one protocol often enough to want a capability list in the welcome.
 
 ## 2026-11-25: The phone gets a native app in mobile/, built with Expo, alongside the web app
+
+**Superseded** in part by 2026-12-07: its "hosted relay, for now" no longer holds for the owner's own hub.
 
 **Decision.** A React Native (Expo) app for iOS and Android lives in `mobile/`, with its own `package.json`, in this repository. It controls Foreman on the user's computers over the existing pairing and `/api/ws` socket, imports the API types from `src/shared` (types only), and carries its whole interface in the binary. It gets data, never code, from a computer. The web app in `resources/mobile/` stays.
 

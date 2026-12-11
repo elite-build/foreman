@@ -22,6 +22,7 @@ import { parseLabels, type Label } from '../shared/labels'
 import { defaultFromEditorCommand, isOpenInChoice } from '../shared/openIn'
 import type { PairedDevice, Transfer } from '../shared/transfer'
 import type { MobileDevice } from '../shared/mobile'
+import { DEFAULT_HUB_URL } from '../shared/connectHub'
 import { AGENT_ACCESS_PORT, type AgentAccessRecords } from '../shared/agentAccess'
 import type { GitBackupStatus } from '../shared/gitBackup'
 import { addStops, type StopRecord } from '../shared/stopSafely'
@@ -118,6 +119,10 @@ export interface PersistedState {
   devices?: { selfId?: string; paired: PairedDevice[] }
   transfers?: Transfer[]
   mobileDevices?: MobileDevice[]
+  // The owner's hub this computer registered with (docs/connect.md §6). The check-in secret is in the vault; the hub's ticket
+  // key is `settings.connectHubKey`. Left out of export, backup and device transfer, like the devices above.
+  // `tunnel`: the address was made by the hub (a Cloudflare Tunnel run here); its token is in the vault, not here.
+  connectHub?: { url: string; machineId: string; name: string; userId: string; login?: string; tunnel?: { hostname: string } }
   // Outside agents' registrations and sign-ins (docs/agent-access.md §6); their refresh tokens' hashes are in the vault.
   // Never in Settings, and left out of export, backup and device transfer.
   agentAccess?: AgentAccessRecords
@@ -295,6 +300,9 @@ export function defaultSettings(): Settings {
     mobileUrl: '',
     mobileLanEnabled: false,
     mobileLanAddress: '',
+    connectHubKey: '',
+    connectHubUrl: DEFAULT_HUB_URL,
+    connectRequireApproval: true,
     keepRunning: false,
     agentAccessEnabled: false,
     agentAccessPort: AGENT_ACCESS_PORT
