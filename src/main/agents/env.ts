@@ -10,7 +10,7 @@ import { PROVIDER_KEYS } from '../../shared/providers'
 import type { Settings } from '../../shared/types'
 import { agentBaseEnv } from '../platform'
 
-const SHELL_CREDENTIALS = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'OPENAI_API_KEY', 'CODEX_API_KEY', 'AI_GATEWAY_API_KEY', 'CURSOR_API_KEY']
+const SHELL_CREDENTIALS = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'OPENAI_API_KEY', 'CODEX_API_KEY', 'AI_GATEWAY_API_KEY', 'CURSOR_API_KEY', 'GEMINI_API_KEY', 'GOOGLE_API_KEY']
 
 // Variables a CLI sign-in must not see: they would switch the agent to API billing.
 const API_KEY_ONLY: Partial<Record<AgentKind, string[]>> = {

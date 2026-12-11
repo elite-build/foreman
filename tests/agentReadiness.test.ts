@@ -65,12 +65,13 @@ describe('the picker keeps a signed-out agent selectable but says so', () => {
   })
 
   it('carries evidence for the Full agents only', () => {
-    const groups = pickerGroups({ antigravity: { enabled: true } }, { cursor: true, opencode: true, statuses: { claude: status({ agent: 'claude' }) } })
+    const groups = pickerGroups({ qwen: { enabled: true } }, { cursor: true, opencode: true, statuses: { claude: status({ agent: 'claude' }) } })
     expect(groups.find((g) => g.level === 'full')!.agents.map((a) => [a.id, a.readiness?.evidenceKey])).toEqual([
       ['claude', 'agentReadiness.accountFound'],
       ['codex', 'agentReadiness.checking'],
       ['cursor', 'agentReadiness.keySavedUntested'],
-      ['opencode', 'agentReadiness.installed']
+      ['opencode', 'agentReadiness.installed'],
+      ['antigravity', 'agentReadiness.installed']
     ])
     expect(groups.find((g) => g.level === 'chat')!.agents[0].readiness).toBeUndefined()
   })

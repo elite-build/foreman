@@ -396,8 +396,8 @@ describe('capability gating', () => {
   })
 
   it('lists who a server reaches: the Full agents, and Chat agents only when enabled', () => {
-    expect(repoMcpReach({}).map((r) => [r.id, r.support.supported])).toEqual([['claude', true], ['codex', true], ['cursor', true], ['opencode', true]])
-    expect(repoMcpReach({ antigravity: { enabled: true } }).map((r) => r.id)).toEqual(['claude', 'codex', 'cursor', 'opencode', 'antigravity'])
+    expect(repoMcpReach({}).map((r) => [r.id, r.support.supported])).toEqual([['claude', true], ['codex', true], ['cursor', true], ['opencode', true], ['antigravity', true]])
+    expect(repoMcpReach({ qwen: { enabled: true } }).map((r) => r.id)).toEqual(['claude', 'codex', 'cursor', 'opencode', 'antigravity', 'qwen'])
   })
 })
 

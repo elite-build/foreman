@@ -6,8 +6,8 @@ import { existsSync } from 'node:fs'
 import { binariesFor, catalogAgent } from '../../../shared/agentCatalog'
 import { olderThan, parseVersion, updateArgs } from '../../../shared/agentVersions'
 import { shellQuote } from '../../platform'
-import { createAcpDriver, type AcpCommand } from '../acp'
-import { recordAcpReported } from '../acp/catalogDrivers'
+import { createAcpDriver, type AcpAgentConfig, type AcpCommand, type AcpConnector } from '../acp'
+import { recordAcpReported, type LaunchEnv } from '../acp/catalogDrivers'
 import { findBinary, launchFor } from '../catalogDetect'
 import type { AgentDriver } from '../types'
 
@@ -25,7 +25,7 @@ export function agyUsesApiKey(init: { authMethods?: unknown[] | null }, env: Rec
   return (init.authMethods ?? []).some((m) => (m as { id?: unknown } | null)?.id === 'gemini-api-key')
 }
 
-function checkAgyServer(info: { name: string; version: string } | undefined | null): string | undefined {
+export function checkAgyServer(info: { name: string; version: string } | undefined | null): string | undefined {
   if (!info) return undefined
   if (info.name !== EXPECTED_SERVER) {
     return `Antigravity: Foreman expected the ${EXPECTED_SERVER} program here, but this one says it is ${info.name || 'unnamed'}. It may not behave as expected.`
@@ -36,35 +36,40 @@ function checkAgyServer(info: { name: string; version: string } | undefined | nu
   return undefined
 }
 
-function agyCommand(executablePath?: string): AcpCommand {
+export function agyCommand(executablePath?: string, launchEnv?: LaunchEnv): AcpCommand {
   const agent = catalogAgent('antigravity')
-  const env = { path: process.env.PATH ?? process.env.Path ?? '', platform: process.platform, pathExt: process.env.PATHEXT, exists: existsSync }
+  const env: LaunchEnv = launchEnv ?? { path: process.env.PATH ?? process.env.Path ?? '', platform: process.platform, pathExt: process.env.PATHEXT, exists: existsSync }
   const names = agent ? binariesFor(agent, env.platform) : ['agy']
   const file = executablePath?.trim() || findBinary(names, env) || names[0]
   return launchFor(file, ['acp'], env.platform)
 }
 
-const baseDriver = createAcpDriver({
-  kind: 'antigravity',
-  label: 'Antigravity',
-  command: (executablePath) => agyCommand(executablePath),
-  reported: (info) => recordAcpReported('antigravity', info),
-  checkAgent: (init) => checkAgyServer(init.agentInfo),
-  afterInitialize: async (agent, init, env) => {
-    if (!agyUsesApiKey(init, env)) return
-    let timer: NodeJS.Timeout | undefined
-    const timeout = new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error('Antigravity didn’t accept your Gemini API key in time.')), AGY_AUTH_TIMEOUT_MS)))
-    try {
-      await Promise.race([agent.request(acpMethods.agent.authenticate, { methodId: 'gemini-api-key' }), timeout])
-    } finally {
-      clearTimeout(timer)
-    }
-  },
-  // It follows plain text and treats an embedded resource as something to look up, so the instructions go as text.
-  instructions: (text) => [
-    { type: 'text', text: `Standing instructions from Foreman. Follow them for this whole session:\n<foreman_standing_instructions>\n${text.trim()}\n</foreman_standing_instructions>` }
-  ]
-})
+export function antigravityAcpConfig(options: { connect?: AcpConnector; launchEnv?: LaunchEnv } = {}): AcpAgentConfig {
+  return {
+    kind: 'antigravity',
+    label: 'Antigravity',
+    command: (executablePath) => agyCommand(executablePath, options.launchEnv),
+    connect: options.connect,
+    reported: (info) => recordAcpReported('antigravity', info),
+    checkAgent: (init) => checkAgyServer(init.agentInfo),
+    afterInitialize: async (agent, init, env) => {
+      if (!agyUsesApiKey(init, env)) return
+      let timer: NodeJS.Timeout | undefined
+      const timeout = new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error('Antigravity didn’t accept your Gemini API key in time.')), AGY_AUTH_TIMEOUT_MS)))
+      try {
+        await Promise.race([agent.request(acpMethods.agent.authenticate, { methodId: 'gemini-api-key' }), timeout])
+      } finally {
+        clearTimeout(timer)
+      }
+    },
+    // It follows plain text and treats an embedded resource as something to look up, so the instructions go as text.
+    instructions: (text) => [
+      { type: 'text', text: `Standing instructions from Foreman. Follow them for this whole session:\n<foreman_standing_instructions>\n${text.trim()}\n</foreman_standing_instructions>` }
+    ]
+  }
+}
+
+const baseDriver = createAcpDriver(antigravityAcpConfig())
 
 export const antigravityDriver: AgentDriver = {
   ...baseDriver,
