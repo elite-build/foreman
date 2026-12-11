@@ -14,6 +14,7 @@ import type { AgentCapabilities, AgentCapabilitiesView } from '../agentCapabilit
 import type { AgentAuthMode, AgentStatus } from '../types'
 import { ACP_CHAT_AGENTS, CHAT_AGENT_RECORDS } from './acpAgents'
 import { CAPABILITIES, FULL_AGENT_IDS, type Capability, type CatalogAgent, type ChatAgentId, type FullAgentId, type IntegrationLevel, type TerminalAgentId } from './catalog'
+import { ANTIGRAVITY_AGENT, ANTIGRAVITY_RECORD } from './antigravity'
 import { CLAUDE_AGENT, CLAUDE_RECORD } from './claude'
 import { CODEX_AGENT, CODEX_RECORD } from './codex'
 import { CURSOR_AGENT, CURSOR_RECORD } from './cursor'
@@ -25,9 +26,9 @@ import { TERMINAL_AGENTS } from './terminalAgents'
 export type { AcpSpec, AgentSettingsKeys, ApiKeyMethod, AuthSpec, CatalogAgent, CatalogAgentId, Capability, ChatAgentId, FullAgentId, IntegrationLevel, LoginMethod, ReadinessEvidence, TerminalAgentId } from './catalog'
 export { capsOf, CAPABILITIES, CHAT_AGENT_IDS, DEFAULT_AGENT, FULL_AGENT_IDS, LEVELS, TERMINAL_AGENT_IDS } from './catalog'
 
-const FULL_AGENT_RECORDS: Record<FullAgentId, AgentCapabilities> = { claude: CLAUDE_RECORD, codex: CODEX_RECORD, cursor: CURSOR_RECORD, opencode: OPENCODE_RECORD }
+const FULL_AGENT_RECORDS: Record<FullAgentId, AgentCapabilities> = { claude: CLAUDE_RECORD, codex: CODEX_RECORD, cursor: CURSOR_RECORD, opencode: OPENCODE_RECORD, antigravity: ANTIGRAVITY_RECORD }
 
-export const AGENT_CATALOG: CatalogAgent[] = [CLAUDE_AGENT, CODEX_AGENT, CURSOR_AGENT, OPENCODE_AGENT, ...ACP_CHAT_AGENTS, ...TERMINAL_AGENTS]
+export const AGENT_CATALOG: CatalogAgent[] = [CLAUDE_AGENT, CODEX_AGENT, CURSOR_AGENT, OPENCODE_AGENT, ANTIGRAVITY_AGENT, ...ACP_CHAT_AGENTS, ...TERMINAL_AGENTS]
 
 const BY_ID = new Map(AGENT_CATALOG.map((a) => [a.id, a]))
 
@@ -35,7 +36,7 @@ const BY_ID = new Map(AGENT_CATALOG.map((a) => [a.id, a]))
 export const PERSONA_FILE_AGENT: FullAgentId = AGENT_CATALOG.find((a) => a.personaFiles)!.id as FullAgentId
 
 /** Words the settings search matches on the Agents pages: the Full agents' ids, and some of the catalog's. */
-export const AGENT_SEARCH_WORDS = { full: [...FULL_AGENT_IDS] as string[], catalog: ['antigravity', 'qwen', 'kimi', 'droid', 'copilot', 'goose', 'aider', 'amp', 'crush', 'cline'] }
+export const AGENT_SEARCH_WORDS = { full: [...FULL_AGENT_IDS] as string[], catalog: ['qwen', 'kimi', 'droid', 'copilot', 'goose', 'aider', 'amp', 'crush', 'cline'] }
 
 export function catalogAgent(id: string): CatalogAgent | undefined {
   return BY_ID.get(id)
@@ -269,7 +270,7 @@ export function repoMcpSupport(id: string): RepoMcpSupport {
   if (id === 'cursor') return { supported: true, via: 'cursor' }
   const level = BY_ID.get(id)?.level
   if (id === 'opencode') return { supported: true, via: 'server' }
-  if (level === 'chat') return { supported: true, via: 'acp' }
+  if (id === 'antigravity' || level === 'chat') return { supported: true, via: 'acp' }
   return { supported: false, reason: level === 'terminal' ? 'terminal' : 'unknown' }
 }
 

@@ -219,11 +219,11 @@ describe('the agents methods', () => {
 
     it('enable and disable write agentPrefs', async () => {
       const { call, updateSettings } = setup()
-      await call('agents-enable', { id: 'antigravity' })
-      expect(updateSettings).toHaveBeenCalledWith({ agentPrefs: { antigravity: { enabled: true } } })
-      const on = setup({ settings: { agentPrefs: { antigravity: { enabled: true, path: '/x/agy' } } } })
-      await on.call('agents-disable', { id: 'antigravity' })
-      expect(on.updateSettings).toHaveBeenCalledWith({ agentPrefs: { antigravity: { enabled: false, path: '/x/agy' } } })
+      await call('agents-enable', { id: 'qwen' })
+      expect(updateSettings).toHaveBeenCalledWith({ agentPrefs: { qwen: { enabled: true } } })
+      const on = setup({ settings: { agentPrefs: { qwen: { enabled: true, path: '/x/qwen' } } } })
+      await on.call('agents-disable', { id: 'qwen' })
+      expect(on.updateSettings).toHaveBeenCalledWith({ agentPrefs: { qwen: { enabled: false, path: '/x/qwen' } } })
       expect((await failure(call('agents-enable', { id: 'nope' }))).code).toBe('invalid')
     })
 
@@ -280,7 +280,7 @@ describe('the agents methods', () => {
     it('status of a chat agent asks only for its sign-in', async () => {
       const agentSignInStatus = vi.fn(async () => null)
       const { call } = setup({ api: { agentSignInStatus } })
-      const result = await call<AgentsStatusResult>('agents-status', { id: 'antigravity' })
+      const result = await call<AgentsStatusResult>('agents-status', { id: 'qwen' })
       expect(result.status).toBeUndefined()
       expect(result.text).toContain('unknown')
     })

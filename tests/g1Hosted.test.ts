@@ -103,7 +103,8 @@ describe('G1 · Cursor through its SDK: repo MCP servers and report tools (fake 
       ['claude', true],
       ['codex', true],
       ['cursor', true],
-      ['opencode', true]
+      ['opencode', true],
+      ['antigravity', true]
     ])
   })
 

@@ -113,10 +113,11 @@ describe('what the catalog files claim', () => {
     expect(catalogAgent('codex')!.versions!.minimum).toBeUndefined()
   })
 
-  it('has an update command only where the agent’s own --help shows one: claude update, codex update', () => {
+  it('has an update command only where the agent’s own --help shows one: claude update, codex update, agy update', () => {
     expect(updateArgs('claude')).toEqual(['update'])
     expect(updateArgs('codex')).toEqual(['update'])
-    for (const agent of AGENT_CATALOG) if (agent.id !== 'claude' && agent.id !== 'codex') expect(agent.versions?.update, agent.id).toBeUndefined()
+    expect(updateArgs('antigravity')).toEqual(['update'])
+    for (const agent of AGENT_CATALOG) if (agent.id !== 'claude' && agent.id !== 'codex' && agent.id !== 'antigravity') expect(agent.versions?.update, agent.id).toBeUndefined()
   })
 
   it('names, in every table, only messages that exist', () => {

@@ -259,7 +259,8 @@ describe('collectDiagnostics', () => {
       { name: 'Claude Code', installed: true, ready: true, version: '9.9', method: undefined },
       { name: 'Codex', problem: 'spawn codex ENOENT' },
       { name: 'Cursor', installed: true, ready: false, version: '9.9', method: undefined },
-      { name: 'OpenCode', problem: 'no answer in 0s' }
+      { name: 'OpenCode', problem: 'no answer in 0s' },
+      { name: 'Antigravity', installed: true, ready: false, version: '9.9', method: undefined }
     ])
     // The account never reaches the report.
     expect(JSON.stringify(d.agents)).not.toContain('someone@example.com')

@@ -10,6 +10,7 @@ import { resolveCapabilities } from '../src/shared/agentCapabilities'
 import { acpPlanMode, capsOf, catalogAgent, staticCapabilities } from '../src/shared/agentCatalog'
 import { planControl } from '../src/shared/switchAgent'
 import { createAcpDriver, listAcpSession, sessionModes, type AcpConnector } from '../src/main/agents/acp'
+import { agyCommand, antigravityAcpConfig, checkAgyServer } from '../src/main/agents/antigravity'
 import {
   acpCommand,
   acpConfigFor,
@@ -213,12 +214,11 @@ describe('G1 · separate ACP programs (Pi)', () => {
     expect(expectedAgentNote(pi, { name: '@victor-software-house/pi-acp', version: '0.16.9' })).toMatch(/older than 0\.17\.1/)
     expect(expectedAgentNote(pi, { name: 'something-else', version: '9.9.9' })).toMatch(/expected the @victor-software-house\/pi-acp program/)
     expect(expectedAgentNote(catalogAgent('qwen')!, { name: 'x', version: '0' })).toBeUndefined()
-    const agy = catalogAgent('antigravity')!
-    expect(expectedAgentNote(agy, { name: 'Antigravity ACP Server', version: '1.5.16' })).toBeUndefined()
-    expect(expectedAgentNote(agy, { name: 'antigravity-acp', version: '1.5.16' })).toMatch(/expected the Antigravity ACP Server program/)
+    expect(checkAgyServer({ name: 'Antigravity ACP Server', version: '1.5.16' })).toBeUndefined()
+    expect(checkAgyServer({ name: 'antigravity-acp', version: '1.5.16' })).toMatch(/expected the Antigravity ACP Server program/)
     const log = newLog()
     const rec = recorder()
-    const config = acpConfigFor(agy, { connect: inProcess(modalAgent(log, { info: { name: 'Antigravity ACP Server', version: '1.4.9' } })), launchEnv: posix([]) })
+    const config = antigravityAcpConfig({ connect: inProcess(modalAgent(log, { info: { name: 'Antigravity ACP Server', version: '1.4.9' } })), launchEnv: posix([]) })
     await createAcpDriver(config).createTurn(request(await tempDir()), rec.cb).run()
     expect(rec.notices()).toEqual([expect.stringMatching(/Antigravity ACP Server 1\.4\.9 is older than 1\.5\.0/)])
     expect(rec.results).toEqual([{ ok: true }])
@@ -255,16 +255,16 @@ describe('G1 · Antigravity through `agy acp`', () => {
 
   it('launches agy itself with `acp`: the configured path, else agy on PATH', () => {
     const agy = catalogAgent('antigravity')!
-    expect(acpCommand(agy, '/apps/agy/agy', posix([]))).toEqual({ file: '/apps/agy/agy', args: ['acp'] })
-    expect(acpCommand(agy, undefined, posix(['/opt/bin/agy']))).toEqual({ file: '/opt/bin/agy', args: ['acp'] })
+    expect(agyCommand('/apps/agy/agy', posix([]))).toEqual({ file: '/apps/agy/agy', args: ['acp'] })
+    expect(agyCommand(undefined, posix(['/opt/bin/agy']))).toEqual({ file: '/opt/bin/agy', args: ['acp'] })
     // An old agy_acp_server beside it isn't looked for any more, and Linux takes no extra arguments.
-    expect(acpCommand(agy, undefined, posix(['/opt/bin/agy', '/opt/bin/agy_acp_server'])).file).toBe('/opt/bin/agy')
+    expect(agyCommand(undefined, posix(['/opt/bin/agy', '/opt/bin/agy_acp_server'])).file).toBe('/opt/bin/agy')
     expect(findAcpProgram(agy, '/opt/bin/agy', posix(['/opt/bin/agy', '/opt/bin/agy_acp_server']))).toBeNull()
-    expect(acpCommand(agy, undefined, { ...posix(['/opt/bin/agy']), platform: 'linux' })).toEqual({ file: '/opt/bin/agy', args: ['acp'] })
+    expect(agyCommand(undefined, { ...posix(['/opt/bin/agy']), platform: 'linux' })).toEqual({ file: '/opt/bin/agy', args: ['acp'] })
     // Not found: its bare name, so the spawn fails as not installed.
-    expect(acpCommand(agy, undefined, posix([]))).toEqual({ file: 'agy', args: ['acp'] })
+    expect(agyCommand(undefined, posix([]))).toEqual({ file: 'agy', args: ['acp'] })
     const win: LaunchEnv = { path: 'C:\\agy', platform: 'win32', pathExt: '.EXE;.CMD', exists: (f) => f === 'C:\\agy\\agy.exe' }
-    expect(acpCommand(agy, undefined, win)).toEqual({ file: 'C:\\agy\\agy.exe', args: ['acp'] })
+    expect(agyCommand(undefined, win)).toEqual({ file: 'C:\\agy\\agy.exe', args: ['acp'] })
   })
 
   it('selects the Gemini API key method only with a key in the environment and the method offered', () => {
@@ -284,7 +284,7 @@ describe('G1 · Antigravity through `agy acp`', () => {
     const methods: string[] = []
     const prompts: acp.ContentBlock[][] = []
     const spawned = { command: [] as { file: string; args: string[]; env: Record<string, string> }[] }
-    const config = acpConfigFor(catalogAgent('antigravity')!, { connect: inProcess(agyAgent(methods, prompts), spawned), launchEnv: posix(['/opt/bin/agy']) })
+    const config = antigravityAcpConfig({ connect: inProcess(agyAgent(methods, prompts), spawned), launchEnv: posix(['/opt/bin/agy']) })
     const rec = recorder()
     await createAcpDriver(config).createTurn(request(await tempDir(), { env: { GEMINI_API_KEY: 'AIza-key' }, systemPromptAppend: 'Be brief.' }), rec.cb).run()
     expect(spawned.command.map((c) => [c.file, c.args])).toEqual([['/opt/bin/agy', ['acp']]])
@@ -297,7 +297,7 @@ describe('G1 · Antigravity through `agy acp`', () => {
 
   it('in Login mode (no key) selects nothing: agy reuses its own saved sign-in', async () => {
     const methods: string[] = []
-    const config = acpConfigFor(catalogAgent('antigravity')!, { connect: inProcess(agyAgent(methods)), launchEnv: posix(['/opt/bin/agy']) })
+    const config = antigravityAcpConfig({ connect: inProcess(agyAgent(methods)), launchEnv: posix(['/opt/bin/agy']) })
     const rec = recorder()
     await createAcpDriver(config).createTurn(request(await tempDir()), rec.cb).run()
     expect(methods).toEqual(['session/new'])

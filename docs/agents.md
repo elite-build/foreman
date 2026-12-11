@@ -547,7 +547,14 @@ The common record above. Tested: none (simulated).
 
 ### Antigravity
 
-The common record above, through `agy acp`, the ACP server built into Antigravity's CLI since 1.5.0 (checked at start: it reports itself as “Antigravity ACP Server”). Login reuses `agy`'s saved Google sign-in, which it keeps in the system's credential store, so Foreman can't see it and shows it as unknown. API key passes `GEMINI_API_KEY` and selects agy's `gemini-api-key` method after `initialize`; without that agy keeps the Google sign-in even with a key set, and the choice lasts only for that process. Antigravity replaced Gemini CLI, which Google stopped serving for personal Google accounts on 18 June 2026: Foreman dropped Gemini CLI, and a chat that ran on it continues on Antigravity, with the chat so far as text. Tested: none (simulated); checked by hand against agy 1.5.16 (initialize, a session, a prompt, and the API-key method).
+Driven through `agy acp` (`src/main/agents/antigravity`), the ACP server built into Antigravity's CLI since 1.5.0 (checked at start: it reports itself as “Antigravity ACP Server”). Login reuses `agy`'s saved Google sign-in, which it keeps in the system's credential store, so Foreman can't see it and shows it as unknown. API key passes `GEMINI_API_KEY` and selects agy's `gemini-api-key` method after `initialize`; without that agy keeps the Google sign-in even with a key set, and the choice lasts only for that process. Antigravity replaced Gemini CLI, which Google stopped serving for personal Google accounts on 18 June 2026: Foreman dropped Gemini CLI, and a chat that ran on it continues on Antigravity, with the chat so far as text.
+
+- **Works:** several chats at once, changing the model, resume (`session/resume` or `session/load`, else a new conversation and a notice), questions (`elicitation/create` as the question card), tool approvals, MCP servers, commands it asks Foreman to run (`terminal/*` as piped processes), Restore of files, permission modes (Ask, Ask except edits, Never ask). Features: cloud workspaces, kept running while Foreman is closed.
+- **Works with a fallback:** fork and taking a chat over (attributed text); steer by interrupt and restart; Always allow kept by Foreman for the session (`session-always`); Restore of the conversation (a fresh conversation seeded with the chat up to there).
+- **Not offered:** Plan mode until it lists a plan session mode (then it turns on), goals, subagents, compaction, read-only, scoped writes, cost, limit windows, reset times.
+- **Enforced by:** Foreman. Held to Never ask as the only ceiling.
+- **Tested:** none (simulated); checked by hand against agy 1.5.16 (initialize, a session, a prompt, and the API-key method).
+- **Fixtures:** `src/main/agents/antigravity/fixtures`: approval, crash, interrupt, plain, question, resume, terminal (simulated).
 
 ## 13. Deferred, and why
 
