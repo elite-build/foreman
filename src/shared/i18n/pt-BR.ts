@@ -4778,6 +4778,16 @@ export const ptBR: Catalogue = {
   'loadout.addProvider': 'Adicionar {model} ({provider}) à combinação',
   'loadout.addProviderIn': 'Adicionar {model} ({provider}) à combinação, já está nela',
   'loadout.dragHint': 'Arraste para um espaço',
+  'loadout.inspector.slot': 'Espaço {n}',
+  'loadout.inspector.agent': 'Agente',
+  'loadout.inspector.model': 'Modelo',
+  'loadout.inspector.effort': 'Esforço de raciocínio',
+  'loadout.inspector.fast': 'Modo rápido',
+  'loadout.inspector.showOlder': 'Mostrar {count} anteriores',
+  'loadout.inspector.hideOlder': 'Ocultar anteriores',
+  'loadout.inspector.inSlot': 'Espaço {n}',
+  'loadout.inspector.addSlot': 'Adicionar espaço {n}',
+  'loadout.inspector.pickModel': 'Escolha um modelo para o espaço {n}.',
 
   // ---- Settings → Agents & models → OpenCode, and its Providers and Models dialogs ----
   'opencode.tagline': 'O agente de programação com IA de código aberto',

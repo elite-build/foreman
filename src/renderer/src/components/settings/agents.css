@@ -429,65 +429,49 @@ button.ag-link {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 40px;
-  /* Room above the first row for the remove badges, which sit on the cards' top corners. */
-  padding-top: 14px;
+  padding-top: 8px;
 }
-/* The gap is wide enough that a badge on a card's right corner clears the next card. */
-.ml-slots {
+.ml-master-detail {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 120px));
-  gap: 14px;
+  grid-template-columns: minmax(220px, 268px) minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+  max-width: 720px;
+}
+@media (max-width: 680px) {
+  .ml-master-detail {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.ml-slots {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 .ml-slot {
   position: relative;
-  aspect-ratio: 1;
-  border-radius: var(--radius-lg);
 }
-/* The card's Popover wrapper fills the slot, so the card and the chooser's anchor are the slot itself. */
-.ml-slot > .ml-slot-pop {
-  position: absolute;
-  inset: 0;
-}
-/* A free slot is an empty Card (dashed; it lights up as the drop target) filling the slot. */
-.ml-empty {
-  position: absolute;
-  inset: 0;
+/* A free slot is an empty CardButton filling the slot row. */
+:is(button, div).ml-empty {
   display: flex;
   align-items: center;
-  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 12px;
 }
 .ml-empty-text {
-  padding: 0 10px;
-  font-family: var(--mono);
-  font-size: var(--text-xs);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  text-align: center;
+  font-size: var(--text-sm);
   color: var(--text-muted);
-}
-.ml-slot-num {
-  position: absolute;
-  right: 9px;
-  bottom: 7px;
-  z-index: 1;
-  font-family: var(--mono);
-  font-size: var(--text-xs);
-  color: var(--text-muted);
-  pointer-events: none;
 }
 
-/* The card and the model row are CardButtons (ui/: the interactive Card outline, hover, selected, lifted, ghost); the
-   drag ghost is a Card div with the same classes. This is their layout. The element in the selector outranks
-   .ui-pressable's display and padding, which load after this file. */
+/* The slot row and model row are CardButtons (ui/: interactive Card outline, hover, selected, lifted, ghost). */
 :is(button, div).ml-card {
-  position: absolute;
-  inset: 0;
   display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  width: auto;
-  padding: 9px 10px 8px;
+  align-items: center;
+  width: 100%;
+  min-height: 52px;
+  padding: 8px 10px;
   cursor: grab;
   user-select: none;
   touch-action: none;
@@ -501,10 +485,10 @@ button.ag-link {
 }
 @keyframes ml-equip {
   0% {
-    transform: scale(0.92);
+    transform: scale(0.96);
   }
   55% {
-    transform: scale(1.04);
+    transform: scale(1.02);
   }
   100% {
     transform: scale(1);
@@ -513,10 +497,30 @@ button.ag-link {
 html[data-reduce-motion='on'] .ml-card.equip {
   animation: none;
 }
+.ml-slot-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+.ml-slot-grip {
+  flex: none;
+  color: var(--text-muted);
+}
+.ml-slot-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+}
+.ml-slot-chevron {
+  flex: none;
+  color: var(--text-muted);
+}
 .ml-default {
-  position: absolute;
-  top: 8px;
-  left: 8px;
+  flex: none;
   padding: 1px 5px;
   border-radius: var(--radius-sm);
   background: var(--accent-bg);
@@ -528,14 +532,13 @@ html[data-reduce-motion='on'] .ml-card.equip {
   text-transform: uppercase;
 }
 .ml-card-icon {
+  flex: none;
   display: flex;
+  align-items: center;
   justify-content: center;
-  margin-top: 20px;
   color: var(--text);
 }
 .ml-card-label {
-  margin-top: auto;
-  padding-right: 12px;
   overflow: hidden;
   font-size: var(--text-sm);
   font-weight: 500;
@@ -547,8 +550,7 @@ html[data-reduce-motion='on'] .ml-card.equip {
   display: flex;
   align-items: center;
   gap: 4px;
-  min-height: 15px;
-  padding-right: 14px;
+  min-height: 14px;
   font-family: var(--mono);
   font-size: var(--text-xs);
   letter-spacing: 0.04em;
@@ -568,12 +570,11 @@ html[data-reduce-motion='on'] .ml-card.equip {
   display: inline-flex;
   color: var(--amber);
 }
-/* The remove button (an IconButton badge) is centred on the slot's top-right corner: its ring cuts it out of the card's
-   edge, and the slots' gap leaves it clear of the next card. It shows on hover or focus. */
+/* The remove button (an IconButton badge) sits on the slot's top-right corner on hover or focus. */
 .ml-remove {
   position: absolute;
-  top: -12px;
-  right: -12px;
+  top: -10px;
+  right: -10px;
   z-index: 2;
   opacity: 0;
   pointer-events: none;
@@ -593,30 +594,85 @@ html[data-reduce-motion='on'] .ml-card.equip {
   z-index: 60;
 }
 
-/* ---- agent columns ---- */
+/* ---- slot inspector ---- */
 
-.ml-columns {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
-  max-width: 672px;
+.ml-inspector {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px;
 }
-.ml-col {
-  min-width: 0;
-}
-.ml-col-head {
+.ml-inspector-head {
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin-bottom: 8px;
-  font-size: var(--text-sm);
-  font-weight: 500;
-  color: var(--text-soft);
+  justify-content: space-between;
+  gap: 8px;
 }
-.ml-col-list {
+.ml-inspector-title {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+.ml-inspector-hint {
+  font-size: var(--text-xs);
+  font-weight: 400;
+  color: var(--text-muted);
+}
+.ml-inspector-section {
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+.ml-inspector-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ml-inspector-label {
+  font-size: var(--text-xs);
+  font-weight: 500;
+  color: var(--text-muted);
+}
+.ml-agent-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ml-inspector-models {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ml-inspector-empty {
+  padding: 8px 0;
+}
+.ml-inspector-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.ml-inspector-control {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ml-inspector-fast {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ml-model-slot {
+  flex: none;
+  font-family: var(--mono);
+  font-size: var(--text-xs);
+  color: var(--text-muted);
 }
 /* A model row is a small CardButton; the element in the selector outranks .ui-pressable's display and padding. */
 :is(button, div).ml-model {
@@ -625,10 +681,8 @@ html[data-reduce-motion='on'] .ml-card.equip {
   gap: 6px;
   width: 100%;
   height: 36px;
-  padding: 0 7px 0 10px;
-  cursor: grab;
-  user-select: none;
-  touch-action: none;
+  padding: 0 10px;
+  cursor: pointer;
 }
 .ml-model[data-lifted] {
   cursor: grabbing;

@@ -5409,6 +5409,16 @@ export const en = {
   'loadout.addProvider': 'Add {model} ({provider}) to loadout',
   'loadout.addProviderIn': 'Add {model} ({provider}) to loadout, already in it',
   'loadout.dragHint': 'Drag onto a slot',
+  'loadout.inspector.slot': 'Slot {n}',
+  'loadout.inspector.agent': 'Agent',
+  'loadout.inspector.model': 'Model',
+  'loadout.inspector.effort': 'Reasoning effort',
+  'loadout.inspector.fast': 'Fast mode',
+  'loadout.inspector.showOlder': 'Show {count} older',
+  'loadout.inspector.hideOlder': 'Hide older',
+  'loadout.inspector.inSlot': 'Slot {n}',
+  'loadout.inspector.addSlot': 'Add slot {n}',
+  'loadout.inspector.pickModel': 'Choose a model to fill slot {n}.',
   // ---- Settings → Agents & models → OpenCode, and its Providers and Models dialogs ----
   // OpenCode's own tagline, under its name.
   'opencode.tagline': 'The open source AI coding agent',

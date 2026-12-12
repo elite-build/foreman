@@ -4778,6 +4778,16 @@ export const zhCN: Catalogue = {
   'loadout.addProvider': '将 {model}（{provider}）添加到预设',
   'loadout.addProviderIn': '将 {model}（{provider}）添加到预设（已在其中）',
   'loadout.dragHint': '拖到槽位上',
+  'loadout.inspector.slot': '槽位 {n}',
+  'loadout.inspector.agent': '代理',
+  'loadout.inspector.model': '模型',
+  'loadout.inspector.effort': '推理强度',
+  'loadout.inspector.fast': '快速模式',
+  'loadout.inspector.showOlder': '显示 {count} 个旧版本',
+  'loadout.inspector.hideOlder': '隐藏旧版本',
+  'loadout.inspector.inSlot': '槽位 {n}',
+  'loadout.inspector.addSlot': '添加槽位 {n}',
+  'loadout.inspector.pickModel': '选择一个模型填入槽位 {n}。',
 
   // ---- Settings → Agents & models → OpenCode, and its Providers and Models dialogs ----
   'opencode.tagline': '开源 AI 编程智能体',
