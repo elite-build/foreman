@@ -4824,6 +4824,16 @@ export const es: Catalogue = {
   'loadout.addProvider': 'Añadir {model} ({provider}) al loadout',
   'loadout.addProviderIn': 'Añadir {model} ({provider}) al loadout, ya está en él',
   'loadout.dragHint': 'Arrastra a una ranura',
+  'loadout.inspector.slot': 'Ranura {n}',
+  'loadout.inspector.agent': 'Agente',
+  'loadout.inspector.model': 'Modelo',
+  'loadout.inspector.effort': 'Esfuerzo de razonamiento',
+  'loadout.inspector.fast': 'Modo rápido',
+  'loadout.inspector.showOlder': 'Mostrar {count} anteriores',
+  'loadout.inspector.hideOlder': 'Ocultar anteriores',
+  'loadout.inspector.inSlot': 'Ranura {n}',
+  'loadout.inspector.addSlot': 'Añadir ranura {n}',
+  'loadout.inspector.pickModel': 'Elige un modelo para la ranura {n}.',
 
   // ---- Settings → Agents & models → OpenCode, and its Providers and Models dialogs ----
   'opencode.tagline': 'El agente de código con IA de código abierto',

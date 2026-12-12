@@ -4778,6 +4778,16 @@ export const ko: Catalogue = {
   'loadout.addProvider': '로드아웃에 {model}({provider}) 추가',
   'loadout.addProviderIn': '로드아웃에 {model}({provider}) 추가, 이미 있음',
   'loadout.dragHint': '슬롯으로 끌어 놓기',
+  'loadout.inspector.slot': '슬롯 {n}',
+  'loadout.inspector.agent': '에이전트',
+  'loadout.inspector.model': '모델',
+  'loadout.inspector.effort': '추론 강도',
+  'loadout.inspector.fast': '빠른 모드',
+  'loadout.inspector.showOlder': '이전 모델 {count}개 보기',
+  'loadout.inspector.hideOlder': '이전 모델 숨기기',
+  'loadout.inspector.inSlot': '슬롯 {n}',
+  'loadout.inspector.addSlot': '슬롯 {n} 추가',
+  'loadout.inspector.pickModel': '슬롯 {n}에 넣을 모델을 선택하세요.',
 
   // ---- Settings → Agents & models → OpenCode, and its Providers and Models dialogs ----
   'opencode.tagline': '오픈 소스 AI 코딩 에이전트',

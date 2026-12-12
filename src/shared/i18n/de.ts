@@ -4778,6 +4778,16 @@ export const de: Catalogue = {
   'loadout.addProvider': '{model} ({provider}) zum Loadout hinzufügen',
   'loadout.addProviderIn': '{model} ({provider}) zum Loadout hinzufügen, schon enthalten',
   'loadout.dragHint': 'Auf einen Slot ziehen',
+  'loadout.inspector.slot': 'Slot {n}',
+  'loadout.inspector.agent': 'Agent',
+  'loadout.inspector.model': 'Modell',
+  'loadout.inspector.effort': 'Denkaufwand',
+  'loadout.inspector.fast': 'Schnellmodus',
+  'loadout.inspector.showOlder': '{count} ältere anzeigen',
+  'loadout.inspector.hideOlder': 'Ältere ausblenden',
+  'loadout.inspector.inSlot': 'Slot {n}',
+  'loadout.inspector.addSlot': 'Slot {n} hinzufügen',
+  'loadout.inspector.pickModel': 'Modell für Slot {n} auswählen.',
 
   // ---- Settings → Agents & models → OpenCode, and its Providers and Models dialogs ----
   'opencode.tagline': 'Der Open-Source-KI-Coding-Agent',

@@ -4778,6 +4778,16 @@ export const fr: Catalogue = {
   'loadout.addProvider': 'Ajouter {model} ({provider}) à la configuration',
   'loadout.addProviderIn': 'Ajouter {model} ({provider}) à la configuration, déjà présent',
   'loadout.dragHint': 'Faire glisser sur un emplacement',
+  'loadout.inspector.slot': 'Emplacement {n}',
+  'loadout.inspector.agent': 'Agent',
+  'loadout.inspector.model': 'Modèle',
+  'loadout.inspector.effort': 'Effort de raisonnement',
+  'loadout.inspector.fast': 'Mode rapide',
+  'loadout.inspector.showOlder': 'Afficher {count} plus anciens',
+  'loadout.inspector.hideOlder': 'Masquer les plus anciens',
+  'loadout.inspector.inSlot': 'Emplacement {n}',
+  'loadout.inspector.addSlot': 'Ajouter l’emplacement {n}',
+  'loadout.inspector.pickModel': 'Choisissez un modèle pour l’emplacement {n}.',
 
   // ---- Settings → Agents & models → OpenCode, and its Providers and Models dialogs ----
   'opencode.tagline': 'L’agent de code IA open source',

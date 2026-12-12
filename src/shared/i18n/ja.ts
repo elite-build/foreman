@@ -4778,6 +4778,16 @@ export const ja: Catalogue = {
   'loadout.addProvider': '{model}（{provider}）をロードアウトに追加',
   'loadout.addProviderIn': '{model}（{provider}）をロードアウトに追加（追加済み）',
   'loadout.dragHint': 'スロットにドラッグ',
+  'loadout.inspector.slot': 'スロット {n}',
+  'loadout.inspector.agent': 'エージェント',
+  'loadout.inspector.model': 'モデル',
+  'loadout.inspector.effort': '推論の深さ',
+  'loadout.inspector.fast': '高速モード',
+  'loadout.inspector.showOlder': '古いモデルを {count} 件表示',
+  'loadout.inspector.hideOlder': '古いモデルを隠す',
+  'loadout.inspector.inSlot': 'スロット {n}',
+  'loadout.inspector.addSlot': 'スロット {n} を追加',
+  'loadout.inspector.pickModel': 'スロット {n} に設定するモデルを選択してください。',
 
   // ---- Settings → Agents & models → OpenCode, and its Providers and Models dialogs ----
   'opencode.tagline': 'オープンソースの AI コーディングエージェント',
