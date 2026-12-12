@@ -2,6 +2,47 @@
 
 Notable changes to Foreman, newest first. Versions follow [semver](https://semver.org/); see "Releases" in [docs/maintenance.md](docs/maintenance.md) for how a release is made. Each release's sections come in the order a reader needs them: **Before you update** (anything to do or know first), **Security**, **Fixed**, **Added**, **Changed**, and **Development** (for contributors only, left out of the release's notes in the app). Releases up to 1.2.12 list them as Added, Changed, Fixed, Security and Development.
 
+## 2.1.0 (2026-12-12)
+
+### Security
+
+- The first time a browser or phone opens this computer through the hub, the computer asks you to approve it, showing who the hub says is asking and a code to compare. Turning off **Approve each new device here** lets browsers straight in; the phone app is always asked about. ([#306](https://github.com/elite-build/foreman/pull/306))
+- Devices that came in through the hub are signed out after 30 days unused or a year in all, and can be revoked under **Remote access**. Foreman tells you when one gets in without being asked. ([#306](https://github.com/elite-build/foreman/pull/306))
+- Signing in to the hub hands your GitHub sign-in to it once, and Foreman keeps it nowhere. A computer with no public address downloads Cloudflare's `cloudflared`, refused unless its checksum matches the published one, and runs its tunnel only while private access is on. ([#306](https://github.com/elite-build/foreman/pull/306))
+
+### Fixed
+
+- A chat whose account was removed under **Settings → Agents & models** now goes on with the agent's default account and the same conversation, where that account keeps it, and says so once. Before, it stopped on every message until you chose **Default** in its model picker. A chat whose conversation is in the removed account's own config folder still asks you to choose another account. ([#298](https://github.com/elite-build/foreman/pull/298))
+- **Max** is no longer cut off in the model picker's effort row. ([#300](https://github.com/elite-build/foreman/pull/300))
+
+### Added
+
+- **Settings → Connections → Devices → Remote access**: sign this computer in with GitHub, and open Foreman on it from any browser or phone at `app.foremanapp.dev`. A computer with no public address gets one from the hub, so no Tailscale or port forwarding is needed. ([#306](https://github.com/elite-build/foreman/pull/306))
+- `foreman connect` signs a computer in to the hub from a terminal, and `foreman connect status`, `leave` and `cancel` manage it. ([#306](https://github.com/elite-build/foreman/pull/306))
+- **New workspace** has an **Auto** choice in its **Model** list. It starts a plain request that your approved checks can judge on Haiku 5.5, and everything else on Opus 5.5, and says why in the chat. ([#302](https://github.com/elite-build/foreman/pull/302))
+- With **Auto**, if the checks fail after Haiku's first turn, the files and chat go back to before your first message and Opus 5.5 does the task once. ([#302](https://github.com/elite-build/foreman/pull/302))
+- Put **labels** on workspaces to find them again. **Important** and **Someday** come first; right-click a workspace and choose **Labels** to set them or make a new one. A label is an icon and a word and does nothing else. ([#301](https://github.com/elite-build/foreman/pull/301))
+- **Group by** in Work has a **Label** choice, and the **Labels** list at the foot of Work narrows it to one label (click it again to see everything). ([#301](https://github.com/elite-build/foreman/pull/301))
+- **Git backup** saves your labels and which workspaces wear them. ([#301](https://github.com/elite-build/foreman/pull/301))
+- Searching in the model picker groups results under each agent and says whether picking one switches right away or asks first. The arrow keys move between the agent list and the models. ([#300](https://github.com/elite-build/foreman/pull/300))
+- Antigravity's turns keep running when Foreman closes. ([#305](https://github.com/elite-build/foreman/pull/305))
+
+### Changed
+
+- The model picker in the chat box now lists agents on the left and their models on the right, so more models show at once. It opens on the chat's own agent. ([#300](https://github.com/elite-build/foreman/pull/300))
+- Picking another agent's model in a chat with messages now opens **Continue this chat** and **Open a new chat instead** under that model, so effort and Fast stay visible. Before, those two choices replaced the effort and Fast controls. ([#300](https://github.com/elite-build/foreman/pull/300))
+- The picker's loadouts are the first entry in its agent list, and another agent's loadout shows that agent's name and its shortcut instead of "Switches agent". ([#300](https://github.com/elite-build/foreman/pull/300))
+- A workspace's right-click menu now has **Labels**, **Status** and **Save for later** as lines that open to the side. Before, **Status** and **Save for later** were listed in the menu itself. ([#301](https://github.com/elite-build/foreman/pull/301))
+- **Antigravity** is now a full agent, on by default, with its own **Settings → Agents & models → Antigravity** panel for `agy login`, a Gemini API key and `agy update`. Before, it was a chat agent you turned on yourself. ([#305](https://github.com/elite-build/foreman/pull/305))
+
+### Development
+
+- The Android app in `mobile/` (not in a store yet) is rebuilt as a list of conversations, one per workspace, with what needs you first. Approvals and questions are answered from one button where the message box was, changes open one file per page, **New chat** chooses agent, repository and computer, pairing opens the camera first, and the icon is Foreman's hard hat. ([#299](https://github.com/elite-build/foreman/pull/299))
+- The Android app has a **Theme** setting under Computers: **System**, **Light** or **Dark**. ([#303](https://github.com/elite-build/foreman/pull/303))
+- The Android and iOS app can sign in with GitHub under **Your computers** and add your computers from the list, with no QR code to scan. ([#306](https://github.com/elite-build/foreman/pull/306))
+- `docs/router.md` records the model router's design and its review; Auto's rule and takeover are in `src/shared/router/auto.ts` and `src/main/autoStart.ts`. ([#302](https://github.com/elite-build/foreman/pull/302))
+- `docs/connect.md` describes the hub's protocol and API as the apps use it. The hub itself is a Cloudflare Worker that lives in its own repository. ([#306](https://github.com/elite-build/foreman/pull/306))
+
 ## 2.0.0 (2026-12-04)
 
 ### Security
