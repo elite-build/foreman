@@ -52,7 +52,9 @@ export function Composer({ link, session }: ComposerProps) {
       const attachments: Attachment[] = []
       for (const image of images) attachments.push(await link.call('attachData', session.workspaceId, image.name, image.base64))
       const options: SendOptions = { ...(running ? { mode } : {}), ...(attachments.length > 0 ? { attachments } : {}) }
-      await link.call('sendMessage', session.id, message, Object.keys(options).length > 0 ? options : undefined)
+      // Leave the options out when there are none: an undefined argument reaches the computer as null.
+      if (Object.keys(options).length > 0) await link.call('sendMessage', session.id, message, options)
+      else await link.call('sendMessage', session.id, message)
       setText('')
       clearImages()
     } catch (err) {

@@ -4450,7 +4450,8 @@ export class Core {
     getChat: (sessionId, live) => this.sessions.getChat(sessionId, live === true),
     sendMessage: (sessionId, text, given) => {
       // docs/agent-access.md §4: a message from the window or a phone is the user's and carries no cap, whatever it says.
-      const options = given && 'cap' in given ? (({ cap: _cap, ...rest }) => rest)(given) : given
+      // A phone leaving the options out sends null (JSON has no undefined in an argument list); null is no options.
+      const options = given && 'cap' in given ? (({ cap: _cap, ...rest }) => rest)(given) : (given ?? undefined)
       // A flow step waiting here on its agent's sign-in: this message (the chat's Retry, most often) is the step's turn.
       const retry = text.trim() && !/^\/\S+$/.test(text.trim()) ? this.flows.retryTurn(sessionId) : undefined
       if (retry) this.sessions.markUnattended(retry.turnId, retry.unattended)
