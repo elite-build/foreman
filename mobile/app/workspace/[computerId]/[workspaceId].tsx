@@ -2,7 +2,7 @@
 // answer in. Its changes open on their own screen. Several chats in a workspace are chosen from the ⋯ menu.
 import { router, useLocalSearchParams } from 'expo-router'
 import { useRef, useState, type ComponentRef } from 'react'
-import { ActivityIndicator, KeyboardAvoidingView, Platform, View, type TextInput } from 'react-native'
+import { ActivityIndicator, KeyboardAvoidingView, View, type TextInput } from 'react-native'
 import { ArrowLeft, EllipsisVertical, FileDiff, MessageSquare, Square } from 'lucide-react-native'
 import type { Repo, Session, Workspace } from '@shared/types'
 import type { ComputerLink } from '../../../src/api/connection'
@@ -110,7 +110,8 @@ function Thread({ link, workspace, repo, sessions, stateLine }: ThreadProps) {
 
   return (
     <Screen edges={['top']}>
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      {/* Padding on Android too: it draws edge to edge, so the window no longer shrinks for the keyboard. */}
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
         <AppBar
           divider
           left={<IconButton icon={ArrowLeft} label="Back" onPress={goBack} />}

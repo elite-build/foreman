@@ -8,6 +8,7 @@ import { approveLabels } from '../../store/requestText'
 import { size, useTheme } from '../../theme'
 import { Button, IconButton, Sheet, SheetRow, StatusLine, StatusMark, Text, TextField } from '../../ui'
 import type { Answer } from './useAnswer'
+import { useKeyboardShown } from './useKeyboardShown'
 
 export interface AnswerBarProps {
   answer: Answer
@@ -23,6 +24,7 @@ export interface AnswerBarProps {
 export const AnswerBar = forwardRef<ComponentRef<typeof TextInput>, AnswerBarProps>(function AnswerBar({ answer, count, heading, onMore, onOpenConversation }, noteRef) {
   const theme = useTheme()
   const insets = useSafeAreaInsets()
+  const keyboard = useKeyboardShown()
   const { request, busy, sending, note } = answer
   const typed = note.trim() !== ''
   const sendNote = (key: string, response: Parameters<Answer['respond']>[1]) => void answer.respond(key, response)
@@ -78,7 +80,7 @@ export const AnswerBar = forwardRef<ComponentRef<typeof TextInput>, AnswerBarPro
   const noteLabel = request.kind === 'tool' ? 'Deny with a note' : request.kind === 'plan' ? 'Ask for changes' : null
 
   return (
-    <View style={{ borderTopWidth: 1, borderTopColor: theme.line, backgroundColor: theme.bg, paddingTop: 10, paddingHorizontal: 12, paddingBottom: Math.max(insets.bottom, 10), gap: size.gap }}>
+    <View style={{ borderTopWidth: 1, borderTopColor: theme.line, backgroundColor: theme.bg, paddingTop: 10, paddingHorizontal: 12, paddingBottom: keyboard ? 10 : Math.max(insets.bottom, 10), gap: size.gap }}>
       {answer.error ? <View style={{ marginHorizontal: -12 }}><StatusLine tone="error" text={answer.error} /></View> : null}
       {heading ? <View style={{ paddingHorizontal: 4 }}><StatusMark state="needs-you" label={heading} /></View> : null}
       {count > 1 ? <Text variant="small" style={{ paddingHorizontal: 4 }}>1 of {count} waiting</Text> : null}

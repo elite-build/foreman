@@ -26,7 +26,7 @@
       },
       "predictiveBackGestureEnabled": false,
       "package": "dev.foreman.mobile",
-      "versionCode": 6
+      "versionCode": 7
     },
     "web": {
       "favicon": "./assets/favicon.png",
@@ -36,6 +36,14 @@
     "plugins": [
       "expo-router",
       "expo-secure-store",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Foreman opens your photos only when you add a screenshot to a message.",
+          "cameraPermission": false,
+          "microphonePermission": false
+        }
+      ],
       [
         "expo-camera",
         {

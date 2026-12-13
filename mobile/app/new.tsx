@@ -1,11 +1,14 @@
 // New chat is a new task: pick who to talk to the way you'd pick a contact (agent · repository · computer), say what to
 // do, and send. The computer creates the workspace on its own branch and the phone opens it. Work runs on the computer.
 import { useState } from 'react'
-import { FlatList, KeyboardAvoidingView, Platform, Pressable, View } from 'react-native'
+import { FlatList, KeyboardAvoidingView, Pressable, View } from 'react-native'
 import { useRouter } from 'expo-router'
-import { ArrowLeft, ArrowUp, Check, FolderGit2, GitBranch, Laptop, QrCode } from 'lucide-react-native'
+import { ArrowLeft, ArrowUp, Check, FolderGit2, GitBranch, ImagePlus, Laptop, QrCode } from 'lucide-react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { ComputerLink } from '../src/api/connection'
+import { AttachedImages } from '../src/components/thread/AttachedImages'
+import { MAX_IMAGES, usePickedImages } from '../src/components/thread/pickImages'
+import { useKeyboardShown } from '../src/components/thread/useKeyboardShown'
 import { useLinks } from '../src/store/AppProvider'
 import { agentLabel, canOperate, linkState } from '../src/store/format'
 import { resolve, spacesOf } from '../src/store/scope'
@@ -33,6 +36,7 @@ export default function NewChatScreen() {
   const router = useRouter()
   const theme = useTheme()
   const insets = useSafeAreaInsets()
+  const keyboard = useKeyboardShown()
   const links = useLinks()
   const operable = links.filter(canOperate)
 
@@ -47,6 +51,7 @@ export default function NewChatScreen() {
   const [picker, setPicker] = useState<Picker>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const { images, picking, full, add: addImages, remove: removeImage } = usePickedImages(setError)
 
   // The first operable computer is the default; a computer that drops off the phone falls back to it.
   const link = operable.find((l) => l.computer.id === pickedComputer) ?? operable[0] ?? null
@@ -88,7 +93,10 @@ export default function NewChatScreen() {
     setBusy(true)
     setError(null)
     try {
-      const options = loadoutIndex > 0 && loadout ? { prompt: prompt.trim(), loadout } : { prompt: prompt.trim() }
+      // The workspace doesn't exist yet: screenshots wait in the computer's staging folder and are copied in with the prompt.
+      const attachments: string[] = []
+      for (const image of images) attachments.push(await link.call('stageAttachment', image.name, image.base64))
+      const options = { prompt: prompt.trim(), ...(loadoutIndex > 0 && loadout ? { loadout } : {}), ...(attachments.length > 0 ? { attachments } : {}) }
       const ws = await link.call('createWorkspace', repo.id, options)
       router.replace({ pathname: '/workspace/[computerId]/[workspaceId]', params: { computerId: link.computer.id, workspaceId: ws.id } })
     } catch (err) {
@@ -116,7 +124,8 @@ export default function NewChatScreen() {
 
   return (
     <Screen edges={['top']}>
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      {/* Padding on Android too: it draws edge to edge, so the window no longer shrinks for the keyboard. */}
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
         <AppBar left={back} title="New chat" />
         {error ? <StatusLine text={error} tone="error" /> : null}
 
@@ -164,12 +173,14 @@ export default function NewChatScreen() {
           style={{ flex: 1 }}
         />
 
-        <View style={{ borderTopWidth: 1, borderTopColor: theme.line, backgroundColor: theme.bg, paddingTop: 8, paddingHorizontal: 12, paddingBottom: Math.max(insets.bottom, 10) }}>
+        <View style={{ borderTopWidth: 1, borderTopColor: theme.line, backgroundColor: theme.bg, paddingTop: 8, paddingHorizontal: 12, paddingBottom: keyboard ? 10 : Math.max(insets.bottom, 10) }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 6, paddingBottom: 8 }}>
             <GitBranch size={12} color={theme.textMuted} strokeWidth={2} />
             <Text variant="small">Starts a new workspace on its own branch, on {link?.serverName ?? 'the computer'}</Text>
           </View>
+          <AttachedImages images={images} onRemove={removeImage} disabled={busy} />
           <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: size.gap }}>
+            <IconButton icon={ImagePlus} label={full ? `Up to ${MAX_IMAGES} screenshots` : 'Add a screenshot'} disabled={picking || busy || full} onPress={() => void addImages()} />
             <View style={{ flex: 1 }}>
               <TextField shape="pill" hideLabel autoFocus label="What should the agent do?" placeholder="What should the agent do?" value={prompt} onChangeText={setPrompt} multiline />
             </View>

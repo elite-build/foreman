@@ -2,7 +2,7 @@
 // messages, the changes as an attachment, and what waits on you (requests, queued messages) at the bottom, newest last.
 import { memo, useMemo, useState } from 'react'
 import { ActivityIndicator, FlatList, Pressable, View, type ListRenderItem } from 'react-native'
-import { ChevronDown, ChevronRight, FileDiff, FileText, ListChecks, Search, Terminal, Wrench, type LucideIcon } from 'lucide-react-native'
+import { ChevronDown, ChevronRight, FileDiff, FileText, ImageIcon, ListChecks, Paperclip, Search, Terminal, Wrench, type LucideIcon } from 'lucide-react-native'
 import type { ApprovalRequest, DiffStat, QueuedMessage, Repo, Session, Workspace } from '@shared/types'
 import type { ComputerLink } from '../../api/connection'
 import { agoWords, agentLabel, canOperate, clock } from '../../store/format'
@@ -50,13 +50,25 @@ function agentSide(avatar: React.ReactNode, children: React.ReactNode, wide = fa
   )
 }
 
+function Attached({ icon: Icon, label }: { icon: LucideIcon; label: string }) {
+  const theme = useTheme()
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4 }}>
+      <Icon size={14} color={theme.textSoft} strokeWidth={2} />
+      <Text variant="small" style={{ color: theme.textSoft }}>{label}</Text>
+    </View>
+  )
+}
+
 function UserBubble({ row }: { row: Extract<Row, { type: 'user' }> }) {
   const theme = useTheme()
   const time = Number.isNaN(Date.parse(row.at)) ? '' : clock(Date.parse(row.at))
   return (
     <View style={{ alignItems: 'flex-end', paddingVertical: 2 }}>
       <View style={{ maxWidth: '84%', backgroundColor: theme.userBg, paddingVertical: 9, paddingHorizontal: 13, borderTopLeftRadius: 18, borderTopRightRadius: 18, borderBottomLeftRadius: 18, borderBottomRightRadius: 4 }}>
-        <Text variant="body" selectable>{row.text}</Text>
+        {row.text.trim() !== '' ? <Text variant="body" selectable>{row.text}</Text> : null}
+        {row.images > 0 ? <Attached icon={ImageIcon} label={row.images === 1 ? '1 image' : `${row.images} images`} /> : null}
+        {row.files > 0 ? <Attached icon={Paperclip} label={row.files === 1 ? '1 file' : `${row.files} files`} /> : null}
         {time ? <Text variant="small" style={{ textAlign: 'right', marginTop: 2 }}>{time}</Text> : null}
       </View>
       {row.steered ? <Text variant="small" style={{ marginTop: 2 }}>Sent into the running turn</Text> : null}
