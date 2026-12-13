@@ -8,7 +8,7 @@ const at = (minutesAgo: number) => new Date(Date.now() - minutesAgo * 60_000).to
 
 const repos = [
   { id: 'r-web', name: 'acme-web', rootPath: '~/code/acme-web', defaultBranch: 'main', remote: 'origin', hasOrigin: true },
-  { id: 'r-api', name: 'billing-api', rootPath: '~/code/billing-api', defaultBranch: 'main', remote: 'origin', hasOrigin: true }
+  { id: 'r-api', name: 'billing-api', rootPath: '~/code/billing-api', defaultBranch: 'main', remote: 'origin', hasOrigin: true, spaceId: 'org-billing' }
 ] as unknown as Repo[]
 
 const workspace = (id: string, repoId: string, name: string, minutesAgo: number, extra: Partial<Workspace> = {}): Workspace =>
@@ -123,7 +123,7 @@ export class DemoLink implements ComputerLink {
     workspaces,
     sessions,
     comments: [],
-    organizations: [],
+    organizations: [{ id: 'org-billing', name: 'Billing team' }],
     schedules: [],
     occurrences: [],
     settings: { loadouts: [{ agent: 'claude', model: 'opus', fast: false }, { agent: 'codex', model: 'gpt-6', fast: false }] }
