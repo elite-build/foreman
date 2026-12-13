@@ -3,11 +3,14 @@
 import { useState } from 'react'
 import { FlatList, Pressable, View } from 'react-native'
 import { useRouter } from 'expo-router'
-import { ChevronDown, ChevronRight, EllipsisVertical, Globe, Laptop, MessageSquare, Monitor, Plus, QrCode, Search, X } from 'lucide-react-native'
+import { ChevronDown, ChevronRight, EllipsisVertical, Globe, Laptop, Menu, MessageSquare, Monitor, Plus, QrCode, Search, X } from 'lucide-react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { ConversationRow } from '../src/components/ConversationRow'
+import { ScopeDrawer } from '../src/components/ScopeDrawer'
 import { useApp, useLinks } from '../src/store/AppProvider'
 import { canOperate, clock, linkState } from '../src/store/format'
+import { inScope, resolve, scopeTitle, spacesOf } from '../src/store/scope'
+import { setScope, useScope } from '../src/store/scopePreference'
 import { GROUP_ORDER, group, workspaces, type WorkspaceEntry } from '../src/store/select'
 import { size, useTheme } from '../src/theme'
 import { AppBar, Button, EmptyState, IconButton, Screen, Sheet, SheetRow, StatusLine, Text, TextField } from '../src/ui'
@@ -28,12 +31,19 @@ export default function ConversationsScreen() {
   const [query, setQuery] = useState('')
   const [quietOpen, setQuietOpen] = useState(false)
   const [menu, setMenu] = useState(false)
+  const [scopeOpen, setScopeOpen] = useState(false)
+  const scope = useScope()
 
   const now = Date.now()
-  const entries = workspaces(links).filter((entry) => matches(entry, query))
+  const everything = workspaces(links)
+  const spaces = spacesOf(links, everything)
+  const chosen = resolve(scope, spaces)
+  const entries = everything.filter((entry) => inScope(entry, chosen) && matches(entry, query))
   const byGroup = GROUP_ORDER.map((g) => entries.filter((entry) => group(entry, now) === g))
-  const lead = byGroup.slice(0, 4).flat()
-  const quiet = byGroup[4]
+  // Inside one repository the list is all of its chats: nothing is folded into Quiet.
+  const lead = chosen.repo ? byGroup.flat() : byGroup.slice(0, 4).flat()
+  const quiet = chosen.repo ? [] : byGroup[4]
+  const heading = scopeTitle(chosen, links.length > 1)
   const canStart = links.some(canOperate)
   const updated = Math.max(0, ...links.map((l) => l.updatedAt ?? 0))
 
@@ -51,14 +61,22 @@ export default function ConversationsScreen() {
   const header = (
     <>
       <AppBar
-        title="Foreman"
+        left={links.length > 0 ? <IconButton icon={Menu} label="Spaces and repositories" onPress={() => setScopeOpen(true)} /> : undefined}
+        title={heading ? undefined : 'Foreman'}
         right={
           <View style={{ flexDirection: 'row' }}>
             {links.length > 0 ? <IconButton icon={searching ? X : Search} label={searching ? 'Close search' : 'Search conversations'} onPress={() => (searching ? closeSearch() : setSearching(true))} /> : null}
             <IconButton icon={EllipsisVertical} label="Menu" onPress={() => setMenu(true)} />
           </View>
         }
-      />
+      >
+        {heading ? (
+          <View accessible accessibilityRole="header" accessibilityLabel={`${heading.title}, ${heading.subtitle}`}>
+            <Text variant="heading" numberOfLines={1}>{heading.title}</Text>
+            <Text variant="small" numberOfLines={1}>{heading.subtitle}</Text>
+          </View>
+        ) : null}
+      </AppBar>
       {searching ? (
         <View style={{ paddingHorizontal: 12, paddingBottom: 8 }}>
           <TextField shape="pill" hideLabel autoFocus label="Search conversations" placeholder="Search by workspace, repository or computer" value={query} onChangeText={setQuery} />
@@ -130,7 +148,7 @@ export default function ConversationsScreen() {
               <View style={{ padding: 24, alignItems: 'center', gap: 6 }}>
                 <MessageSquare size={28} color={theme.textMuted} strokeWidth={1.75} />
                 <Text variant="muted" style={{ textAlign: 'center' }}>
-                  {query.trim() !== '' ? `No conversation matches “${query.trim()}”.` : canStart ? 'No conversations yet. Start one with New chat.' : 'No conversations yet.'}
+                  {query.trim() !== '' ? `No conversation matches “${query.trim()}”.` : chosen.repo ? `No conversations in ${chosen.repo.repo.name} yet.${canStart ? ' Start one with New chat.' : ''}` : chosen.space ? `No conversations in ${chosen.space.name} yet.` : canStart ? 'No conversations yet. Start one with New chat.' : 'No conversations yet.'}
                 </Text>
               </View>
             )
@@ -154,6 +172,8 @@ export default function ConversationsScreen() {
           <Text variant="body" style={{ fontWeight: '600', fontSize: 15 }}>New chat</Text>
         </Pressable>
       ) : null}
+
+      <ScopeDrawer visible={scopeOpen} onClose={() => setScopeOpen(false)} spaces={spaces} chosen={chosen} showComputer={links.length > 1} onPick={(next) => { void setScope(next) }} />
 
       <Sheet visible={menu} onClose={() => setMenu(false)} title="Foreman">
         <SheetRow icon={Laptop} title="Computers" subtitle={links.length === 0 ? 'None paired yet' : links.map((l) => l.serverName).join(' · ')} onPress={() => { setMenu(false); router.push('/computers') }} />
