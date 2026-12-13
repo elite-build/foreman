@@ -1,6 +1,6 @@
-// The phone app's Markdown reader (mobile/src/store/markdown.ts): agents' messages are set as Markdown, not shown raw.
+// The phone app's Markdown reader (src/shared/phoneMarkdown.ts): agents' messages are set as Markdown, not shown raw.
 import { describe, expect, it } from 'vitest'
-import { parseInline, parseMarkdown, plainText } from '../mobile/src/store/markdown'
+import { parseInline, parseMarkdown, plainText } from '../src/shared/phoneMarkdown'
 
 describe('phone Markdown: blocks', () => {
   it('reads headings, paragraphs, rules and quotes', () => {

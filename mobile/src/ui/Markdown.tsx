@@ -1,8 +1,8 @@
 // What an agent wrote, set as it means it: headings, lists, code, quotes, tables, bold, italic and links, instead of
-// the raw marks. Reads with store/markdown.ts; colours and sizes come from the theme.
+// the raw marks. Reads with src/shared/phoneMarkdown.ts; colours and sizes come from the theme.
 import { Fragment, memo, useMemo, type ReactNode } from 'react'
 import { Linking, Text as RNText, ScrollView, View, type TextStyle } from 'react-native'
-import { parseMarkdown, plainText, type Block, type Inline } from '../store/markdown'
+import { parseMarkdown, plainText, type Block, type Inline } from '@shared/phoneMarkdown'
 import { mono, size, useTheme, type Theme } from '../theme'
 import { Text } from './Text'
 
