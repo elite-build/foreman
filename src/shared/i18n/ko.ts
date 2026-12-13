@@ -2329,6 +2329,15 @@ export const ko: Catalogue = {
 
   // ---- Find in chat (⌘F) ----
   'chatFind.label': '채팅에서 찾기',
+  'textMenu.label': '편집',
+  'textMenu.formatCode': '코드로 서식 지정',
+  'textMenu.formatQuote': '인용으로 서식 지정',
+  'textMenu.quoteReply': '답장에 인용',
+  'textMenu.ask': '이것에 대해 묻기',
+  'textMenu.askOff': '설정에서 "Foreman에게 묻기"가 꺼져 있습니다',
+  'textMenu.askPrefill': '"{text}"에 대해: ',
+  'textMenu.openLink': '링크 열기',
+  'textMenu.copyLink': '링크 복사',
   'chatFind.placeholder': '채팅에서 찾기…',
   'chatFind.closeLabel': '검색 닫기',
   'chatFind.close': '검색 닫기(Esc)',

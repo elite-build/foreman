@@ -69,13 +69,16 @@ export type MenuProps = Omit<HTMLAttributes<HTMLDivElement>, 'role' | 'aria-labe
   ignore?: RefObject<HTMLElement | null>
   // For menus placed with position: fixed: close on window blur, resize and scrolling elsewhere, since the menu can't follow.
   closeOnViewportChange?: boolean
+  // With closeOnViewportChange: only a scroll of an element holding this one closes the menu (ContextMenu passes what
+  // was under the pointer). A panel that scrolls beside it (a chat keeping its newest line in view) leaves it open.
+  scrollAnchor?: RefObject<Element | null>
   ref?: Ref<HTMLDivElement>
 }
 
 // The popup surface: role="menu" with arrows, Home, End and typeahead over its items. Escape, Tab, a click outside
 // and activating an item report through onClose; the owner decides what to do with focus (MenuButton and
 // ContextMenu follow the rules above). Place it with CSS, or use MenuButton / ContextMenu.
-export function Menu({ label, onClose, initialFocus = 'first', ignore, closeOnViewportChange, className, children, onKeyDown, ref, ...rest }: MenuProps) {
+export function Menu({ label, onClose, initialFocus = 'first', ignore, closeOnViewportChange, scrollAnchor, className, children, onKeyDown, ref, ...rest }: MenuProps) {
   const local = useRef<HTMLDivElement | null>(null)
   const closeRef = useRef(onClose)
   useLayoutEffect(() => {
@@ -106,7 +109,13 @@ export function Menu({ label, onClose, initialFocus = 'first', ignore, closeOnVi
       closeRef.current('outside')
     }
     const leave = () => closeRef.current('outside')
-    const onScroll = (e: Event) => !root?.contains(e.target as Node) && leave()
+    const onScroll = (e: Event) => {
+      const scrolled = e.target as Node
+      if (root?.contains(scrolled)) return
+      const anchor = scrollAnchor?.current
+      if (anchor?.isConnected && !scrolled.contains(anchor)) return
+      leave()
+    }
     window.addEventListener('mousedown', onDown)
     if (closeOnViewportChange) {
       window.addEventListener('blur', leave)
@@ -120,7 +129,7 @@ export function Menu({ label, onClose, initialFocus = 'first', ignore, closeOnVi
       window.removeEventListener('scroll', onScroll, { capture: true })
       typing.reset()
     }
-  }, [ignore, closeOnViewportChange])
+  }, [ignore, closeOnViewportChange, scrollAnchor])
 
   const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     onKeyDown?.(e)

@@ -2197,13 +2197,15 @@ export type UiCommand =
   | 'chat-previous-turn'
   | 'chat-needs-me'
   | 'chat-needs-none'
-export function sendUiCommand(command: UiCommand, workspaceId: string): void {
-  window.dispatchEvent(new CustomEvent('foreman:command', { detail: { command, workspaceId } }))
+  // The right-click menu's Find in chat: the chat's find bar opens with `text` (the selected words) as its query.
+  | 'find-in-chat'
+export function sendUiCommand(command: UiCommand, workspaceId: string, text?: string): void {
+  window.dispatchEvent(new CustomEvent('foreman:command', { detail: { command, workspaceId, text } }))
 }
-export function onUiCommand(handler: (command: UiCommand, workspaceId: string) => void): () => void {
+export function onUiCommand(handler: (command: UiCommand, workspaceId: string, text?: string) => void): () => void {
   const listener = (event: Event) => {
-    const { command, workspaceId } = (event as CustomEvent<{ command: UiCommand; workspaceId: string }>).detail
-    handler(command, workspaceId)
+    const { command, workspaceId, text } = (event as CustomEvent<{ command: UiCommand; workspaceId: string; text?: string }>).detail
+    handler(command, workspaceId, text)
   }
   window.addEventListener('foreman:command', listener)
   return () => window.removeEventListener('foreman:command', listener)

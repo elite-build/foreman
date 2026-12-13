@@ -2329,6 +2329,15 @@ export const fr: Catalogue = {
 
   // ---- Find in chat (⌘F) ----
   'chatFind.label': 'Rechercher dans la discussion',
+  'textMenu.label': 'Modifier',
+  'textMenu.formatCode': 'Mettre en forme comme code',
+  'textMenu.formatQuote': 'Mettre en forme comme citation',
+  'textMenu.quoteReply': 'Citer dans la réponse',
+  'textMenu.ask': 'Poser une question à ce sujet',
+  'textMenu.askOff': '« Demander à Foreman » est désactivé dans les Réglages',
+  'textMenu.askPrefill': 'À propos de « {text} » : ',
+  'textMenu.openLink': 'Ouvrir le lien',
+  'textMenu.copyLink': 'Copier le lien',
   'chatFind.placeholder': 'Rechercher dans la discussion…',
   'chatFind.closeLabel': 'Fermer la recherche',
   'chatFind.close': 'Fermer la recherche (Esc)',

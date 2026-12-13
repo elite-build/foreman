@@ -2329,6 +2329,15 @@ export const ptBR: Catalogue = {
 
   // ---- Find in chat (⌘F) ----
   'chatFind.label': 'Localizar no chat',
+  'textMenu.label': 'Editar',
+  'textMenu.formatCode': 'Formatar como código',
+  'textMenu.formatQuote': 'Formatar como citação',
+  'textMenu.quoteReply': 'Citar na resposta',
+  'textMenu.ask': 'Perguntar sobre isto',
+  'textMenu.askOff': '“Perguntar ao Foreman” está desativado nas Configurações',
+  'textMenu.askPrefill': 'Sobre “{text}”: ',
+  'textMenu.openLink': 'Abrir link',
+  'textMenu.copyLink': 'Copiar link',
   'chatFind.placeholder': 'Localizar no chat…',
   'chatFind.closeLabel': 'Fechar a pesquisa',
   'chatFind.close': 'Fechar a pesquisa (Esc)',

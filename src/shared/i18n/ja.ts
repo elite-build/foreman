@@ -2329,6 +2329,15 @@ export const ja: Catalogue = {
 
   // ---- Find in chat (⌘F) ----
   'chatFind.label': 'チャット内を検索',
+  'textMenu.label': '編集',
+  'textMenu.formatCode': 'コードとして書式設定',
+  'textMenu.formatQuote': '引用として書式設定',
+  'textMenu.quoteReply': '返信で引用',
+  'textMenu.ask': 'これについて聞く',
+  'textMenu.askOff': '「Foreman に聞く」は設定でオフになっています',
+  'textMenu.askPrefill': '「{text}」について: ',
+  'textMenu.openLink': 'リンクを開く',
+  'textMenu.copyLink': 'リンクをコピー',
   'chatFind.placeholder': 'チャット内を検索…',
   'chatFind.closeLabel': '検索を閉じる',
   'chatFind.close': '検索を閉じる（Esc）',

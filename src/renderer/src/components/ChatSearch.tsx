@@ -1,7 +1,7 @@
 import { ArrowDown, ArrowUp, Search, X } from 'lucide-react'
 import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import type { ChatItem } from '../../../shared/types'
-import { getState, sendUiCommand } from '../store'
+import { getState, onUiCommand, sendUiCommand } from '../store'
 import { chatSearchRanges, revealChatMatch } from './findInChat'
 import { useT } from '../i18n'
 import { IconButton, TextInput } from '../ui'
@@ -61,6 +61,24 @@ export function ChatSearch({
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
   })
+
+  // Find in chat from the right-click menu: open on the selected words.
+  useEffect(
+    () =>
+      onUiCommand((command, id, text) => {
+        if (command !== 'find-in-chat' || !active || id !== workspaceId) return
+        setOpen(true)
+        if (text) {
+          onQuery(text)
+          setIndex(0)
+        }
+        requestAnimationFrame(() => {
+          input.current?.focus()
+          input.current?.select()
+        })
+      }),
+    [active, workspaceId, onQuery]
+  )
 
   useLayoutEffect(() => {
     CSS.highlights.delete(name)
