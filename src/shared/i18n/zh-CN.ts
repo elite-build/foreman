@@ -2329,6 +2329,15 @@ export const zhCN: Catalogue = {
 
   // ---- Find in chat (⌘F) ----
   'chatFind.label': '在对话中查找',
+  'textMenu.label': '编辑',
+  'textMenu.formatCode': '格式化为代码',
+  'textMenu.formatQuote': '格式化为引用',
+  'textMenu.quoteReply': '在回复中引用',
+  'textMenu.ask': '问问这个',
+  'textMenu.askOff': '“问 Foreman”已在设置中关闭',
+  'textMenu.askPrefill': '关于“{text}”：',
+  'textMenu.openLink': '打开链接',
+  'textMenu.copyLink': '复制链接',
   'chatFind.placeholder': '在对话中查找…',
   'chatFind.closeLabel': '关闭搜索',
   'chatFind.close': '关闭搜索 (Esc)',

@@ -2329,6 +2329,15 @@ export const de: Catalogue = {
 
   // ---- Find in chat (⌘F) ----
   'chatFind.label': 'Im Chat suchen',
+  'textMenu.label': 'Bearbeiten',
+  'textMenu.formatCode': 'Als Code formatieren',
+  'textMenu.formatQuote': 'Als Zitat formatieren',
+  'textMenu.quoteReply': 'In der Antwort zitieren',
+  'textMenu.ask': 'Danach fragen',
+  'textMenu.askOff': '„Foreman fragen“ ist in den Einstellungen aus',
+  'textMenu.askPrefill': 'Zu „{text}“: ',
+  'textMenu.openLink': 'Link öffnen',
+  'textMenu.copyLink': 'Link kopieren',
   'chatFind.placeholder': 'Im Chat suchen…',
   'chatFind.closeLabel': 'Suche schließen',
   'chatFind.close': 'Suche schließen (Esc)',

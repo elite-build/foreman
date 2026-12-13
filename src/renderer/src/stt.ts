@@ -216,15 +216,20 @@ export async function deliverText(text: string, target?: SttField): Promise<Deli
     else insertIntoEditable(field, text)
     return 'field'
   }
-  if (!getState().snapshot?.settings.assistantEnabled) return 'unavailable'
+  return (await openAskWith(text)) ? 'ask' : 'unavailable'
+}
+
+/** Open Ask Foreman with `text` at the end of its field (not sent). False when Ask is off or its field never appears. */
+export async function openAskWith(text: string): Promise<boolean> {
+  if (!getState().snapshot?.settings.assistantEnabled) return false
   openAsk()
   const input = await whenAskInput()
-  if (!input) return 'unavailable'
+  if (!input) return false
   input.focus()
   const end = input.value.length
   input.setSelectionRange(end, end)
   insertAtCaret(input, text)
-  return 'ask'
+  return true
 }
 
 // ---- the controller ----

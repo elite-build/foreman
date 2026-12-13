@@ -906,6 +906,8 @@ export function Composer({
         }}
         ref={input}
         rows={2}
+        // The right-click menu offers Format as code / quote in a Markdown field.
+        data-markdown=""
         aria-label={t('composer.input.label')}
         aria-controls={menu && menuItems.length > 0 ? suggestionsId : undefined}
         aria-activedescendant={menu && menuItems.length > 0 ? `${suggestionsId}-${menu.index}` : undefined}

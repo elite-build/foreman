@@ -40,6 +40,7 @@ import { EmployeesView } from './components/employees/EmployeesView'
 import { newWorkspaceTarget } from '../../shared/organizations'
 import { Overlays } from './components/Overlays'
 import { Announcer, ToastHost } from './components/Announcer'
+import { TextContextMenu } from './components/TextContextMenu'
 import { Tour } from './components/Tour'
 import { tourStartsOnLaunch } from '../../shared/tour'
 import { sendSetupSelectionToChat } from './components/SetupLog'
@@ -298,6 +299,7 @@ export function App() {
       {createOrganizationOpen && <CreateOrganizationDialog />}
       <Overlays />
       <Announcer />
+      <TextContextMenu />
       <Tour />
       <StopSafely />
       <WhatsNew />
