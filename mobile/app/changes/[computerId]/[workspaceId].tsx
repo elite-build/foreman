@@ -115,8 +115,8 @@ function Changes({ link, workspaceId }: { link: ComputerLink; workspaceId: strin
         </Text>
       </AppBar>
 
-      {!live ? <StatusLine tone="warn" offline title={`${link.serverName} isn't reachable`} text="Reconnect to see its changes." action={{ label: 'Retry', onPress: () => link.retry() }} /> : null}
-      {live && load.state === 'loading' ? <ActivityIndicator accessibilityLabel="Loading the changes" color={theme.textMuted} style={{ margin: size.pad }} /> : null}
+      {!live && link.status !== 'connecting' ? <StatusLine tone="warn" offline title={`${link.serverName} isn't reachable`} text="Reconnect to see its changes." action={{ label: 'Retry', onPress: () => link.retry() }} /> : null}
+      {(live && load.state === 'loading') || link.status === 'connecting' ?<ActivityIndicator accessibilityLabel="Loading the changes" color={theme.textMuted} style={{ margin: size.pad }} /> : null}
       {load.state === 'failed' ? <StatusLine text={load.message} tone="error" action={{ label: 'Retry', onPress: () => void fetchDiff(false) }} /> : null}
       {diff && files.length === 0 ? <EmptyState title="No changes yet" body="Nothing in this workspace differs from where it started." /> : null}
       {diff?.truncated ? <Text variant="muted" style={{ paddingHorizontal: size.pad }}>Only part of the changes is shown.</Text> : null}

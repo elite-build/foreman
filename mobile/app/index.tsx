@@ -50,7 +50,7 @@ export default function ConversationsScreen() {
   const open = (entry: WorkspaceEntry) =>
     router.push({ pathname: '/workspace/[computerId]/[workspaceId]', params: { computerId: entry.link.computer.id, workspaceId: entry.workspace.id } })
   const row = (entry: WorkspaceEntry) => (
-    <ConversationRow key={`${entry.link.computer.id}-${entry.workspace.id}`} entry={entry} showComputer={links.length > 1} unreachable={entry.link.status !== 'live'} onPress={() => open(entry)} />
+    <ConversationRow key={`${entry.link.computer.id}-${entry.workspace.id}`} entry={entry} showComputer={links.length > 1} unreachable={entry.link.status !== 'live' && entry.link.status !== 'connecting'} onPress={() => open(entry)} />
   )
 
   const noComputers = ready && links.length === 0
@@ -87,7 +87,7 @@ export default function ConversationsScreen() {
           {links.map((link) => (
             <View key={link.computer.id} accessible accessibilityLabel={`${link.serverName}, ${linkState(link).word}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
               <View style={{ width: 7, height: 7, borderRadius: 4, borderWidth: link.status === 'live' ? 0 : 1.5, borderColor: theme.control, backgroundColor: link.status === 'live' ? theme.markOk : 'transparent' }} />
-              <Text variant="small">{link.serverName}{link.status === 'live' ? '' : ' · not reachable'}</Text>
+              <Text variant="small">{link.serverName}{link.status === 'live' ? '' : link.status === 'connecting' ? ' · connecting' : ' · not reachable'}</Text>
             </View>
           ))}
           {updated > 0 ? <Text variant="small" style={{ marginLeft: 'auto' }}>Updated {clock(updated)}</Text> : null}
