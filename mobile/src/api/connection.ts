@@ -50,7 +50,10 @@ export interface ComputerLink {
   subscribe(listener: () => void): () => void
   /** Every event as it arrives, for screens that follow a chat (chat-item, chat-append, chat-reset). */
   onEvent(listener: (event: MainEvent) => void): () => void
-  /** Try again now (the app came back to the foreground, or the person tapped Retry). */
+  /**
+   * Try again now (the app came back to the foreground, or the person tapped Retry). A link that says it is live checks
+   * that the computer still answers, and reconnects if it doesn't.
+   */
   retry(): void
   close(): void
 }
@@ -67,9 +70,23 @@ type ServerFrame =
 // React Native's WebSocket takes headers as a third argument; the DOM typing doesn't know it.
 type NativeSocket = new (url: string, protocols: string[] | null, options: { headers: Record<string, string> }) => WebSocket
 
-const BACKOFF_S = [2, 5, 10, 20, 40, 60]
+const BACKOFF_S = [1, 3, 5, 10, 20, 40, 60]
 const PING_MS = 25_000
+// No frame this long after a ping: the connection is gone without a close (the phone was locked, or changed networks).
+// Shorter when the app comes back to the foreground, where someone is looking; longer on the regular ping, where a big
+// frame still arriving on a slow network must not count as silence.
+const PONG_MS = 15_000
+const WAKE_PONG_MS = 5_000
+// A try younger than this is left to finish when the app comes back; an older one is likely stuck on a network that was off.
+const FRESH_TRY_MS = 3_000
 const OFF_RETRY_MS = 60_000
+const PROBE_MS = 8_000
+// The first tries after a drop show "Connecting…", not "isn't reachable": after a phone is unlocked its Wi-Fi or Tailscale
+// can take a few seconds to come back.
+const QUIET_TRIES = 3
+// A link that was up this long and then closed is tried again at once; one that closes sooner backs off, so a computer
+// that drops the phone straight after its welcome isn't hammered.
+const STEADY_MS = 10_000
 
 export function originOf(baseUrl: string): string {
   return new URL(baseUrl).origin
@@ -99,8 +116,12 @@ export class LiveLink implements ComputerLink {
   private attempt = 0
   private timer: ReturnType<typeof setTimeout> | null = null
   private pinger: ReturnType<typeof setInterval> | null = null
+  // Armed by a ping, cleared by any frame from the computer.
+  private deadline: ReturnType<typeof setTimeout> | null = null
   private closed = false
   private welcomed = false
+  private liveSince = 0
+  private openedAt = 0
   // While the first snapshot is being fetched, events that arrive are kept so the fetch can't overwrite newer ones.
   private syncing: { sawState: boolean; approvalEvents: MainEvent[] } | null = null
 
@@ -122,7 +143,11 @@ export class LiveLink implements ComputerLink {
   }
 
   retry(): void {
-    if (this.closed || this.status === 'live' || this.status === 'signedOut' || this.status === 'computerOutdated' || this.status === 'appOutdated') return
+    if (this.closed || this.status === 'signedOut' || this.status === 'computerOutdated' || this.status === 'appOutdated') return
+    // After the phone was locked a link can still say live while its connection is long gone: ask, and reconnect on silence.
+    if (this.welcomed) return this.ping(WAKE_PONG_MS)
+    // A try just started is left to finish; one started while the phone was locked may be stuck, so it starts over.
+    if (this.ws && Date.now() - this.openedAt < FRESH_TRY_MS) return
     this.clearTimers()
     this.attempt = 0
     this.open()
@@ -153,16 +178,23 @@ export class LiveLink implements ComputerLink {
   }
 
   private open(): void {
-    this.setStatus(this.attempt === 0 && !this.snapshot ? 'connecting' : 'reconnecting')
+    this.clearTimers()
+    // A socket still connecting (Retry tapped mid-attempt) is let go first, so the computer isn't left holding two.
+    this.drop(`${this.serverName} disconnected.`)
+    this.setStatus(this.waitingStatus())
     const url = this.computer.baseUrl.replace(/^http/, 'ws').replace(/\/$/, '') + '/api/ws'
     const Socket = WebSocket as unknown as NativeSocket
     const ws = new Socket(url, null, { headers: { Authorization: `Bearer ${this.computer.credential}`, Origin: originOf(this.computer.baseUrl) } })
     this.ws = ws
     this.welcomed = false
+    this.openedAt = Date.now()
     ws.onopen = () => {
+      if (this.ws !== ws) return
       this.send({ t: 'hello', protocol: APP_PROTOCOL.max, minProtocol: APP_PROTOCOL.min, version: APP_VERSION, client: { kind: 'phone', name: this.deviceName }, view: this.currentView ?? undefined })
     }
     ws.onmessage = (message) => {
+      if (this.ws !== ws) return
+      this.heard()
       let frame: ServerFrame
       try { frame = JSON.parse(String(message.data)) as ServerFrame } catch { return }
       this.receive(frame)
@@ -178,23 +210,64 @@ export class LiveLink implements ComputerLink {
       if (this.status === 'off') { this.later(OFF_RETRY_MS); return }
       // Refused before the welcome: React Native doesn't say why, so ask the routes whether this phone is still paired.
       if (!wasWelcomed) void this.probe()
+      // A link that had been up dropped (the computer restarted, the phone woke): try again now, quietly.
+      else if (Date.now() - this.liveSince >= STEADY_MS) { this.attempt = 0; this.open() }
       else this.backoff()
     }
     ws.onerror = () => undefined
   }
 
   private async probe(): Promise<void> {
+    // A fetch to an address that isn't up yet (Tailscale still waking) can hang for minutes; the backoff mustn't wait on it.
+    const abort = new AbortController()
+    const cut = setTimeout(() => abort.abort(), PROBE_MS)
     try {
-      const res = await fetch(this.computer.baseUrl.replace(/\/$/, '') + '/api/session', { headers: { Authorization: `Bearer ${this.computer.credential}` } })
+      const res = await fetch(this.computer.baseUrl.replace(/\/$/, '') + '/api/session', { headers: { Authorization: `Bearer ${this.computer.credential}` }, signal: abort.signal })
       if (res.status === 401) { this.setStatus('signedOut'); return }
-    } catch { /* unreachable: try again on the backoff */ }
+    } catch { /* unreachable: try again on the backoff */ } finally { clearTimeout(cut) }
+    if (this.closed || this.ws) return
     this.backoff()
   }
 
   private backoff(): void {
-    this.setStatus('reconnecting')
     this.later(BACKOFF_S[Math.min(this.attempt, BACKOFF_S.length - 1)] * 1000)
     this.attempt++
+    this.setStatus(this.waitingStatus())
+  }
+
+  /** "Connecting…" for the first tries, "isn't reachable" once they have failed. */
+  private waitingStatus(): Status {
+    return this.attempt < QUIET_TRIES ? 'connecting' : 'reconnecting'
+  }
+
+  private ping(within = PONG_MS): void {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return
+    this.send({ t: 'ping' })
+    // A shorter wait replaces a longer one already running.
+    if (this.deadline) clearTimeout(this.deadline)
+    this.deadline = setTimeout(() => { this.deadline = null; this.silent() }, within)
+  }
+
+  private heard(): void {
+    if (this.deadline) clearTimeout(this.deadline)
+    this.deadline = null
+  }
+
+  /** The computer stopped answering without the connection closing: let it go and connect again now. */
+  private silent(): void {
+    if (this.closed || !this.ws) return
+    this.attempt = 0
+    this.open()
+  }
+
+  /** Lets go of the current socket, if any, without its close starting another reconnect. */
+  private drop(reason: string): void {
+    const ws = this.ws
+    if (!ws) return
+    this.ws = null
+    this.welcomed = false
+    this.rejectAll(reason)
+    ws.close()
   }
 
   private later(ms: number): void {
@@ -220,7 +293,9 @@ export class LiveLink implements ComputerLink {
           this.serverName = frame.name
           this.onRenamed?.(frame.name)
         }
-        this.pinger = setInterval(() => this.send({ t: 'ping' }), PING_MS)
+        this.liveSince = Date.now()
+        if (this.pinger) clearInterval(this.pinger)
+        this.pinger = setInterval(() => this.ping(), PING_MS)
         void this.sync()
         return
       case 'reply': {
@@ -237,7 +312,7 @@ export class LiveLink implements ComputerLink {
       case 'bye':
         if (frame.reason === 'revoked') this.setStatus('signedOut')
         else if (frame.reason === 'off') this.setStatus('off')
-        else this.setStatus('reconnecting')
+        // 'slow' or 'shutdown': the close that follows reconnects, and says "isn't reachable" only if that fails.
         return
       case 'pong':
         return
@@ -246,6 +321,8 @@ export class LiveLink implements ComputerLink {
 
   /** After every welcome: a fresh snapshot and the pending requests, without losing events that came meanwhile. */
   private async sync(): Promise<void> {
+    // A failure closes only this socket: by the time it lands, a reconnect may already have opened a newer one.
+    const ws = this.ws
     this.syncing = { sawState: false, approvalEvents: [] }
     try {
       const [snapshot, approvals] = await Promise.all([this.call('getSnapshot'), this.call('pendingApprovals')])
@@ -257,8 +334,9 @@ export class LiveLink implements ComputerLink {
       this.updatedAt = Date.now()
       this.setStatus('live')
     } catch {
+      if (this.ws !== ws) return
       this.syncing = null
-      this.ws?.close()
+      ws?.close()
     }
   }
 
@@ -298,8 +376,10 @@ export class LiveLink implements ComputerLink {
   private clearTimers(): void {
     if (this.timer) clearTimeout(this.timer)
     if (this.pinger) clearInterval(this.pinger)
+    if (this.deadline) clearTimeout(this.deadline)
     this.timer = null
     this.pinger = null
+    this.deadline = null
   }
 
   private rejectAll(message: string): void {

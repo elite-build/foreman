@@ -51,7 +51,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return () => { live = false }
   }, [connect])
 
-  // Back in the foreground: reconnect at once instead of waiting out the backoff.
+  // Back in the foreground (the phone was unlocked): reconnect at once instead of waiting out the backoff, and check that
+  // a link still saying live really is, since its connection may have gone while the phone was locked.
   useEffect(() => {
     const sub = AppState.addEventListener('change', (state) => {
       if (state === 'active') for (const link of links) link.retry()
