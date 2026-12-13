@@ -52,7 +52,7 @@ npm run web:export    # a web build, used only for screenshots of the demo
 
 ## Rules
 
-- Import from the desktop with `@shared/...`. Use `import type` for types. A runtime import is only for a pure helper with no Node or Electron dependency (today `@shared/chatAppend`); Metro bundles it from `../src/shared`.
+- Import from the desktop with `@shared/...`. Use `import type` for types. A runtime import is only for a pure helper with no Node or Electron dependency (today `@shared/chatAppend`, and `@shared/phoneMarkdown`, which reads the Markdown an agent writes for `ui/Markdown.tsx`); Metro bundles it from `../src/shared`.
 - Every control has an accessible label and role, a touch target of at least 48 points (Android's), and works with VoiceOver and TalkBack. State is shape, colour and a word, never colour alone. Coral (`accent`) is the Foreman mark only.
 - Requests are answered where they appear. Nothing that can't be undone happens without a confirmation.
 - English only for this first version (`docs/design-system.md`, i18n).

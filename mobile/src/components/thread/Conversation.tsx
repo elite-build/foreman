@@ -8,7 +8,7 @@ import type { ComputerLink } from '../../api/connection'
 import { agoWords, agentLabel, canOperate, clock } from '../../store/format'
 import { useChat } from '../../store/useChat'
 import { mono, size, useTheme } from '../../theme'
-import { Avatar, Button, StatusLine, Text } from '../../ui'
+import { Avatar, Button, Markdown, StatusLine, Text } from '../../ui'
 import { buildRows, liveLabel, stepSummary, toolTarget, type Row } from './rows'
 import { RequestMessage } from './RequestMessage'
 import type { Answer } from './useAnswer'
@@ -80,8 +80,8 @@ function AgentBubble({ row, agent }: { row: Extract<Row, { type: 'agent' }>; age
   const theme = useTheme()
   return agentSide(
     row.avatar ? <Avatar agent={agent} size="xs" /> : null,
-    <View style={{ backgroundColor: theme.panel, borderWidth: 1, borderColor: theme.line, paddingVertical: 9, paddingHorizontal: 13, borderTopLeftRadius: 18, borderTopRightRadius: 18, borderBottomRightRadius: 18, borderBottomLeftRadius: 4 }}>
-      <Text variant="body" selectable>{row.text}</Text>
+    <View style={{ maxWidth: '100%', backgroundColor: theme.panel, borderWidth: 1, borderColor: theme.line, paddingVertical: 9, paddingHorizontal: 13, borderTopLeftRadius: 18, borderTopRightRadius: 18, borderBottomRightRadius: 18, borderBottomLeftRadius: 4 }}>
+      <Markdown text={row.text} />
       {row.streaming ? <Text variant="small" style={{ marginTop: 2 }}>Writing…</Text> : null}
     </View>
   )

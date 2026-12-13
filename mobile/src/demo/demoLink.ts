@@ -76,7 +76,7 @@ const chats: Record<string, ChatItem[]> = {
     { kind: 'user', id: 'u1', turnId: 't1', text: 'Rewrite search on the new index.', at: at(60) },
     tool('x1', 't1', 'Read', { file_path: 'src/search/index.ts' }),
     tool('x2', 't1', 'Edit', { file_path: 'src/search/query.ts' }),
-    { kind: 'assistant', id: 'm1', turnId: 't1', text: 'Search now runs on the new index. 12 files changed, and all 14 checks pass.' },
+    { kind: 'assistant', id: 'm1', turnId: 't1', text: '## Search is on the new index\n\nQueries now go through `src/search/query.ts`. **12 files changed**, and all 14 checks pass.\n\n- Ranking reads the new `score` column\n- Old index code is *removed*\n- [x] Benchmarks: 3× faster on large repos\n\n| Query | Before | After |\n|---|---:|---:|\n| `auth` | 420 ms | 130 ms |\n| `todo` | 380 ms | 110 ms |' },
     { kind: 'turn-end', id: 'e1', turnId: 't1', outcome: 'completed', durationMs: 1_980_000 }
   ] as ChatItem[]
 }
