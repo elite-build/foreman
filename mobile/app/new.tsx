@@ -8,6 +8,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { ComputerLink } from '../src/api/connection'
 import { useLinks } from '../src/store/AppProvider'
 import { agentLabel, canOperate, linkState } from '../src/store/format'
+import { resolve, spacesOf } from '../src/store/scope'
+import { useScope } from '../src/store/scopePreference'
 import { mainSession, workspaces } from '../src/store/select'
 import { size, useTheme } from '../src/theme'
 import { AppBar, Avatar, Button, Chip, EmptyState, IconButton, Screen, Sheet, SheetRow, StatusLine, Text, TextField } from '../src/ui'
@@ -34,8 +36,11 @@ export default function NewChatScreen() {
   const links = useLinks()
   const operable = links.filter(canOperate)
 
-  const [pickedComputer, setPickedComputer] = useState<string | null>(null)
-  const [pickedRepo, setPickedRepo] = useState<string | null>(null)
+  // New chat starts in the repository the list is narrowed to, if it is.
+  const scope = useScope()
+  const inRepo = resolve(scope, spacesOf(links, workspaces(links))).repo
+  const [pickedComputer, setPickedComputer] = useState<string | null>(inRepo?.link.computer.id ?? null)
+  const [pickedRepo, setPickedRepo] = useState<string | null>(inRepo?.repo.id ?? null)
   // An index into the computer's default models; null is its first, which a new workspace starts from anyway.
   const [pickedLoadout, setPickedLoadout] = useState<number | null>(null)
   const [prompt, setPrompt] = useState('')

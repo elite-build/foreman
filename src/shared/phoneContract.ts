@@ -9,6 +9,7 @@
 // When the app starts using another method or field, add it here in the same change.
 import type { Loadout } from './agents'
 import type { FlowGateShow, FlowPickChoice } from './flows'
+import type { Organization } from './organizations'
 import type {
   Api, AppSnapshot, ApprovalRequest, ApprovalResponse, ChatItem, CreateWorkspaceOptions, DiffFile, DiffHunk, DiffLine, DiffScope, DiffStat,
   MainEvent, Question, QueuedMessage, Repo, SendDisposition, SendOptions, Session, Workspace, WorkspaceDiff
@@ -46,7 +47,13 @@ export type PhoneCallOptions = [
 
 // ---- the snapshot ----
 export type PhoneSnapshot = Pin<Same<Pick<AppSnapshot, 'repos' | 'workspaces' | 'sessions'>, { repos: Repo[]; workspaces: Workspace[]; sessions: Session[] }>>
-export type PhoneRepo = Pin<Same<Pick<Repo, 'id' | 'name'>, { id: string; name: string }>>
+export type PhoneRepo = Pin<Same<Pick<Repo, 'id' | 'name' | 'spaceId'>, { id: string; name: string; spaceId?: string }>>
+// The drawer on the conversation list: the spaces (Personal, or an organization a repository's spaceId names) and the
+// organization's memory repository, which the drawer leaves out as the sidebar does.
+export type PhoneOrganizations = [
+  Pin<Same<Pick<AppSnapshot, 'organizations'>, { organizations: Organization[] }>>,
+  Pin<Same<Pick<Organization, 'id' | 'name' | 'memoryRepoId'>, { id: string; name: string; memoryRepoId?: string }>>
+]
 export type PhoneWorkspace = [
   Pin<Same<Pick<Workspace, 'id' | 'repoId' | 'name' | 'branch' | 'statusAt' | 'diffStat'>, { id: string; repoId: string; name: string; branch: string; statusAt?: string; diffStat?: DiffStat }>>,
   Pin<Keeps<Workspace['state'], 'ready' | 'archived' | 'history' | 'error' | 'setup-failed'>>,
