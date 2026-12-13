@@ -9,8 +9,9 @@
 // When the app starts using another method or field, add it here in the same change.
 import type { Loadout } from './agents'
 import type { FlowGateShow, FlowPickChoice } from './flows'
+import type { Organization } from './organizations'
 import type {
-  Api, AppSnapshot, ApprovalRequest, ApprovalResponse, ChatItem, CreateWorkspaceOptions, DiffFile, DiffHunk, DiffLine, DiffScope, DiffStat,
+  Api, AppSnapshot, ApprovalRequest, ApprovalResponse, Attachment, ChatItem, CreateWorkspaceOptions, DiffFile, DiffHunk, DiffLine, DiffScope, DiffStat,
   MainEvent, Question, QueuedMessage, Repo, SendDisposition, SendOptions, Session, Workspace, WorkspaceDiff
 } from './types'
 
@@ -20,7 +21,7 @@ type Keeps<Union, Known> = [Known] extends [Union] ? true : false
 type Pin<T extends true> = T
 
 // ---- calls ----
-export type PhoneCalls = Pin<Same<Pick<Api, 'getSnapshot' | 'pendingApprovals' | 'getChat' | 'getDiff' | 'respondApproval' | 'sendMessage' | 'cancel' | 'steerQueued' | 'removeQueued' | 'createWorkspace'>, {
+export type PhoneCalls = Pin<Same<Pick<Api, 'getSnapshot' | 'pendingApprovals' | 'getChat' | 'getDiff' | 'respondApproval' | 'sendMessage' | 'cancel' | 'steerQueued' | 'removeQueued' | 'createWorkspace' | 'attachData' | 'stageAttachment'>, {
   getSnapshot(): Promise<AppSnapshot>
   pendingApprovals(): Promise<ApprovalRequest[]>
   getChat(sessionId: string, live?: boolean): Promise<ChatItem[]>
@@ -31,10 +32,17 @@ export type PhoneCalls = Pin<Same<Pick<Api, 'getSnapshot' | 'pendingApprovals' |
   steerQueued(sessionId: string, messageId: string): Promise<void>
   removeQueued(sessionId: string, messageId: string): Promise<void>
   createWorkspace(repoId: string, options?: CreateWorkspaceOptions): Promise<Workspace>
+  // A screenshot added in the composer, saved into the workspace before the message that carries it.
+  attachData(workspaceId: string, name: string, base64: string): Promise<Attachment>
+  // A screenshot added in New chat, before its workspace exists; the path goes in CreateWorkspaceOptions.attachments.
+  stageAttachment(name: string, base64: string): Promise<string>
 }>>
 export type PhoneCallOptions = [
   Pin<Same<CreateWorkspaceOptions['prompt'], string | undefined>>,
   Pin<Same<SendOptions['mode'], 'queue' | 'steer' | 'interrupt' | undefined>>,
+  // The app passes back what attachData returned, as it came.
+  Pin<Same<SendOptions['attachments'], Attachment[] | undefined>>,
+  Pin<Same<CreateWorkspaceOptions['attachments'], string[] | undefined>>,
   Pin<Keeps<DiffScope, 'all'>>,
   Pin<Keeps<SendDisposition, 'started' | 'steered' | 'queued'>>,
   // New chat: the computer's default models, and the one picked for the first chat (passed on as the computer sent it).
@@ -46,7 +54,13 @@ export type PhoneCallOptions = [
 
 // ---- the snapshot ----
 export type PhoneSnapshot = Pin<Same<Pick<AppSnapshot, 'repos' | 'workspaces' | 'sessions'>, { repos: Repo[]; workspaces: Workspace[]; sessions: Session[] }>>
-export type PhoneRepo = Pin<Same<Pick<Repo, 'id' | 'name'>, { id: string; name: string }>>
+export type PhoneRepo = Pin<Same<Pick<Repo, 'id' | 'name' | 'spaceId'>, { id: string; name: string; spaceId?: string }>>
+// The drawer on the conversation list: the spaces (Personal, or an organization a repository's spaceId names) and the
+// organization's memory repository, which the drawer leaves out as the sidebar does.
+export type PhoneOrganizations = [
+  Pin<Same<Pick<AppSnapshot, 'organizations'>, { organizations: Organization[] }>>,
+  Pin<Same<Pick<Organization, 'id' | 'name' | 'memoryRepoId'>, { id: string; name: string; memoryRepoId?: string }>>
+]
 export type PhoneWorkspace = [
   Pin<Same<Pick<Workspace, 'id' | 'repoId' | 'name' | 'branch' | 'statusAt' | 'diffStat'>, { id: string; repoId: string; name: string; branch: string; statusAt?: string; diffStat?: DiffStat }>>,
   Pin<Keeps<Workspace['state'], 'ready' | 'archived' | 'history' | 'error' | 'setup-failed'>>,
@@ -90,6 +104,9 @@ type Item<K extends ChatItem['kind']> = Extract<ChatItem, { kind: K }>
 export type PhoneChat = [
   Pin<Keeps<ChatItem['kind'], 'user' | 'assistant' | 'thinking' | 'tool' | 'notice' | 'turn-end'>>,
   Pin<Same<Pick<Item<'user'>, 'id' | 'text' | 'at' | 'steered'>, { id: string; text: string; at: string; steered?: boolean }>>,
+  // A message's screenshots and files, counted in its bubble.
+  Pin<Same<Item<'user'>['attachments'], Attachment[] | undefined>>,
+  Pin<Keeps<Attachment['kind'], 'image'>>,
   Pin<Same<Pick<Item<'assistant'>, 'id' | 'text' | 'streaming' | 'parentToolUseId'>, { id: string; text: string; streaming?: boolean; parentToolUseId?: string }>>,
   Pin<Same<Pick<Item<'thinking'>, 'id' | 'text'>, { id: string; text: string }>>,
   Pin<Same<Pick<Item<'tool'>, 'id' | 'name' | 'input' | 'status'>, { id: string; name: string; input: unknown; status: 'running' | 'done' | 'error' }>>,

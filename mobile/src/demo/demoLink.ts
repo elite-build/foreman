@@ -8,7 +8,7 @@ const at = (minutesAgo: number) => new Date(Date.now() - minutesAgo * 60_000).to
 
 const repos = [
   { id: 'r-web', name: 'acme-web', rootPath: '~/code/acme-web', defaultBranch: 'main', remote: 'origin', hasOrigin: true },
-  { id: 'r-api', name: 'billing-api', rootPath: '~/code/billing-api', defaultBranch: 'main', remote: 'origin', hasOrigin: true }
+  { id: 'r-api', name: 'billing-api', rootPath: '~/code/billing-api', defaultBranch: 'main', remote: 'origin', hasOrigin: true, spaceId: 'org-billing' }
 ] as unknown as Repo[]
 
 const workspace = (id: string, repoId: string, name: string, minutesAgo: number, extra: Partial<Workspace> = {}): Workspace =>
@@ -76,7 +76,7 @@ const chats: Record<string, ChatItem[]> = {
     { kind: 'user', id: 'u1', turnId: 't1', text: 'Rewrite search on the new index.', at: at(60) },
     tool('x1', 't1', 'Read', { file_path: 'src/search/index.ts' }),
     tool('x2', 't1', 'Edit', { file_path: 'src/search/query.ts' }),
-    { kind: 'assistant', id: 'm1', turnId: 't1', text: 'Search now runs on the new index. 12 files changed, and all 14 checks pass.' },
+    { kind: 'assistant', id: 'm1', turnId: 't1', text: '## Search is on the new index\n\nQueries now go through `src/search/query.ts`. **12 files changed**, and all 14 checks pass.\n\n- Ranking reads the new `score` column\n- Old index code is *removed*\n- [x] Benchmarks: 3× faster on large repos\n\n| Query | Before | After |\n|---|---:|---:|\n| `auth` | 420 ms | 130 ms |\n| `todo` | 380 ms | 110 ms |' },
     { kind: 'turn-end', id: 'e1', turnId: 't1', outcome: 'completed', durationMs: 1_980_000 }
   ] as ChatItem[]
 }
@@ -123,7 +123,7 @@ export class DemoLink implements ComputerLink {
     workspaces,
     sessions,
     comments: [],
-    organizations: [],
+    organizations: [{ id: 'org-billing', name: 'Billing team' }],
     schedules: [],
     occurrences: [],
     settings: { loadouts: [{ agent: 'claude', model: 'opus', fast: false }, { agent: 'codex', model: 'gpt-6', fast: false }] }
@@ -172,17 +172,23 @@ export class DemoLink implements ComputerLink {
         return undefined
       }
       case 'sendMessage': {
-        const [sessionId, text, options] = args as [string, string, { mode?: string } | undefined]
+        const [sessionId, text, options] = args as [string, string, { mode?: string; attachments?: { name: string; path: string; kind: string }[] } | undefined]
         const current = this.snapshot.sessions.find((s) => s.id === sessionId)
         if (current?.status === 'running' && options?.mode === 'queue') {
           this.patchSession(sessionId, { queue: [...current.queue, { id: `q${Date.now()}`, text } as unknown as QueuedMessage] })
           return 'queued'
         }
-        const item: ChatItem = { kind: 'user', id: `u${Date.now()}`, turnId: `t${Date.now()}`, text, at: new Date().toISOString(), steered: current?.status === 'running' } as ChatItem
+        const item: ChatItem = { kind: 'user', id: `u${Date.now()}`, turnId: `t${Date.now()}`, text, attachments: options?.attachments, at: new Date().toISOString(), steered: current?.status === 'running' } as ChatItem
         chats[sessionId] = [...(chats[sessionId] ?? []), item]
         this.emit({ type: 'chat-item', sessionId, item })
         return current?.status === 'running' ? 'steered' : 'started'
       }
+      // A screenshot from the composer: kept nowhere, as nothing runs here.
+      case 'attachData': {
+        const [, name] = args as [string, string]
+        return { name, path: `.context/attachments/${name}`, kind: 'image' }
+      }
+      case 'stageAttachment': return `staging/${args[0] as string}`
       case 'steerQueued':
       case 'removeQueued': {
         const [sessionId, messageId] = args as [string, string]

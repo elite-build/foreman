@@ -13,7 +13,7 @@ export interface Progress {
 }
 
 export type Row =
-  | { type: 'user'; id: string; text: string; at: string; steered: boolean }
+  | { type: 'user'; id: string; text: string; at: string; steered: boolean; images: number; files: number }
   | { type: 'agent'; id: string; text: string; streaming: boolean; avatar: boolean }
   | { type: 'steps'; id: string; tools: Tool[]; thinking: Thinking[] }
   | { type: 'live'; id: string; tool: Tool; progress: Progress | null }
@@ -130,7 +130,11 @@ export function buildRows(items: readonly ChatItem[], options: BuildOptions): Ro
         break
       case 'user':
         flush()
-        rows.push({ type: 'user', id: item.id, text: item.text, at: item.at, steered: item.steered === true })
+        rows.push({
+          type: 'user', id: item.id, text: item.text, at: item.at, steered: item.steered === true,
+          images: (item.attachments ?? []).filter((a) => a.kind === 'image').length,
+          files: (item.attachments ?? []).filter((a) => a.kind !== 'image').length
+        })
         break
       case 'assistant':
         flush()
