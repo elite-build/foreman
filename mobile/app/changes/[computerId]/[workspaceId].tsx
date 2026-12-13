@@ -3,7 +3,7 @@
 // follows you here, so you can read and then answer. Nothing here writes except that answer.
 import { router, useLocalSearchParams } from 'expo-router'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, FlatList, Pressable, ScrollView, useWindowDimensions, View } from 'react-native'
+import { ActivityIndicator, FlatList, KeyboardAvoidingView, Pressable, ScrollView, useWindowDimensions, View } from 'react-native'
 import { ArrowRight, ChevronLeft, ChevronRight, FileCode, RefreshCw, X, type LucideIcon } from 'lucide-react-native'
 import type { DiffFile, DiffHunk, DiffLine, WorkspaceDiff } from '@shared/types'
 import type { ComputerLink } from '../../../src/api/connection'
@@ -101,6 +101,8 @@ function Changes({ link, workspaceId }: { link: ComputerLink; workspaceId: strin
 
   return (
     <Screen edges={['top']}>
+      {/* The answer bar's note field stays above the keyboard; padding on Android too, as it draws edge to edge. */}
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
       <AppBar
         left={<IconButton icon={X} label="Close the changes" onPress={goBack} />}
         right={files.length > 0 ? <IconButton icon={RefreshCw} label="Refresh the changes" onPress={() => void refresh()} disabled={busy} /> : null}
@@ -168,6 +170,7 @@ function Changes({ link, workspaceId }: { link: ComputerLink; workspaceId: strin
           <OtherAnswers visible={other} onClose={() => setOther(false)} answer={answer} onNote={() => {}} />
         </>
       ) : null}
+      </KeyboardAvoidingView>
     </Screen>
   )
 }

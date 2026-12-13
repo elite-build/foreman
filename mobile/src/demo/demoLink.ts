@@ -172,17 +172,23 @@ export class DemoLink implements ComputerLink {
         return undefined
       }
       case 'sendMessage': {
-        const [sessionId, text, options] = args as [string, string, { mode?: string } | undefined]
+        const [sessionId, text, options] = args as [string, string, { mode?: string; attachments?: { name: string; path: string; kind: string }[] } | undefined]
         const current = this.snapshot.sessions.find((s) => s.id === sessionId)
         if (current?.status === 'running' && options?.mode === 'queue') {
           this.patchSession(sessionId, { queue: [...current.queue, { id: `q${Date.now()}`, text } as unknown as QueuedMessage] })
           return 'queued'
         }
-        const item: ChatItem = { kind: 'user', id: `u${Date.now()}`, turnId: `t${Date.now()}`, text, at: new Date().toISOString(), steered: current?.status === 'running' } as ChatItem
+        const item: ChatItem = { kind: 'user', id: `u${Date.now()}`, turnId: `t${Date.now()}`, text, attachments: options?.attachments, at: new Date().toISOString(), steered: current?.status === 'running' } as ChatItem
         chats[sessionId] = [...(chats[sessionId] ?? []), item]
         this.emit({ type: 'chat-item', sessionId, item })
         return current?.status === 'running' ? 'steered' : 'started'
       }
+      // A screenshot from the composer: kept nowhere, as nothing runs here.
+      case 'attachData': {
+        const [, name] = args as [string, string]
+        return { name, path: `.context/attachments/${name}`, kind: 'image' }
+      }
+      case 'stageAttachment': return `staging/${args[0] as string}`
       case 'steerQueued':
       case 'removeQueued': {
         const [sessionId, messageId] = args as [string, string]
