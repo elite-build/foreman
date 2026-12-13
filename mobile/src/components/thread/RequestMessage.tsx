@@ -6,7 +6,7 @@ import { Check } from 'lucide-react-native'
 import type { ApprovalRequest, Question } from '@shared/types'
 import { EDIT_TOOLS, toolDetail, toolTitle } from '../../store/requestText'
 import { size, useTheme } from '../../theme'
-import { Button, StatusMark, Text } from '../../ui'
+import { Button, Markdown, StatusMark, Text } from '../../ui'
 import type { Answer } from './useAnswer'
 
 const JSON_LINES = 6
@@ -129,7 +129,8 @@ function Plan({ plan }: { plan: string }) {
   return (
     <View style={{ paddingHorizontal: 14, gap: 4 }}>
       <Text variant="heading" style={{ fontSize: 17 }}>Plan to review</Text>
-      <Text variant="soft" numberOfLines={all ? undefined : PLAN_LINES} selectable>{plan}</Text>
+      {/* Folded, the plan shows its first lines, set as Markdown like a message. */}
+      <Markdown text={all ? plan : plan.split('\n').slice(0, PLAN_LINES).join('\n')} tone="soft" />
       {long && !all ? <View style={{ alignSelf: 'flex-start' }}><Button label="Show all" variant="quiet" small onPress={() => setAll(true)} /></View> : null}
     </View>
   )
