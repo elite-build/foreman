@@ -40,7 +40,9 @@ export function Composer({ link, session }: ComposerProps) {
     setSending(true)
     setFailure(null)
     try {
-      await link.call('sendMessage', session.id, message, running ? { mode } : undefined)
+      // Leave the options out when idle: an undefined argument reaches the computer as null.
+      if (running) await link.call('sendMessage', session.id, message, { mode })
+      else await link.call('sendMessage', session.id, message)
       setText('')
     } catch (err) {
       setFailure(messageOf(err))

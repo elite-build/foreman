@@ -107,4 +107,10 @@ describe('a message from the window or a phone', () => {
     await core.api.sendMessage('s1', 'hello', { cap: cap('ask'), mode: 'queue' })
     expect(send).toHaveBeenLastCalledWith('s1', 'hello', { mode: 'queue' })
   })
+
+  it('takes null options, as JSON sends a phone’s left-out argument, as none', async () => {
+    const { core, send } = await setup('ready')
+    await core.api.sendMessage('s1', 'hello', null as never)
+    expect(send).toHaveBeenLastCalledWith('s1', 'hello', undefined)
+  })
 })
