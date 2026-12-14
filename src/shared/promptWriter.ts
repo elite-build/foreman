@@ -42,7 +42,7 @@ export const PROMPT_LADDERS: Record<PromptStyle, { profile: PromptProfile; name:
     { profile: 'luna', name: 'gpt-6-luna', label: 'GPT-6 Luna' },
     { profile: 'terra', name: 'gpt-6.1-terra', label: 'GPT-6.1 Terra' },
     { profile: 'sol', name: 'gpt-6.2-sol', label: 'GPT-6.2 Sol' },
-    { profile: 'astra', name: 'gpt-6.2-astra', label: 'GPT-6.2 Astra' }
+    { profile: 'astra', name: 'gpt-6.3-astra', label: 'GPT-6.3 Astra' }
   ]
 }
 
@@ -151,7 +151,7 @@ const PROFILE_STYLE: Record<PromptProfile, string> = {
     `No blanket rules ("always …"): it over-applies them.`
   ].join('\n'),
   astra: [
-    `GPT-6.2 Astra, OpenAI's most capable model, for demanding work such as a bug that crosses services.`,
+    `GPT-6.3 Astra, OpenAI's most capable model, for demanding work such as a bug that crosses services.`,
     `Describe the outcome and what you'll check, and say where it should be exhaustive; it needs no steps.`,
     `It is concise and persistent by default: no "be concise", no "keep going". For work that splits cleanly, say it may use subagents.`,
     `For a bug across systems, say to trace it, fix it and test the workflows it touches.`
