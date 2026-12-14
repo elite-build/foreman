@@ -69,7 +69,8 @@
   gap: 3px;
   width: 100%;
 }
-/* A space's name under its tile; the shown one's in full weight, so where you are reads in words as well. */
+/* A tile's name under it (a space's; Team's, All's or a repository's a size smaller); the shown or picked one in full
+   weight, so where you are reads in words as well. */
 .rail-space-name {
   max-width: 64px;
   overflow: hidden;
@@ -78,6 +79,10 @@
   font-size: var(--text-sm);
   color: var(--text-muted);
   pointer-events: none;
+}
+.rail-space-name.small {
+  max-width: 60px;
+  font-size: var(--text-xs);
 }
 .rail-space.on .rail-space-name {
   color: var(--text);
@@ -105,7 +110,7 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
   width: 100%;
 }
 .rail-space-card.names .rail-org-modes,
@@ -113,30 +118,14 @@
   align-items: stretch;
   gap: 2px;
 }
-.sidebar-rail .rail-repo-tile,
-.sidebar-rail .rail-sub-tile {
-  position: relative;
-  flex: none;
-  display: inline-flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  width: 44px;
-  min-height: 32px;
-  padding: 4px 2px;
-  gap: 2px;
-}
 .rail-repo-abbr {
   font-size: var(--text-sm);
   font-weight: 600;
   line-height: 1;
 }
-.rail-sub-label {
-  max-width: 100%;
-  font-size: var(--text-xs);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+/* What hovering a tile whose name is cut shows: the whole name, beside the tile (RailTile in SpaceTiles.tsx). */
+.rail-tile-card {
+  max-width: 240px;
 }
 .sidebar-rail .rail-name-row {
   position: relative;
@@ -257,10 +246,6 @@
   padding: 0 5px;
   box-sizing: border-box;
 }
-.rail-mode-icon {
-  position: relative;
-  display: inline-flex;
-}
 .rail-mode-name {
   max-width: 100%;
   font-size: var(--text-sm);
@@ -308,10 +293,6 @@
 .rail-badge .ui-glyph {
   width: 8px;
   height: 8px;
-}
-.rail-mode-icon .rail-badge {
-  top: -6px;
-  right: -13px;
 }
 /* The panel: the top row, then the list of the mode picked (it scrolls), then the chips and, when on, the usage line. */
 .sidebar-panel {
