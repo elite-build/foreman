@@ -7,6 +7,7 @@ import { ChevronDown, ChevronRight, EllipsisVertical, Globe, Laptop, Menu, Messa
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { ConversationRow } from '../src/components/ConversationRow'
 import { ScopeDrawer } from '../src/components/ScopeDrawer'
+import { WorkspaceActions, type WorkspaceSheet } from '../src/components/WorkspaceActions'
 import { useApp, useLinks } from '../src/store/AppProvider'
 import { canOperate, clock, linkState } from '../src/store/format'
 import { inScope, resolve, scopeTitle, spacesOf } from '../src/store/scope'
@@ -32,6 +33,8 @@ export default function ConversationsScreen() {
   const [quietOpen, setQuietOpen] = useState(false)
   const [menu, setMenu] = useState(false)
   const [scopeOpen, setScopeOpen] = useState(false)
+  // The workspace whose actions are open (a long press on its row), and which of its sheets.
+  const [acting, setActing] = useState<{ computerId: string; workspaceId: string; sheet: WorkspaceSheet } | null>(null)
   const scope = useScope()
 
   const now = Date.now()
@@ -50,9 +53,10 @@ export default function ConversationsScreen() {
   const open = (entry: WorkspaceEntry) =>
     router.push({ pathname: '/workspace/[computerId]/[workspaceId]', params: { computerId: entry.link.computer.id, workspaceId: entry.workspace.id } })
   const row = (entry: WorkspaceEntry) => (
-    <ConversationRow key={`${entry.link.computer.id}-${entry.workspace.id}`} entry={entry} showComputer={links.length > 1} unreachable={entry.link.status !== 'live' && entry.link.status !== 'connecting'} onPress={() => open(entry)} />
+    <ConversationRow key={`${entry.link.computer.id}-${entry.workspace.id}`} entry={entry} showComputer={links.length > 1} unreachable={entry.link.status !== 'live' && entry.link.status !== 'connecting'} onPress={() => open(entry)} onActions={() => setActing({ computerId: entry.link.computer.id, workspaceId: entry.workspace.id, sheet: 'menu' })} />
   )
 
+  const actingEntry = acting ? everything.find((e) => e.link.computer.id === acting.computerId && e.workspace.id === acting.workspaceId) ?? null : null
   const noComputers = ready && links.length === 0
   const closeSearch = () => { setSearching(false); setQuery('') }
 
@@ -171,6 +175,15 @@ export default function ConversationsScreen() {
           <Plus size={22} color={theme.text} strokeWidth={2.2} />
           <Text variant="body" style={{ fontWeight: '600', fontSize: 15 }}>New chat</Text>
         </Pressable>
+      ) : null}
+
+      {actingEntry ? (
+        <WorkspaceActions
+          link={actingEntry.link}
+          workspace={actingEntry.workspace}
+          open={acting?.sheet ?? null}
+          onOpen={(sheet) => setActing(sheet && acting ? { ...acting, sheet } : null)}
+        />
       ) : null}
 
       <ScopeDrawer visible={scopeOpen} onClose={() => setScopeOpen(false)} spaces={spaces} chosen={chosen} showComputer={links.length > 1} onPick={(next) => { void setScope(next) }} />

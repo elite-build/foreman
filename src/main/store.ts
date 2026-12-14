@@ -104,7 +104,8 @@ export interface PersistedState {
   // Organizations (docs/ai-employees.md §3 and §12): each repository's space is `Repo.spaceId` in `repos`. Configuration,
   // kept whether or not AI employees are on.
   organizations?: Organization[]
-  // Labels (shared/labels.ts): the one list for all of Foreman, on this computer. Never in Settings, so the CLI, agents and the phone don't read it.
+  // Labels (shared/labels.ts): the one list for all of Foreman, on this computer. Never in Settings, so the CLI and agents don't read it; the
+  // phone app reads it from the snapshot to mark workspaces (docs/decisions.md, 2026-12-07 and its 2026-12-13 change).
   labels?: Label[]
   // AI employees' lifecycle and approvals on this computer (docs/ai-employees.md §12); their definitions are in each
   // organization's memory repository. Approvals never travel with it.

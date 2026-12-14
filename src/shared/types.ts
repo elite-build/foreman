@@ -565,7 +565,7 @@ export interface Workspace {
   // #21: when the status was last set, for the board's Done window. Absent for statuses set before #21.
   statusAt?: string
   pinned?: boolean
-  // Labels (shared/labels.ts): the ids of the labels this workspace wears, in the list's order. Only the window sees them.
+  // Labels (shared/labels.ts): the ids of the labels this workspace wears, in the list's order. The window and the phone app show them.
   labels?: string[]
   // Save for later (later.ts): when it was saved, and when it comes back (none: it waits until taken out).
   later?: { at: string; until?: string }
