@@ -42,7 +42,7 @@
     "@cursor/sdk": "^1.0.37",
     "@daytonaio/sdk": "^0.234.3",
     "@modelcontextprotocol/sdk": "^1.32.1",
-    "@openai/codex": "^0.171.0",
+    "@openai/codex": "^0.177.4",
     "@opencode-ai/sdk": "1.19.6",
     "@vercel/sandbox": "^3.9.0",
     "@xterm/addon-search": "^0.16.0",
