@@ -82,6 +82,8 @@ Don't delete or rewrite an entry that no longer holds. Add a new entry, and put 
 
 **Revisit when.** People want a label to do one thing (then add that behaviour to that label, one at a time), or want them on Home.
 
+**Changed 2026-12-13: the phone app shows and sets labels.** The person asked for the phone to rename, pin, label and archive a workspace as the desktop does (mock 7 in `foreman/mocks/android-parity`). The native app now shows up to two of a workspace's labels on its row and turns them on and off from the workspace's actions; it reads them from the snapshot it already had (`labels`, `Workspace.labels`) and sets them with `updateWorkspace`, an operate call the phone already held. Making, renaming, re-iconing and deleting a label stay a right-click on the computer (`saveLabel` is admin). Everything else above stands: a label still does nothing, and the CLI, agents, MCP tools and Home still don't see them.
+
 ## 2026-12-01: The space shown holds its modes on the rail, and its name heads the list as the switcher
 
 **Decision.** On the rail, the space shown opens into a card (`ui/Card`) round its tile and its modes (Inbox, Work, Team, Channels); the other spaces stay tiles. The list's title is the space's name with ▾, a menu of every space (what it is, what waits in it), Add to Foreman and Manage spaces.

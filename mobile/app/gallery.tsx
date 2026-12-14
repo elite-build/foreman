@@ -1,13 +1,13 @@
-import { useMemo, type ReactNode } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { View } from 'react-native'
-import { Bell, Plus, Settings } from 'lucide-react-native'
+import { Archive, Bell, Gauge, NotebookPen, Plus, Settings } from 'lucide-react-native'
 import type { ApprovalRequest } from '@shared/types'
 import { AnswerBar } from '../src/components/thread/AnswerBar'
 import { RequestMessage } from '../src/components/thread/RequestMessage'
 import { useAnswer } from '../src/components/thread/useAnswer'
 import { DemoLink } from '../src/demo/demoLink'
 import { size, useTheme } from '../src/theme'
-import { Avatar, Button, Chip, IconButton, Screen, StatusLine, StatusMark, Text, type MarkState } from '../src/ui'
+import { Avatar, Button, Chip, IconButton, Screen, Segmented, SheetSwitch, Snackbar, StatusLine, StatusMark, Text, type MarkState } from '../src/ui'
 
 // A development screen: the kit in its states, and one request per kind as the conversation shows it with its answer bar.
 // Not linked from the app.
@@ -69,6 +69,28 @@ function Requested({ request }: { request: ApprovalRequest }) {
 
 const MARKS: MarkState[] = ['needs-you', 'working', 'ready', 'done', 'failed', 'idle', 'offline']
 
+function Toggles() {
+  const theme = useTheme()
+  const [plan, setPlan] = useState(true)
+  const [fast, setFast] = useState(false)
+  const [effort, setEffort] = useState<'low' | 'medium' | 'high'>('high')
+  const [undo, setUndo] = useState<string | null>(null)
+  return (
+    <>
+      <View style={{ flexDirection: 'row', gap: size.gap }}>
+        <Chip label="Plan" selected={plan} leading={<NotebookPen size={15} color={theme.textSoft} strokeWidth={2} />} onPress={() => setPlan((v) => !v)} />
+        <Chip label="Someday" selected={false} onPress={() => {}} />
+      </View>
+      <Segmented<'low' | 'medium' | 'high'> label="Effort" options={[{ value: 'low', label: 'Low' }, { value: 'medium', label: 'Medium' }, { value: 'high', label: 'High' }]} value={effort} onChange={setEffort} />
+      <View style={{ marginHorizontal: -24 }}>
+        <SheetSwitch icon={Gauge} title="Fast mode" subtitle="Quicker replies; uses more of your plan" value={fast} onChange={setFast} />
+      </View>
+      <Button label="Show the Undo bar" variant="secondary" onPress={() => setUndo('Archived search-rewrite')} />
+      <Snackbar text={undo} icon={Archive} action={{ label: 'Undo', onPress: () => {} }} onDone={() => setUndo(null)} />
+    </>
+  )
+}
+
 export default function Gallery() {
   const theme = useTheme()
   return (
@@ -112,6 +134,10 @@ export default function Gallery() {
             <Chip label="Claude (Opus)" menu leading={<Avatar agent="claude" size="xs" />} onPress={() => {}} />
             <Chip label="acme-web" menu onPress={() => {}} />
           </View>
+        </Block>
+
+        <Block title="Toggles: a chip, one of a few, a switch, Undo">
+          <Toggles />
         </Block>
 
         <Block title="Notices">

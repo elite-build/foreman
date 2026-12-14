@@ -38,7 +38,7 @@ export function inbox(links: readonly ComputerLink[]): InboxEntry[] {
   return out
 }
 
-/** Every computer's open workspaces (not archived), most recently changed first within each computer. */
+/** Every computer's open workspaces (not archived): pinned first, then the most recently changed. */
 export function workspaces(links: readonly ComputerLink[]): WorkspaceEntry[] {
   const out: WorkspaceEntry[] = []
   for (const link of links) {
@@ -58,7 +58,8 @@ export function workspaces(links: readonly ComputerLink[]): WorkspaceEntry[] {
       })
     }
   }
-  return out.sort((a, b) => (b.workspace.statusAt ?? '').localeCompare(a.workspace.statusAt ?? ''))
+  // A pinned workspace stays above the rest of its group, as in the sidebar.
+  return out.sort((a, b) => Number(Boolean(b.workspace.pinned)) - Number(Boolean(a.workspace.pinned)) || (b.workspace.statusAt ?? '').localeCompare(a.workspace.statusAt ?? ''))
 }
 
 export function mood(entry: WorkspaceEntry): WorkspaceMood {

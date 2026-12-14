@@ -42,7 +42,8 @@ npm run web:export    # a web build, used only for screenshots of the demo
 
 ## How it is put together
 
-- `app/`: screens, by Expo Router (a file is a route): the conversations (`index.tsx`), one workspace as a conversation (`workspace/`), its changes (`changes/`), New chat (`new.tsx`), pairing and computers.
+- `app/`: screens, by Expo Router (a file is a route): the conversations (`index.tsx`), one workspace as a conversation (`workspace/`), its changes with line comments (`changes/`), its checks (`checks/`), New chat (`new.tsx`), pairing and computers.
+- What the phone does to a workspace, besides answering and sending: the next git step at the end of its chat (`components/thread/ShipCard.tsx`, from the computer's `gitStatus`), the checks (`ChecksAttachment.tsx`, `app/checks/`), comments on lines of Changes sent as one review, more chats on the same branch and the chat's model, effort, Fast and Plan mode (`ModelPicker.tsx`), photos, the camera, files and a copied image (`pickImages.ts`), and rename, pin, labels and archive with Undo (`components/WorkspaceActions.tsx`, a long press on a conversation). Each is a call the computer already serves; they are pinned in `src/shared/phoneContract.ts`.
 - `src/api/connection.ts`: one computer, live. The socket at `/api/ws` (`docs/server.md` §6), its snapshot and requests, and `call(method, ...args)` into the same API the desktop window uses, under the access this phone was approved with.
 - `src/api/pairing.ts`: the pairing link, the six-digit code, and the credential the computer hands the app once (`client: 'app'`).
 - `src/store/`: paired computers in the Keychain / Keystore (`computers.ts`), the provider every screen reads (`AppProvider.tsx`), what the conversation list shows across all computers (`select.ts`, `requestText.ts`), the space and repository it is narrowed to from the menu button's drawer (`scope.ts` for the spaces and the filter, `scopePreference.ts` for the saved choice, `components/ScopeDrawer.tsx`), a chat followed live (`useChat.ts`), and the theme the phone chose, System, Light or Dark (`themePreference.ts`, set in Computers → Theme; `useTheme()` in `src/theme.ts` reads it).
@@ -52,7 +53,7 @@ npm run web:export    # a web build, used only for screenshots of the demo
 
 ## Rules
 
-- Import from the desktop with `@shared/...`. Use `import type` for types. A runtime import is only for a pure helper with no Node or Electron dependency (today `@shared/chatAppend`, and `@shared/phoneMarkdown`, which reads the Markdown an agent writes for `ui/Markdown.tsx`); Metro bundles it from `../src/shared`.
+- Import from the desktop with `@shared/...`. Use `import type` for types. A runtime import is only for a pure helper with no Node or Electron dependency (today `@shared/chatAppend`; `@shared/phoneMarkdown`, which reads the Markdown an agent writes for `ui/Markdown.tsx`; and `@shared/agentCapabilities`, whose type-only imports leave it import-free, for what the chat's agent can switch in the composer); Metro bundles it from `../src/shared`.
 - Every control has an accessible label and role, a touch target of at least 48 points (Android's), and works with VoiceOver and TalkBack. State is shape, colour and a word, never colour alone. Coral (`accent`) is the Foreman mark only.
 - Requests are answered where they appear. Nothing that can't be undone happens without a confirmation.
 - English only for this first version (`docs/design-system.md`, i18n).

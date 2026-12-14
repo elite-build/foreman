@@ -3,10 +3,10 @@
 import { useState } from 'react'
 import { FlatList, KeyboardAvoidingView, Pressable, View } from 'react-native'
 import { useRouter } from 'expo-router'
-import { ArrowLeft, ArrowUp, Check, FolderGit2, GitBranch, ImagePlus, Laptop, QrCode } from 'lucide-react-native'
+import { ArrowLeft, ArrowUp, Check, FolderGit2, GitBranch, Laptop, Paperclip, QrCode } from 'lucide-react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { ComputerLink } from '../src/api/connection'
-import { AttachedImages } from '../src/components/thread/AttachedImages'
+import { AttachedImages, AttachSheet } from '../src/components/thread/AttachedImages'
 import { MAX_IMAGES, usePickedImages } from '../src/components/thread/pickImages'
 import { useKeyboardShown } from '../src/components/thread/useKeyboardShown'
 import { useLinks } from '../src/store/AppProvider'
@@ -49,6 +49,7 @@ export default function NewChatScreen() {
   const [pickedLoadout, setPickedLoadout] = useState<number | null>(null)
   const [prompt, setPrompt] = useState('')
   const [picker, setPicker] = useState<Picker>(null)
+  const [attach, setAttach] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const { images, picking, full, add: addImages, remove: removeImage } = usePickedImages(setError)
@@ -93,7 +94,7 @@ export default function NewChatScreen() {
     setBusy(true)
     setError(null)
     try {
-      // The workspace doesn't exist yet: screenshots wait in the computer's staging folder and are copied in with the prompt.
+      // The workspace doesn't exist yet: attachments wait in the computer's staging folder and are copied in with the prompt.
       const attachments: string[] = []
       for (const image of images) attachments.push(await link.call('stageAttachment', image.name, image.base64))
       const options = { prompt: prompt.trim(), ...(loadoutIndex > 0 && loadout ? { loadout } : {}), ...(attachments.length > 0 ? { attachments } : {}) }
@@ -180,7 +181,7 @@ export default function NewChatScreen() {
           </View>
           <AttachedImages images={images} onRemove={removeImage} disabled={busy} />
           <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: size.gap }}>
-            <IconButton icon={ImagePlus} label={full ? `Up to ${MAX_IMAGES} screenshots` : 'Add a screenshot'} disabled={picking || busy || full} onPress={() => void addImages()} />
+            <IconButton icon={Paperclip} label={full ? `Up to ${MAX_IMAGES} attachments` : 'Attach a screenshot, photo or file'} disabled={picking || busy || full} onPress={() => setAttach(true)} />
             <View style={{ flex: 1 }}>
               <TextField shape="pill" hideLabel autoFocus label="What should the agent do?" placeholder="What should the agent do?" value={prompt} onChangeText={setPrompt} multiline />
             </View>
@@ -189,6 +190,7 @@ export default function NewChatScreen() {
         </View>
       </KeyboardAvoidingView>
 
+      <AttachSheet visible={attach} onClose={() => setAttach(false)} room={MAX_IMAGES - images.length} onPick={(source) => void addImages(source)} />
       <Sheet visible={picker === 'agent'} onClose={() => setPicker(null)} title="Agent" kicker={link?.serverName}>
         {loadouts.length === 0 ? (
           <SheetRow title="Default agent" subtitle="The computer's first model" selected onPress={() => setPicker(null)} />

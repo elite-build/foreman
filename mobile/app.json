@@ -26,7 +26,7 @@
       },
       "predictiveBackGestureEnabled": false,
       "package": "dev.foreman.mobile",
-      "versionCode": 7
+      "versionCode": 8
     },
     "web": {
       "favicon": "./assets/favicon.png",
@@ -39,15 +39,15 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Foreman opens your photos only when you add a screenshot to a message.",
-          "cameraPermission": false,
+          "photosPermission": "Foreman opens your photos only when you add a screenshot or photo to a message.",
+          "cameraPermission": "Foreman uses the camera to scan the pairing code your computer shows, and to take a photo you add to a message.",
           "microphonePermission": false
         }
       ],
       [
         "expo-camera",
         {
-          "cameraPermission": "Foreman uses the camera only to scan the pairing code your computer shows.",
+          "cameraPermission": "Foreman uses the camera to scan the pairing code your computer shows, and to take a photo you add to a message.",
           "microphonePermission": false,
           "recordAudioAndroid": false
         }

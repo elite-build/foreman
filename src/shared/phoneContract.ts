@@ -10,9 +10,13 @@
 import type { Loadout } from './agents'
 import type { FlowGateShow, FlowPickChoice } from './flows'
 import type { Organization } from './organizations'
+import type { AgentCapabilities, AgentCapabilitiesView, Ability } from './agentCapabilities'
+import type { EffortLevel, ModelInfo } from './agents'
+import type { Label, LabelIcon } from './labels'
 import type {
-  Api, AppSnapshot, ApprovalRequest, ApprovalResponse, Attachment, ChatItem, CreateWorkspaceOptions, DiffFile, DiffHunk, DiffLine, DiffScope, DiffStat,
-  MainEvent, Question, QueuedMessage, Repo, SendDisposition, SendOptions, Session, Workspace, WorkspaceDiff
+  Api, AppSnapshot, ApprovalRequest, ApprovalResponse, ArchiveOptions, ArchiveOutcome, ArchivePreview, Attachment, ChatItem, CheckConsentItem, CheckResult, CheckRow, ChecksStatus,
+  CheckStatus, CreateWorkspaceOptions, DiffComment, DiffFile, DiffHunk, DiffLine, DiffScope, DiffSelection, DiffStat, GitActionKind, GitStatus, MainEvent, PrCheck, PullRequestInfo,
+  Question, QueuedMessage, Repo, RunChecksOutcome, SendDisposition, SendOptions, SendReceipt, Session, SessionPatch, Workspace, WorkspaceChecks, WorkspaceDiff, WorkspacePatch
 } from './types'
 
 type Same<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false
@@ -130,4 +134,78 @@ export type PhoneDiff = [
   Pin<Same<Pick<DiffHunk, 'header' | 'lines'>, { header: string; lines: DiffLine[] }>>,
   Pin<Same<Pick<DiffLine, 'text' | 'oldNo' | 'newNo'>, { text: string; oldNo?: number; newNo?: number }>>,
   Pin<Keeps<DiffLine['type'], 'add' | 'del' | 'ctx'>>
+]
+
+// ---- what the phone does to a workspace (desktop parity: ship, checks, comments, chats, model, attach, manage) ----
+export type PhoneWorkCalls = Pin<Same<Pick<Api, 'gitStatus' | 'gitAction' | 'checksStatus' | 'runChecks' | 'cancelChecks' | 'fixChecks' | 'addComment' | 'deleteComment' | 'createSession' | 'updateSession' | 'updateWorkspace' | 'archivePreview' | 'archiveWorkspace' | 'unarchiveWorkspace'>, {
+  // The Ship card: the branch, the pull request and the next step, and taking it (commit and push, PR, merge, fix CI…).
+  gitStatus(workspaceId: string): Promise<GitStatus>
+  gitAction(workspaceId: string, action: GitActionKind, sessionId?: string): Promise<SendReceipt | null>
+  // The Checks screen.
+  checksStatus(workspaceId: string): Promise<ChecksStatus>
+  runChecks(workspaceId: string, approve?: boolean | string[]): Promise<RunChecksOutcome>
+  cancelChecks(workspaceId: string): Promise<void>
+  fixChecks(workspaceId: string, sessionId?: string): Promise<void>
+  // A comment on a line of Changes, sent with the next message; removing one still waiting.
+  addComment(workspaceId: string, file: string, line: number, body: string, selection?: DiffSelection): Promise<void>
+  deleteComment(id: string): Promise<void>
+  // New chat here, and the chat's model, effort, Fast and Plan mode.
+  createSession(workspaceId: string, patch?: SessionPatch): Promise<Session>
+  updateSession(sessionId: string, patch: SessionPatch): Promise<void>
+  // Rename, pin, labels; archive (with what it does first) and Undo.
+  updateWorkspace(id: string, patch: WorkspacePatch): Promise<void>
+  archivePreview(id: string): Promise<ArchivePreview>
+  archiveWorkspace(id: string, deleteBranch: boolean, options?: ArchiveOptions): Promise<ArchiveOutcome>
+  unarchiveWorkspace(id: string): Promise<void>
+}>>
+export type PhoneWork = [
+  // Ship: the step the computer picked, the counts the card shows, and the pull request.
+  Pin<Same<Pick<GitStatus, 'branch' | 'baseRef' | 'ahead' | 'behind' | 'aheadBase' | 'uncommitted' | 'primary' | 'pr'>, { branch: string; baseRef: string; ahead: number; behind: number; aheadBase: number; uncommitted: number; primary: { action: GitActionKind | null; label: string; tone?: 'green' | 'red' | 'amber' | 'purple' }; pr?: PullRequestInfo }>>,
+  Pin<Same<GitStatus['prProblem'], { kind: 'auth-error' | 'unavailable'; message: string } | undefined>>,
+  Pin<Keeps<NonNullable<GitStatus['scm']>['kind'], 'gitlab'>>,
+  Pin<Keeps<GitActionKind, 'commit-and-push' | 'create-pr' | 'create-draft-pr' | 'push' | 'pull' | 'merge' | 'automerge' | 'ready-for-review' | 'rerun-checks' | 'fix-errors' | 'resolve-conflicts' | 'archive'>>,
+  Pin<Same<Pick<PullRequestInfo, 'number' | 'url' | 'title' | 'state' | 'isDraft' | 'baseRefName' | 'checks' | 'autoMerge' | 'reviewDecision'>, { number: number; url: string; title: string; state: 'OPEN' | 'CLOSED' | 'MERGED'; isDraft: boolean; baseRefName: string; checks: PrCheck[]; autoMerge?: boolean; reviewDecision?: string }>>,
+  Pin<Same<Pick<PrCheck, 'name' | 'state'>, { name: string; state: 'pending' | 'success' | 'failure' | 'skipped' | 'neutral' }>>,
+  Pin<Same<NonNullable<NonNullable<Workspace['prInfo']>['facts']>['readAt'], string>>,
+  Pin<Same<NonNullable<Workspace['cloud']>['status'] extends string ? true : false, true>>,
+  Pin<Same<AppSnapshot['repoSettings'][string]['values']['archiveOnMerge'] extends boolean ? true : false, true>>,
+  // Checks: the recorded run on the workspace, the rows read on the screen, and consent for new commands.
+  Pin<Same<Pick<WorkspaceChecks, 'running' | 'results' | 'stale'>, { running: boolean; results: CheckResult[]; stale?: boolean }>>,
+  Pin<Same<NonNullable<Workspace['autoChecks']>['state'], 'waiting' | 'running' | 'needs-approval'>>,
+  Pin<Same<Pick<CheckResult, 'name' | 'status' | 'exitCode' | 'durationMs' | 'startedAt'>, { name: string; status: CheckStatus; exitCode?: number; durationMs?: number; startedAt: string }>>,
+  Pin<Keeps<CheckStatus, 'running' | 'passed' | 'failed' | 'timeout' | 'cancelled' | 'interrupted' | 'error'>>,
+  Pin<Same<Pick<ChecksStatus, 'configured' | 'running' | 'rows'>, { configured: boolean; running: boolean; rows: CheckRow[] }>>,
+  Pin<Same<Pick<CheckRow, 'name' | 'command' | 'result' | 'stale'>, { name: string; command: string; result?: CheckResult; stale: boolean }>>,
+  Pin<Same<RunChecksOutcome, { started: true } | { started: false; consent: CheckConsentItem[] }>>,
+  Pin<Same<Pick<CheckConsentItem, 'name' | 'command' | 'previous' | 'source'>, { name: string; command: string; previous?: string; source: 'local' | 'shared' }>>,
+  // Comments: yours still waiting, under their lines; a removed line's comment as a one-line selection on the old side.
+  Pin<Same<Pick<AppSnapshot, 'comments'>, { comments: DiffComment[] }>>,
+  Pin<Same<Pick<DiffComment, 'id' | 'workspaceId' | 'file' | 'line' | 'body' | 'author' | 'selection'>, { id: string; workspaceId: string; file: string; line: number; body: string; author: 'user' | 'agent'; selection?: DiffSelection }>>,
+  Pin<Keeps<DiffComment['state'], 'pending'>>,
+  Pin<Same<Pick<DiffSelection, 'action' | 'side' | 'start' | 'end' | 'lines' | 'scope' | 'at'>, { action: 'explain' | 'change' | 'ask' | 'comment'; side: 'old' | 'new'; start: number; end: number; lines: string[]; scope: 'all' | 'uncommitted'; at: string }>>,
+  // Chats and the model: what a chat runs with, the models an agent offers, and what the agent can do.
+  Pin<Same<Pick<SessionPatch, 'agent' | 'model' | 'effort' | 'fastMode' | 'planMode'>, Partial<Pick<Session, 'agent' | 'model' | 'effort' | 'fastMode' | 'planMode'>>>>,
+  Pin<Same<Session['effort'], EffortLevel | undefined>>,
+  Pin<Same<Pick<Session, 'fastMode' | 'planMode'>, { fastMode: boolean; planMode: boolean }>>,
+  Pin<Same<Pick<ModelInfo, 'id' | 'label' | 'description' | 'aliases' | 'efforts' | 'defaultEffort' | 'supportsFast' | 'hidden'>, { id: string; label: string; description?: string; aliases?: string[]; efforts: EffortLevel[]; defaultEffort?: EffortLevel; supportsFast: boolean; hidden?: boolean }>>,
+  Pin<Same<AppSnapshot['catalog']['agents'][keyof AppSnapshot['catalog']['agents']] extends infer E ? E extends { models: ModelInfo[] } | undefined ? true : false : false, true>>,
+  Pin<Same<Pick<AppSnapshot, 'agentCapabilities'>, { agentCapabilities: AgentCapabilitiesView }>>,
+  Pin<Same<Pick<AgentCapabilities['sessions'], 'modelSwitch'>, { modelSwitch: Ability }>>,
+  Pin<Same<Pick<AgentCapabilities['planning'], 'planMode'>, { planMode: Ability }>>,
+  // Manage: the name, the pin and the labels a workspace wears, and the computer's labels (decisions.md, 2026-12-07 and its 2026-12-13 note).
+  Pin<Same<Pick<WorkspacePatch, 'name' | 'pinned' | 'labels'>, { name?: string; pinned?: boolean; labels?: string[] }>>,
+  Pin<Same<Pick<Workspace, 'pinned' | 'labels'>, { pinned?: boolean; labels?: string[] }>>,
+  Pin<Same<Pick<AppSnapshot, 'labels'>, { labels: Label[] }>>,
+  Pin<Same<Pick<Label, 'id' | 'name' | 'icon'>, { id: string; name: string; icon: LabelIcon }>>,
+  Pin<Same<Pick<ArchivePreview, 'kind' | 'running' | 'uncommitted' | 'unpushed' | 'terminals' | 'hasArchiveScript'>['kind'], 'worktree' | 'direct' | 'adopted' | 'history'>>,
+  Pin<Same<Pick<ArchivePreview, 'uncommitted' | 'unpushed' | 'terminals' | 'hasArchiveScript'>, { uncommitted: number | null; unpushed: { count: number; against: string } | null; terminals: number; hasArchiveScript: boolean }>>,
+  Pin<Same<Pick<Extract<ArchiveOutcome, { ok: false }>, 'step' | 'detail'>, { step: 'checkpoint' | 'script'; detail: string }>>,
+  Pin<Same<Pick<ArchiveOptions, 'stopTabs' | 'anyway'>, { stopTabs?: boolean; anyway?: boolean }>>,
+  Pin<Same<ArchivePreview['running'] extends unknown[] ? true : false, true>>,
+  // The fields of a workspace and a chat the screens above read.
+  Pin<Same<Workspace['checks'], WorkspaceChecks | undefined>>,
+  Pin<Same<NonNullable<Workspace['prInfo']>['number'], number>>,
+  Pin<Same<NonNullable<Workspace['prInfo']>['url'], string | undefined>>,
+  Pin<Same<Pick<Session, 'closedAt' | 'instanceId'>, { closedAt?: string; instanceId?: string }>>,
+  Pin<Same<Loadout['effort'], EffortLevel | undefined>>
 ]
