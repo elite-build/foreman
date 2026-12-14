@@ -2,6 +2,36 @@
 
 Notable changes to Foreman, newest first. Versions follow [semver](https://semver.org/); see "Releases" in [docs/maintenance.md](docs/maintenance.md) for how a release is made. Each release's sections come in the order a reader needs them: **Before you update** (anything to do or know first), **Security**, **Fixed**, **Added**, **Changed**, and **Development** (for contributors only, left out of the release's notes in the app). Releases up to 1.2.12 list them as Added, Changed, Fixed, Security and Development.
 
+## 2.2.0 (2026-12-14)
+
+### Fixed
+
+- On Windows, **Sign in** and **Update** for Antigravity now run `agy login` and `agy update`. Before, they opened a terminal that failed with "is not recognized as an internal or external command". ([#308](https://github.com/elite-build/foreman/pull/308))
+- On Windows, a Run script or terminal command that starts with a quoted program path now runs. Before, the quotes reached cmd.exe escaped and the command wasn't found. ([#308](https://github.com/elite-build/foreman/pull/308))
+- Right-click menus no longer close when a panel next to them scrolls, for example a chat that is still streaming. ([#311](https://github.com/elite-build/foreman/pull/311))
+- Sending a message from the phone app to an agent that isn't working no longer fails with "Cannot read properties of null". ([#315](https://github.com/elite-build/foreman/pull/315))
+
+### Added
+
+- Right-clicking a text field (the message box, search boxes, **Settings** fields, dialogs) shows **Cut**, **Copy**, **Paste** and **Select all**. In the message box, selected text also gets **Format as code** and **Format as quote**. ([#311](https://github.com/elite-build/foreman/pull/311))
+- Right-clicking selected text in a chat shows **Copy**, **Quote in reply**, **Ask about this** (opens **Ask Foreman** with the words) and **Find in chat**. ([#311](https://github.com/elite-build/foreman/pull/311))
+- Right-clicking a link in a chat shows **Open link** and **Copy link**. ([#311](https://github.com/elite-build/foreman/pull/311))
+- **GPT-6.3 Astra** in the Codex model picker. ([#316](https://github.com/elite-build/foreman/pull/316))
+- The active space's card on the sidebar rail lists **All** and its repositories, with **Team** and **Channels** above them in an organization. ([#317](https://github.com/elite-build/foreman/pull/317))
+- The `»` / `«` button at the foot of the rail (`Ctrl+Shift+\` / `⌘⇧\`) widens it to show full repository names and status lines. ([#317](https://github.com/elite-build/foreman/pull/317))
+
+### Changed
+
+- **Inbox** and **Work** are no longer tabs on the sidebar rail. What waits on you is now in a **Needs you** section at the top of the list, as counts on repository tiles, and as links to other spaces at the bottom. ([#317](https://github.com/elite-build/foreman/pull/317))
+- **Settings → Agents & models → Loadout** is now two columns: pick a slot on the left, then its agent, model, reasoning effort and Fast on the right, with older models behind **Show older versions**. Before, it listed every model from every agent in four columns. ([#309](https://github.com/elite-build/foreman/pull/309))
+- Foreman now bundles Codex 0.177.4 (was 0.171.0). Existing chats resume on it. If you set your own Codex executable path, Foreman keeps using it, and GPT-6.3 Astra appears only if it is 0.177.0 or later. ([#316](https://github.com/elite-build/foreman/pull/316))
+
+### Development
+
+- The Android app in `mobile/` (not in a store yet) picks a space and repository from a drawer, shows agents' messages formatted, keeps the message box above the keyboard, reconnects after the phone is locked, and attaches screenshots, photos and files. ([#310](https://github.com/elite-build/foreman/pull/310), [#312](https://github.com/elite-build/foreman/pull/312), [#313](https://github.com/elite-build/foreman/pull/313), [#314](https://github.com/elite-build/foreman/pull/314))
+- The Android app can also commit, push, open and merge pull requests, comment on lines in **Changes**, run and fix checks, start **New chat here**, set the chat's model, effort, **Fast** and **Plan**, and rename, pin, label or archive a conversation. Its APK must be rebuilt for the new native modules. ([#314](https://github.com/elite-build/foreman/pull/314), [#318](https://github.com/elite-build/foreman/pull/318))
+- Codex protocol types are regenerated from 0.177.4. ([#316](https://github.com/elite-build/foreman/pull/316))
+
 ## 2.1.0 (2026-12-12)
 
 ### Security
