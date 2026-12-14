@@ -391,13 +391,11 @@ export class DemoLink implements ComputerLink {
           return { started: false, consent: [{ name: 'test', command: 'npm test -- --run', previous: 'npm test', source: 'shared' }] }
         }
         this.approvedChecks.add(workspaceId)
-        const ws = this.workspace(workspaceId)
         this.patchWorkspace(workspaceId, { checks: { running: true, results: [] } })
         setTimeout(() => {
           if (!this.snapshot.workspaces.find((w) => w.id === workspaceId)?.checks?.running) return
           this.patchWorkspace(workspaceId, { checks: { running: false, results: CHECKS.map((c, i) => result(c.name, 'passed', [36, 8, 70, 50][i] ?? 30, 0)) } })
         }, 3000)
-        void ws
         return { started: true }
       }
       case 'cancelChecks': {
