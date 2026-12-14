@@ -1,14 +1,14 @@
 // The spaces and repositories on the sidebar's rail, and the switcher the list's title opens (docs/ai-employees.md §3, §10;
 // docs/decisions.md, 2026-12-14).
 import { ChevronDown, FolderGit2, Hash, Layers, Plus, Settings2, User, Users } from 'lucide-react'
-import { useState } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { currentSpace, spaceIcon, type Organization } from '../../../../shared/organizations'
 import { formatDate } from '../../../../shared/i18n/time'
 import type { Repo } from '../../../../shared/types'
 import { useT } from '../../i18n'
 import { useNeedsYou } from '../../needsYou'
 import { openAddRepoDialog, openSettingsPage, setSpace, useStore, type SidebarMode } from '../../store'
-import { Button, Card, CardButton, ContextMenu, Glyph, HoverCard, IconButton, MenuButton, MenuGroup, MenuItem, MenuRadioItem, MenuSeparator } from '../../ui'
+import { Button, Card, CardButton, ContextMenu, type CardButtonProps, Glyph, HoverCard, IconButton, MenuButton, MenuGroup, MenuItem, MenuRadioItem, MenuSeparator } from '../../ui'
 import { RepoIconView } from '../settings/RepoIcon'
 
 type SpaceEntry = { id: string | null; name: string; org?: Organization }
@@ -51,6 +51,44 @@ function SpaceFace({ space, repos, size }: { space: SpaceEntry; repos: Repo[]; s
   )
 }
 
+/**
+ * A square tile on the rail with its name under it: a space, Team, Channels, All or a repository, so the column is one
+ * shape. There is no system tooltip (it opened under the pointer, over the next tile, and at once on every tile after
+ * the first): the full name shows beside the tile, after a pause, and only when the name under it is cut short.
+ */
+function RailTile({ name, on = false, small = false, children, ...button }: { name: string; on?: boolean; small?: boolean; children: ReactNode } & CardButtonProps) {
+  const nameRef = useRef<HTMLSpanElement>(null)
+  const [open, setOpen] = useState(false)
+  const cut = () => {
+    const el = nameRef.current
+    return !!el && el.scrollWidth > el.clientWidth + 1
+  }
+  return (
+    <span className={`rail-space ${on ? 'on' : ''}`}>
+      <HoverCard
+        label={name}
+        side="right"
+        openDelay={600}
+        closeDelay={0}
+        openOnFocus="keyboard"
+        open={open}
+        onOpenChange={(next) => setOpen(next && cut())}
+        className="rail-tile-card"
+        trigger={(props) => (
+          <CardButton {...button} {...props} className="rail-tile">
+            {children}
+          </CardButton>
+        )}
+      >
+        <span className="ws-card-title">{name}</span>
+      </HoverCard>
+      <span ref={nameRef} className={`rail-space-name ${small ? 'small' : ''}`} aria-hidden>
+        {name}
+      </span>
+    </span>
+  )
+}
+
 export interface SpaceTilesProps {
   railNames?: boolean
   mode?: SidebarMode
@@ -67,8 +105,8 @@ export interface SpaceTilesProps {
 /**
  * The spaces on the rail (docs/decisions.md, 2026-12-14): Personal, then each organization. The one shown opens into a
  * card (ui/Card) holding its navigation: in an organization, Team and Channels first, then All and its repositories; in
- * Personal, All and its repositories straight away. In tiles mode (70px), repositories are two-letter tiles (up to 5,
- * then +N / Less) with HoverCards; in names mode (212px), all repositories show by name with their status line.
+ * Personal, All and its repositories straight away. In tiles mode (70px), every entry is a square tile with its name under it
+ * (repositories up to 5, then +N / Less); in names mode (212px), all repositories show by name with their status line.
  */
 export function SpaceTiles({
   railNames = false,
@@ -136,27 +174,23 @@ export function SpaceTiles({
             )}
           </CardButton>
         ) : (
-          <span key={id ?? 'personal'} className={`rail-space ${on ? 'on' : ''}`}>
-            <CardButton
-              className="rail-tile"
-              selected={on && mode === 'work' && pickedRepo === null}
-              aria-pressed={on}
-              aria-label={label}
-              title={label}
-              onClick={() => (on ? onPickRepo(null) : setSpace(id))}
-              onContextMenu={onContextMenu}
-            >
-              <SpaceFace space={space} repos={repos} size={16} />
-              {count > 0 && (
-                <span className="rail-badge" aria-hidden>
-                  {count > 9 ? '9+' : count}
-                </span>
-              )}
-            </CardButton>
-            <span className="rail-space-name" aria-hidden>
-              {name}
-            </span>
-          </span>
+          <RailTile
+            key={id ?? 'personal'}
+            name={name}
+            on={on}
+            selected={on && mode === 'work' && pickedRepo === null}
+            aria-pressed={on}
+            aria-label={label}
+            onClick={() => (on ? onPickRepo(null) : setSpace(id))}
+            onContextMenu={onContextMenu}
+          >
+            <SpaceFace space={space} repos={repos} size={16} />
+            {count > 0 && (
+              <span className="rail-badge" aria-hidden>
+                {count > 9 ? '9+' : count}
+              </span>
+            )}
+          </RailTile>
         )
 
         if (!on) return header
@@ -178,12 +212,17 @@ export function SpaceTiles({
                         </span>
                       </CardButton>
                     ) : (
-                      <CardButton className="rail-sub-tile" selected={mode === 'team'} aria-current={mode === 'team' ? 'page' : undefined} aria-label={t('sidebar.mode.team')} title={t('sidebar.mode.team')} onClick={() => onPickMode('team')}>
-                        <Users size={15} aria-hidden />
-                        <span className="rail-sub-label" aria-hidden>
-                          {t('sidebar.mode.team')}
-                        </span>
-                      </CardButton>
+                      <RailTile
+                        name={t('sidebar.mode.team')}
+                        small
+                        on={mode === 'team'}
+                        selected={mode === 'team'}
+                        aria-current={mode === 'team' ? 'page' : undefined}
+                        aria-label={t('sidebar.mode.team')}
+                        onClick={() => onPickMode('team')}
+                      >
+                        <Users size={16} aria-hidden />
+                      </RailTile>
                     ))}
                   {modes.includes('channels') &&
                     (railNames ? (
@@ -203,26 +242,22 @@ export function SpaceTiles({
                         </span>
                       </CardButton>
                     ) : (
-                      <CardButton
-                        className="rail-sub-tile"
+                      <RailTile
+                        name={t('sidebar.mode.channels')}
+                        small
+                        on={mode === 'channels'}
                         selected={mode === 'channels'}
                         aria-current={mode === 'channels' ? 'page' : undefined}
                         aria-label={channelWaits > 0 ? t('sidebar.rail.needYou', { label: t('sidebar.mode.channels'), count: channelWaits }) : t('sidebar.mode.channels')}
-                        title={t('sidebar.mode.channels')}
                         onClick={() => onPickMode('channels')}
                       >
-                        <span className="rail-mode-icon">
-                          <Hash size={15} aria-hidden />
-                          {channelWaits > 0 && (
-                            <span className="rail-badge" aria-hidden>
-                              {channelWaits > 9 ? '9+' : channelWaits}
-                            </span>
-                          )}
-                        </span>
-                        <span className="rail-sub-label" aria-hidden>
-                          {t('sidebar.mode.channels')}
-                        </span>
-                      </CardButton>
+                        <Hash size={16} aria-hidden />
+                        {channelWaits > 0 && (
+                          <span className="rail-badge" aria-hidden>
+                            {channelWaits > 9 ? '9+' : channelWaits}
+                          </span>
+                        )}
+                      </RailTile>
                     ))}
                 </div>
                 <span className="rail-divider" aria-hidden />
@@ -258,23 +293,22 @@ export function SpaceTiles({
                       </span>
                     </CardButton>
                   ) : (
-                    <CardButton
-                      className="rail-repo-tile"
+                    <RailTile
+                      name={t('sidebar.rail.all')}
+                      small
+                      on={mode === 'work' && pickedRepo === null}
                       selected={mode === 'work' && pickedRepo === null}
                       aria-current={mode === 'work' && pickedRepo === null ? 'page' : undefined}
                       aria-label={spaceNeedsCount > 0 ? t('sidebar.rail.needYou', { label: t('sidebar.rail.all'), count: spaceNeedsCount }) : t('sidebar.rail.all')}
-                      title={t('sidebar.rail.all')}
                       onClick={() => onPickRepo(null)}
                     >
-                      <span className="rail-repo-abbr" aria-hidden>
-                        {t('sidebar.rail.all')}
-                      </span>
+                      <Layers size={16} aria-hidden />
                       {spaceNeedsCount > 0 && (
                         <span className="rail-badge" aria-hidden>
                           {spaceNeedsCount > 9 ? '9+' : spaceNeedsCount}
                         </span>
                       )}
-                    </CardButton>
+                    </RailTile>
                   )}
 
                   {visibleRepos.map((repo) => {
@@ -305,37 +339,29 @@ export function SpaceTiles({
                     }
 
                     return (
-                      <HoverCard
+                      <RailTile
                         key={repo.id}
-                        label={repo.name}
-                        trigger={(props) => (
-                          <CardButton
-                            {...props}
-                            className="rail-repo-tile"
-                            selected={selected}
-                            aria-current={selected ? 'page' : undefined}
-                            aria-label={repoLabel}
-                            onClick={() => onPickRepo(repo.id)}
-                          >
-                            {repo.icon ? (
-                              <RepoIconView icon={repo.icon} name={repo.name} size={18} />
-                            ) : (
-                              <span className="rail-repo-abbr" aria-hidden>
-                                {repoInitials(repo.name)}
-                              </span>
-                            )}
-                            {needs > 0 && (
-                              <span className="rail-badge" aria-hidden>
-                                {needs > 9 ? '9+' : needs}
-                              </span>
-                            )}
-                          </CardButton>
-                        )}
+                        name={repo.name}
+                        small
+                        on={selected}
+                        selected={selected}
+                        aria-current={selected ? 'page' : undefined}
+                        aria-label={repoLabel}
+                        onClick={() => onPickRepo(repo.id)}
                       >
-                        <span className="ws-card-title">{repo.name}</span>
-                        <span className="ws-card-line">{repo.rootPath}</span>
-                        <span className="ws-card-line">{statusLine(stat)}</span>
-                      </HoverCard>
+                        {repo.icon ? (
+                          <RepoIconView icon={repo.icon} name={repo.name} size={18} />
+                        ) : (
+                          <span className="rail-repo-abbr" aria-hidden>
+                            {repoInitials(repo.name)}
+                          </span>
+                        )}
+                        {needs > 0 && (
+                          <span className="rail-badge" aria-hidden>
+                            {needs > 9 ? '9+' : needs}
+                          </span>
+                        )}
+                      </RailTile>
                     )
                   })}
 
