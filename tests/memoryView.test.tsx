@@ -247,9 +247,9 @@ describe('the Memory view', () => {
 describe('ways into the Memory view', () => {
   it('the sidebar’s rail never offers it: nothing on the left opens what Foreman keeps', () => {
     setSnapshot({ state: 'ok', head: 'h1' }, [org('o1', 'Acme', 'mem'), org('o2', 'XYZ')])
-    // An organization with a memory has Team and Channels beside Inbox and Work, never a Memory mode.
-    expect(sidebarModes(fakeState.snapshot, 'o1')).toEqual(['inbox', 'work', 'team', 'channels'])
-    expect(sidebarModes(fakeState.snapshot, null)).toEqual(['inbox', 'work'])
+    // An organization with a memory has Team and Channels ahead of Work, never a Memory mode.
+    expect(sidebarModes(fakeState.snapshot, 'o1')).toEqual(['team', 'channels', 'work'])
+    expect(sidebarModes(fakeState.snapshot, null)).toEqual(['work'])
   })
 
   it('the Spaces page has Open memory on an organization’s card', async () => {

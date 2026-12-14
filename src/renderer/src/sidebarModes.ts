@@ -1,6 +1,6 @@
-// The sidebar's modes (the tabs on its rail, Sidebar.tsx): which a space has, and their names. Personal has Inbox and Work;
-// an organization with a memory repository adds Team and Channels (docs/ai-employees.md §10). Never its memory: nothing on
-// the left shows or opens what Foreman keeps for an organization (docs/decisions.md, 2026-11-18).
+// The sidebar's modes (Sidebar.tsx): Work (All or a single repository), and in an organization with a memory repository
+// Team and Channels ahead of it (docs/ai-employees.md §10). Never its memory: nothing on the left shows or opens what
+// Foreman keeps for an organization (docs/decisions.md, 2026-11-18).
 import type { PlainKey } from '../../shared/i18n'
 import { currentSpace, spacesOn } from '../../shared/organizations'
 import type { SidebarView } from '../../shared/triage'
@@ -8,7 +8,6 @@ import type { AppSnapshot } from '../../shared/types'
 import type { SidebarMode } from './store'
 
 export const SIDEBAR_MODE_LABEL: Record<SidebarMode, PlainKey> = {
-  inbox: 'sidebar.mode.inbox',
   work: 'sidebar.mode.work',
   team: 'sidebar.mode.team',
   channels: 'sidebar.mode.channels'
@@ -22,20 +21,20 @@ export function shownOrganization(snapshot: Pick<AppSnapshot, 'organizations'>, 
   return org?.memoryRepoId ? org : undefined
 }
 
-/** The modes the space shown has, in the rail's order. */
+/** The modes the space shown has, in the rail's order (Team and Channels first in an organization, then Work). */
 export function sidebarModes(snapshot: Pick<AppSnapshot, 'organizations'>, wanted: string | null): SidebarMode[] {
-  return shownOrganization(snapshot, wanted) ? ['inbox', 'work', 'team', 'channels'] : ['inbox', 'work']
+  return shownOrganization(snapshot, wanted) ? ['team', 'channels', 'work'] : ['work']
 }
 
 /**
- * What the sidebar's Work list shows of the remembered view: every repository of the space (the picked repository is Home's
- * filter, and the Ctrl+N target), and all of it, or what is saved for later (a filter saved by an earlier sidebar is All).
+ * What the sidebar's Work list shows of the remembered view: the picked repository (or all of the space's repositories
+ * when repo is null), and all of it or what is saved for later.
  */
 export function workView(view: SidebarView): SidebarView {
-  return { ...view, repo: null, filter: view.filter === 'later' ? 'later' : 'all' }
+  return { ...view, filter: view.filter === 'later' ? 'later' : 'all' }
 }
 
-/** The mode picked, or Work when the space shown hasn't it (Team in Personal). */
-export function shownMode(mode: SidebarMode, modes: readonly SidebarMode[]): SidebarMode {
-  return modes.includes(mode) ? mode : 'work'
+/** The mode picked, or Work when the space shown hasn't it (Team in Personal, or legacy saved Inbox). */
+export function shownMode(mode: SidebarMode | string, modes: readonly SidebarMode[]): SidebarMode {
+  return (modes as readonly string[]).includes(mode) ? (mode as SidebarMode) : 'work'
 }

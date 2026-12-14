@@ -65,8 +65,38 @@ const workspaceFocusOf = (raw: unknown): Record<string, WorkspaceFocus> =>
 
 /** An archive running in the background, for the sidebar row and the header: the step main last started, or stopped on a failure. */
 
-/** The sidebar's modes, one per tab on its rail (Sidebar.tsx). Team and Channels are an organization's. */
-export type SidebarMode = 'inbox' | 'work' | 'team' | 'channels'
+/** The sidebar's modes (Sidebar.tsx). Work shows All or a picked repository; Team and Channels are an organization's. */
+export type SidebarMode = 'work' | 'team' | 'channels'
+
+export interface SpacePick {
+  mode: SidebarMode
+  repo: string | null
+}
+
+function spaceKey(space: string | null): string {
+  return space ?? '__personal__'
+}
+
+function loadSpacePicks(): Record<string, SpacePick> {
+  const raw = loadPref<unknown>('spacePicks', {})
+  if (!raw || typeof raw !== 'object') return {}
+  const out: Record<string, SpacePick> = {}
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (!v || typeof v !== 'object') continue
+    const rec = v as Record<string, unknown>
+    const mode: SidebarMode = rec.mode === 'team' || rec.mode === 'channels' ? rec.mode : 'work'
+    const repo = typeof rec.repo === 'string' ? rec.repo : null
+    out[k] = { mode, repo }
+  }
+  return out
+}
+
+const spacePicks: Record<string, SpacePick> = loadSpacePicks()
+
+function rememberSpacePick(space: string | null, pick: SpacePick): void {
+  spacePicks[spaceKey(space)] = pick
+  savePref('spacePicks', spacePicks)
+}
 
 export interface ArchiveRun {
   stopped: boolean
@@ -136,9 +166,11 @@ interface State {
   // workspace from its width); and whether the sheet is open. ⌘⌥B opens and closes the sheet then.
   panelSheet: boolean
   panelSheetOpen: boolean
-  // The mode the sidebar's rail has picked (its panel shows that one): what needs you, every workspace, and in an
-  // organization its team and channels. Remembered; a mode the space shown hasn't falls back to Work (Sidebar.tsx).
+  // The mode the sidebar's rail has picked (its panel shows that one): Work (All or a single repository), and in an
+  // organization its Team and Channels. Remembered; a mode the space shown hasn't falls back to Work (Sidebar.tsx).
   sidebarMode: SidebarMode
+  // Whether the sidebar rail shows names (212px) instead of tiles (70px). Remembered across all spaces.
+  railNames: boolean
   // Home shows every space ('all', the default) or the one the sidebar shows ('space'); held until quit.
   homeScope: 'all' | 'space'
   // Home's Get started row is opened to its full list.
@@ -303,6 +335,7 @@ let state: State = {
   panelSheet: false,
   panelSheetOpen: false,
   sidebarMode: loadPref<SidebarMode>('sidebarMode', 'work'),
+  railNames: loadPref<boolean>('railNames', false),
   homeScope: 'all',
   checklistOpen: loadPref('checklistOpen', false),
   tiles: loadPref<string[]>('tiles', []),
@@ -1272,12 +1305,26 @@ export function showRepoHome(repoId: string | null): void {
   selectWorkspace(null)
 }
 
-/** Show one space in the sidebar (null: Personal): its repositories, all of them, and (unless `home` is false) its Home. */
+/** Show one space in the sidebar (null: Personal), restoring what was last picked in it (All the first time). */
 export function setSpace(space: string | null, { home = true }: { home?: boolean } = {}): void {
+  const current = state.snapshot ? currentSpace(state.snapshot.organizations, state.space) : state.space
+  rememberSpacePick(current, { mode: state.sidebarMode, repo: state.sidebarView.repo })
+  const restored = spacePicks[spaceKey(space)] ?? { mode: 'work', repo: null }
   savePref('space', space)
-  savePref('sidebarRepo', null)
-  setState({ space, sidebarView: { ...state.sidebarView, repo: null } })
+  savePref('sidebarMode', restored.mode)
+  savePref('sidebarRepo', restored.repo)
+  setState({ space, sidebarMode: restored.mode, sidebarView: { ...state.sidebarView, repo: restored.repo } })
   if (home) selectWorkspace(null)
+}
+
+/** Pick a repository (or null for All) in the current space's rail, switching to Work mode. */
+export function setSidebarRepo(repoId: string | null): void {
+  const current = state.snapshot ? currentSpace(state.snapshot.organizations, state.space) : state.space
+  rememberSpacePick(current, { mode: 'work', repo: repoId })
+  savePref('sidebarMode', 'work')
+  savePref('sidebarRepo', repoId)
+  setState({ sidebarMode: 'work', sidebarView: { ...state.sidebarView, repo: repoId } })
+  if (state.leftPanelOpen && !state.narrowList && listFolds(window.innerWidth, state.snapshot?.settings.windowLayout)) setState({ narrowList: true })
 }
 
 /** A repository opened from elsewhere (Home, a link, the palette) brings the sidebar to its space, so it is listed. */
@@ -1378,10 +1425,18 @@ export function openPanelSheet(open: boolean): void {
  * picking a mode there shows the list beside the rail too (as ⌘B does).
  */
 export function setSidebarMode(mode: SidebarMode): void {
+  const current = state.snapshot ? currentSpace(state.snapshot.organizations, state.space) : state.space
+  rememberSpacePick(current, { mode, repo: state.sidebarView.repo })
   savePref('sidebarMode', mode)
   setState({ sidebarMode: mode })
-  if (mode === 'inbox') recordMilestone('needsYou')
   if (state.leftPanelOpen && !state.narrowList && listFolds(window.innerWidth, state.snapshot?.settings.windowLayout)) setState({ narrowList: true })
+}
+
+/** Toggle whether the sidebar rail shows names (212px) or tiles (70px); remembered across all spaces. */
+export function toggleRailNames(): void {
+  const next = !state.railNames
+  savePref('railNames', next)
+  setState({ railNames: next })
 }
 
 /** The sidebar's Work list by repository, by state or by label; kept for next time. */

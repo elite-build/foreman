@@ -34,6 +34,18 @@ A heading with the date and the decision as a statement, then four short paragra
 
 Don't delete or rewrite an entry that no longer holds. Add a new entry, and put `**Superseded** by <new entry's heading>.` as the old entry's first line.
 
+## 2026-12-14: The rail holds spaces and repositories in the active space's card, with a one-button toggle to show names
+
+**Supersedes** 2026-12-01 (the space's card holds Inbox and Work modes) and 2026-11-18 (the Inbox and Work rail modes).
+
+**Decision.** Inbox and Work are removed as separate rail modes. Inside the active space's card (`ui/Card`), Personal shows All and its repositories as two-letter tiles (up to five, then `+N` / `Less`), while an organization puts Team and Channels first, then a divider, then All and its repositories. A single `»` / `«` button at the rail's foot (and `Ctrl/⌘+Shift+\`) widens the rail in place from 70px to 212px to show full names and status lines, remembered across spaces; under 1100px wide it falls back to tiles and disables the toggle. Clicking a space restores what was last picked in it (All the first time). What waits on you moves to counts on tiles, status lines in names, a Needs you section at the top of the list, and the "elsewhere" links at its foot.
+
+**Why.** Inbox and Work were rarely used as separate modes, and returning repositories directly to the rail under the active space makes filtering to a repository one click while keeping the compact 70px default and offering full names on demand.
+
+**Turned down.** A peek drawer over the list (2026-11-06 already rejected overlays over the list), merging the rail and list into one 360px tree (changes interaction model between tiles and names), and drag-only resizing (hard to discover).
+
+**Revisit when.** People want to drag the rail edge in addition to the toggle button, or want repository filtering in Team/Channels.
+
 ## 2026-12-11: The hub signs in any GitHub account, once a day, and Foreman has no account of its own
 
 **Decision.** The hub (`app.foremanapp.dev`, a Cloudflare Worker kept in its own repository) lists a GitHub account's computers and signs a browser or phone in to one. Who may sign in is explicit: the ids in `ALLOWED_GITHUB_IDS`, or anyone with `OPEN_TO_ANYONE=true`; with neither, nobody. The hub's sign-in lasts a day. A computer signs in with GitHub's device flow from Settings → Remote access (or `foreman connect`), is registered under that account, and takes tickets for that account only. Foreman has no account, password or other provider, and it is not sold. The design is `docs/connect.md`.

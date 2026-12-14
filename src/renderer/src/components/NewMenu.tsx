@@ -143,7 +143,7 @@ export function NewMenu({ rail }: { rail?: boolean }) {
         onClick={primary.run}
         onArrowClick={() => openOverlay('new')}
       />
-      {(mode === 'inbox' || mode === 'work') && (
+      {mode === 'work' && (
         <MenuButton
           look="button"
           iconOnly

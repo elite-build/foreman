@@ -29,6 +29,7 @@ export const SHORTCUT_KEYS = {
   'settings.toggle': k('mod+Comma'),
   'theme.toggle': k('mod+alt+KeyT'),
   'panel.left': k('mod+KeyB'),
+  'rail.names': k('mod+shift+Backslash'),
   'panel.right': k('mod+alt+KeyB'),
   'panel.bottom': k('mod+alt+KeyJ'),
   'zen.toggle': k('mod+Period'),

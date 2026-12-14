@@ -136,6 +136,7 @@ export function menuState(actions: ShortcutActions, state: State = getState()): 
   if (!c) return { enabled: [], checked: [], workspaces: [], selectedWorkspaceId: null }
   const checked: string[] = []
   if (state.leftPanelOpen) checked.push('panel.left')
+  if (state.railNames) checked.push('rail.names')
   if (state.rightPanelOpen) checked.push('panel.right')
   if (state.bottomPanelOpen) checked.push('panel.bottom')
   if (c.snapshot.settings.expandToolCalls) checked.push('chat.toolCalls')

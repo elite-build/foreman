@@ -75,6 +75,7 @@ describe('the rail’s spaces', () => {
     render(<SpaceTiles />)
     expect(tiles().map((b) => [b.getAttribute('aria-label'), b.getAttribute('aria-pressed')])).toEqual([
       ['Personal', 'true'],
+      ['Add repository', null],
       ['Foreman', 'false'],
       ['XYZ', 'false'],
       ['Add a repository or organization', null]
@@ -109,11 +110,11 @@ describe('the rail’s spaces', () => {
     expect(screen.getByRole('button', { name: 'Personal' }).getAttribute('aria-pressed')).toBe('true')
   })
 
-  it('holds the modes in the shown space’s card, and no other', () => {
+  it('holds the modes and repositories in the shown space’s card, and no other', () => {
     setSnapshot([org('o1', 'Foreman'), org('o2', 'XYZ')])
     fakeState.space = 'o1'
-    render(<SpaceTiles modes={<span data-testid="modes">modes</span>} />)
-    const card = screen.getByTestId('modes').closest('.rail-space-card') as HTMLElement
+    render(<SpaceTiles modes={['team', 'channels', 'work']} />)
+    const card = screen.getByRole('button', { name: 'Team' }).closest('.rail-space-card') as HTMLElement
     expect(card).toBeTruthy()
     expect(within(card).getByRole('button', { name: 'Foreman' }).getAttribute('aria-pressed')).toBe('true')
     expect(within(card).queryByRole('button', { name: 'Personal' })).toBeNull()

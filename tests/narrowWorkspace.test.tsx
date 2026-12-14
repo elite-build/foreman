@@ -292,13 +292,14 @@ describe('the rail with the list folded', () => {
     const acme = within(spaces).getByRole('button', { name: 'Acme' })
     expect(acme.textContent).toBe('A')
     expect(acme.getAttribute('aria-pressed')).toBe('true')
-    const modes = screen.getByRole('tablist', { name: 'Sidebar' })
-    expect(within(modes).getAllByRole('tab').map((t) => t.textContent)).toEqual(['Inbox', 'Work', 'Team', 'Channels'])
-    await user.click(within(modes).getByRole('tab', { name: 'Team' }))
+    const card = acme.closest('.rail-space-card') as HTMLElement
+    expect(within(card).getByRole('button', { name: 'Team' })).toBeTruthy()
+    expect(within(card).getByRole('button', { name: 'Channels' })).toBeTruthy()
+    await user.click(within(card).getByRole('button', { name: 'Team' }))
     // The store shows the list beside the rail when a mode is picked in a narrow window (setSidebarMode).
     expect(spy('setSidebarMode')).toHaveBeenCalledWith('team')
     // The list itself stays folded away: no panel, no Find.
-    expect(screen.queryByRole('tabpanel')).toBeNull()
+    expect(document.querySelector('.sidebar-panel')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Find' })).toBeNull()
   })
 
@@ -309,8 +310,9 @@ describe('the rail with the list folded', () => {
     const rail = document.querySelector('.sidebar-rail') as HTMLElement
     const add = within(rail).getByRole('button', { name: 'More to make' })
     expect(add.getAttribute('aria-haspopup')).toBe('dialog')
-    // Right under the shown space's card, which holds the modes.
-    expect(add.compareDocumentPosition(screen.getByRole('tablist', { name: 'Sidebar' })) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy()
+    // Right under the shown space's card, which holds the modes and repositories.
+    const card = document.querySelector('.rail-space-card') as HTMLElement
+    expect(add.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy()
     expect(within(rail).getByRole('button', { name: /^Automations/ })).toBeTruthy()
     await user.click(add)
     expect(spy('openOverlay')).toHaveBeenCalledWith('new')

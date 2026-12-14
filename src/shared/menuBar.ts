@@ -85,6 +85,7 @@ export const MENU_BAR: Record<MenuName, readonly MenuItemSpec[]> = {
     { id: 'palette.toggle', label: 'menu.view.palette' },
     sep,
     { id: 'panel.left', label: 'menu.view.sidebar', check: true },
+    { id: 'rail.names', label: 'menu.view.railNames', check: true },
     { id: 'panel.right', label: 'menu.view.sidePanel', check: true },
     { id: 'panel.bottom', label: 'menu.view.terminalPanel', check: true },
     { id: 'chat.toolCalls', label: 'menu.view.toolCalls', check: true },
