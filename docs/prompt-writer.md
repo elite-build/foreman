@@ -50,7 +50,7 @@ its name holds (`claude-opus-5-5[1m]` is Opus, `gpt-5.6-sol` is Sol); a name wit
 | Opus | Read the relevant code before changing anything on a loose request; the completion condition and no stopping before it; deliver what was asked at the scope intended, short report; no "double-check" lines. |
 | Sonnet | The scope stated outright (it is literal); "keep working until everything asked for is done" and "don't add features, tests, files or docs the task doesn't need"; a real check that exercises the change; for a plan, give it and stop. |
 | Haiku | Short and tightly scoped (a long prompt makes it hand the task back early); run the check and show the output; keep working, add nothing; no blanket "always" rules. |
-| GPT-6.2 Astra | The outcome, what will be checked and where to be exhaustive, no steps; no "be concise" or "keep going"; subagents for work that splits; a bug across systems traced, fixed and its workflows tested. |
+| GPT-6.3 Astra | The outcome, what will be checked and where to be exhaustive, no steps; no "be concise" or "keep going"; subagents for work that splits; a bug across systems traced, fixed and its workflows tested. |
 | GPT-6.2 Sol | The files, errors and steps the person gave; no "be concise" or "keep going"; a change across packages staged. |
 | GPT-6.1 Terra | Focused fixes with one check; for visual work, names and numbers read from images compared with the source; the expected result spelled out. |
 | GPT-6 Luna | The most specific prompt: exactly what a good result looks like, steps where the order matters, one change, one check. |
@@ -59,7 +59,7 @@ its name holds (`claude-opus-5-5[1m]` is Opus, `gpt-5.6-sol` is Sol); a name wit
 
 The point of a staged prompt is speed and tokens: the work is split by role so the most tokens go to the fastest model
 that can do each part well. Each family's models, fastest and cheapest first, are its ladder (`PROMPT_LADDERS`): Haiku →
-Sonnet → Opus → Fable, and GPT-6 Luna → GPT-6.1 Terra → GPT-6.2 Sol → GPT-6.2 Astra. The workspace's model is the lead.
+Sonnet → Opus → Fable, and GPT-6 Luna → GPT-6.1 Terra → GPT-6.2 Sol → GPT-6.3 Astra. The workspace's model is the lead.
 The code works the roles out for the target (`rolesText`); the writer words them and proposes which builder takes each
 slice, with a reason:
 
@@ -238,8 +238,8 @@ outside the repository (five cases, a simulated person, GPT-6 Astra grading each
 
 Still open: the evals on more than one writer model (they run on Sonnet 5.5) and a v5 baseline; whether the agents follow the climb in a real run (Claude's
 "advisor" result says a rule on a fact is followed, but it hasn't been measured here); Claude's answer isn't held to the
-schema yet (the Agent SDK's `json_schema` output format would do it). The bundled Codex is 0.171.0 (GPT-6.2 needs
-0.166.0 or later; a Codex the person points Foreman at that is older gets "needs a newer Codex" from `versions.models`).
+schema yet (the Agent SDK's `json_schema` output format would do it). The bundled Codex is 0.177.4 (GPT-6.3 Astra needs
+0.177.0 or later, GPT-6.2 0.166.0; a Codex the person points Foreman at that is older gets "needs a newer Codex" from `versions.models`).
 
 ## Sources
 

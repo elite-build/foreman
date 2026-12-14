@@ -1,12 +1,12 @@
 {
   "codex": {
     "package": "@openai/codex",
-    "version": "0.171.0",
+    "version": "0.177.4",
     "command": "app-server generate-ts --experimental",
     "generated": {
       "dir": "src/main/agents/codex/protocol",
-      "sha256": "dd46440668330955289efdae71775b1653de6bd2ec7ce29845a654845de68739",
-      "files": 968
+      "sha256": "673e1e188add01f93b3850c38181fbcbd830753c93b6320242fb2d8d64ab34fe",
+      "files": 998
     }
   },
   "acp": {
