@@ -191,11 +191,11 @@ const SCREENS: Record<string, (f: Fixture) => Promise<string | null> | string | 
     chooseHomeLayout('board')
     return '.home .board'
   },
-  // The sidebar on Inbox: what needs you in Personal, with what waits in the other spaces under it (baseLayout puts it back on Work).
+  // The sidebar on Work: Needs you at the top, then repositories grouped, with what waits in other spaces under it.
   'sidebar-inbox': () => {
     showRepoHome(null)
-    setSidebarMode('inbox')
-    return '.sidebar-inbox .ws-row'
+    setSidebarMode('work')
+    return '.sidebar-work .ws-row'
   },
   'workspace-chat': (f) => (openWorkspace(f), '.chat .user-msg'),
   // The composer's context trigger ("15K left"), pressed: what fills the chat's context window.

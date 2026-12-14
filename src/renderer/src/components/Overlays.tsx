@@ -33,6 +33,7 @@ import {
   timeAgo,
   toggleBottomPanel,
   toggleLeftPanel,
+  toggleRailNames,
   setSidebarMode,
   toggleRightPanel,
   toggleZen,
@@ -184,6 +185,7 @@ export function CommandPalette() {
       })
     })
     list.push({ id: 'left', label: t('palette.toggleSidebar'), group: t('palette.group.general'), hint: shortcutHint('panel.left', platform), run: close(toggleLeftPanel) })
+    list.push({ id: 'rail-names', label: t('sidebar.rail.showNames'), group: t('palette.group.general'), hint: shortcutHint('rail.names', platform), run: close(toggleRailNames) })
     // The sidebar's modes (its rail): Team, Channels and Memory only while an organization with a memory is shown.
     for (const mode of sidebarModes(snapshot, space)) list.push({ id: `sidebar-${mode}`, label: t('palette.sidebarMode', { mode: t(SIDEBAR_MODE_LABEL[mode]) }), group: t('palette.group.general'), run: close(() => setSidebarMode(mode)) })
     list.push({ id: 'right', label: t('palette.toggleSidePanel'), group: t('palette.group.general'), hint: shortcutHint('panel.right', platform), run: close(toggleRightPanel) })

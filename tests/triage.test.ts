@@ -363,20 +363,21 @@ describe('the sidebar’s Work list by repository', () => {
 describe('the sidebar’s modes', () => {
   const org = (memoryRepoId?: string) => ({ organizations: [{ id: 'o1', name: 'Acme', createdAt: ago(1), ...(memoryRepoId ? { memoryRepoId } : {}) }] }) as unknown as AppSnapshot
 
-  it('has Inbox and Work in Personal, and Team and Channels too in an organization with a memory, never Memory', () => {
-    expect(sidebarModes(org('mem'), null)).toEqual(['inbox', 'work'])
-    expect(sidebarModes(org('mem'), 'o1')).toEqual(['inbox', 'work', 'team', 'channels'])
-    expect(sidebarModes(org(), 'o1')).toEqual(['inbox', 'work'])
+  it('has Work in Personal, and Team and Channels ahead of Work in an organization with a memory, never Memory', () => {
+    expect(sidebarModes(org('mem'), null)).toEqual(['work'])
+    expect(sidebarModes(org('mem'), 'o1')).toEqual(['team', 'channels', 'work'])
+    expect(sidebarModes(org(), 'o1')).toEqual(['work'])
   })
 
-  it('falls back to Work for a mode the space hasn’t', () => {
-    expect(shownMode('team', ['inbox', 'work'])).toBe('work')
-    expect(shownMode('inbox', ['inbox', 'work'])).toBe('inbox')
+  it('falls back to Work for a mode the space hasn’t (or legacy Inbox)', () => {
+    expect(shownMode('team', ['work'])).toBe('work')
+    expect(shownMode('inbox', ['work'])).toBe('work')
+    expect(shownMode('channels', ['team', 'channels', 'work'])).toBe('channels')
   })
 
-  it('lists every repository in Work, and all of it unless Later is asked for', () => {
+  it('keeps the picked repository in Work, and all of it unless Later is asked for', () => {
     const saved: SidebarView = { repo: 'kite', filter: 'needs-you', query: '', showFinished: false }
-    expect(workView(saved)).toMatchObject({ repo: null, filter: 'all' })
+    expect(workView(saved)).toMatchObject({ repo: 'kite', filter: 'all' })
     expect(workView({ ...saved, filter: 'later' }).filter).toBe('later')
   })
 })

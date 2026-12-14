@@ -2964,6 +2964,16 @@ export const en = {
   'sidebar.rail.label': 'Repositories',
   // {label} is a repository's name.
   'sidebar.rail.needYou': { one: '{label} · {count} needs you', other: '{label} · {count} need you' },
+  'sidebar.rail.less': 'Less',
+  'sidebar.rail.addRepo': 'Add repository',
+  'sidebar.rail.nothingOpen': 'Nothing open',
+  'sidebar.rail.needsCount': { one: '{count} needs you', other: '{count} need you' },
+  'sidebar.rail.openCount': '{count} open',
+  'sidebar.rail.showNames': 'Show rail names',
+  'sidebar.rail.showNamesKey': 'Show names ({key})',
+  'sidebar.rail.showTiles': 'Show rail tiles',
+  'sidebar.rail.showTilesKey': 'Show tiles ({key})',
+  'sidebar.rail.widenToShowNames': 'Widen the window to show names',
   // The rail's tile for all repositories (a short word).
   'sidebar.rail.all': 'All',
   // Widens the rail to show each repository's name beside its tile (a toggle); {key} is a keyboard shortcut.
@@ -5730,6 +5740,7 @@ export const en = {
   'menu.edit.editFile': 'Edit file',
   'menu.view.palette': 'Command palette…',
   'menu.view.sidebar': 'Sidebar',
+  'menu.view.railNames': 'Rail Names',
   'menu.view.sidePanel': 'Side panel',
   'menu.view.terminalPanel': 'Terminal panel',
   'menu.view.toolCalls': 'Expanded tool calls',
