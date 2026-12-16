@@ -10,6 +10,7 @@ import { AttachedImages, AttachSheet } from '../src/components/thread/AttachedIm
 import { MAX_IMAGES, usePickedImages } from '../src/components/thread/pickImages'
 import { useKeyboardShown } from '../src/components/thread/useKeyboardShown'
 import { useLinks } from '../src/store/AppProvider'
+import { useComputer } from '../src/store/computerPreference'
 import { agentLabel, canOperate, linkState } from '../src/store/format'
 import { resolve, spacesOf } from '../src/store/scope'
 import { useScope } from '../src/store/scopePreference'
@@ -43,7 +44,9 @@ export default function NewChatScreen() {
   // New chat starts in the repository the list is narrowed to, if it is.
   const scope = useScope()
   const inRepo = resolve(scope, spacesOf(links, workspaces(links))).repo
-  const [pickedComputer, setPickedComputer] = useState<string | null>(inRepo?.link.computer.id ?? null)
+  // Or on the computer the list shows, with more than one paired.
+  const shown = useComputer()
+  const [pickedComputer, setPickedComputer] = useState<string | null>(inRepo?.link.computer.id ?? shown)
   const [pickedRepo, setPickedRepo] = useState<string | null>(inRepo?.repo.id ?? null)
   // An index into the computer's default models; null is its first, which a new workspace starts from anyway.
   const [pickedLoadout, setPickedLoadout] = useState<number | null>(null)

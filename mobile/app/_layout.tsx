@@ -3,15 +3,17 @@ import { Stack } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 import { AppProvider } from '../src/store/AppProvider'
+import { loadComputer } from '../src/store/computerPreference'
 import { clearNotice, useNotice } from '../src/store/notice'
 import { loadScope } from '../src/store/scopePreference'
 import { loadThemePreference } from '../src/store/themePreference'
 import { useTheme } from '../src/theme'
 import { Snackbar } from '../src/ui'
 
-// Started as the bundle loads, so the saved theme and list choice are in place by the first screen.
+// Started as the bundle loads, so the saved theme, list choice and computer are in place by the first screen.
 void loadThemePreference()
 void loadScope()
+void loadComputer()
 
 function Notices() {
   const notice = useNotice()
