@@ -5,6 +5,7 @@ import { View } from 'react-native'
 import { useRouter } from 'expo-router'
 import { X } from 'lucide-react-native'
 import { useLinks } from '../../store/AppProvider'
+import { setComputer } from '../../store/computerPreference'
 import { plainLine, requestLine } from '../../store/requestText'
 import { inbox } from '../../store/select'
 import { useTheme } from '../../theme'
@@ -40,7 +41,7 @@ export function WaitingBanner({ workspaceId }: WaitingBannerProps) {
         <Text variant="body" numberOfLines={1} style={{ fontWeight: '600', fontSize: 13.5 }}>{workspace.name} needs you</Text>
         <Text variant="small" numberOfLines={1}>{text}</Text>
       </View>
-      <Button label="Answer" variant="quiet" small onPress={() => router.replace({ pathname: '/workspace/[computerId]/[workspaceId]', params: { computerId: entry.link.computer.id, workspaceId: workspace.id } })} />
+      <Button label="Answer" variant="quiet" small onPress={() => { void setComputer(entry.link.computer.id); router.replace({ pathname: '/workspace/[computerId]/[workspaceId]', params: { computerId: entry.link.computer.id, workspaceId: workspace.id } }) }} />
       <IconButton icon={X} label="Dismiss" onPress={() => setDismissed((d) => new Set(d).add(entry.request.id))} />
     </View>
   )

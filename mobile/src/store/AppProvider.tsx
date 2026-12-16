@@ -6,6 +6,7 @@ import { AppState, Platform } from 'react-native'
 import { LiveLink, type Computer, type ComputerLink } from '../api/connection'
 import type { PairingLink } from '../api/pairing'
 import { DemoLink } from '../demo/demoLink'
+import { setComputer } from './computerPreference'
 import { loadComputers, removeComputer as forget, saveComputer } from './computers'
 
 interface AppValue {
@@ -13,7 +14,7 @@ interface AppValue {
   links: ComputerLink[]
   demo: boolean
   setDemo(on: boolean): void
-  /** Saves a computer just paired and connects to it. Returns its id. */
+  /** Saves a computer just paired, connects to it and shows it (with more than one paired). Returns its id. */
   addComputer(link: PairingLink, credential: string): Promise<string>
   /** Forgets a computer on this phone (the computer still lists this phone until it's removed there too). */
   removeComputer(id: string): Promise<void>
@@ -74,6 +75,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const computer: Computer = { id, name: hostName(pairing.baseUrl), baseUrl: pairing.baseUrl, credential, pairedAt: new Date().toISOString() }
     await saveComputer(computer)
     setLinks((current) => [...current.filter((l) => l.computer.id !== id), connect(computer)])
+    void setComputer(id)
     return id
   }, [connect])
 

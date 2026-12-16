@@ -1,18 +1,24 @@
-// Foreman's home: the conversations, one per workspace on every computer. The list is the inbox: what waits on you
-// leads, then what runs, then what is ready to read; the rest folds into one row. There are no tabs.
-import { useState } from 'react'
-import { FlatList, Pressable, View } from 'react-native'
-import { useRouter } from 'expo-router'
-import { ChevronDown, ChevronRight, EllipsisVertical, Globe, Laptop, Menu, MessageSquare, Monitor, Plus, QrCode, Search, X } from 'lucide-react-native'
+// Foreman's home: the conversations, one per workspace. The list is the inbox: what waits on you leads, then what runs,
+// then what is ready to read; the rest folds into one row. There are no tabs. With more than one computer paired it shows
+// one computer at a time: the computers to pick from first (ComputerPicker), then the picked one's conversations, with
+// Back to the computers and a notice when another one starts needing you.
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { BackHandler, FlatList, Pressable, View } from 'react-native'
+import { useFocusEffect, useRouter } from 'expo-router'
+import { ArrowLeft, ChevronDown, ChevronRight, EllipsisVertical, Globe, Laptop, Menu, MessageSquare, Monitor, Plus, QrCode, Search, X } from 'lucide-react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import type { ComputerLink } from '../src/api/connection'
+import { ComputerPicker } from '../src/components/ComputerPicker'
 import { ConversationRow } from '../src/components/ConversationRow'
 import { ScopeDrawer } from '../src/components/ScopeDrawer'
 import { WorkspaceActions, type WorkspaceSheet } from '../src/components/WorkspaceActions'
 import { useApp, useLinks } from '../src/store/AppProvider'
+import { setComputer, useComputer } from '../src/store/computerPreference'
 import { canOperate, clock, linkState } from '../src/store/format'
-import { inScope, resolve, scopeTitle, spacesOf } from '../src/store/scope'
+import { showNotice } from '../src/store/notice'
+import { EVERYTHING, inScope, resolve, scopeTitle, spacesOf } from '../src/store/scope'
 import { setScope, useScope } from '../src/store/scopePreference'
-import { GROUP_ORDER, group, workspaces, type WorkspaceEntry } from '../src/store/select'
+import { GROUP_ORDER, group, inbox, workspaces, type WorkspaceEntry } from '../src/store/select'
 import { size, useTheme } from '../src/theme'
 import { AppBar, Button, EmptyState, IconButton, Screen, Sheet, SheetRow, StatusLine, Text, TextField } from '../src/ui'
 
@@ -27,7 +33,13 @@ export default function ConversationsScreen() {
   const theme = useTheme()
   const insets = useSafeAreaInsets()
   const { ready, setDemo } = useApp()
-  const links = useLinks()
+  const all = useLinks()
+  // More than one computer: one is shown at a time, the one picked (none yet, or one since removed: pick again).
+  const many = all.length > 1
+  const picked = useComputer()
+  const current = many ? all.find((l) => l.computer.id === picked) ?? null : null
+  const choosing = many && current === null
+  const links = many ? (current ? [current] : []) : all
   const [searching, setSearching] = useState(false)
   const [query, setQuery] = useState('')
   const [quietOpen, setQuietOpen] = useState(false)
@@ -46,7 +58,7 @@ export default function ConversationsScreen() {
   // Inside one repository the list is all of its chats: nothing is folded into Quiet.
   const lead = chosen.repo ? byGroup.flat() : byGroup.slice(0, 4).flat()
   const quiet = chosen.repo ? [] : byGroup[4]
-  const heading = scopeTitle(chosen, links.length > 1)
+  const heading = scopeTitle(chosen, many) ?? (current ? { title: current.serverName, subtitle: `${linkState(current).word} · ${everything.length} ${everything.length === 1 ? 'chat' : 'chats'}` } : null)
   const canStart = links.some(canOperate)
   const updated = Math.max(0, ...links.map((l) => l.updatedAt ?? 0))
 
@@ -57,16 +69,68 @@ export default function ConversationsScreen() {
   )
 
   const actingEntry = acting ? everything.find((e) => e.link.computer.id === acting.computerId && e.workspace.id === acting.workspaceId) ?? null : null
-  const noComputers = ready && links.length === 0
+  const noComputers = ready && all.length === 0
   const closeSearch = () => { setSearching(false); setQuery('') }
+
+  // What waits on the computers not shown: the mark on Back, and a notice for each request that arrives while you look.
+  const elsewhere = current ? inbox(all.filter((l) => l !== current)).filter((e) => e.workspace !== null) : []
+  const seen = useRef<{ computer: string; ids: Set<string> } | null>(null)
+  const elsewhereIds = elsewhere.map((e) => e.request.id).join(' ')
+  useEffect(() => {
+    if (!current) { seen.current = null; return }
+    // What was already waiting when this computer was picked is shown by the mark on Back, not announced.
+    if (seen.current?.computer !== current.computer.id) {
+      seen.current = { computer: current.computer.id, ids: new Set(elsewhere.map((e) => e.request.id)) }
+      return
+    }
+    const ids = seen.current.ids
+    const fresh = elsewhere.filter((e) => !ids.has(e.request.id))
+    for (const e of fresh) ids.add(e.request.id)
+    const first = fresh[0]
+    if (!first?.workspace) return
+    const workspaceId = first.workspace.id
+    const computerId = first.link.computer.id
+    showNotice({
+      text: `${first.link.serverName} · ${first.workspace.name} needs you`,
+      action: { label: 'Open', onPress: () => { void setComputer(computerId); router.push({ pathname: '/workspace/[computerId]/[workspaceId]', params: { computerId, workspaceId } }) } }
+    })
+  }, [current?.computer.id, elsewhereIds]) // the ids stand for the list
+
+  const pick = (link: ComputerLink) => {
+    // A space or repository chosen on another computer doesn't apply to this one.
+    if (scope.space && !scope.space.startsWith(`${link.computer.id}|`)) void setScope(EVERYTHING)
+    closeSearch()
+    void setComputer(link.computer.id)
+  }
+  const backToComputers = useCallback(() => { setSearching(false); setQuery(''); void setComputer(null) }, [])
+  // Android's back button, on a computer's conversations, goes back to the computers.
+  useFocusEffect(useCallback(() => {
+    if (!current) return undefined
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => { backToComputers(); return true })
+    return () => sub.remove()
+  }, [current, backToComputers]))
+
+  const elsewhereNames = [...new Set(elsewhere.map((e) => e.link.serverName))].join(' and ')
+  const backLabel = elsewhere.length > 0 ? `Computers. ${elsewhere.length} ${elsewhere.length === 1 ? 'needs' : 'need'} you on ${elsewhereNames}` : 'Computers'
+
+  const menuButton = <IconButton icon={Menu} label="Spaces and repositories" onPress={() => setScopeOpen(true)} />
+  const left = current ? (
+    <View style={{ flexDirection: 'row' }}>
+      <View>
+        <IconButton icon={ArrowLeft} label={backLabel} onPress={backToComputers} />
+        {elsewhere.length > 0 ? <View pointerEvents="none" style={{ position: 'absolute', top: 10, right: 8, width: 9, height: 9, borderRadius: 1.5, backgroundColor: theme.markWarn, transform: [{ rotate: '45deg' }] }} /> : null}
+      </View>
+      {menuButton}
+    </View>
+  ) : links.length > 0 ? menuButton : undefined
 
   const quietNames = quiet.slice(0, 2).map((e) => e.workspace.name).join(' · ') + (quiet.length > 2 ? ` · +${quiet.length - 2}` : '')
 
   const header = (
     <>
       <AppBar
-        left={links.length > 0 ? <IconButton icon={Menu} label="Spaces and repositories" onPress={() => setScopeOpen(true)} /> : undefined}
-        title={heading ? undefined : 'Foreman'}
+        left={left}
+        title={heading || choosing ? undefined : 'Foreman'}
         right={
           <View style={{ flexDirection: 'row' }}>
             {links.length > 0 ? <IconButton icon={searching ? X : Search} label={searching ? 'Close search' : 'Search conversations'} onPress={() => (searching ? closeSearch() : setSearching(true))} /> : null}
@@ -86,7 +150,7 @@ export default function ConversationsScreen() {
           <TextField shape="pill" hideLabel autoFocus label="Search conversations" placeholder="Search by workspace, repository or computer" value={query} onChangeText={setQuery} />
         </View>
       ) : null}
-      {links.length > 0 ? (
+      {links.length > 0 && !current ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', columnGap: 14, rowGap: 2, paddingHorizontal: size.pad, paddingBottom: 8 }}>
           {links.map((link) => (
             <View key={link.computer.id} accessible accessibilityLabel={`${link.serverName}, ${linkState(link).word}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
@@ -128,7 +192,9 @@ export default function ConversationsScreen() {
   return (
     <Screen edges={['top']}>
       {header}
-      {noComputers ? (
+      {choosing ? (
+        <ComputerPicker links={all} onPick={pick} onPair={() => router.push('/pair')} />
+      ) : noComputers ? (
         <EmptyState
           icon={Monitor}
           title="Pair a computer"
@@ -189,7 +255,7 @@ export default function ConversationsScreen() {
       <ScopeDrawer visible={scopeOpen} onClose={() => setScopeOpen(false)} spaces={spaces} chosen={chosen} showComputer={links.length > 1} onPick={(next) => { void setScope(next) }} />
 
       <Sheet visible={menu} onClose={() => setMenu(false)} title="Foreman">
-        <SheetRow icon={Laptop} title="Computers" subtitle={links.length === 0 ? 'None paired yet' : links.map((l) => l.serverName).join(' · ')} onPress={() => { setMenu(false); router.push('/computers') }} />
+        <SheetRow icon={Laptop} title="Computers" subtitle={all.length === 0 ? 'None paired yet' : all.map((l) => l.serverName).join(' · ')} onPress={() => { setMenu(false); router.push('/computers') }} />
         <SheetRow icon={QrCode} title="Pair a computer" subtitle="Scan the code Foreman shows on it" onPress={() => { setMenu(false); router.push('/pair') }} />
         <SheetRow icon={Globe} title="Your computers" subtitle="Sign in with GitHub and pick one" onPress={() => { setMenu(false); router.push('/hub') }} />
       </Sheet>
