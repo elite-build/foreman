@@ -598,6 +598,7 @@ export const SCREENS = [
   'new-workspace-branch',
   'new-workspace-auto',
   'new-workspace-questions',
+  'new-workspace-write-kinds',
   'clone-repo',
   'add-dialog',
   'add-menu',

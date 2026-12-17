@@ -295,6 +295,11 @@
   flex: none;
   margin-left: auto;
 }
+.nw-write-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
 .nw-write-message {
   flex: none;
   display: flex;
