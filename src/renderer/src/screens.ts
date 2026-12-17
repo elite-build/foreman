@@ -340,10 +340,22 @@ const SCREENS: Record<string, (f: Fixture) => Promise<string | null> | string | 
     const message = await waitFor(() => document.querySelector<HTMLTextAreaElement>('.nw-composer textarea'))
     if (!message) return null
     typeInto(message, 'Fix the login window. It logs me out randomly.')
-    const write = await waitFor(() => document.querySelector<HTMLButtonElement>('.nw-write:not(:disabled)'))
+    const write = await waitFor(() => document.querySelector<HTMLButtonElement>('.nw-write > button:not(:disabled)'))
     if (!write) return null
     write.click()
     return '.nw-write-question'
+  },
+  // Write a full prompt's split button with its arrow open: the two kinds, each with what it does and how long it takes.
+  'new-workspace-write-kinds': async (f) => {
+    showRepoHome(null)
+    openNewWorkspace(f.repoId)
+    const message = await waitFor(() => document.querySelector<HTMLTextAreaElement>('.nw-composer textarea'))
+    if (!message) return null
+    typeInto(message, 'Fix the login window. It logs me out randomly.')
+    const arrow = await waitFor(() => document.querySelector<HTMLButtonElement>('.nw-write .ui-split__menu button:not(:disabled)'))
+    if (!arrow) return null
+    arrow.click()
+    return '[role="menuitemradio"]'
   },
   // Flows on: New workspace's Flow tab, the repository's runnable flows listed and the first one chosen.
   'new-workspace-flow': async (f) => {

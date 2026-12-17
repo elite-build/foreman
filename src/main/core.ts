@@ -376,10 +376,10 @@ export class Core {
 
   /**
    * Write a full prompt (docs/prompt-writer.md): one answer from the agent, model and account the workspace will start on,
-   * at the writer's effort where the model takes one; no tools, run outside any repository. Nothing falls back to another
-   * model or account. Null in privacy mode, for a removed account, or when the agent's driver can't answer one.
+   * at the writer's effort where the model takes one; no tools, run outside any repository, unless the request has a `repo`
+   * to read first, read only. Nothing falls back to another model or account. Null in privacy mode, for a removed account, or when the agent's driver can't answer one.
    */
-  private async promptDraft({ system, prompt, schema, agent, model, instance }: PromptWriterRequest): Promise<{ text: string } | null> {
+  private async promptDraft({ system, prompt, schema, agent, model, instance, repo, killAfterMs }: PromptWriterRequest): Promise<{ text: string } | null> {
     const settings = this.store.state.settings
     if (settings.privacyMode || !Object.hasOwn(AGENTS, agent)) return null
     const kind = agent as AgentKind
@@ -389,7 +389,7 @@ export class Core {
     if (!answer || resolved.kind === 'missing') return null
     const account = resolved.kind === 'instance' ? resolved.instance : undefined
     const effort = modelInfo(kind, model).efforts.includes(PROMPT_WRITER_EFFORT) ? PROMPT_WRITER_EFFORT : undefined
-    const text = await answer.call(driver, prompt, { cwd: os.tmpdir(), env: this.environment.forAgent(kind, undefined, {}, account), executablePath: executablePathFor(settings, kind, account), systemPrompt: system, model, schema, ...(effort ? { effort } : {}) })
+    const text = await answer.call(driver, prompt, { cwd: repo?.root ?? os.tmpdir(), env: this.environment.forAgent(kind, undefined, {}, account), executablePath: executablePathFor(settings, kind, account), systemPrompt: system, model, schema, ...(effort ? { effort } : {}), ...(repo ? { readRepo: true, killAfterMs } : {}) })
     return { text }
   }
 
@@ -3944,7 +3944,19 @@ export class Core {
     generateEmployeeDraft: (organizationId, input) => this.employees.generate(organizationId, input),
     refineEmployeeDraft: (organizationId, draft, request) => this.employees.refine(organizationId, draft, request),
     writePrompt: (input) =>
-      writePrompt({ privacyMode: () => Boolean(this.store.state.settings.privacyMode), locale: () => mainLocale(this.store.state.settings), draft: (request) => this.promptDraft(request) }, input),
+      writePrompt(
+        {
+          privacyMode: () => Boolean(this.store.state.settings.privacyMode),
+          locale: () => mainLocale(this.store.state.settings),
+          draft: (request) => this.promptDraft(request),
+          // The repository's own folder on this computer, never one the renderer names.
+          repoRoot: (repoId) => {
+            const root = this.store.state.repos.find((r) => r.id === repoId)?.rootPath
+            return root && existsSync(root) ? root : null
+          }
+        },
+        input
+      ),
     createEmployee: (organizationId, definition, options) => this.employees.create(organizationId, definition, options),
     addTemplateEmployee: (organizationId, templateId) => this.employees.addTemplate(organizationId, templateId),
     updateEmployee: (organizationId, id, definition, expectedBlob, expectedPromptBlob) => this.employees.update(organizationId, id, definition, expectedBlob, expectedPromptBlob),

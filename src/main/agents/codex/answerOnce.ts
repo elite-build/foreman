@@ -1,5 +1,5 @@
 // Write a full prompt on Codex (docs/prompt-writer.md): one answer from `codex exec` on the model asked for, in an empty
-// folder, read-only, with nothing kept, on the person's own sign-in and config. The system prompt goes in as developer
+// folder (or, to read a repository first, in it), read-only, with nothing kept, on the person's own sign-in and config. The system prompt goes in as developer
 // instructions, the request on stdin, and a schema, when given, holds the final message to its shape.
 import { spawn } from 'node:child_process'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
@@ -10,10 +10,13 @@ import type { OneShotOptions } from '../types'
 /** Past this the process is ended; the prompt writer stops waiting sooner (PROMPT_WRITER_TIMEOUT_MS). */
 const ANSWER_ONCE_KILL_MS = 120_000
 
-/** `codex exec`'s arguments for one answer; `dir` is the empty folder it runs in and writes its last message to. */
-export function answerOnceArgs(options: Pick<OneShotOptions, 'model' | 'effort' | 'systemPrompt'>, dir: string, schemaFile?: string): string[] {
+/**
+ * `codex exec`'s arguments for one answer; `dir` is the empty folder its last message and schema go to, and it runs there
+ * too unless `cwd` (a repository to read, in the read-only sandbox) says otherwise.
+ */
+export function answerOnceArgs(options: Pick<OneShotOptions, 'model' | 'effort' | 'systemPrompt'>, dir: string, schemaFile?: string, cwd = dir): string[] {
   return [
-    'exec', '--skip-git-repo-check', '--ephemeral', '--sandbox', 'read-only', '--cd', dir,
+    'exec', '--skip-git-repo-check', '--ephemeral', '--sandbox', 'read-only', '--cd', cwd,
     '--output-last-message', path.join(dir, 'answer.txt'),
     ...(options.model ? ['--model', options.model] : []),
     // A JSON string is a TOML basic string, which is what `-c` reads.
@@ -30,9 +33,10 @@ export async function codexAnswerOnce(file: string, env: Record<string, string>,
     const schemaFile = options.schema ? path.join(dir, 'schema.json') : undefined
     if (schemaFile) await writeFile(schemaFile, JSON.stringify(options.schema))
     await new Promise<void>((resolve, reject) => {
-      const child = spawn(file, answerOnceArgs(options, dir, schemaFile), { cwd: dir, env, windowsHide: true, stdio: ['pipe', 'ignore', 'pipe'] })
+      const cwd = options.readRepo ? options.cwd : dir
+      const child = spawn(file, answerOnceArgs(options, dir, schemaFile, cwd), { cwd, env, windowsHide: true, stdio: ['pipe', 'ignore', 'pipe'] })
       let stderr = ''
-      const timer = setTimeout(() => child.kill(), ANSWER_ONCE_KILL_MS)
+      const timer = setTimeout(() => child.kill(), options.readRepo && options.killAfterMs ? options.killAfterMs : ANSWER_ONCE_KILL_MS)
       child.stderr.on('data', (chunk: Buffer) => {
         stderr = (stderr + chunk.toString('utf8')).slice(-2000)
       })

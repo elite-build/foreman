@@ -14,7 +14,8 @@ export const PROMPT_WRITER_LIMITS = {
   question: 200,
   option: 80,
   message: 240,
-  model: 200
+  model: 200,
+  notes: 1500
 } as const
 
 /** How long the dialog waits for one answer; a late one is dropped (the request itself isn't cancelled). */
@@ -81,6 +82,12 @@ export interface WritePromptInput {
   model: string
   instance?: string
   answers?: { question: string; answer: string }[]
+  // Which kind of prompt (promptBrief.ts). Absent is the full roles-and-models prompt below, which the dialog no longer offers.
+  kind?: 'rewrite' | 'repo'
+  // The repository to read for kind 'repo'. An id, never a path: main looks the folder up.
+  repoId?: string
+  // What the first call found, handed back with the answers so the second call needn't read the repository again.
+  notes?: string
 }
 
 export interface PromptQuestion {
@@ -96,7 +103,7 @@ export type PromptWriterFailure = 'privacy' | 'no-agent' | 'too-long' | 'timeout
 
 export type WritePromptResult =
   | { status: 'draft'; prompt: string; category?: PromptCategory }
-  | { status: 'ask'; questions: PromptQuestion[]; category?: PromptCategory }
+  | { status: 'ask'; questions: PromptQuestion[]; category?: PromptCategory; notes?: string }
   | { status: 'unchanged' }
   | { status: 'not_task' | 'refused'; message: string }
   | { status: 'failed'; reason: PromptWriterFailure }
@@ -121,7 +128,7 @@ const FAMILY_STYLE: Record<PromptStyle, string> = {
 }
 
 /** What sets each model apart (docs/prompt-writer.md, "The eight profiles"). */
-const PROFILE_STYLE: Record<PromptProfile, string> = {
+export const PROFILE_STYLE: Record<PromptProfile, string> = {
   fable: [
     `Claude Fable, the strongest Claude model, for the hardest, longest and most ambiguous work.`,
     `Short instructions: it follows a brief one closely, and long step-by-step procedures make its work worse.`,
@@ -526,6 +533,9 @@ export function promptWriterInputProblem(input: WritePromptInput): 'blank' | 'to
   if (typeof input.agent !== 'string' || typeof input.model !== 'string' || input.model.length > L.model) return 'invalid'
   if (input.instance !== undefined && (typeof input.instance !== 'string' || !input.instance)) return 'invalid'
   if (!promptTargetFor(input.agent, input.model)) return 'no-agent'
+  if (input.kind !== undefined && input.kind !== 'rewrite' && input.kind !== 'repo') return 'invalid'
+  if (input.repoId !== undefined && (typeof input.repoId !== 'string' || !input.repoId)) return 'invalid'
+  if (input.notes !== undefined && (typeof input.notes !== 'string' || input.notes.length > L.notes)) return 'invalid'
   if (input.answers !== undefined) {
     if (!Array.isArray(input.answers) || input.answers.length > L.questions) return 'invalid'
     for (const a of input.answers) {
@@ -536,15 +546,32 @@ export function promptWriterInputProblem(input: WritePromptInput): 'blank' | 'to
   return null
 }
 
-type Parsed = { ok: true; result: Exclude<WritePromptResult, { status: 'failed' }> } | { ok: false; problem: string }
+/**
+ * The questions of an ask, in shape: the first three, each with two to four distinct options. Only the question, its options
+ * and `multi` (null is no) are read; anything else on one is ignored. The problem, when one isn't.
+ */
+export function checkQuestions(questions: unknown[]): PromptQuestion[] | string {
+  const checked: PromptQuestion[] = []
+  // Most useful first: past the third, a question is dropped rather than the whole answer.
+  for (const q of questions.slice(0, L.questions)) {
+    if (!isObject(q) || !text(q.question, L.question) || !Array.isArray(q.options) || (q.multi != null && typeof q.multi !== 'boolean')) return 'question'
+    const options = q.options
+    if (options.length < 2 || options.length > 4 || !options.every((o) => text(o, L.option))) return 'options'
+    if (new Set(options.map((o: string) => o.trim())).size !== options.length) return 'options repeat'
+    checked.push({ question: q.question, options: options as string[], ...(q.multi ? { multi: true } : {}) })
+  }
+  return checked
+}
+
+export type Parsed = { ok: true; result: Exclude<WritePromptResult, { status: 'failed' }> } | { ok: false; problem: string }
 
 const KEYS = ['version', 'status', 'category', 'prompt', 'questions', 'message']
-const text = (v: unknown, max: number): v is string => typeof v === 'string' && v.trim().length > 0 && v.length <= max
-const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+export const text = (v: unknown, max: number): v is string => typeof v === 'string' && v.trim().length > 0 && v.length <= max
+export const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 // The person's words, as typed; a capital at the start of a sentence doesn't change them.
-const carriesRequest = (prompt: string, request: string) => prompt.includes(request) || prompt.includes(request.charAt(0).toUpperCase() + request.slice(1))
+export const carriesRequest = (prompt: string, request: string) => prompt.includes(request) || prompt.includes(request.charAt(0).toUpperCase() + request.slice(1))
 // "[paste the error here]", "[fill in key combination]": a blank left for the person is not a prompt.
-const PLACEHOLDER = /\[[^\]\n]{0,60}\b(paste|fill in|type|insert|your)\b[^\]\n]{0,60}\]/i
+export const PLACEHOLDER = /\[[^\]\n]{0,60}\b(paste|fill in|type|insert|your)\b[^\]\n]{0,60}\]/i
 // Optional: a category the list doesn't have is dropped rather than costing the person the answer.
 const categoryOf = (v: unknown): { category?: PromptCategory } => ((PROMPT_CATEGORIES as readonly unknown[]).includes(v) ? { category: v as PromptCategory } : {})
 
@@ -582,16 +609,8 @@ export function parsePromptWriterAnswer(answer: string, input: WritePromptInput)
     case 'ask': {
       if (second) return { ok: false, problem: 'asked again' }
       if (!unused(prompt, message) || !Array.isArray(questions) || questions.length < 1) return { ok: false, problem: 'ask fields' }
-      const checked: PromptQuestion[] = []
-      // Most useful first: past the third, a question is dropped rather than the whole answer.
-      for (const q of questions.slice(0, L.questions)) {
-        // Only the question, its options and `multi` (null is no) are read; anything else on it is ignored.
-        if (!isObject(q) || !text(q.question, L.question) || !Array.isArray(q.options) || (q.multi != null && typeof q.multi !== 'boolean')) return { ok: false, problem: 'question' }
-        const options = q.options
-        if (options.length < 2 || options.length > 4 || !options.every((o) => text(o, L.option))) return { ok: false, problem: 'options' }
-        if (new Set(options.map((o: string) => o.trim())).size !== options.length) return { ok: false, problem: 'options repeat' }
-        checked.push({ question: q.question, options: options as string[], ...(q.multi ? { multi: true } : {}) })
-      }
+      const checked = checkQuestions(questions)
+      if (typeof checked === 'string') return { ok: false, problem: checked }
       return { ok: true, result: { status: 'ask', questions: checked, ...categoryOf(raw.category) } }
     }
     case 'unchanged':

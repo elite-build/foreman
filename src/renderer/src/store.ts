@@ -6,6 +6,7 @@ import type { Attachment } from '../../shared/types'
 import { useMemo, useSyncExternalStore } from 'react'
 import type { AdoptWorktreeOptions, AgentKind, AppSnapshot, ApprovalRequest, ArchiveProgressStep, Bridge, ChatHit, ChatItem, CheckConsentItem, NoteHit, CreateWorkspaceOptions, HandOffKind, MainEvent, PromptTemplate, Session, SessionPatch } from '../../shared/types'
 import { AGENT_ORDER, setModelCatalog, type Loadout, type ModelCatalog } from '../../shared/agents'
+import type { PromptKind } from '../../shared/promptBrief'
 import type { PromptQuestion } from '../../shared/promptWriter'
 import { pickerAgents } from '../../shared/agentPicker'
 import { waitingOnLimit } from '../../shared/limits'
@@ -2105,7 +2106,7 @@ export interface NewWorkspaceDraft {
   startWith: 'message' | 'template' | 'flow' | 'link'
   linkText: string
   files: { path: string; name: string; kind: Attachment['kind']; preview?: string }[]
-  asked: { request: string; writer: Pick<Loadout, 'agent' | 'model' | 'instance'>; questions: PromptQuestion[] } | null
+  asked: { request: string; writer: Pick<Loadout, 'agent' | 'model' | 'instance'>; questions: PromptQuestion[]; kind?: PromptKind; notes?: string } | null
   picks: Record<number, string[]>
   ownWords: Record<number, string>
   branchKind: 'new' | 'existing'

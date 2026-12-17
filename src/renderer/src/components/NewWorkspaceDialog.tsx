@@ -7,6 +7,7 @@ import { pickerModels, type HiddenModels } from '../../../shared/modelVisibility
 import { fillIssuePlaceholders, intakeLine, type GithubLinkInfo } from '../../../shared/githubLink'
 import { findScmLink } from '../../../shared/scm'
 import { insertTemplate, templateAfterEdit } from '../../../shared/promptTemplates'
+import { PROMPT_KINDS, type PromptKind } from '../../../shared/promptBrief'
 import { PROMPT_WRITER_LIMITS, promptTargetFor, type PromptQuestion, type PromptWriterFailure } from '../../../shared/promptWriter'
 import { templateById } from '../../../shared/repoTemplates'
 import { chooseStartLoadout } from '../../../shared/startModel'
@@ -29,7 +30,7 @@ import { RunsOnField, useCloudReadiness, type RunsOnLocation } from './cloud/Run
 import { providerLabel, providerRegion, repoCloud, type CloudProviderId } from '../../../shared/cloud'
 import type { CloudProviderView } from '../../../shared/types'
 import { blocksChoice, providerFacts } from '../cloudView'
-import { Button, Card, Checkbox, Combobox, Dialog, Field, Kbd, LinkButton, Listbox, MediaThumb, RadioCards, RadioList, Segmented, Select, Spinner, Status, Tag, TextArea, TextInput, type ListboxOption, type RadioCardOption } from '../ui'
+import { Button, Card, Checkbox, Combobox, Dialog, Field, Kbd, LinkButton, Listbox, MediaThumb, MenuLabel, MenuRadioItem, RadioCards, RadioList, Segmented, Select, Spinner, SplitButton, Status, Tag, TextArea, TextInput, type ListboxOption, type RadioCardOption } from '../ui'
 
 // Long branch lists are cut off; typing narrows them down.
 const MAX_OPTIONS = 150
@@ -521,7 +522,17 @@ export function NewWorkspaceDialog({ repoId: initialRepoId, initialPrompt, initi
   // with the person's picks (an option's index or 'own') and own words, and the message as it was, for Undo. An answer
   // about words that have since changed is dropped.
   const [writing, setWriting] = useState(false)
-  const [asked, setAsked] = useState<{ request: string; writer: Pick<Loadout, 'agent' | 'model' | 'instance'>; questions: PromptQuestion[] } | null>(draft?.asked ?? null)
+  const [asked, setAsked] = useState<{ request: string; writer: Pick<Loadout, 'agent' | 'model' | 'instance'>; questions: PromptQuestion[]; kind?: PromptKind; notes?: string } | null>(draft?.asked ?? null)
+  // Which kind of prompt the button writes: remembered from the last time.
+  const [kind, setKind] = useState<PromptKind>(storedPromptKind)
+  const chooseKind = (next: PromptKind) => {
+    setKind(next)
+    try {
+      localStorage.setItem(PROMPT_KIND_KEY, next)
+    } catch {
+      // A preference that can't be kept is only forgotten.
+    }
+  }
   const [picks, setPicks] = useState<Record<number, string[]>>(draft?.picks ?? {})
   const [ownWords, setOwnWords] = useState<Record<number, string>>(draft?.ownWords ?? {})
   const [written, setWritten] = useState<{ before: string; after: string } | null>(null)
@@ -734,14 +745,18 @@ export function NewWorkspaceDialog({ repoId: initialRepoId, initialPrompt, initi
   const writeFullPrompt = async (answers?: { question: string; answer: string }[]) => {
     const request = answers && asked ? asked.request : prompt
     const writer = answers && asked ? asked.writer : { agent: startOn.agent, model: startOn.model, ...(startOn.instance ? { instance: startOn.instance } : {}) }
+    // The second call writes the kind the first one asked as, from the notes it made, so it needn't read the repository again.
+    const asKind = answers && asked?.kind ? asked.kind : kind
     const call = ++writeCall.current
     setWriting(true)
-    const result = await attempt(() => api.writePrompt({ request, ...writer, ...(answers ? { answers } : {}) }))
+    const result = await attempt(() =>
+      api.writePrompt({ request, ...writer, kind: asKind, ...(asKind === 'repo' ? { repoId } : {}), ...(answers ? { answers, ...(asked?.notes ? { notes: asked.notes } : {}) } : {}) })
+    )
     if (call !== writeCall.current) return
     setWriting(false)
     if (!result || promptNow.current !== request) return
     if (result.status === 'ask') {
-      setAsked({ request, writer, questions: result.questions })
+      setAsked({ request, writer, questions: result.questions, kind: asKind, ...(result.notes ? { notes: result.notes } : {}) })
       setPicks({})
       setOwnWords({})
       return
@@ -1255,17 +1270,40 @@ export function NewWorkspaceDialog({ repoId: initialRepoId, initialPrompt, initi
                   {t('newWorkspace.attach.button')}
                 </Button>
                 <span className="nw-composer-hint">{t('newWorkspace.attach.hint')}</span>
-                {writeOffered && <Button
-                  size="sm"
-                  variant="ghost"
-                  className="nw-write"
-                  icon={writing ? <Spinner size={13} /> : <Wand size={13} />}
-                  disabled={!canWrite}
-                  title={writeBlocked ?? t('newWorkspace.write.title')}
-                  onClick={() => void writeFullPrompt()}
-                >
-                  {writing ? t('newWorkspace.write.writing') : t('newWorkspace.write.button')}
-                </Button>}
+                {writeOffered && (
+                  <SplitButton
+                    size="sm"
+                    variant="ghost"
+                    className="nw-write"
+                    label={
+                      <span className="nw-write-label">
+                        {writing ? <Spinner size={13} /> : <Wand size={13} aria-hidden="true" />}
+                        {writing ? t(kind === 'repo' ? 'newWorkspace.write.reading' : 'newWorkspace.write.writing') : t(kind === 'repo' ? 'newWorkspace.write.buttonRepo' : 'newWorkspace.write.kindRewrite')}
+                      </span>
+                    }
+                    menuLabel={t('newWorkspace.write.kinds')}
+                    // The dialog clips what hangs below its edge: the list is drawn in the page, above the button.
+                    portal
+                    placement="top-end"
+                    disabled={!canWrite}
+                    menuDisabled={writing || Boolean(asked) || Boolean(terminalAgent)}
+                    title={writeBlocked ?? t('newWorkspace.write.title')}
+                    onClick={() => void writeFullPrompt()}
+                  >
+                    <MenuLabel>{t('newWorkspace.write.button')}</MenuLabel>
+                    {PROMPT_KINDS.map((k) => (
+                      <MenuRadioItem
+                        key={k}
+                        checked={kind === k}
+                        description={t(k === 'repo' ? 'newWorkspace.write.kindRepoHint' : 'newWorkspace.write.kindRewriteHint')}
+                        hint={t(k === 'repo' ? 'newWorkspace.write.timeRepo' : 'newWorkspace.write.timeRewrite')}
+                        onSelect={() => chooseKind(k)}
+                      >
+                        {t(k === 'repo' ? 'newWorkspace.write.kindRepo' : 'newWorkspace.write.kindRewrite')}
+                      </MenuRadioItem>
+                    ))}
+                  </SplitButton>
+                )}
               </div>
             </div>
             )}
@@ -1389,6 +1427,17 @@ export function NewWorkspaceDialog({ repoId: initialRepoId, initialPrompt, initi
 }
 
 /** Why Write a full prompt wrote nothing; the message is left as it was in every case. */
+const PROMPT_KIND_KEY = 'foreman.writePromptKind'
+/** The kind of prompt written last time, or the one that reads the repository. */
+function storedPromptKind(): PromptKind {
+  try {
+    const kept = localStorage.getItem(PROMPT_KIND_KEY)
+    return (PROMPT_KINDS as readonly string[]).includes(kept ?? '') ? (kept as PromptKind) : 'repo'
+  } catch {
+    return 'repo'
+  }
+}
+
 const WRITE_FAILED: Record<PromptWriterFailure, 'newWorkspace.write.privacy' | 'newWorkspace.write.failed.noAgent' | 'newWorkspace.write.tooLong' | 'newWorkspace.write.failed.timeout' | 'newWorkspace.write.failed.invalid' | 'newWorkspace.write.failed.error'> = {
   privacy: 'newWorkspace.write.privacy',
   'no-agent': 'newWorkspace.write.failed.noAgent',
