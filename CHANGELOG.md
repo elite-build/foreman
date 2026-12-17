@@ -2,6 +2,31 @@
 
 Notable changes to Foreman, newest first. Versions follow [semver](https://semver.org/); see "Releases" in [docs/maintenance.md](docs/maintenance.md) for how a release is made. Each release's sections come in the order a reader needs them: **Before you update** (anything to do or know first), **Security**, **Fixed**, **Added**, **Changed**, and **Development** (for contributors only, left out of the release's notes in the app). Releases up to 1.2.12 list them as Added, Changed, Fixed, Security and Development.
 
+## 2.2.1 (2026-12-17)
+
+### Security
+
+- **Write a full prompt** now reads the repository first by default: the model the workspace starts on reads your code (read only) before writing the prompt, so parts of it go to that model's provider before the workspace exists. To send only your request, as before, pick **Simple rewrite** from the arrow beside the button; Foreman remembers the choice. ([#322](https://github.com/elite-build/foreman/pull/322))
+
+### Fixed
+
+- Hovering a tile on the sidebar rail no longer pops a tooltip under the pointer, over the next tile. A name that is cut short shows in full beside its tile after a moment. ([#320](https://github.com/elite-build/foreman/pull/320))
+- **Write a full prompt** no longer asks its questions twice, which ended in "The prompt didn't come back as expected" after **Skip questions**. ([#322](https://github.com/elite-build/foreman/pull/322))
+
+### Added
+
+- **Write a full prompt** has an arrow with two kinds: **Simple rewrite**, and **Read the repository first**, where the model reads your code so the prompt names the real files and checks. ([#322](https://github.com/elite-build/foreman/pull/322))
+
+### Changed
+
+- On the sidebar rail, repositories, **All**, **Team** and **Channels** are square tiles with their name under them, like the spaces. Before, repositories were unnamed rectangles, and **All** was a word rather than an icon. ([#320](https://github.com/elite-build/foreman/pull/320))
+- In tiles view, hovering a repository no longer shows its folder and status. The names view (`»`) still shows each repository's status line. ([#320](https://github.com/elite-build/foreman/pull/320))
+- Prompts from **Write a full prompt** are shorter and say what to do and how to check it. Before, they split the work across other models and added a retry rule. ([#322](https://github.com/elite-build/foreman/pull/322))
+
+### Development
+
+- The Android app in `mobile/` (not in a store yet), with more than one computer paired, opens on **Your computers** and shows one computer at a time. **←** goes back to pick another, and a diamond on it, or a notice with **Open**, says when another computer needs you. **New chat** starts on the computer shown, and answering another computer's request switches to it. ([#321](https://github.com/elite-build/foreman/pull/321))
+
 ## 2.2.0 (2026-12-14)
 
 ### Fixed
