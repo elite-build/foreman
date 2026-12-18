@@ -5,7 +5,7 @@
 // derived from the registry here and never typed twice. Fields with no row there (the Devices ones, the clone
 // directory) name their page themselves.
 import path from 'node:path'
-import { MAX_BACKGROUND_WAIT_MINUTES, MAX_IDLE_COMPACT_TOKENS, MAX_RUNNING_AGENTS } from './agentSlots'
+import { MAX_BACKGROUND_WAIT_MINUTES, MAX_COMPACT_WINDOW_TOKENS, MAX_IDLE_COMPACT_TOKENS, MAX_RUNNING_AGENTS } from './agentSlots'
 import { ARCHIVE_CLEANUP_DAYS } from './autoArchive'
 import { DONE_DAYS_OPTIONS } from './board'
 import { HAND_OFF_BUDGET } from './chatHandOff'
@@ -245,6 +245,8 @@ export const SETTINGS_SCHEMA: readonly SettingSpec[] = [
   def('opencode-models', { registryId: 'agent-opencode', field: 'opencodeModels', type: 'list' }),
   // 0 is off. It spends usage, so it is only ever turned on by the person.
   def('idle-compact-tokens', { registryId: 'idle-compact', field: 'idleCompactTokens', type: 'integer', min: 0, max: MAX_IDLE_COMPACT_TOKENS }),
+  // 0 leaves it to Claude Code; otherwise 100,000 or more (the server checks the gap). Lowers where 1M-context chats compact.
+  def('compact-window-tokens', { registryId: 'compact-window', field: 'compactWindowTokens', type: 'integer', min: 0, max: MAX_COMPACT_WINDOW_TOKENS }),
   flag('chrome-mode', 'chrome-mode', 'chromeMode', { note: 'Claude Code can now drive Chrome through its extension (claude --chrome) in new turns.' }),
 
   // Git

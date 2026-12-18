@@ -174,4 +174,20 @@ describe('settings read back from state.json', () => {
     for (const bad of [-1, 1.5, '150000', null, Number.NaN, 10_000_001, {}]) expect((await load({ idleCompactTokens: bad })).idleCompactTokens, String(bad)).toBe(0)
     for (const odd of ['true', 1, 'yes', {}]) expect((await load({ replayTraffic: odd })).replayTraffic, String(odd)).toBe(false)
   })
+
+  it('gives an install without a compact window 400,000, keeps a valid one, and resets one Claude Code would refuse', async () => {
+    async function window(settings: Record<string, unknown>) {
+      const dir = await tempDir('foreman-settings-')
+      await writeFile(path.join(dir, 'state.json'), JSON.stringify({ version: 2, repos: [], settings }))
+      const store = new Store(dir)
+      await store.load()
+      const value = store.state.settings.compactWindowTokens
+      store.close()
+      return value
+    }
+    expect(await window({})).toBe(400_000)
+    expect(await window({ compactWindowTokens: 0 })).toBe(0)
+    expect(await window({ compactWindowTokens: 250_000 })).toBe(250_000)
+    for (const bad of [50_000, 1_000_001, -1, 1.5, '400000', null]) expect(await window({ compactWindowTokens: bad }), String(bad)).toBe(400_000)
+  })
 })

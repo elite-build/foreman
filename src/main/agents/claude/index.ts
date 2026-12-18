@@ -408,6 +408,10 @@ export function turnSettings(req: TurnRequest, supportsFast: boolean, user?: Sdk
   // An AI employee's run: what it keeps of the person's user settings (employeeUserSetup), under Foreman's own.
   const settings: SdkSettings = { ...user }
   if (req.fastMode && supportsFast) settings.fastMode = true
+  // "Compact long chats": Claude Code takes the smaller of this and the model's own window, so a 200k model is unchanged and
+  // a model alias whose window Foreman doesn't know is covered too; it compacts a little under the window. As a flag
+  // setting it comes before the person's own /autocompact choice for Foreman's chats (docs/agents.md 3).
+  if (req.compactWindow) settings.autoCompactWindow = req.compactWindow
   if (req.outputStyle && req.outputStyle !== 'default') settings.outputStyle = req.outputStyle
   if (req.capped?.ceiling === 'auto') settings.permissions = { ...settings.permissions, ask: [...(settings.permissions?.ask ?? []), ...CAPPED_ASK_RULES] }
   return Object.keys(settings).length ? settings : undefined

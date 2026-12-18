@@ -7303,6 +7303,10 @@ export const ja: Catalogue = {
   'agentSettings.claude.idleCompact.help': '次のメッセージを安くするために使用量を消費します。コンテキストがこの値を超えているチャットでターンが終わると、プロンプトキャッシュが切れる 30 秒前に、Foreman が Claude Code を再起動してチャットを再開し、全コンテキストで 1 回呼び出して圧縮します。誰も見ていないタブ、再開が予約されているチャット、入力を始めた・キューに入れた・送信したものは対象外です。既定ではオフです。',
   'agentSettings.claude.idleCompact.off': 'オフ',
   'agentSettings.claude.idleCompact.over': '{count} トークン超',
+  'agentSettings.claude.compactWindow.label': '長いチャットを圧縮',
+  'agentSettings.claude.compactWindow.help': '1M コンテキストのモデルを使うチャットは、コンテキストが 1M 近くではなくこのサイズに近づいた時点で圧縮されます。長いチャットは各ステップでコンテキスト全体を読み直すため、これで長いチャットを安く保てます。圧縮後、Claude はそれまでの内容の要約をもとに作業します。Claude Code は選んだサイズの少し手前で圧縮します。各チャットの次のメッセージから適用され、200k コンテキストのモデルのチャットは変わりません。「Claude Code に任せる」を選ぶと、Claude Code とあなた自身の /autocompact の設定に任せます。',
+  'agentSettings.claude.compactWindow.near': '{count} トークン付近',
+  'agentSettings.claude.compactWindow.auto': 'Claude Code に任せる',
   // ---- launch problems, and the version words next to an agent’s version (docs/agents.md, 4.1) ----
   'launchProblem.notInstalled': '{agent} がインストールされていないか、見つかりません。',
   'launchProblem.notInstalledAt': '{agent} がインストールされていないか、{path} に見つかりません。',

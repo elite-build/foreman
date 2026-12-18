@@ -7304,6 +7304,10 @@ export const zhCN: Catalogue = {
   'agentSettings.claude.idleCompact.help': '消耗用量，让你的下一条消息更省。在上下文超过此值的聊天里完成一轮后，Foreman 会在提示缓存过期前 30 秒重启 Claude Code、恢复该聊天，并用完整上下文调用一次来压缩它。无人查看的标签页、已安排恢复的聊天，以及你已开始输入、已排队或已发送的内容都会被跳过。默认关闭。',
   'agentSettings.claude.idleCompact.off': '关闭',
   'agentSettings.claude.idleCompact.over': '超过 {count} 个令牌',
+  'agentSettings.claude.compactWindow.label': '压缩长对话',
+  'agentSettings.claude.compactWindow.help': '使用 1M 上下文模型的对话会在上下文接近此大小时压缩，而不是接近 1M 时才压缩。长对话的每一步都会重新读取全部上下文，因此这样能让长对话更省钱；压缩后，Claude 会基于之前内容的摘要继续工作。Claude Code 会在略低于所选大小时压缩。从每个对话的下一条消息起生效；使用 200k 上下文模型的对话不受影响。选择“由 Claude Code 决定”则交给 Claude Code 和你自己的 /autocompact 设置。',
+  'agentSettings.claude.compactWindow.near': '约 {count} 个令牌',
+  'agentSettings.claude.compactWindow.auto': '由 Claude Code 决定',
   // ---- launch problems, and the version words next to an agent’s version (docs/agents.md, 4.1) ----
   'launchProblem.notInstalled': '未安装 {agent}，或找不到它。',
   'launchProblem.notInstalledAt': '未安装 {agent}，或在 {path} 找不到它。',

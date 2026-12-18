@@ -1727,6 +1727,7 @@ export class SessionService {
         executablePath: this.executablePath(session, account),
         hostTools: this.hostTools(ws, session, turnId, followups),
         outputStyle: session.outputStyle,
+        compactWindow: this.store.state.settings.compactWindowTokens || undefined,
         chrome: this.store.state.settings.chromeMode,
         launchArgs: takesInstances(session.agent) && INSTANCE_FIELDS[session.agent].args && account?.args?.length ? account.args : undefined,
         // docs/agent-access.md §3: a turn capped below Never ask doesn't get the git folder, so it can't write hooks or config there.

@@ -7349,6 +7349,10 @@ export const es: Catalogue = {
   'agentSettings.claude.idleCompact.help': 'Gasta uso para que tu siguiente mensaje sea más barato. Tras un turno en un chat cuyo contexto supera este valor, Foreman reinicia Claude Code, reanuda el chat y hace una llamada con todo el contexto para compactarlo, 30 segundos antes de que caduque la caché del prompt. Omite las pestañas que nadie mira, los chats con una reanudación programada y todo lo que hayas empezado a escribir, puesto en cola o enviado. Desactivado por defecto.',
   'agentSettings.claude.idleCompact.off': 'Desactivado',
   'agentSettings.claude.idleCompact.over': 'Más de {count} tokens',
+  'agentSettings.claude.compactWindow.label': 'Compactar chats largos',
+  'agentSettings.claude.compactWindow.help': 'Un chat con un modelo de 1M de contexto se compacta cuando su contexto se acerca a este tamaño, en lugar de cerca de 1M. Cada paso de un chat largo vuelve a leer todo su contexto, así que esto abarata los chats largos; después, Claude trabaja con un resumen de lo anterior. Claude Code compacta un poco por debajo del tamaño elegido. Se aplica desde el siguiente mensaje de cada chat; los chats con modelos de 200k de contexto no cambian. «Claude Code decide» lo deja en manos de Claude Code y de tu propia elección de /autocompact.',
+  'agentSettings.claude.compactWindow.near': 'Cerca de {count} tokens',
+  'agentSettings.claude.compactWindow.auto': 'Claude Code decide',
   // ---- launch problems, and the version words next to an agent’s version (docs/agents.md, 4.1) ----
   'launchProblem.notInstalled': '{agent} no está instalado o no se pudo encontrar.',
   'launchProblem.notInstalledAt': '{agent} no está instalado o no se pudo encontrar en {path}.',

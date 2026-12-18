@@ -481,6 +481,14 @@ const SCREENS: Record<string, (f: Fixture) => Promise<string | null> | string | 
     row.scrollIntoView({ block: 'start' })
     return '.settings-view'
   },
+  // Claude Code's compaction rows (Compact long chats, Compact idle chats), at the top so the host's sign-in above stays out.
+  'settings-agents-compact': async () => {
+    openSettingsPage({ section: 'agents', agent: 'claude' })
+    const row = await waitFor(() => document.getElementById(rowDomId('compact-window')))
+    if (!row) return null
+    row.scrollIntoView({ block: 'start' })
+    return '.settings-view'
+  },
   'settings-appearance': () => (openSettingsPage({ section: 'appearance' }), '.settings-view'),
   'settings-accessibility': () => (openSettingsPage({ section: 'accessibility' }), '.settings-view'),
   'settings-cloud': () => (openSettingsPage({ section: 'cloud' }), '.settings-view'),

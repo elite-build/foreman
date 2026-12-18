@@ -9,7 +9,7 @@ import { ARCHIVE_CLEANUP_DAYS, mergedNow } from '../shared/autoArchive'
 import { DONE_DAYS_OPTIONS, nextPrInfo, prFacts } from '../shared/board'
 import { parseViews } from '../shared/views'
 import { menuStateOf, type MenuState } from '../shared/menuBar'
-import { isSlotSetting, MAX_BACKGROUND_WAIT_MINUTES, MAX_IDLE_COMPACT_TOKENS, MAX_RUNNING_AGENTS } from '../shared/agentSlots'
+import { isCompactWindow, isSlotSetting, MAX_BACKGROUND_WAIT_MINUTES, MAX_COMPACT_WINDOW_TOKENS, MAX_IDLE_COMPACT_TOKENS, MAX_RUNNING_AGENTS, MIN_COMPACT_WINDOW_TOKENS } from '../shared/agentSlots'
 import { ENV_NAME } from '../shared/envfile'
 import { PROVIDER_KEYS } from '../shared/providers'
 import { tailLines } from '../shared/setupLog'
@@ -5078,6 +5078,7 @@ export class Core {
       if ('maxRunningAgents' in patch && !isSlotSetting(patch.maxRunningAgents, MAX_RUNNING_AGENTS)) throw new Error(`Maximum agents running at once must be a whole number from 0 (no limit) to ${MAX_RUNNING_AGENTS}`)
       if ('backgroundWaitMinutes' in patch && !isSlotSetting(patch.backgroundWaitMinutes, MAX_BACKGROUND_WAIT_MINUTES)) throw new Error(`Background task wait must be a whole number of minutes from 0 (never stop) to ${MAX_BACKGROUND_WAIT_MINUTES}`)
       if ('idleCompactTokens' in patch && !isSlotSetting(patch.idleCompactTokens, MAX_IDLE_COMPACT_TOKENS)) throw new Error(`Idle compaction must be a whole number of tokens from 0 (off) to ${MAX_IDLE_COMPACT_TOKENS}`)
+      if ('compactWindowTokens' in patch && !isCompactWindow(patch.compactWindowTokens)) throw new Error(`Compact long chats must be 0 (Claude Code decides) or a whole number of tokens from ${MIN_COMPACT_WINDOW_TOKENS} to ${MAX_COMPACT_WINDOW_TOKENS}`)
       if ('updateInterval' in patch && !['hourly', 'every-4-hours', 'daily'].includes(patch.updateInterval as string)) throw new Error('Unknown update schedule')
       if ('updateMode' in patch && !['notify', 'download', 'quit'].includes(patch.updateMode as string)) throw new Error('Unknown update setting')
       if ('updateChannel' in patch && !['stable', 'beta'].includes(patch.updateChannel as string)) throw new Error('Unknown release channel')

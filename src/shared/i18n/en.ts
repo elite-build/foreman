@@ -8054,6 +8054,10 @@ export const en = {
   'agentSettings.claude.idleCompact.help': 'Spends usage to make your next message cheaper. After a turn in a chat with more than this much in its context, Foreman restarts Claude Code, resumes the chat and makes one full-context call to compact it, 30 seconds before the prompt cache expires. It skips tabs nobody is watching, chats with a resume armed, and anything you have started typing, queued or sent. Off by default.',
   'agentSettings.claude.idleCompact.off': 'Off',
   'agentSettings.claude.idleCompact.over': 'Over {count} tokens',
+  'agentSettings.claude.compactWindow.label': 'Compact long chats',
+  'agentSettings.claude.compactWindow.help': 'A chat on a 1M-context model is compacted when its context nears this size, instead of near 1M. Each step of a long chat rereads its whole context, so this keeps long chats cheaper; afterwards Claude works from a summary of what came before. Claude Code compacts a little below the size chosen. It applies from each chat’s next message; chats on 200k-context models are left alone. “Claude Code decides” leaves it to Claude Code and your own /autocompact choice.',
+  'agentSettings.claude.compactWindow.near': 'Near {count} tokens',
+  'agentSettings.claude.compactWindow.auto': 'Claude Code decides',
   // ---- launch problems, and the version words next to an agent’s version (docs/agents.md, 4.1) ----
   'launchProblem.notInstalled': '{agent} is not installed or could not be found.',
   'launchProblem.notInstalledAt': '{agent} is not installed or could not be found at {path}.',

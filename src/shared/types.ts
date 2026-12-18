@@ -1350,6 +1350,9 @@ export interface Settings {
   // Claude Code: compact a chat while it sits idle once its context is over this many tokens, just before the prompt cache
   // expires (docs/agents.md 3). It spends usage to make the next message cheaper; 0 is off, the default.
   idleCompactTokens: number
+  // Claude Code: the auto-compact window a chat on a 1M-context model is given, so a long chat compacts near this size
+  // instead of near 1M (docs/agents.md 3). 0 leaves it to Claude Code; 400,000 by default.
+  compactWindowTokens: number
   // O4, Windows only: the shell new terminal tabs start (Custom… uses terminalShellCustom, a path and
   // arguments), and the shell that runs Run scripts, setup, archive and checks.
   terminalShell: ShellChoice
