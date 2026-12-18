@@ -7307,6 +7307,10 @@ export const ko: Catalogue = {
   'agentSettings.claude.idleCompact.help': '다음 메시지를 더 저렴하게 만들기 위해 사용량을 소모합니다. 컨텍스트가 이 값보다 큰 채팅에서 턴이 끝나면, 프롬프트 캐시가 만료되기 30초 전에 Foreman이 Claude Code를 다시 시작하고 채팅을 이어서 전체 컨텍스트로 한 번 호출해 압축합니다. 아무도 보지 않는 탭, 재개가 예약된 채팅, 입력을 시작했거나 대기열에 넣었거나 보낸 항목은 건너뜁니다. 기본값은 꺼짐입니다.',
   'agentSettings.claude.idleCompact.off': '끔',
   'agentSettings.claude.idleCompact.over': '토큰 {count}개 초과',
+  'agentSettings.claude.compactWindow.label': '긴 채팅 압축',
+  'agentSettings.claude.compactWindow.help': '1M 컨텍스트 모델을 쓰는 채팅은 컨텍스트가 1M 가까이가 아니라 이 크기에 가까워지면 압축됩니다. 긴 채팅은 단계마다 전체 컨텍스트를 다시 읽으므로 이렇게 하면 긴 채팅 비용이 줄어듭니다. 압축 후 Claude는 이전 내용의 요약을 바탕으로 작업합니다. Claude Code는 선택한 크기보다 조금 앞에서 압축합니다. 각 채팅의 다음 메시지부터 적용되며, 200k 컨텍스트 모델의 채팅은 바뀌지 않습니다. "Claude Code가 결정"을 고르면 Claude Code와 직접 정한 /autocompact 설정에 맡깁니다.',
+  'agentSettings.claude.compactWindow.near': '토큰 {count}개 근처',
+  'agentSettings.claude.compactWindow.auto': 'Claude Code가 결정',
   // ---- launch problems, and the version words next to an agent’s version (docs/agents.md, 4.1) ----
   'launchProblem.notInstalled': '{agent}이(가) 설치되어 있지 않거나 찾을 수 없습니다.',
   'launchProblem.notInstalledAt': '{agent}이(가) 설치되어 있지 않거나 {path}에서 찾을 수 없습니다.',

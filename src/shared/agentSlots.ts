@@ -12,6 +12,19 @@ export const BACKGROUND_WAIT_CHOICES: readonly number[] = [0, 5, 10, 15, 30, 60,
 export const MAX_IDLE_COMPACT_TOKENS = 10_000_000
 export const IDLE_COMPACT_CHOICES: readonly number[] = [0, 50_000, 100_000, 150_000, 250_000, 500_000]
 
+// "Compact long chats" (Settings → Agents & models → Claude Code): the auto-compact window a Claude chat is given, in tokens
+// (Claude Code's `autoCompactWindow`; it compacts a little below it, and caps it at the model's own window, so it lowers
+// where a 1M-context chat compacts and leaves a 200k model as it was). 0 leaves it to Claude Code (docs/agents.md 3).
+export const MIN_COMPACT_WINDOW_TOKENS = 100_000
+export const MAX_COMPACT_WINDOW_TOKENS = 1_000_000
+export const DEFAULT_COMPACT_WINDOW_TOKENS = 400_000
+export const COMPACT_WINDOW_CHOICES: readonly number[] = [0, 200_000, 300_000, 400_000, 500_000, 700_000]
+
+/** 0 (Claude Code decides), or a whole number of tokens Claude Code accepts as a window. */
+export function isCompactWindow(value: unknown): value is number {
+  return value === 0 || (Number.isInteger(value) && (value as number) >= MIN_COMPACT_WINDOW_TOKENS && (value as number) <= MAX_COMPACT_WINDOW_TOKENS)
+}
+
 /** A whole number from 0 to `max`. */
 export function isSlotSetting(value: unknown, max: number): value is number {
   return Number.isInteger(value) && (value as number) >= 0 && (value as number) <= max

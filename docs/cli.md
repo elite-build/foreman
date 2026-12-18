@@ -7486,14 +7486,15 @@ Models
   models.switch-history-tokens  integer 1024-64000  History given to the next agent
 
 Agents
-  agents.claude-auth          login | api-key          Claude Code
-  agents.claude-path          path (empty: automatic)  Claude Code
-  agents.codex-auth           login | api-key          Codex
-  agents.codex-path           path (empty: automatic)  Codex
-  agents.opencode-path        path (empty: automatic)  OpenCode
-  agents.opencode-models      list (a,b,c)             OpenCode
-  agents.idle-compact-tokens  integer 0-10000000       Compact idle chats
-  agents.chrome-mode          on | off                 Use Claude Code with Chrome
+  agents.claude-auth            login | api-key          Claude Code
+  agents.claude-path            path (empty: automatic)  Claude Code
+  agents.codex-auth             login | api-key          Codex
+  agents.codex-path             path (empty: automatic)  Codex
+  agents.opencode-path          path (empty: automatic)  OpenCode
+  agents.opencode-models        list (a,b,c)             OpenCode
+  agents.idle-compact-tokens    integer 0-10000000       Compact idle chats
+  agents.compact-window-tokens  integer 0-1000000        Compact long chats
+  agents.chrome-mode            on | off                 Use Claude Code with Chrome
 
 Git
   git.branch-prefix-type            github | custom | none        Branch name prefix
