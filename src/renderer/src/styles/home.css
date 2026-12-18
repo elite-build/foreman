@@ -133,7 +133,7 @@
   margin-right: 6px;
   vertical-align: -3px;
 }
-/* The Space filter under the header: "Space", then All spaces · Personal · each organization, each with its ▲ count. */
+/* The Space row under the header: "Space", then Everything · Personal · each organization, each with its ▲ count. */
 .home-space {
   display: flex;
   flex-wrap: wrap;
@@ -156,26 +156,6 @@
 .home-space-count .ui-glyph {
   width: 8px;
   height: 8px;
-}
-/* The needs-you block: a Card with the warn stripe and Home's card head, holding the summary and Next on one line. */
-.home-needs {
-  /* Its rows reflow by the card's width, as in .home-card. */
-  container-type: inline-size;
-  overflow: hidden;
-}
-.home-needs-head {
-  align-items: center;
-  padding: 8px 12px 8px 14px;
-}
-.home-needs-glyph {
-  flex: none;
-}
-.home-needs-title {
-  flex: 1;
-  min-width: 0;
-}
-.home-needs-head > .ui-btn {
-  flex: none;
 }
 .home-line .home-row-main {
   display: block;

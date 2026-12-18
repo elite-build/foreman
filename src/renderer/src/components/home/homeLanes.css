@@ -1,0 +1,308 @@
+/* Home's scope bar, header controls and lanes: layout only. Colours, borders and radii come from the components in ui/. */
+
+.home-inner.home-inner--lanes {
+  max-width: 1480px;
+}
+
+/* The links under the Space row: on Everything one row per space; a name, then its repositories. */
+.home-links {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.home-links-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 18px;
+}
+.home-links-space {
+  min-width: 7rem;
+  text-align: start;
+}
+.home-links-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 14px;
+}
+
+.home-head-control {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* The lanes narrow by their own width, not the window's: Home sits beside a sidebar that is sometimes open. */
+.home-lanes {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+.home-lane {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.home-lane-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+}
+.home-lane-title {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: 600;
+}
+.home-lane-name {
+  min-width: 0;
+}
+.home-lane-name > svg {
+  margin-inline-end: 6px;
+  vertical-align: -2px;
+}
+.home-lane-name > .home-lane-arrow {
+  margin-inline: 6px 0;
+}
+.home-lane-space {
+  font-weight: 400;
+}
+.home-lane-facts {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+.home-lane-count {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-inline-start: auto;
+}
+
+/* A row of tiles scrolls sideways; each is a button, so Tab brings the next one into view. */
+.home-lane-row {
+  display: flex;
+  align-items: stretch;
+  gap: 12px;
+  margin: 0;
+  padding: 2px 2px 8px;
+  list-style: none;
+  overflow-x: auto;
+}
+.home-lane-row > .home-lane-cell,
+.home-lane-row > .home-lane-stub {
+  flex: 0 0 340px;
+  min-width: 0;
+}
+.home-lane-cell {
+  display: flex;
+}
+.home-lane-cell > .home-tile {
+  flex: 1;
+  min-width: 0;
+}
+/* Under the cell, so these beat the action row's own padding and alignment whichever stylesheet loads last. */
+.home-lane-cell > .home-tile {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  padding: 10px 12px;
+}
+.home-lane-cell > .home-tile .home-row-actions {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.home-lane-cell > .home-tile .home-row-flow {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+}
+.home-lane-cell > .home-tile .home-row-meta {
+  justify-content: flex-start;
+}
+.home-lane-cell > .home-tile .home-row-name,
+.home-lane-cell > .home-tile .home-row-sub {
+  white-space: normal;
+}
+
+.home-lane-stub {
+  flex: 0 0 340px;
+  min-width: 0;
+}
+.home-lane-cell {
+  display: flex;
+}
+.home-lane-cell > .home-tile {
+  flex: 1;
+  min-width: 0;
+}
+.home-tile {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  padding: 10px 12px;
+}
+.home-tile .ui-action-row__main {
+  flex: 1 1 auto;
+}
+.home-tile .ui-action-row__actions {
+  flex-wrap: wrap;
+}
+.home-tile .home-row-actions {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.home-tile .home-row-flow {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+}
+.home-tile .home-row-meta {
+  justify-content: flex-start;
+}
+.home-tile .home-row-name,
+.home-tile .home-row-sub {
+  white-space: normal;
+}
+
+.home-lane-stub {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 12px;
+}
+.home-lane-quiet {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+/* Lanes with nothing for the person: one line each. */
+.home-lane-calm {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.home-lane-quiet-title {
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: 600;
+}
+.home-calm-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.home-calm-list .home-calm-flow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+}
+
+/* A narrow Home (a small window, a wide sidebar, 200% zoom): the tiles stack instead of scrolling sideways. */
+@container (max-width: 720px) {
+  .home-lane-row {
+    flex-direction: column;
+    overflow-x: visible;
+  }
+  .home-lane-row > .home-lane-cell,
+  .home-lane-row > .home-lane-stub {
+    flex: 0 0 auto;
+  }
+  .home-lane-count {
+    margin-inline-start: 0;
+  }
+}
+
+/* A tile that is a decision card: it fills the cell; the line above it says which workspace it is from. */
+.home-tile-decision {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.home-tile-where {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 6px;
+}
+
+.home-lane-hats {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+/* One repository or one channel: its facts, then wrapping grids of tiles. */
+.home-single {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+.home-facts,
+.home-people,
+.home-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.home-fact,
+.home-person {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  flex: 0 1 260px;
+  min-width: 0;
+  padding: 12px;
+}
+.home-fact-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+.home-person-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.home-single-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.home-single-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+.home-single-title {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: 600;
+}
+.home-grid > li {
+  flex: 1 1 340px;
+  max-width: 520px;
+  min-width: 0;
+}
+.home-single-quiet {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  margin: 0;
+}

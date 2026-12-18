@@ -584,6 +584,27 @@ export function PickPanel({ request, docked, headEnd }: { request: PickRequest }
   )
 }
 
+/** The request to show first when a chat has several: a tool approval, a question, a gate, a pick, then the plan. */
+export function firstRequest(requests: readonly ApprovalRequest[]): ApprovalRequest | undefined {
+  return requests.find((a) => a.kind === 'tool') ?? requests.find((a) => a.kind === 'question') ?? requests.find((a) => a.kind === 'gate') ?? requests.find((a) => a.kind === 'pick') ?? requests.find((a) => a.kind === 'plan')
+}
+
+/** One request as its decision card, whatever its kind (the chat's dock and Home's tiles draw it the same). */
+export function RequestPanel({ request, workspace, headingLevel, docked, headEnd }: { request: ApprovalRequest; workspace: Pick<Workspace, 'id' | 'path'>; headingLevel?: number } & Placement) {
+  switch (request.kind) {
+    case 'tool':
+      return <ToolApprovalPanel key={request.id} request={request} workspacePath={workspace.path ?? ''} docked={docked} headEnd={headEnd} />
+    case 'question':
+      return <QuestionPanel key={request.id} request={request} docked={docked} headEnd={headEnd} />
+    case 'gate':
+      return <GatePanel key={request.id} request={request} workspaceId={workspace.id} docked={docked} headEnd={headEnd} />
+    case 'pick':
+      return <PickPanel key={request.id} request={request} docked={docked} headEnd={headEnd} />
+    default:
+      return <PlanPanel key={request.id} request={request} workspaceId={workspace.id} headingLevel={headingLevel} docked={docked} headEnd={headEnd} />
+  }
+}
+
 /**
  * What waits for the person in a chat, docked between the conversation and the message box, which stays: the agent's
  * approval, question or plan, or a flow's gate or pick; else `fallback` (an AI employee's decision in its run's chat).
@@ -592,7 +613,7 @@ export function PickPanel({ request, docked, headEnd }: { request: PickRequest }
 export function NeedsYouDock({ requests, workspace, active, headingLevel, fallback }: { requests: readonly ApprovalRequest[]; workspace: Pick<Workspace, 'id' | 'path'>; active: boolean; headingLevel?: number; fallback?: ReactNode }) {
   const t = useT()
   const platform = useStore((s) => s.snapshot!.platform)
-  const request = requests.find((a) => a.kind === 'tool') ?? requests.find((a) => a.kind === 'question') ?? requests.find((a) => a.kind === 'gate') ?? requests.find((a) => a.kind === 'pick') ?? requests.find((a) => a.kind === 'plan')
+  const request = firstRequest(requests)
   const agent = useStore((s) => (request ? s.snapshot!.sessions.find((x) => x.id === request.sessionId)?.agent : undefined))
   const reach = shortcutHint('approval.focus', platform)
   const headEnd = reach ? <span className="decision-reach">{t.rich('decision.reach', { key: <Kbd key="key">{reach}</Kbd> })}</span> : undefined
@@ -610,17 +631,7 @@ export function NeedsYouDock({ requests, workspace, active, headingLevel, fallba
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [request?.id])
 
-  const card = !request ? null : request.kind === 'tool' ? (
-    <ToolApprovalPanel key={request.id} request={request} workspacePath={workspace.path ?? ''} docked headEnd={headEnd} />
-  ) : request.kind === 'question' ? (
-    <QuestionPanel key={request.id} request={request} docked headEnd={headEnd} />
-  ) : request.kind === 'gate' ? (
-    <GatePanel key={request.id} request={request} workspaceId={workspace.id} docked headEnd={headEnd} />
-  ) : request.kind === 'pick' ? (
-    <PickPanel key={request.id} request={request} docked headEnd={headEnd} />
-  ) : (
-    <PlanPanel key={request.id} request={request} workspaceId={workspace.id} headingLevel={headingLevel} docked headEnd={headEnd} />
-  )
+  const card = request ? <RequestPanel request={request} workspace={workspace} headingLevel={headingLevel} docked headEnd={headEnd} /> : null
   if (!card && !fallback) return null
   return <div className="decision-dock">{card ?? fallback}</div>
 }

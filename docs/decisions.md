@@ -34,6 +34,16 @@ A heading with the date and the decision as a statement, then four short paragra
 
 Don't delete or rewrite an entry that no longer holds. Add a new entry, and put `**Superseded** by <new entry's heading>.` as the old entry's first line.
 
+## 2026-12-18: Home is spaces on top and lanes below; channels stand for teams
+
+**Decision.** Home has a Space row (Everything, Personal, each organization), links under it to the repositories and channels of what it shows, and below them one lane per repository (or, with Lanes by Channel, per channel), busiest first. A lane's tiles are what waits on the person, answered on the tile where the card is the chat's or the Team page's own; what runs and what is quiet follow. A channel stands for a team: the organization's own and one per project. Choosing a space on the rail narrows Home to it.
+
+**Why.** One list of everything made the person scan for the space and repository a row belonged to, and no lane told them where the work was piling up. A separate team concept would have been a third grouping beside repositories and spaces; the channels already hold the people and what they wait on, and each item lands in exactly one lane in either grouping, so the counts agree with the rail.
+
+**Turned down.** A separate team concept (a third grouping to keep in step). A fold per lane with a nested link (two targets on one heading). Horizontal-only rows at narrow widths (tiles hidden sideways at 200% zoom): they stack under about 720 px of the lanes' own width.
+
+**Revisit when.** Projects are rarely used, so channels seldom hold a team, or lanes by channel is never chosen.
+
 ## 2026-12-14: The rail holds spaces and repositories in the active space's card, with a one-button toggle to show names
 
 **Supersedes** 2026-12-01 (the space's card holds Inbox and Work modes) and 2026-11-18 (the Inbox and Work rail modes).

@@ -24,6 +24,8 @@ import {
   requestOpenFile,
   selectSession,
   selectWorkspace,
+  setHomeLanesBy,
+  setHomeScope,
   setSidebarMode,
   setSpace,
   setWorkspaceFocus,
@@ -115,6 +117,9 @@ function baseLayout(): void {
   // A terminal or Flow run left in a workspace's middle is kept across restarts, so each screen starts without one.
   for (const id of Object.keys(s.workspaceFocus)) setWorkspaceFocus(id, null)
   chooseHomeLayout('list')
+  // Setting a space shows Home narrowed to it: each screen starts on Everything.
+  setHomeScope({ kind: 'all' })
+  setHomeLanesBy('repo')
 }
 
 /** The window layout a screen is taken in: Three panes, unless the screen asks for Tiles. It's a setting, so it outlives the page. */
@@ -176,6 +181,13 @@ async function channelAt(f: Fixture, stage: string, shows: string): Promise<stri
   return (await waitFor(element(`.channel-page ${shows}`))) ? '.channel-page' : null
 }
 
+/** Acme's Home with the lanes grouped by channel. */
+function homeChannels(f: Fixture): string {
+  setHomeScope({ kind: 'space', space: f.organization.orgId })
+  setHomeLanesBy('channel')
+  return '.home .home-lane, .home .home-lanes'
+}
+
 /** Acme's New employee page, once its jobs are drawn. */
 async function newEmployee(f: Fixture): Promise<boolean> {
   setSpace(f.organization.orgId)
@@ -185,12 +197,19 @@ async function newEmployee(f: Fixture): Promise<boolean> {
 
 // Each screen: get there, and name what shows it has rendered.
 const SCREENS: Record<string, (f: Fixture) => Promise<string | null> | string | null> = {
-  home: () => (showRepoHome(null), '.home .home-row, .home .home-card'),
+  home: () => (showRepoHome(null), '.home .home-lane, .home .home-lanes'),
   'home-board': () => {
     showRepoHome(null)
     chooseHomeLayout('board')
     return '.home .board'
   },
+  // Home narrowed to Acme, to one repository, to Acme's lanes grouped by channel, and to one channel (#single-sign-on).
+  'home-space': (f) => (setHomeScope({ kind: 'space', space: f.organization.orgId }), '.home .home-lane, .home .home-lanes'),
+  'home-repo': (f) => (setHomeScope({ kind: 'repo', space: null, repoId: f.repoId }), '.home .home-single'),
+  'home-channels': (f) => homeChannels(f),
+  'home-channel': (f) => (setHomeScope({ kind: 'channel', space: f.organization.orgId, channel: 'proj-sso' }), '.home .home-single'),
+  // The same lanes after the demo's stories played (the `channels` part): its channels hold asks.
+  'home-channels-played': (f) => homeChannels(f),
   // The sidebar on Work: Needs you at the top, then repositories grouped, with what waits in other spaces under it.
   'sidebar-inbox': () => {
     showRepoHome(null)
