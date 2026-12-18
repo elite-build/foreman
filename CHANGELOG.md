@@ -2,6 +2,25 @@
 
 Notable changes to Foreman, newest first. Versions follow [semver](https://semver.org/); see "Releases" in [docs/maintenance.md](docs/maintenance.md) for how a release is made. Each release's sections come in the order a reader needs them: **Before you update** (anything to do or know first), **Security**, **Fixed**, **Added**, **Changed**, and **Development** (for contributors only, left out of the release's notes in the app). Releases up to 1.2.12 list them as Added, Changed, Fixed, Security and Development.
 
+## 2.3.0 (2026-12-18)
+
+### Before you update
+
+- If you set your own `/autocompact` window in Claude Code, Foreman's Claude chats now use 400,000 tokens instead. To keep yours, choose **Claude Code decides** under **Settings → Agents & models → Claude Code → Compact long chats**. ([#324](https://github.com/elite-build/foreman/pull/324))
+
+### Added
+
+- Approvals, questions, held pushes and memory proposals can be answered right on their tiles on **Home**. ([#325](https://github.com/elite-build/foreman/pull/325))
+- **Show: Only what needs me** on **Home** hides running work and quiet lanes. ([#325](https://github.com/elite-build/foreman/pull/325))
+
+### Changed
+
+- Claude chats on 1M-context models now compact when their context nears 400,000 tokens, instead of near 1M. Long chats cost less, but Claude works from a summary sooner. Choose another size, or **Claude Code decides**, in **Settings → Agents & models → Claude Code → Compact long chats**. ([#324](https://github.com/elite-build/foreman/pull/324))
+- **Home** shows your spaces on top (**Everything**, **Personal**, each organization) with links to every repository and channel. Below them is one lane per repository, busiest first, or one per channel with **Lanes by Channel**. Before, it was one list followed by **Recently active**. ([#325](https://github.com/elite-build/foreman/pull/325))
+- Clicking a space or repository on the rail now narrows **Home** to it. Pick **Everything** on **Home** to see all of it again. ([#325](https://github.com/elite-build/foreman/pull/325))
+- A repository's badge on the rail now also counts employees' questions and held actions in it, matching its lane on **Home**. ([#325](https://github.com/elite-build/foreman/pull/325))
+- **Home** no longer has an **All repositories** dropdown; use the repository links under the spaces. ([#325](https://github.com/elite-build/foreman/pull/325))
+
 ## 2.2.1 (2026-12-17)
 
 ### Security
