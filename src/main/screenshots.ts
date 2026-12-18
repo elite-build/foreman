@@ -619,6 +619,8 @@ export const SCREENS = [
   'picker-switch',
   // The Codex tab: its sign-in (the browser button, with the terminal as the fallback).
   'settings-agents-codex',
+  // Claude Code's compaction rows: Compact long chats and Compact idle chats.
+  'settings-agents-compact',
   'settings-appearance',
   'settings-cloud',
   'settings-repo',

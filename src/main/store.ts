@@ -16,7 +16,7 @@ import { parseHiddenModels } from '../shared/modelVisibility'
 import { DEFAULT_VIEWS, normalizeViews } from '../shared/views'
 import { parseAgentPrefs, parseProviderKeyAgents } from '../shared/agentCatalog'
 import { DEFAULT_ACCOUNT, EVERY_ACCOUNT } from '../shared/agentCapabilities'
-import { isSlotSetting, MAX_IDLE_COMPACT_TOKENS } from '../shared/agentSlots'
+import { DEFAULT_COMPACT_WINDOW_TOKENS, isCompactWindow, isSlotSetting, MAX_IDLE_COMPACT_TOKENS } from '../shared/agentSlots'
 import { parseAgentInstances } from '../shared/agentInstances'
 import { parseLabels, type Label } from '../shared/labels'
 import { defaultFromEditorCommand, isOpenInChoice } from '../shared/openIn'
@@ -284,6 +284,9 @@ export function defaultSettings(): Settings {
     backgroundWaitMinutes: 0,
     // Off: nothing is compacted behind the person's back, which spends usage.
     idleCompactTokens: 0,
+    // A 1M-context chat compacts near 400k instead of near 1M: past that, each step rereads a context that costs more than
+    // what it adds (docs/agents.md 3).
+    compactWindowTokens: DEFAULT_COMPACT_WINDOW_TOKENS,
     // O4: Automatic is the shell Foreman always started (pwsh, then Windows PowerShell); scripts stay on cmd.exe.
     terminalShell: 'auto',
     terminalShellCustom: '',
@@ -326,6 +329,7 @@ function migrate(state: PersistedState, raw: Record<string, unknown>): Session[]
   state.settings.handOffTokenBudget = clampBudget(state.settings.handOffTokenBudget)
   // Read back as typed: a whole number from 0 (off) to the limit, else off; a switch that is exactly true, else off.
   if (!isSlotSetting(state.settings.idleCompactTokens, MAX_IDLE_COMPACT_TOKENS)) state.settings.idleCompactTokens = 0
+  if (!isCompactWindow(state.settings.compactWindowTokens)) state.settings.compactWindowTokens = DEFAULT_COMPACT_WINDOW_TOKENS
   state.settings.replayTraffic = state.settings.replayTraffic === true
   // AI employees were an Experimental switch; they no longer are, so the old setting is let go.
   delete (state.settings as { aiEmployees?: unknown }).aiEmployees

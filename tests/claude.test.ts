@@ -691,6 +691,14 @@ describe('a turn capped below Never ask (docs/agent-access.md §3)', () => {
     claude.push(result)
     await run
   })
+
+  it('hands "Compact long chats" to Claude Code as its auto-compact window', async () => {
+    const claude = fakeClaude()
+    const run = claudeDriver.createTurn({ ...request, approvals: 'auto', compactWindow: 400_000 }, callbacks()).run()
+    expect(sdk.query.mock.calls[0][0].options.settings).toEqual({ autoCompactWindow: 400_000 })
+    claude.push(result)
+    await run
+  })
 })
 
 describe('an AI employee’s run (docs/ai-employees.md §9)', () => {

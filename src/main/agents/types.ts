@@ -111,6 +111,8 @@ export interface TurnRequest {
   hostTools?: HostTools
   // Claude Code output style for this chat; empty for the default.
   outputStyle?: string
+  // Claude Code: the auto-compact window ("Compact long chats"); Claude Code caps it at the model's own. Absent: Claude Code decides.
+  compactWindow?: number
   // Claude Code: drive Chrome through its extension.
   chrome?: boolean
   // #130 (Claude only): an account's extra launch flags, already checked (shared/agentInstances.ts argsProblem).

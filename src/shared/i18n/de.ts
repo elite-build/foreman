@@ -7307,6 +7307,10 @@ export const de: Catalogue = {
   'agentSettings.claude.idleCompact.help': 'Verbraucht Nutzung, damit deine nächste Nachricht günstiger wird. Nach einem Turn in einem Chat, dessen Kontext größer ist als dieser Wert, startet Foreman Claude Code neu, setzt den Chat fort und verdichtet ihn mit einem Aufruf über den vollen Kontext, 30 Sekunden bevor der Prompt-Cache abläuft. Übersprungen werden Tabs, die niemand ansieht, Chats mit geplanter Fortsetzung sowie alles, was du angefangen hast zu tippen, eingereiht oder gesendet hast. Standardmäßig aus.',
   'agentSettings.claude.idleCompact.off': 'Aus',
   'agentSettings.claude.idleCompact.over': 'Über {count} Tokens',
+  'agentSettings.claude.compactWindow.label': 'Lange Chats verdichten',
+  'agentSettings.claude.compactWindow.help': 'Ein Chat mit einem Modell mit 1M Kontext wird verdichtet, wenn sein Kontext diese Größe erreicht, statt erst bei fast 1M. Jeder Schritt eines langen Chats liest den ganzen Kontext erneut, daher bleiben lange Chats so günstiger; danach arbeitet Claude mit einer Zusammenfassung des Bisherigen. Claude Code verdichtet etwas unterhalb der gewählten Größe. Gilt ab der nächsten Nachricht jedes Chats; Chats mit Modellen mit 200k Kontext bleiben unberührt. „Claude Code entscheidet“ überlässt es Claude Code und deiner eigenen /autocompact-Wahl.',
+  'agentSettings.claude.compactWindow.near': 'Bei etwa {count} Tokens',
+  'agentSettings.claude.compactWindow.auto': 'Claude Code entscheidet',
   // ---- launch problems, and the version words next to an agent’s version (docs/agents.md, 4.1) ----
   'launchProblem.notInstalled': '{agent} ist nicht installiert oder konnte nicht gefunden werden.',
   'launchProblem.notInstalledAt': '{agent} ist nicht installiert oder konnte unter {path} nicht gefunden werden.',

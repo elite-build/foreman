@@ -8,7 +8,7 @@ import type { AgentKind } from '../../../../shared/types'
 import { isFirstLoadout, setAgentForNewWorkspaces } from '../../agentReadiness'
 import { useT } from '../../i18n'
 import { useStore } from '../../store'
-import { IDLE_COMPACT_CHOICES, choicesWith } from '../../../../shared/agentSlots'
+import { COMPACT_WINDOW_CHOICES, DEFAULT_COMPACT_WINDOW_TOKENS, IDLE_COMPACT_CHOICES, choicesWith } from '../../../../shared/agentSlots'
 import { formatNumber } from '../../../../shared/i18n/time'
 import { Button, Select, Status } from '../../ui'
 import { ApiKeyField, AuthCards, authOptions, ConfigFileRow, ExecutablePathRow, ExternalLink, useAuthMode } from './AgentAuth'
@@ -37,6 +37,31 @@ export function IdleCompactRow() {
           value={String(value)}
           options={choicesWith(IDLE_COMPACT_CHOICES, value).map((n) => ({ value: String(n), label: n ? t('agentSettings.claude.idleCompact.over', { count: formatNumber(n, t.locale) }) : t('agentSettings.claude.idleCompact.off') }))}
           onChange={(next) => void saveSettings({ idleCompactTokens: Number(next) })}
+        />
+      )}
+    </Row>
+  )
+}
+
+/** Claude Code: the context size a chat on a 1M-context model compacts near (Claude Code's auto-compact window; 0 leaves it to Claude Code). */
+function CompactWindowRow() {
+  const t = useT()
+  const settings = useSettings()
+  const value = settings.compactWindowTokens ?? DEFAULT_COMPACT_WINDOW_TOKENS
+  return (
+    <Row
+      id="compact-window"
+      label={t('agentSettings.claude.compactWindow.label')}
+      help={t('agentSettings.claude.compactWindow.help')}
+      onReset={value !== DEFAULT_COMPACT_WINDOW_TOKENS ? () => void resetSettings(['compactWindowTokens']) : undefined}
+    >
+      {(control) => (
+        <Select<string>
+          {...control}
+          width={190}
+          value={String(value)}
+          options={choicesWith(COMPACT_WINDOW_CHOICES, value).map((n) => ({ value: String(n), label: n ? t('agentSettings.claude.compactWindow.near', { count: formatNumber(n, t.locale) }) : t('agentSettings.claude.compactWindow.auto') }))}
+          onChange={(next) => void saveSettings({ compactWindowTokens: Number(next) })}
         />
       )}
     </Row>
@@ -82,6 +107,7 @@ function ClaudePanel() {
         checked={settings.chromeMode}
         onChange={(chromeMode) => void saveSettings({ chromeMode })}
       />
+      <CompactWindowRow />
       <IdleCompactRow />
       {view?.connected && <UseForNewRow agent="claude" />}
       <ExecutablePathRow setting="claudeExecutablePath" binary="claude" name="Claude Code" />
