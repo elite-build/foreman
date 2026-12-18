@@ -576,6 +576,10 @@ const PROMPT_QUESTIONS: PromptQuestion[] = [
 export const SCREENS = [
   'home',
   'home-board',
+  'home-space',
+  'home-repo',
+  'home-channels',
+  'home-channel',
   'sidebar-inbox',
   'workspace-chat',
   'context-usage',
@@ -689,7 +693,7 @@ export const SCREENS = [
  * The demo's channels at each stage they rest in, taken only by a run whose scenario has the `channels` part
  * (shared/scenarios.ts): the run plays the demo's stories first (main/demoEmployees.ts), so they aren't in the fixture alone.
  */
-export const CHANNEL_SCREENS = ['channel-questions', 'channel-plan', 'channel-check', 'channel-stuck', 'channel-paused', 'channel-limit', 'channel-final', 'channels-sidebar'] as const
+export const CHANNEL_SCREENS = ['channel-questions', 'channel-plan', 'channel-check', 'channel-stuck', 'channel-paused', 'channel-limit', 'channel-final', 'channels-sidebar', 'home-channels-played'] as const
 
 // The screens also taken in each colour-vision mode and at 200% (Tiles: the tightest layout at 200%).
 const FOCUS: readonly string[] = ['home', 'workspace-chat', 'tiles', 'settings-agents']

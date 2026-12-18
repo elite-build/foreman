@@ -268,25 +268,11 @@ describe('clone dialog', () => {
   })
 })
 
-describe('Home’s repository filter', () => {
-  afterEach(() => {
-    delete fakeState.snapshot.organizations
-  })
-
-  it('never lists an organization’s memory repository, which has no workspaces', async () => {
-    Object.assign(fakeState.snapshot, {
-      repos: [
-        { id: 'r1', name: 'kite', rootPath: '/code/kite', defaultBranch: 'main' },
-        { id: 'mem', name: 'acme-memory', rootPath: '/code/acme-memory', defaultBranch: 'main', spaceId: 'o1' },
-        { id: 'site', name: 'site', rootPath: '/code/site', defaultBranch: 'main', spaceId: 'o1' }
-      ],
-      organizations: [{ id: 'o1', name: 'Acme', memoryRepoId: 'mem', createdAt: '2026-11-05T00:00:00Z' }]
-    })
-    fakeState.sidebarView = { repo: null, query: '', filter: 'all', showFinished: false }
+describe('Home’s layout control', () => {
+  it('is the Lanes | Board switch only: the repository is picked by the scope bar, not a second filter', () => {
     render(<HomeLayoutControls />)
-    const filter = screen.getByRole('combobox', { name: 'Repository' })
-    await userEvent.setup().click(filter)
-    const options = screen.getAllByRole('option').map((o) => o.textContent)
-    expect(options).toEqual(['All repositories', 'kite', 'site'])
+    expect(screen.queryByRole('combobox', { name: 'Repository' })).toBeNull()
+    expect(screen.getByRole('radio', { name: /Board/ })).toBeTruthy()
+    expect(screen.getByRole('radio', { name: /Lanes/ })).toBeTruthy()
   })
 })

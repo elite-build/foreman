@@ -39,6 +39,7 @@ import { isNotGitRepoError, type GitIdentity } from '../../shared/types'
 import { shareUnchanged } from '../../shared/reconcile'
 import { appendToItems } from '../../shared/chatAppend'
 import { currentSpace, holdsWorkspaces, newWorkspaceTarget, spaceOf, spacesOn } from '../../shared/organizations'
+import type { HomeChannel, HomeScope, LanesBy } from '../../shared/homeLanes'
 import { normalizeQuickTiles, type QuickTile } from '../../shared/quickTiles'
 import { lastSettingsPage } from './settingsMemory'
 import { bridge, clientKind, followLanguage, socketBridge } from './bridge'
@@ -174,6 +175,11 @@ interface State {
   railNames: boolean
   // Home shows every space ('all', the default) or the one the sidebar shows ('space'); held until quit.
   homeScope: 'all' | 'space'
+  // The channel Home is narrowed to ('org' is the organization's own); null: none. Held until quit.
+  homeChannel: HomeChannel | null
+  // Home's lanes by repository or by channel, and whether it shows only what needs the person. Remembered.
+  homeLanesBy: LanesBy
+  homeOnlyMine: boolean
   // Home's Get started row is opened to its full list.
   checklistOpen: boolean
   rightPanelOpen: boolean
@@ -338,6 +344,9 @@ let state: State = {
   sidebarMode: loadPref<SidebarMode>('sidebarMode', 'work'),
   railNames: loadPref<boolean>('railNames', false),
   homeScope: 'all',
+  homeChannel: null,
+  homeLanesBy: loadPref<LanesBy>('homeLanesBy', 'repo'),
+  homeOnlyMine: loadPref<boolean>('homeOnlyMine', false),
   checklistOpen: loadPref('checklistOpen', false),
   tiles: loadPref<string[]>('tiles', []),
   quickTiles: normalizeQuickTiles(loadPref<unknown>('quickTiles', null)),
@@ -1303,6 +1312,7 @@ export function showRepoHome(repoId: string | null): void {
   if (repoId) followSpace(repoId)
   savePref('sidebarRepo', repoId)
   updateSidebarView({ repo: repoId })
+  setState({ homeChannel: null })
   selectWorkspace(null)
 }
 
@@ -1314,7 +1324,7 @@ export function setSpace(space: string | null, { home = true }: { home?: boolean
   savePref('space', space)
   savePref('sidebarMode', restored.mode)
   savePref('sidebarRepo', restored.repo)
-  setState({ space, sidebarMode: restored.mode, sidebarView: { ...state.sidebarView, repo: restored.repo } })
+  setState({ space, sidebarMode: restored.mode, sidebarView: { ...state.sidebarView, repo: restored.repo }, homeChannel: null, ...(home ? { homeScope: 'space' as const } : {}) })
   if (home) selectWorkspace(null)
 }
 
@@ -1324,7 +1334,7 @@ export function setSidebarRepo(repoId: string | null): void {
   rememberSpacePick(current, { mode: 'work', repo: repoId })
   savePref('sidebarMode', 'work')
   savePref('sidebarRepo', repoId)
-  setState({ sidebarMode: 'work', sidebarView: { ...state.sidebarView, repo: repoId } })
+  setState({ sidebarMode: 'work', sidebarView: { ...state.sidebarView, repo: repoId }, homeScope: 'space', homeChannel: null })
   if (state.leftPanelOpen && !state.narrowList && listFolds(window.innerWidth, state.snapshot?.settings.windowLayout)) setState({ narrowList: true })
 }
 
@@ -1452,14 +1462,36 @@ export function setSidebarLabel(label: string | null): void {
   updateSidebarView({ label })
 }
 
-/**
- * Home's Space filter: every space (the sidebar stays where it is), or one space, which also brings the sidebar there
- * (`space`: an organization's id, or null for Personal).
- */
-export function setHomeSpace(space: string | null | 'all'): void {
-  if (space === 'all') return setState({ homeScope: 'all' })
-  setState({ homeScope: 'space' })
-  setSpace(space)
+/** Home's scope, from its Space row, its links and its lanes' names: everything (the rail's repository is cleared too), a space, a repository or a channel. */
+export function setHomeScope(scope: HomeScope): void {
+  const clearRepo = () => {
+    savePref('sidebarRepo', null)
+    updateSidebarView({ repo: null })
+  }
+  if (scope.kind === 'all') {
+    clearRepo()
+    return setState({ homeScope: 'all', homeChannel: null })
+  }
+  if (scope.kind === 'repo') {
+    showRepoHome(scope.repoId)
+    return setState({ homeScope: 'space' })
+  }
+  const shown = state.snapshot ? currentSpace(state.snapshot.organizations, state.space) : state.space
+  if (scope.space !== shown) setSpace(scope.space)
+  // setSpace brings back the repository last picked there: Home is narrowed to the space, not to it.
+  clearRepo()
+  setState({ homeScope: 'space', homeChannel: scope.kind === 'channel' ? { orgId: scope.space, channel: scope.channel } : null })
+  if (scope.space === shown) selectWorkspace(null)
+}
+
+export function setHomeLanesBy(by: LanesBy): void {
+  savePref('homeLanesBy', by)
+  setState({ homeLanesBy: by })
+}
+
+export function setHomeOnlyMine(on: boolean): void {
+  savePref('homeOnlyMine', on)
+  setState({ homeOnlyMine: on })
 }
 
 /** Opens Home's Get started row to its full list, or folds it back; kept for next time. */

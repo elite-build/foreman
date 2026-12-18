@@ -4,7 +4,7 @@
 // sets the manual status, as the sidebar's right-click Status menu does, and lanes
 // worked out from live facts refuse drops.
 import { Ban, Check, CircleHelp, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, Info, Kanban, List, X } from 'lucide-react'
-import { useEffect, useMemo, useState, useSyncExternalStore, type DragEvent, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useState, useSyncExternalStore, type DragEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { modelInfo } from '../../../shared/agents'
 import { boardLanes, canDrop, DEFAULT_DONE_DAYS, dropStatus, keyboardLane, laneAfterDrop, moveChanges, prUnknown, type BoardOptions, type Lane, type Placement } from '../../../shared/board'
 import { prGlyph } from '../../../shared/attention'
@@ -14,13 +14,12 @@ import type { HomeLayout, Session, WorkspaceStatus } from '../../../shared/types
 import { useT, type RendererT } from '../i18n'
 import type { Locale } from '../../../shared/i18n'
 import { timeWaited } from '../../../shared/i18n/time'
-import { api, attempt, showRepoHome, showToast, useStore } from '../store'
-import { liveRepo, type Triage } from '../triage'
-import { workspaceRepos } from '../../../shared/organizations'
+import { api, attempt, showToast, useStore } from '../store'
+import { type Triage } from '../triage'
 import type { NeedsYouItem } from '../../../shared/needsYou'
 import { AgentIcon } from './composer/AgentPicker'
 import { employeeOf, itemSub, itemTitle, kindTag, openEmployeeItem } from './needsYouWords'
-import { ActionRow, Card, HardHat, HoverCard, LinkButton, Segmented, Select, Spinner, Status, Tag, type HardHatColour, type StatusTone } from '../ui'
+import { ActionRow, Card, HardHat, HoverCard, LinkButton, Segmented, Spinner, Status, Tag, type HardHatColour, type StatusTone } from '../ui'
 import { openTriaged } from './Sidebar'
 import { PrGlyphView } from './Attention'
 import { CloudGlyph } from './cloud/CloudBits'
@@ -52,26 +51,12 @@ export function useHomeLayout(): { enabled: boolean; layout: HomeLayout } {
   return { enabled, layout: enabled ? (picked ?? fallback) : 'list' }
 }
 
-/** Home's header controls while the board is on: the repo filter (the rail's choice) and List | Board. */
+/** Home's header control while the board is on: Lanes | Board. The repository is picked by the scope bar's links. */
 export function HomeLayoutControls() {
   const t = useT()
   const { layout } = useHomeLayout()
-  const allRepos = useStore((s) => s.snapshot!.repos)
-  const organizations = useStore((s) => s.snapshot!.organizations)
-  // An organization's memory repository has no workspaces to filter to (docs/ai-employees.md §4).
-  const repos = useMemo(() => workspaceRepos(allRepos, organizations), [allRepos, organizations])
-  const repoId = useStore((s) => liveRepo(s.snapshot!, s.sidebarView.repo))
   return (
     <>
-      {repos.length > 1 && (
-        <Select
-          label={t('home.board.repoFilter')}
-          width={170}
-          value={repoId && repos.some((r) => r.id === repoId) ? repoId : ''}
-          options={[{ value: '', label: t('home.board.allRepos') }, ...repos.map((r) => ({ value: r.id, label: r.name }))]}
-          onChange={(id) => showRepoHome(id || null)}
-        />
-      )}
       <Segmented<HomeLayout>
         plain
         className="board-switch"

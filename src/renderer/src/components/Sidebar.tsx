@@ -60,6 +60,7 @@ import {
   type SidebarMode
 } from '../store'
 import { LATER_CHOICES, putAway, waitingLater } from '../../../shared/later'
+import { repoNeedCounts } from '../../../shared/homeLanes'
 import { bringBackNow, laterChoiceLabel, laterWhen, saveForLater, takeOutOfLater, useLaterWake } from '../later'
 import { BUCKET_LABEL, compareFoldKey, foldedBuckets, labelFoldKey, labelGroups, listsWorkspace, projectWorkspaceIds, repoFoldKey, repoGroups, sidebarGroups, sidebarOrder, STATUS_LABEL, type Triage } from '../triage'
 import { LabelDialogs, LabelFilterStrip, LabelGlyph, LabelMarks, LabelsSection, LabelTags, useLabels, WorkspaceLabelItems } from './labels'
@@ -708,7 +709,11 @@ export function Sidebar({ resize, side = 'left', views, list = true, railNames =
     const stat = repoStats.get(x.ws.repoId)
     if (!stat) continue
     if (x.ws.state !== 'archived') stat.open += 1
-    if (x.bucket === 'attention' && !putAway(x, now)) stat.needs += 1
+  }
+  // A repository's badge counts what its lane on Home does: workspaces and the employees' questions and held actions there.
+  for (const [repoId, count] of repoNeedCounts(need.items, everything.snapshot)) {
+    const stat = repoStats.get(repoId)
+    if (stat) stat.needs = count
   }
   const pickedRepoObj = view.repo ? snapshot.repos.find((r) => r.id === view.repo) : undefined
   const finds = mode === 'work'
