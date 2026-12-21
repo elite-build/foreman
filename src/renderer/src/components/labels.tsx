@@ -1,14 +1,38 @@
-// Labels in the sidebar (shared/labels.ts): the icons a label wears, its tag on a workspace's row, the menus that set,
-// make and look after them, and the two dialogs (a label's name and icon; deleting one). Labels only mark a workspace:
-// nothing here changes what Foreman does with one, and they show in the sidebar and nowhere else.
-import { Book, Bookmark, Bug, Flag, FlaskConical, Globe, Heart, Lightbulb, Package, Plus, Rocket, Shield, Star, Sunrise, Tag as TagIcon, Users, Wrench, type LucideIcon } from 'lucide-react'
+// Labels in the sidebar (shared/labels.ts): the icons a label wears, compact marks on a workspace's row, the top
+// filter chip bar with its inline Popover manager, the workspace right-click submenu, and the two dialogs (creating
+// from a workspace row; confirming delete). Labels only mark a workspace: nothing here changes what Foreman does with
+// one, and they show in the sidebar and nowhere else.
+import {
+  Book,
+  Bookmark,
+  Bug,
+  ChevronDown,
+  ChevronUp,
+  Flag,
+  FlaskConical,
+  Globe,
+  Heart,
+  Lightbulb,
+  Package,
+  Pencil,
+  Plus,
+  Rocket,
+  Shield,
+  Star,
+  Sunrise,
+  Tag as TagIcon,
+  Trash2,
+  Users,
+  Wrench,
+  X,
+  type LucideIcon
+} from 'lucide-react'
 import { useState, useSyncExternalStore } from 'react'
 import { LABEL_ICONS, MAX_LABEL_NAME, MAX_LABELS, checkLabelName, sameLabelName, suggestLabelIcon, labelsOf, type Label, type LabelIcon } from '../../../shared/labels'
 import type { PlainKey } from '../../../shared/i18n'
 import { useT } from '../i18n'
-import { SidebarSection } from './SidebarSection'
 import { api, attempt, setSidebarLabel, showToast, useStore } from '../store'
-import { ActionRow, Button, Checkbox, ContextMenu, Dialog, Field, MenuButton, MenuCheckboxItem, MenuItem, MenuRadioItem, MenuSeparator, Tag, TextInput } from '../ui'
+import { ActionRow, Button, Checkbox, ChipButton, Dialog, Field, IconButton, LinkButton, MenuCheckboxItem, MenuItem, MenuSeparator, Popover, Tag, TextInput } from '../ui'
 
 const ICONS: Record<LabelIcon, LucideIcon> = {
   flag: Flag,
@@ -49,19 +73,21 @@ const ICON_NAME: Record<LabelIcon, PlainKey> = {
 }
 
 const NO_LABELS: Label[] = []
+/** How many label filter chips sit directly in the top bar before the rest live inside the popover trigger. */
+const MAX_INLINE_CHIPS = 2
 
 /** The one list of labels, in the order the person keeps it. */
 export function useLabels(): Label[] {
   return useStore((s) => s.snapshot!.labels) ?? NO_LABELS
 }
 
-/** A label's icon (decorative: its name is always beside it). */
+/** A label's icon (decorative: its name is always beside it or in a title/aria-label). */
 export function LabelGlyph({ icon, size = 13 }: { icon: LabelIcon; size?: number }) {
   const Icon = ICONS[icon]
   return <Icon size={size} aria-hidden />
 }
 
-/** A label on a row or in a hover card: its icon and name, neutral. */
+/** A label in a hover card: its icon and name, neutral. */
 export function LabelTag({ label }: { label: Label }) {
   return (
     <Tag tone="outline" className="label-tag">
@@ -71,7 +97,7 @@ export function LabelTag({ label }: { label: Label }) {
   )
 }
 
-/** At most two labels, then how many more; the hover card lists them all. `hide`: the label of the group the row is in. */
+/** At most two compact icon marks on a workspace row, then +N; the hover card lists them all with names. `hide`: the label of the group the row is in. */
 export function LabelMarks({ ids, hide }: { ids: readonly string[] | undefined; hide?: string }) {
   const labels = labelsOf(ids, useLabels()).filter((l) => l.id !== hide)
   if (!labels.length) return null
@@ -80,7 +106,9 @@ export function LabelMarks({ ids, hide }: { ids: readonly string[] | undefined; 
   return (
     <span className="label-marks">
       {shown.map((l) => (
-        <LabelTag key={l.id} label={l} />
+        <Tag key={l.id} className="label-mark" title={l.name}>
+          <LabelGlyph icon={l.icon} size={11} />
+        </Tag>
       ))}
       {more > 0 && <Tag className="label-tag">+{more}</Tag>}
     </span>
@@ -99,66 +127,335 @@ export function LabelTags({ ids }: { ids: readonly string[] | undefined }) {
   )
 }
 
-/** The foot of Work: every label with how many workspaces wear it. One narrows Work to those (again: back to all); right-click
- * a label for its name, icon, place and deleting, and the heading for a new one. */
-export function LabelsSection({ counts, active, open, onToggle, foldable }: { counts: Record<string, number>; active: string | null; open: boolean; onToggle: () => void; foldable: boolean }) {
+/** Framed swatch button opening a 4×4 icon grid Popover. Icons owned by other labels are disabled and name their owner. */
+function LabelIconPicker({
+  current,
+  owners,
+  label,
+  onPick
+}: {
+  current: LabelIcon | undefined
+  owners: Map<LabelIcon, string>
+  label: string
+  onPick: (icon: LabelIcon) => void
+}) {
+  const t = useT()
+  const [open, setOpen] = useState(false)
+  return (
+    <Popover
+      open={open}
+      onOpenChange={setOpen}
+      portal
+      side="bottom"
+      align="start"
+      label={t('labels.field.icon')}
+      panelClassName="label-icon-popover"
+      trigger={(pop) => (
+        <IconButton {...pop} variant="framed" label={label}>
+          {current ? <LabelGlyph icon={current} size={14} /> : <TagIcon size={14} />}
+        </IconButton>
+      )}
+    >
+      <div className="label-icon-grid">
+        {LABEL_ICONS.map((icon) => {
+          const owner = owners.get(icon)
+          const taken = Boolean(owner && icon !== current)
+          const iconLabel = t(ICON_NAME[icon])
+          return (
+            <IconButton
+              key={icon}
+              pressed={icon === current}
+              disabled={taken}
+              label={taken ? t('labels.icon.taken', { icon: iconLabel, owner: owner! }) : iconLabel}
+              onClick={() => {
+                onPick(icon)
+                setOpen(false)
+              }}
+            >
+              <LabelGlyph icon={icon} size={15} />
+            </IconButton>
+          )
+        })}
+      </div>
+    </Popover>
+  )
+}
+
+function ownerMap(labels: readonly Label[], excludeId?: string): Map<LabelIcon, string> {
+  const map = new Map<LabelIcon, string>()
+  for (const l of labels) if (l.id !== excludeId) map.set(l.icon, l.name)
+  return map
+}
+
+function nameError(
+  name: string,
+  others: readonly Label[],
+  t: ReturnType<typeof useT>
+): string | undefined {
+  if (!name.trim()) return undefined
+  const checked = checkLabelName(name)
+  if (!checked.ok) return checked.reason === 'long' ? t('labels.error.long', { max: MAX_LABEL_NAME }) : t('labels.error.characters')
+  if (others.some((l) => sameLabelName(l.name, checked.name))) return t('labels.error.exists', { name: checked.name })
+  return undefined
+}
+
+/**
+ * Top filter chip bar under New workspace: shows used labels (and the active filter, if any) as toggle chips right above
+ * the list, followed by a chip that opens the inline Popover manager for all labels (filter, create, edit, reorder, delete).
+ */
+export function LabelFilterBar({ counts, active }: { counts: Record<string, number>; active: string | null }) {
   const t = useT()
   const labels = useLabels()
-  const [menu, setMenu] = useState<{ x: number; y: number; label?: Label } | null>(null)
+  const workspaces = useStore((s) => s.snapshot!.workspaces)
+  const [open, setOpen] = useState(false)
+  const [editingId, setEditingId] = useState<string | null>(null)
+
+  const handleOpenChange = (next: boolean) => {
+    setOpen(next)
+    if (!next) setEditingId(null)
+  }
+
+  // Show labels currently used in this space (up to MAX_INLINE_CHIPS); always keep an active filter visible in place.
+  const used = labels.filter((l) => (counts[l.id] ?? 0) > 0)
+  const inline = used.slice(0, MAX_INLINE_CHIPS)
+  const activeObj = active ? labels.find((l) => l.id === active) : undefined
+  if (activeObj && !inline.some((l) => l.id === activeObj.id)) {
+    if (inline.length >= MAX_INLINE_CHIPS) inline[inline.length - 1] = activeObj
+    else inline.push(activeObj)
+  }
+  const hiddenCount = labels.length - inline.length
+
+  // Total across all spaces and archived workspaces, so the popover matches what Delete will report.
+  const totals: Record<string, number> = {}
+  for (const w of workspaces) {
+    if (!w.labels?.length) continue
+    for (const id of w.labels) totals[id] = (totals[id] ?? 0) + 1
+  }
+
   return (
-    <div
-      className="labels-section"
-      onContextMenu={(e) => {
-        e.preventDefault()
-        setMenu({ x: e.clientX, y: e.clientY })
-      }}
-    >
-      <SidebarSection className="ws-group labels" name={t('labels.title')} count={labels.length} open={open} onToggle={onToggle} foldable={foldable}>
-        {labels.length ? (
-          <ul className="sb-list" aria-label={t('labels.title')}>
-            {labels.map((l) => (
-              <li key={l.id}>
-                <ActionRow
-                  className="sb-row label-row"
-                  selected={active === l.id}
-                  primaryProps={{ className: 'sb-row-main', 'aria-label': t('labels.row.name', { name: l.name, count: counts[l.id] ?? 0 }) }}
-                  onPress={() => setSidebarLabel(active === l.id ? null : l.id)}
-                  onContextMenu={(e) => {
-                    e.preventDefault()
-                    e.stopPropagation()
-                    setMenu({ x: e.clientX, y: e.clientY, label: l })
-                  }}
-                >
-                  <span className="sb-row-icon">
-                    <LabelGlyph icon={l.icon} size={15} />
-                  </span>
-                  <span className="sb-row-name">{l.name}</span>
-                  <span className="sb-row-end ws-detail" aria-hidden>
-                    {counts[l.id] ?? 0}
-                  </span>
-                </ActionRow>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="sb-empty">{t('labels.empty')}</p>
+    <div className="label-bar">
+      {inline.map((l) => {
+        const count = counts[l.id] ?? 0
+        const pressed = active === l.id
+        return (
+          <ChipButton
+            key={l.id}
+            pill
+            pressed={pressed}
+            className="label-bar-chip"
+            aria-label={t('labels.row.name', { name: l.name, count })}
+            onClick={() => setSidebarLabel(pressed ? null : l.id)}
+          >
+            <LabelGlyph icon={l.icon} size={12} />
+            <span className="label-bar-chip-name">{l.name}</span>
+            <span className="ws-detail" aria-hidden>
+              {count}
+            </span>
+            {pressed && <X size={11} aria-hidden />}
+          </ChipButton>
+        )
+      })}
+      <Popover
+        open={open}
+        onOpenChange={handleOpenChange}
+        portal
+        side="bottom"
+        align="start"
+        label={t('labels.title')}
+        panelClassName="labels-popover"
+        trigger={(pop) => (
+          <ChipButton {...pop} pill className="label-bar-more" aria-label={t('labels.bar.more')}>
+            <TagIcon size={12} aria-hidden />
+            {inline.length > 0 && hiddenCount > 0 ? `+${hiddenCount}` : t('labels.title')}
+            <ChevronDown size={11} aria-hidden />
+          </ChipButton>
         )}
-      </SidebarSection>
-      {menu && (menu.label ? <LabelMenu label={menu.label} x={menu.x} y={menu.y} dismiss={() => setMenu(null)} /> : <LabelsHeadingMenu x={menu.x} y={menu.y} dismiss={() => setMenu(null)} />)}
+      >
+        <div className="labels-popover-head">
+          <span className="labels-popover-title">{t('labels.title')}</span>
+          <span className="ws-detail">{t('labels.popover.count', { count: labels.length, max: MAX_LABELS })}</span>
+          {active && (
+            <LinkButton size="sm" className="labels-popover-clear" onClick={() => setSidebarLabel(null)}>
+              {t('labels.bar.clear')}
+            </LinkButton>
+          )}
+        </div>
+        <div className="labels-popover-body">
+          {labels.length ? (
+            <ul className="sb-list" aria-label={t('labels.title')}>
+              {labels.map((l, index) => {
+                const here = counts[l.id] ?? 0
+                const total = totals[l.id] ?? 0
+                const selected = active === l.id
+                return (
+                  <li key={l.id}>
+                    <ActionRow
+                      className="sb-row label-row"
+                      selected={selected}
+                      revealActions
+                      primaryProps={{
+                        className: 'sb-row-main',
+                        'aria-label': t('labels.row.name', { name: l.name, count: here }),
+                        title: total > here ? t('labels.popover.totalHint', { here, total }) : undefined
+                      }}
+                      onPress={() => setSidebarLabel(selected ? null : l.id)}
+                      editor={editingId === l.id ? <LabelInlineEdit label={l} onDone={() => setEditingId(null)} /> : undefined}
+                      actions={
+                        <span className="label-row-actions">
+                          <IconButton label={t('labels.popover.edit', { name: l.name })} onClick={() => setEditingId(l.id)}>
+                            <Pencil size={12} />
+                          </IconButton>
+                          <IconButton label={t('labels.popover.moveUp', { name: l.name })} disabled={index === 0} onClick={() => void attempt(() => api.moveLabel(l.id, 'up'))}>
+                            <ChevronUp size={12} />
+                          </IconButton>
+                          <IconButton label={t('labels.popover.moveDown', { name: l.name })} disabled={index === labels.length - 1} onClick={() => void attempt(() => api.moveLabel(l.id, 'down'))}>
+                            <ChevronDown size={12} />
+                          </IconButton>
+                          <IconButton
+                            tone="danger"
+                            label={t('labels.popover.delete', { name: l.name })}
+                            onClick={() => {
+                              setOpen(false)
+                              show({ kind: 'delete', label: l })
+                            }}
+                          >
+                            <Trash2 size={12} />
+                          </IconButton>
+                        </span>
+                      }
+                    >
+                      <span className="sb-row-icon">
+                        <LabelGlyph icon={l.icon} size={14} />
+                      </span>
+                      <span className="sb-row-name">{l.name}</span>
+                      <span className="sb-row-end ws-detail" aria-hidden>
+                        {here}
+                      </span>
+                    </ActionRow>
+                  </li>
+                )
+              })}
+            </ul>
+          ) : (
+            <p className="labels-popover-empty">{t('labels.popover.empty')}</p>
+          )}
+        </div>
+        <div className="labels-popover-foot">
+          <LabelInlineAdd />
+        </div>
+      </Popover>
     </div>
   )
 }
 
-/** Above Work's list while it is narrowed to one label: says so, and goes back to all. */
-export function LabelFilterStrip({ label }: { label: Label }) {
+function LabelInlineEdit({ label, onDone }: { label: Label; onDone: () => void }) {
   const t = useT()
+  const labels = useLabels()
+  const [name, setName] = useState(label.name)
+  const [icon, setIcon] = useState<LabelIcon>(label.icon)
+  const [busy, setBusy] = useState(false)
+  const others = labels.filter((l) => l.id !== label.id)
+  const checked = checkLabelName(name)
+  const error = nameError(name, others, t)
+  const ready = checked.ok && !error && !busy
+
+  const save = () => {
+    if (!ready || !checked.ok) return
+    setBusy(true)
+    void attempt(async () => {
+      await api.saveLabel({ id: label.id, name: checked.name, icon })
+      onDone()
+    }).finally(() => setBusy(false))
+  }
+
   return (
-    <ActionRow className="sb-row sidebar-strip" primaryProps={{ className: 'sb-row-main' }} onPress={() => setSidebarLabel(null)}>
-      <span className="sb-row-icon sidebar-strip-mark">
-        <LabelGlyph icon={label.icon} size={15} />
-      </span>
-      <span className="sb-row-line">{t('labels.filter.strip', { name: label.name })}</span>
-    </ActionRow>
+    <div className="label-inline-form">
+      <div className="label-inline-row">
+        <LabelIconPicker current={icon} owners={ownerMap(labels, label.id)} label={t('labels.icon.change')} onPick={setIcon} />
+        <Field label={t('labels.field.name')} hideLabel error={error} className="label-inline-field">
+          {(control) => (
+            <TextInput
+              {...control}
+              compact
+              autoFocus
+              value={name}
+              maxLength={MAX_LABEL_NAME + 10}
+              onChange={(e) => setName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault()
+                  save()
+                } else if (e.key === 'Escape') {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  onDone()
+                }
+              }}
+            />
+          )}
+        </Field>
+        <Button variant="primary" size="sm" disabled={!ready} onClick={save}>
+          {t('labels.dialog.save')}
+        </Button>
+        <IconButton label={t('common.cancel')} disabled={busy} onClick={onDone}>
+          <X size={13} />
+        </IconButton>
+      </div>
+    </div>
+  )
+}
+
+function LabelInlineAdd() {
+  const t = useT()
+  const labels = useLabels()
+  const [name, setName] = useState('')
+  const [chosen, setChosen] = useState<LabelIcon | undefined>(undefined)
+  const [busy, setBusy] = useState(false)
+  const full = labels.length >= MAX_LABELS
+  if (full) return <p className="labels-popover-empty">{t('labels.limit', { max: MAX_LABELS })}</p>
+
+  const taken = labels.map((l) => l.icon)
+  const checked = checkLabelName(name)
+  const icon = chosen && !taken.includes(chosen) ? chosen : suggestLabelIcon(checked.ok ? checked.name : name, taken)
+  const error = nameError(name, labels, t)
+  const ready = checked.ok && !error && Boolean(icon) && !busy
+
+  const add = () => {
+    if (!ready || !checked.ok || !icon) return
+    setBusy(true)
+    void attempt(async () => {
+      await api.saveLabel({ name: checked.name, icon })
+      setName('')
+      setChosen(undefined)
+    }).finally(() => setBusy(false))
+  }
+
+  return (
+    <div className="label-inline-form">
+      <div className="label-inline-row">
+        <LabelIconPicker current={icon} owners={ownerMap(labels)} label={t('labels.icon.change')} onPick={setChosen} />
+        <Field label={t('labels.field.name')} hideLabel error={error} className="label-inline-field">
+          {(control) => (
+            <TextInput
+              {...control}
+              compact
+              placeholder={t('labels.popover.addPlaceholder')}
+              value={name}
+              maxLength={MAX_LABEL_NAME + 10}
+              onChange={(e) => setName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key !== 'Enter') return
+                e.preventDefault()
+                add()
+              }}
+            />
+          )}
+        </Field>
+        <Button variant="primary" size="sm" disabled={!ready} onClick={add}>
+          {t('labels.popover.add')}
+        </Button>
+      </div>
+    </div>
   )
 }
 
@@ -203,10 +500,9 @@ function LabelDialog({ label, workspaceId, onClose }: { label?: Label; workspace
   const checked = checkLabelName(name)
   // The icon until one is picked: what says what the name is about, or the first one nobody has.
   const icon = chosen ?? (label ? label.icon : suggestLabelIcon(checked.ok ? checked.name : name, taken))
-  const exists = checked.ok && others.some((l) => sameLabelName(l.name, checked.name))
-  const error = !name.trim() ? undefined : !checked.ok ? (checked.reason === 'long' ? t('labels.error.long', { max: MAX_LABEL_NAME }) : t('labels.error.characters')) : exists ? t('labels.error.exists', { name: checked.name }) : undefined
+  const error = nameError(name, others, t)
   const full = !label && labels.length >= MAX_LABELS
-  const ready = checked.ok && !exists && !full && Boolean(icon) && !busy
+  const ready = checked.ok && !error && !full && Boolean(icon) && !busy
   const close = () => !busy && onClose()
   const save = () => {
     if (!ready || !checked.ok || !icon) return
@@ -252,15 +548,8 @@ function LabelDialog({ label, workspaceId, onClose }: { label?: Label; workspace
       </Field>
       <div className="label-dialog-icon">
         <span className="label-dialog-field">{t('labels.field.icon')}</span>
-        {icon && (
-          <span className="label-dialog-current">
-            <LabelGlyph icon={icon} size={16} />
-            {t(ICON_NAME[icon])}
-          </span>
-        )}
-        <MenuButton label={t('labels.icon.change')} trigger={t('labels.icon.change')} small portal placement="bottom-start">
-          <IconItems current={icon} taken={taken} onPick={setChosen} />
-        </MenuButton>
+        <LabelIconPicker current={icon} owners={ownerMap(labels, label?.id)} label={t('labels.icon.change')} onPick={setChosen} />
+        {icon && <span className="label-dialog-current">{t(ICON_NAME[icon])}</span>}
       </div>
       {!label && workspace && (
         <Checkbox checked={putOn} onChange={(e) => setPutOn(e.target.checked)}>
@@ -268,20 +557,6 @@ function LabelDialog({ label, workspaceId, onClose }: { label?: Label; workspace
         </Checkbox>
       )}
     </Dialog>
-  )
-}
-
-/** The icons a label may wear, as radio items: those another label has are off. */
-function IconItems({ current, taken, onPick }: { current: LabelIcon | undefined; taken: readonly LabelIcon[]; onPick: (icon: LabelIcon) => void }) {
-  const t = useT()
-  return (
-    <>
-      {LABEL_ICONS.map((icon) => (
-        <MenuRadioItem key={icon} checked={icon === current} icon={<LabelGlyph icon={icon} size={14} />} disabled={taken.includes(icon) && icon !== current} onSelect={() => onPick(icon)}>
-          {t(ICON_NAME[icon])}
-        </MenuRadioItem>
-      ))}
-    </>
   )
 }
 
@@ -321,7 +596,7 @@ function DeleteLabelDialog({ label, onClose }: { label: Label; onClose: () => vo
   )
 }
 
-// ---- the menus ----
+// ---- the workspace context submenu ----
 
 /** What a workspace's Labels submenu holds: a tick for each label (the menu stays open, to set several), and New label…. */
 export function WorkspaceLabelItems({ workspaceId, current }: { workspaceId: string; current: readonly string[] | undefined }) {
@@ -345,43 +620,3 @@ export function WorkspaceLabelItems({ workspaceId, current }: { workspaceId: str
     </>
   )
 }
-
-/** The right-click on a label in the Labels list: its name and icon, its place in the list, and deleting it (asks first). */
-export function LabelMenu({ label, x, y, dismiss }: { label: Label; x: number; y: number; dismiss: () => void }) {
-  const t = useT()
-  const labels = useLabels()
-  const at = labels.findIndex((l) => l.id === label.id)
-  const taken = labels.filter((l) => l.id !== label.id).map((l) => l.icon)
-  return (
-    <ContextMenu x={x} y={y} label={label.name} onClose={dismiss}>
-      <MenuItem onSelect={() => openLabelDialog({ label })}>{t('labels.menu.rename')}</MenuItem>
-      <MenuItem submenuLabel={t('labels.menu.icon')} submenu={<IconItems current={label.icon} taken={taken} onPick={(icon) => void attempt(() => api.saveLabel({ id: label.id, name: label.name, icon }))} />}>
-        {t('labels.menu.icon')}
-      </MenuItem>
-      <MenuItem disabled={at <= 0} onSelect={() => void attempt(() => api.moveLabel(label.id, 'up'))}>
-        {t('labels.menu.moveUp')}
-      </MenuItem>
-      <MenuItem disabled={at < 0 || at >= labels.length - 1} onSelect={() => void attempt(() => api.moveLabel(label.id, 'down'))}>
-        {t('labels.menu.moveDown')}
-      </MenuItem>
-      <MenuSeparator />
-      <MenuItem variant="danger" onSelect={() => show({ kind: 'delete', label })}>
-        {t('labels.menu.delete')}
-      </MenuItem>
-    </ContextMenu>
-  )
-}
-
-/** The right-click on the Labels heading: make one. */
-export function LabelsHeadingMenu({ x, y, dismiss }: { x: number; y: number; dismiss: () => void }) {
-  const t = useT()
-  const full = useLabels().length >= MAX_LABELS
-  return (
-    <ContextMenu x={x} y={y} label={t('labels.title')} onClose={dismiss}>
-      <MenuItem icon={<Plus size={14} />} disabled={full} reason={full ? t('labels.limit', { max: MAX_LABELS }) : undefined} onSelect={() => openLabelDialog()}>
-        {t('labels.menu.new')}
-      </MenuItem>
-    </ContextMenu>
-  )
-}
-
