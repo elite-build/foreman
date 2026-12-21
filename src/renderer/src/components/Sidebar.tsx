@@ -63,7 +63,7 @@ import { LATER_CHOICES, putAway, waitingLater } from '../../../shared/later'
 import { repoNeedCounts } from '../../../shared/homeLanes'
 import { bringBackNow, laterChoiceLabel, laterWhen, saveForLater, takeOutOfLater, useLaterWake } from '../later'
 import { BUCKET_LABEL, compareFoldKey, foldedBuckets, labelFoldKey, labelGroups, listsWorkspace, projectWorkspaceIds, repoFoldKey, repoGroups, sidebarGroups, sidebarOrder, STATUS_LABEL, type Triage } from '../triage'
-import { LabelDialogs, LabelFilterStrip, LabelGlyph, LabelMarks, LabelsSection, LabelTags, useLabels, WorkspaceLabelItems } from './labels'
+import { LabelDialogs, LabelFilterBar, LabelGlyph, LabelMarks, LabelTags, useLabels, WorkspaceLabelItems } from './labels'
 import { labelsOf } from '../../../shared/labels'
 import { promptTitle } from '../../../shared/compare'
 import { matchesWorkspace, workspacePurpose, type CompareSection } from '../../../shared/triage'
@@ -677,11 +677,10 @@ export function Sidebar({ resize, side = 'left', views, list = true, railNames =
   useLaterWake()
   const now = Date.now()
   const laterCount = spaceTriage.filter((x) => waitingLater(x.ws, now)).length
-  // Labels: how many of the space's workspaces wear each, and, while Work is narrowed to one, the line that says so.
+  // Labels: how many of the space's workspaces wear each, and the active label filter (if still in the list).
   const labels = useLabels()
   const labelCounts = Object.fromEntries(labels.map((l) => [l.id, spaceTriage.filter((x) => x.ws.labels?.includes(l.id)).length]))
   const filterLabel = labels.find((l) => l.id === view.label)
-  const filterStrip = filterLabel ? <LabelFilterStrip label={filterLabel} /> : null
   const later = view.filter === 'later'
   const laterLabel = (x: Triage): Triage => (later && putAway(x, now) ? { ...x, label: laterWhen(x.ws, t), tone: undefined } : x)
   const foldedGroups = foldedBuckets(view, snapshot.settings)
@@ -761,11 +760,12 @@ export function Sidebar({ resize, side = 'left', views, list = true, railNames =
         x.bucket === 'attention' &&
         !putAway(x, now) &&
         (!view.repo || x.ws.repoId === view.repo) &&
+        (!filterLabel || x.ws.labels?.includes(filterLabel.id)) &&
         (!query || matchesWorkspace(x.ws, everything.snapshot.sessions, query))
     )
-    const waitingDecisions = view.repo ? [] : decisions
+    const waitingDecisions = view.repo || filterLabel ? [] : decisions
     const rows = waitingRows(waitingWorkspaces, waitingDecisions)
-    const showChannelStrip = !view.repo && channelWaits > 0 && !query && modes.includes('channels')
+    const showChannelStrip = !view.repo && !filterLabel && channelWaits > 0 && !query && modes.includes('channels')
     if (!rows.length && !showChannelStrip) return null
     return (
       <SidebarSection
@@ -799,7 +799,6 @@ export function Sidebar({ resize, side = 'left', views, list = true, railNames =
     return (
       <>
         {needsYouBlock()}
-        {filterStrip}
         {pickedRepoObj && groups.length === 1 ? (
           <div className="ws-group-rows">
             {groups[0].items.length ? groups[0].items.map((x) => row(laterLabel(x))) : <p className="sidebar-empty">{t('sidebar.rail.nothingOpen')}</p>}
@@ -835,12 +834,11 @@ export function Sidebar({ resize, side = 'left', views, list = true, railNames =
     const grouped = sidebarGroups(input, view)
     const { compares, hiddenFinished } = grouped
     const groups = grouped.groups.map((g) => ({ ...g, items: g.items.map(laterLabel) }))
-    const extra = later ? [] : decisions
+    const extra = later || filterLabel ? [] : decisions
     const listed = extra.length && !groups.some((g) => g.bucket === 'attention') ? [{ bucket: 'attention' as const, items: [] as Triage[] }, ...groups] : groups
     const compareViews = compares.map((c) => <CompareGroupView key={c.id} section={c} order={order} folded={foldedGroups.has(compareFoldKey(c.id))} foldable={foldable} />)
     return (
       <>
-        {filterStrip}
         {listed.map((group) => {
           const count = group.items.length + (group.bucket === 'attention' ? extra.length : 0)
           return (
@@ -872,7 +870,6 @@ export function Sidebar({ resize, side = 'left', views, list = true, railNames =
     const { groups, hiddenFinished } = labelGroups(input, view)
     return (
       <>
-        {filterStrip}
         {groups.map(({ label, items }) => (
           <SidebarSection
             key={label?.id ?? 'none'}
@@ -894,10 +891,9 @@ export function Sidebar({ resize, side = 'left', views, list = true, railNames =
       </>
     )
   }
-  const workEmpty = () => (query ? t('sidebar.empty.noMatch') : later ? t('sidebar.empty.later') : snapshot.repos.length ? t('sidebar.empty.noWorkspaces') : t('sidebar.empty.noRepos'))
+  const workEmpty = () => (query ? t('sidebar.empty.noMatch') : filterLabel ? t('labels.filter.empty', { name: filterLabel.name }) : later ? t('sidebar.empty.later') : snapshot.repos.length ? t('sidebar.empty.noWorkspaces') : t('sidebar.empty.noRepos'))
   const workLinks = (hiddenFinished: number) => (
     <>
-      <LabelsSection counts={labelCounts} active={view.label ?? null} open={!foldedGroups.has('labels')} onToggle={() => toggleSidebarGroup('labels')} foldable={foldable} />
       {later ? (
         <LinkButton size="sm" className="sidebar-more" onClick={() => setSidebarFilter('all')}>
           {t('sidebar.later.back')}
@@ -1037,6 +1033,7 @@ export function Sidebar({ resize, side = 'left', views, list = true, railNames =
               )}
             </div>
             <NewMenu />
+            {mode === 'work' && <LabelFilterBar counts={labelCounts} active={view.label ?? null} />}
             <div className={`sidebar-scroll sidebar-${mode}`}>
               {finds && anyUnread && (
                 <div className="sidebar-actions">
