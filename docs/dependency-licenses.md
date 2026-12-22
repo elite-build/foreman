@@ -31,7 +31,7 @@ license problems.
 | `khroma` 2.1.0 | The npm release's `gitHead`, `4968165afb0d3d09be66497e7985a34f7bfe6d42`, contains the MIT grant. Its npm archive omits that file, so this repository supplies the notice. |
 | `lightningcss` 1.33.0 and platform variants; `web-push` 3.6.7 | MPL-2.0, with retained license/notice text. Source references are acceptable in this repository; distributing covered code requires the corresponding source and notices. |
 | `elkjs` 0.9.3 | EPL-2.0, with retained license text. Mermaid can bundle it into the renderer despite its dev-dependency classification. Distribution requires the corresponding source, including relevant ELK build sources, and notices. |
-| `@anthropic-ai/claude-agent-sdk` 0.3.330 and platform variants | Proprietary vendor terms. Source references remain; installer redistribution and authentication compliance have not been cleared. |
+| `@anthropic-ai/claude-agent-sdk` 0.3.354 and platform variants | Proprietary vendor terms. Source references remain; installer redistribution and authentication compliance have not been cleared. |
 | `@cursor/sdk` 1.0.40 and platform variants | Proprietary vendor terms. Source references remain; permission to redistribute the SDK and native binaries inside installers has not been established. |
 | `sherpa-onnx-win-arm64` 2.0.0 | A versionless optional lockfile placeholder caused the unknown-license finding and `npm install --package-lock-only` to fail. Restored its exact registry version, integrity, CPU/OS and Apache-2.0 metadata; no package upgrade. |
 

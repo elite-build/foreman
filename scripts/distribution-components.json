@@ -132,7 +132,7 @@
     {
       "id": "claude-code-binary",
       "name": "Claude Code native binary (@anthropic-ai/claude-agent-sdk platform package)",
-      "version": "0.3.330",
+      "version": "0.3.354",
       "license": "LicenseRef-Anthropic-Commercial",
       "review": "claude-agent-sdk",
       "files": ["node_modules/@anthropic-ai/claude-agent-sdk-*/claude", "node_modules/@anthropic-ai/claude-agent-sdk-*/claude.exe"],
