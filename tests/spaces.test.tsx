@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-// Spaces in the window (docs/ai-employees.md §3 and §10): the rail's space tiles always there (Personal until an
-// organization exists), + under them opening Add to Foreman (a repository, or an organization) and New organization… in the
+// Spaces in the window (docs/ai-employees.md §3 and §10): the rail's switcher always there (Personal until an
+// organization exists), + under it opening Add to Foreman (a repository, or an organization) and New organization… in the
 // sidebar's New list, the New organization dialog (one
 // name and the repositories to bring, the one in view ticked; its memory repository is never shown), and Settings →
 // Spaces, where the memory is linked to GitHub.
@@ -9,7 +9,8 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Organization } from '../src/shared/organizations'
-import { SpaceMenu, SpaceTiles } from '../src/renderer/src/components/spaces/SpaceTiles'
+import type { RepoIcon } from '../src/shared/types'
+import { SpaceTiles } from '../src/renderer/src/components/spaces/SpaceTiles'
 import { CreateOrganizationDialog } from '../src/renderer/src/components/spaces/CreateOrganizationDialog'
 import { AddToForemanDialog, CloneRepoDialog, QuickStartDialog } from '../src/renderer/src/components/AddRepository'
 import { NewList } from '../src/renderer/src/components/Overlays'
@@ -17,12 +18,15 @@ import { SpacesPage } from '../src/renderer/src/components/settings/SpacesPage'
 import { fakeApi, fakeState, resetFake, storeModule } from './rendererStore'
 
 vi.mock('../src/renderer/src/store', async () => (await import('./rendererStore')).storeModule)
+// What waits in each space (the shared needs-you count), set per test.
+const waits = vi.hoisted(() => new Map<string | null, number>())
+vi.mock('../src/renderer/src/needsYou', async (original) => ({ ...(await original<object>()), useNeedsYou: () => ({ items: [], triaged: [], counts: { bySpace: waits } }) }))
 
 const spy = (name: string) => storeModule[name] as ReturnType<typeof vi.fn>
 const original = fakeState.snapshot
 const PARENT = 'C:\\code'
 
-const repo = (id: string, spaceId?: string) => ({ id, name: id, rootPath: `${PARENT}\\${id}`, defaultBranch: 'main', ...(spaceId ? { spaceId } : {}) })
+const repo = (id: string, spaceId?: string, icon?: RepoIcon) => ({ id, name: id, rootPath: `${PARENT}\\${id}`, defaultBranch: 'main', ...(spaceId ? { spaceId } : {}), ...(icon ? { icon } : {}) })
 const org = (id: string, name: string, memoryRepoId?: string): Organization => ({ id, name, ...(memoryRepoId ? { memoryRepoId } : {}), createdAt: '2026-11-05T00:00:00.000Z' })
 
 function setSnapshot(organizations: Organization[], repos = [repo('blog'), repo('dotfiles'), repo('site', 'o1'), repo('foreman-memory', 'o1')]) {
@@ -46,6 +50,7 @@ beforeEach(() => {
   for (const name of ['setSpace', 'openCreateOrganization', 'openSettingsPage']) spy(name).mockReset()
   fakeState.space = null
   fakeState.sidebarView = { repo: null }
+  waits.clear()
 })
 afterEach(() => {
   cleanup()
@@ -54,83 +59,33 @@ afterEach(() => {
   delete fakeState.sidebarView
 })
 
-describe('the rail’s spaces', () => {
-  const tiles = () => within(screen.getByRole('navigation', { name: 'Spaces' })).getAllByRole('button')
+describe('the rail’s space switcher', () => {
+  const switcher = (name: string | RegExp) => screen.getByRole('button', { name })
 
-  it('is there before any organization exists: Personal, shown, and + for a new organization', async () => {
+  it('is there before any organization exists: Personal, and + for a new organization', async () => {
     const user = userEvent.setup()
     setSnapshot([], [repo('blog'), repo('dotfiles')])
     render(<SpaceTiles />)
-    const personal = screen.getByRole('button', { name: 'Personal' })
-    expect(personal.getAttribute('aria-pressed')).toBe('true')
-    // Its name is under the tile as well, for the eye.
+    expect(switcher('Space: Personal').getAttribute('aria-haspopup')).toBe('menu')
+    // Its name is in the switcher as well, for the eye.
     expect(screen.getByRole('navigation', { name: 'Spaces' }).textContent).toContain('Personal')
     await user.click(screen.getByRole('button', { name: 'Add a repository or organization' }))
     expect(spy('openAddRepoDialog')).toHaveBeenCalledWith('add')
   })
 
-  it('is a tile per space, the shown one pressed, and shows a space when clicked', async () => {
+  it('shows only the shown space, and opens every space, with Add and Manage spaces', async () => {
     const user = userEvent.setup()
     setSnapshot([org('o1', 'Foreman', 'foreman-memory'), org('o2', 'XYZ')])
-    render(<SpaceTiles />)
-    expect(tiles().map((b) => [b.getAttribute('aria-label'), b.getAttribute('aria-pressed')])).toEqual([
-      ['Personal', 'true'],
-      ['Add repository', null],
-      ['Foreman', 'false'],
-      ['XYZ', 'false'],
-      ['Add a repository or organization', null]
-    ])
-    // An organization's tile shows its initial; the memory repository is never named.
-    expect(screen.getByRole('button', { name: 'Foreman' }).textContent).toBe('F')
-    expect(screen.getByRole('navigation', { name: 'Spaces' }).textContent).not.toContain('memory')
-    await user.click(screen.getByRole('button', { name: 'Foreman' }))
-    expect(spy('setSpace')).toHaveBeenCalledWith('o1')
-  })
-
-  it('offers Manage spaces on an organization’s tile, never its memory', async () => {
-    setSnapshot([org('o1', 'Foreman', 'foreman-memory')])
     fakeState.space = 'o1'
     render(<SpaceTiles />)
-    const tile = screen.getByRole('button', { name: 'Foreman' })
-    tile.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 10, clientY: 10 }))
-    await waitFor(() => expect(screen.getByRole('menu', { name: 'Foreman' })).toBeTruthy())
-    expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Manage spaces…'])
-    screen.getByRole('menuitem', { name: 'Manage spaces…' }).click()
-    expect(spy('openSettingsPage')).toHaveBeenCalledWith({ section: 'spaces' })
-  })
-
-  it('presses the shown organization, and Personal when it is gone', () => {
-    setSnapshot([org('o1', 'Foreman')])
-    fakeState.space = 'o1'
-    const { unmount } = render(<SpaceTiles />)
-    expect(screen.getByRole('button', { name: 'Foreman' }).getAttribute('aria-pressed')).toBe('true')
-    unmount()
-    fakeState.space = 'gone'
-    render(<SpaceTiles />)
-    expect(screen.getByRole('button', { name: 'Personal' }).getAttribute('aria-pressed')).toBe('true')
-  })
-
-  it('holds the modes and repositories in the shown space’s card, and no other', () => {
-    setSnapshot([org('o1', 'Foreman'), org('o2', 'XYZ')])
-    fakeState.space = 'o1'
-    render(<SpaceTiles modes={['team', 'channels', 'work']} />)
-    const card = screen.getByRole('button', { name: 'Team' }).closest('.rail-space-card') as HTMLElement
-    expect(card).toBeTruthy()
-    expect(within(card).getByRole('button', { name: 'Foreman' }).getAttribute('aria-pressed')).toBe('true')
-    expect(within(card).queryByRole('button', { name: 'Personal' })).toBeNull()
+    // The others are not on the rail: only the switcher names the shown one, and the memory repository is never named.
+    const rail = screen.getByRole('navigation', { name: 'Spaces' })
+    expect(rail.textContent).not.toContain('XYZ')
+    expect(rail.textContent).not.toContain('memory')
     expect(document.querySelectorAll('.rail-space-card')).toHaveLength(1)
-  })
-})
-
-describe('the list’s title, the space switcher', () => {
-  it('names the shown space and opens every space, what waits, Add and Manage spaces', async () => {
-    const user = userEvent.setup()
-    setSnapshot([org('o1', 'Foreman'), org('o2', 'XYZ')])
-    fakeState.space = 'o1'
-    render(<SpaceMenu />)
-    const trigger = screen.getByRole('button', { name: 'Foreman' })
-    expect(trigger.getAttribute('aria-haspopup')).toBe('menu')
-    await user.click(trigger)
+    // An organization shows its initial, never a repository's icon (even a repository of the same name).
+    expect(switcher('Space: Foreman').querySelector('.rail-switch-face .rail-initial')?.textContent).toBe('F')
+    await user.click(switcher('Space: Foreman'))
     const menu = await screen.findByRole('menu', { name: 'Spaces' })
     const spaces = within(menu).getAllByRole('menuitemradio')
     expect(spaces.map((i) => [i.querySelector('.ui-menu__label')?.textContent, i.getAttribute('aria-checked')])).toEqual([
@@ -141,6 +96,65 @@ describe('the list’s title, the space switcher', () => {
     expect(within(menu).getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Add a repository or organization', 'Manage spaces…'])
     await user.click(spaces[2])
     expect(spy('setSpace')).toHaveBeenCalledWith('o2')
+  })
+
+  it('does not lend an organization the icon of its repository of the same name', () => {
+    setSnapshot([org('o1', 'Foreman')], [repo('foreman', 'o1', { kind: 'emoji', value: '🛠' })])
+    fakeState.space = 'o1'
+    render(<SpaceTiles />)
+    const face = switcher('Space: Foreman').querySelector('.rail-switch-face') as HTMLElement
+    expect(face.querySelector('.rail-initial')?.textContent).toBe('F')
+    expect(face.textContent).not.toContain('🛠')
+  })
+
+  it('says what waits in the other spaces, on the switcher and in its menu', async () => {
+    const user = userEvent.setup()
+    setSnapshot([org('o1', 'Foreman'), org('o2', 'XYZ')])
+    fakeState.space = 'o1'
+    waits.set('o1', 5)
+    waits.set('o2', 2)
+    waits.set(null, 1)
+    render(<SpaceTiles />)
+    // The shown space's own count is on its repositories; the switcher carries the other spaces'.
+    const trigger = switcher(/^Space: Foreman · /)
+    expect(trigger.textContent).toContain('3')
+    await user.click(trigger)
+    const menu = await screen.findByRole('menu', { name: 'Spaces' })
+    expect(within(menu).getByRole('menuitemradio', { name: /XYZ/ }).textContent).toContain('2')
+    expect(within(menu).getByRole('menuitemradio', { name: /Personal/ }).textContent).toContain('1')
+  })
+
+  it('offers Manage spaces on an organization’s switcher by right-click, never its memory', async () => {
+    setSnapshot([org('o1', 'Foreman', 'foreman-memory')])
+    fakeState.space = 'o1'
+    render(<SpaceTiles />)
+    switcher('Space: Foreman').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 10, clientY: 10 }))
+    await waitFor(() => expect(screen.getByRole('menu', { name: 'Foreman' })).toBeTruthy())
+    expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Manage spaces…'])
+    screen.getByRole('menuitem', { name: 'Manage spaces…' }).click()
+    expect(spy('openSettingsPage')).toHaveBeenCalledWith({ section: 'spaces' })
+  })
+
+  it('shows the organization chosen, and Personal when it is gone', () => {
+    setSnapshot([org('o1', 'Foreman')])
+    fakeState.space = 'o1'
+    const { unmount } = render(<SpaceTiles />)
+    expect(switcher('Space: Foreman')).toBeTruthy()
+    unmount()
+    fakeState.space = 'gone'
+    render(<SpaceTiles />)
+    expect(switcher('Space: Personal')).toBeTruthy()
+  })
+
+  it('holds the modes and repositories in the shown space’s card, switcher first', () => {
+    setSnapshot([org('o1', 'Foreman'), org('o2', 'XYZ')])
+    fakeState.space = 'o1'
+    render(<SpaceTiles modes={['team', 'channels', 'work']} />)
+    const card = screen.getByRole('button', { name: 'Team' }).closest('.rail-space-card') as HTMLElement
+    expect(card).toBeTruthy()
+    expect(within(card).getByRole('button', { name: 'Space: Foreman' })).toBeTruthy()
+    expect(within(card).queryByRole('button', { name: /XYZ/ })).toBeNull()
+    expect(document.querySelectorAll('.rail-space-card')).toHaveLength(1)
   })
 })
 

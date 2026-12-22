@@ -17,9 +17,6 @@
   border-left: none;
   border-right: 1px solid var(--border);
 }
-.app.sidebar-right .sidebar-titlebar {
-  flex-direction: row-reverse;
-}
 
 /* Side panel on the left of the chat. */
 .workspace.panel-left > .side-panel {
@@ -27,16 +24,7 @@
   border-left: none;
   border-right: 1px solid var(--border);
 }
-.sidebar-titlebar {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  padding: 0 8px;
-}
-/* Room for the traffic lights in whichever header reaches the window's left edge. */
-.app.platform-darwin:not(.main-first) .sidebar-titlebar {
-  padding-left: 76px;
-}
+/* Room for the traffic lights in whichever header reaches the window's left edge (over the sidebar they sit above its rail). */
 .app.main-first.platform-darwin .workspace:not(.panel-left.with-panel) .center-header,
 .app.main-first.platform-darwin .workspace.panel-left.with-panel .panel-header {
   padding-left: 80px;

@@ -5,7 +5,7 @@
 // employees are on (Settings → Advanced → Experimental).
 import { Brain, MoreHorizontal, Plus } from 'lucide-react'
 import { useId, useState } from 'react'
-import { defaultMemoryName, moveRefusal, organizationNameProblem, reposInSpace, spaceIcon, workspaceRepos, type MemoryLinkInput, type Organization } from '../../../../shared/organizations'
+import { defaultMemoryName, moveRefusal, organizationNameProblem, reposInSpace, workspaceRepos, type MemoryLinkInput, type Organization } from '../../../../shared/organizations'
 import { formatDate, formatDateTime } from '../../../../shared/i18n/time'
 import type { Repo } from '../../../../shared/types'
 import { useT } from '../../i18n'
@@ -59,10 +59,10 @@ function SpaceCard({ organization, onRename, onDelete, onLink }: { organization:
   return (
     <Card as="section" className="space-card" aria-labelledby={titleId}>
       <div className="space-card-head">
-        {/* An organization's icon (its tile on the sidebar's rail); with none, its repository of the same name lends one. */}
+        {/* An organization's icon (the face of its switcher on the sidebar's rail); with none, its initial. */}
         {organization && (
           <IconPicker
-            icon={spaceIcon(organization, repos)}
+            icon={organization.icon}
             name={organization.name}
             label={t('spaces.icon.change', { organization: organization.name })}
             dialog={t('spaces.icon.dialog')}

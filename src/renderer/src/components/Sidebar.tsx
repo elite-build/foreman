@@ -73,7 +73,7 @@ import { employeeOf, openEmployeeItem, rowWords } from './needsYouWords'
 import { actionNoun } from './employees/words'
 import { NewMenu } from './NewMenu'
 import { SidebarSection } from './SidebarSection'
-import { SpaceMenu, SpaceTiles, type RepoRailStat } from './spaces/SpaceTiles'
+import { SpaceTiles, type RepoRailStat } from './spaces/SpaceTiles'
 import { TeamList } from './employees/TeamSection'
 import { ChannelList } from './employees/ProjectsSection'
 import { SIDEBAR_MODE_LABEL, shownMode, sidebarModes, workView } from '../sidebarModes'
@@ -922,19 +922,10 @@ export function Sidebar({ resize, side = 'left', views, list = true, railNames =
     <aside className="sidebar" aria-label={t('sidebar.label')}>
       <LabelDialogs />
       {resize && list && <ResizeHandle panel={resize} edge={side === 'right' ? 'left' : 'right'} label={t('sidebar.resize')} />}
-      <div className="titlebar drag sidebar-titlebar">
-        {list && (
-          <>
-            <DeviceChip />
-            <ControlledChip />
-            <IconButton size="bar" label={t('sidebar.hide', { key: `${mod}B` })} onClick={toggleLeftPanel}>
-              {side === 'right' ? <PanelRightClose size={15} /> : <PanelLeftClose size={15} />}
-            </IconButton>
-          </>
-        )}
-      </div>
       <div className="sidebar-body">
         <div className={`sidebar-rail ${railNames ? 'names' : ''}`}>
+          {/* macOS puts the window's buttons over the rail: this keeps their room, and the window draggable there. Nothing elsewhere. */}
+          <div className="titlebar drag rail-titlebar" aria-hidden />
           {/* The spaces and repositories scroll when a short window (or 200% zoom) can't hold them; the tools under them never do. */}
           <div ref={railScroll} className="rail-scroll" data-more-above={railEdges.above ? '' : undefined} data-more-below={railEdges.below ? '' : undefined}>
             {views}
@@ -965,9 +956,10 @@ export function Sidebar({ resize, side = 'left', views, list = true, railNames =
         </div>
         {list && (
           <div className="sidebar-panel">
-            {/* The top row: the space and the mode, Group by (Work) and ⌕ (Inbox and Work). While Find is open, its box
-                takes the row's place. Under it, New: the mode's own thing, and ▾ for everything else. */}
-            <div className="sidebar-top">
+            {/* The top row, in the window's title bar: what is shown (the repository, All, Team or Channels), Group by (Work) and
+                ⌕ (Inbox and Work), then the phone, what controls this window and Hide. While Find is open, its box takes the
+                title's place. Under it, New: the mode's own thing, and ▾ for everything else. */}
+            <div className="titlebar drag sidebar-top">
               {findOpen ? (
                 <div className="sidebar-search">
                   <Search size={13} aria-hidden />
@@ -1005,10 +997,7 @@ export function Sidebar({ resize, side = 'left', views, list = true, railNames =
                 </div>
               ) : (
                 <>
-                  <h2 className="sidebar-title">
-                    <SpaceMenu />
-                    <span className="sidebar-title-mode">{mode === 'work' ? (pickedRepoObj?.name ?? t('sidebar.rail.all')) : t(SIDEBAR_MODE_LABEL[mode])}</span>
-                  </h2>
+                  <h2 className="sidebar-title">{mode === 'work' ? (pickedRepoObj?.name ?? t('sidebar.rail.all')) : t(SIDEBAR_MODE_LABEL[mode])}</h2>
                   {mode === 'work' && (
                     <MenuButton look="icon" iconOnly small portal label={t('sidebar.groupBy')} trigger={<Layers size={14} aria-hidden />}>
                       <MenuGroup label={t('sidebar.groupBy')}>
@@ -1031,6 +1020,11 @@ export function Sidebar({ resize, side = 'left', views, list = true, railNames =
                   )}
                 </>
               )}
+              <DeviceChip />
+              <ControlledChip />
+              <IconButton size="bar" label={t('sidebar.hide', { key: `${mod}B` })} onClick={toggleLeftPanel}>
+                {side === 'right' ? <PanelRightClose size={15} /> : <PanelLeftClose size={15} />}
+              </IconButton>
             </div>
             <NewMenu />
             {mode === 'work' && <LabelFilterBar counts={labelCounts} active={view.label ?? null} />}

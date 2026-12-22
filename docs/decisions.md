@@ -34,6 +34,18 @@ A heading with the date and the decision as a statement, then four short paragra
 
 Don't delete or rewrite an entry that no longer holds. Add a new entry, and put `**Superseded** by <new entry's heading>.` as the old entry's first line.
 
+## 2026-12-21: The rail shows one space, headed by a switcher; an organization no longer borrows a repository's icon
+
+**Supersedes** 2026-12-01 (the list's title as the space switcher) and the part of 2026-12-14 that kept the other spaces as tiles on the rail.
+
+**Decision.** The rail holds the space shown alone: a card whose head is a button with its face and name (and ⇅) that opens every space, with what waits in each, then Add to Foreman and Manage spaces…. What waits in the other spaces is a count on that button. The list's title is now the repository (or All, Team, Channels) shown, with no switcher. The title is the list's top row and is also the window's title bar (with Group by, Find, the phone and Hide), and on Windows the rail starts at the top of the window; only macOS keeps a strip over the rail, for the window's buttons. An organization's face is its own icon (Settings → Spaces) or its initial; it no longer takes the icon of a repository of the same name.
+
+**Why.** An organization called foreman and its repository foreman were pixel-identical (same icon, same tile shape, same row), so people could not tell a space from the repositories in it. Of 16 mocks the person picked the one where the organization is a block of its own at the top of the rail, with a menu.
+
+**Turned down.** Org tabs in the title bar, a lobby page with a back arrow, spines, faces, round-versus-square shapes, a window per organization (also as a setting), an Organizations page as the first way in (Manage spaces… stays in Settings), a switcher in the status bar.
+
+**Revisit when.** People keep several organizations in view at once and the extra click to switch costs them, or an organization without an icon reads too much like a repository.
+
 ## 2026-12-18: Home is spaces on top and lanes below; channels stand for teams
 
 **Decision.** Home has a Space row (Everything, Personal, each organization), links under it to the repositories and channels of what it shows, and below them one lane per repository (or, with Lanes by Channel, per channel), busiest first. A lane's tiles are what waits on the person, answered on the tile where the card is the chat's or the Team page's own; what runs and what is quiet follow. A channel stands for a team: the organization's own and one per project. Choosing a space on the rail narrows Home to it.
