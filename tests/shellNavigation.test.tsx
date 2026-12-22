@@ -311,11 +311,11 @@ describe('sidebar filters and search', () => {
     const find = screen.getByRole('button', { name: 'Find' })
     expect(find.closest('.sidebar-top')).not.toBeNull()
     await user.click(find)
-    // Open in place: the box takes the switcher's row, with focus in it; + stays.
+    // Open in place: the box takes the title's row, with focus in it; + stays.
     const search = screen.getByRole('searchbox', { name: 'Find a workspace…' })
     expect(search.closest('.sidebar-top')).not.toBeNull()
     expect(document.activeElement).toBe(search)
-    expect(screen.queryByRole('button', { name: /^Space:/ })).toBeNull()
+    expect(screen.queryByRole('heading', { level: 2 })).toBeNull()
     expect(screen.getByRole('button', { name: 'New workspace' })).toBeTruthy()
     await user.type(search, 'x')
     expect(spy('setSidebarQuery')).toHaveBeenLastCalledWith('x')
@@ -632,11 +632,11 @@ describe('the rail', () => {
     const user = userEvent.setup()
     render(<Sidebar />)
     const spaces = screen.getByRole('navigation', { name: 'Spaces' })
-    expect(within(spaces).getByRole('button', { name: 'Personal' }).getAttribute('aria-pressed')).toBe('true')
-    const card = within(spaces).getByRole('button', { name: 'Personal' }).closest('.rail-space-card') as HTMLElement
+    expect(within(spaces).getByRole('button', { name: 'Space: Personal' }).getAttribute('aria-haspopup')).toBe('menu')
+    const card = within(spaces).getByRole('button', { name: 'Space: Personal' }).closest('.rail-space-card') as HTMLElement
     expect(within(card).getByRole('button', { name: 'All' }).getAttribute('aria-current')).toBe('page')
     expect(within(card).getByRole('button', { name: 'kite' })).toBeTruthy()
-    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('PersonalAll')
+    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('All')
     await user.click(within(card).getByRole('button', { name: 'kite' }))
     expect(spy('setSidebarRepo')).toHaveBeenCalledWith('r1')
   })
@@ -837,13 +837,12 @@ describe('the sidebar’s heading, rows and counts', () => {
     fakeState.sidebarView = { repo: null, query: '', filter: 'all', showFinished: false }
   })
 
-  it('names the space and All at the top; the rail says where else something waits, and what waits here on All', () => {
+  it('names All at the top; the rail’s switcher says where else something waits, and All what waits here', () => {
     render(<Sidebar />)
-    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('AcmeAll')
+    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('All')
     const spaces = screen.getByRole('navigation', { name: 'Spaces' })
-    expect(within(spaces).getByRole('button', { name: 'Acme' }).getAttribute('aria-pressed')).toBe('true')
-    const personal = within(spaces).getByRole('button', { name: 'Personal · 1 needs you' })
-    expect(personal.querySelector('.rail-badge')?.textContent).toBe('1')
+    const other = within(spaces).getByRole('button', { name: 'Space: Acme · 1 needs you' })
+    expect(other.querySelector('.rail-badge')?.textContent).toBe('1')
     const all = within(spaces).getByRole('button', { name: 'All · 3 need you' })
     expect(all.querySelector('.rail-badge')?.textContent).toBe('3')
     expect(screen.queryByText('Nothing running')).toBeNull()
@@ -852,10 +851,10 @@ describe('the sidebar’s heading, rows and counts', () => {
   it('puts Group by and Find in the top row, New under it; Automations and the Assistant at the rail’s foot', () => {
     render(<Sidebar />)
     const top = document.querySelector('.sidebar-top') as HTMLElement
-    // The space's name is the switcher (a menu of the spaces), then Group by and Find.
-    const [space, ...tools] = within(top).getAllByRole('button')
-    expect(space.closest('.sidebar-title') && space.getAttribute('aria-haspopup')).toBe('menu')
-    expect(tools.map((b) => b.getAttribute('aria-label'))).toEqual(['Group by', 'Find'])
+    // The title (what is shown), then Group by and Find, and Hide at the end: the row is the window's title bar.
+    expect(top.classList.contains('titlebar')).toBe(true)
+    expect(top.querySelector('.sidebar-title')?.textContent).toBe('All')
+    expect(within(top).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Group by', 'Find', expect.stringMatching(/^Hide sidebar/)])
     expect(top.nextElementSibling?.matches('.sidebar-new')).toBe(true)
     const rail = document.querySelector('.sidebar-rail') as HTMLElement
     // Automations and the Assistant are icons whose names carry what the entries' rows said.
@@ -963,11 +962,11 @@ describe('the sidebar’s heading, rows and counts', () => {
     const user = userEvent.setup()
     fakeState.sidebarMode = 'team'
     render(<Sidebar />)
-    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('AcmeTeam')
+    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('Team')
     const team = screen.getByRole('list', { name: 'Employees of Acme' })
     expect(within(team).getAllByRole('button').map((b) => b.getAttribute('aria-label')?.split(' · ')[0])).toEqual(['Ada', 'Max'])
-    // Team and Channels have no Find and no Group by: the top row is the title alone (its name the space switcher), New under it.
-    expect(within(document.querySelector('.sidebar-top') as HTMLElement).queryAllByRole('button').map((b) => b.textContent)).toEqual(['Acme'])
+    // Team and Channels have no Find and no Group by: the top row is the title and Hide alone, New under it.
+    expect(within(document.querySelector('.sidebar-top') as HTMLElement).queryAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual([expect.stringMatching(/^Hide sidebar/)])
     expect(screen.getByRole('button', { name: 'New employee' }).closest('.sidebar-new')).not.toBeNull()
     await user.click(screen.getByRole('button', { name: 'Team page' }))
     expect(spy('openEmployees')).toHaveBeenCalledWith({ orgId: 'o1', page: 'team' })
@@ -1030,13 +1029,13 @@ describe('the sidebar’s heading, rows and counts', () => {
     expect(within(spaces).queryByRole('button', { name: /memory/i })).toBeNull()
   })
 
-  it('in Personal: no Team or Channels, its own count on All, and Acme’s 3 on Acme’s tile', () => {
+  it('in Personal: no Team or Channels, its own count on All, and Acme’s 3 on the switcher', () => {
     fakeState.space = null
     render(<Sidebar />)
     const spaces = screen.getByRole('navigation', { name: 'Spaces' })
     expect(within(spaces).queryByRole('button', { name: /Team|Channels/ })).toBeNull()
     expect(within(spaces).getByRole('button', { name: 'All · 1 needs you' })).toBeTruthy()
-    expect(within(spaces).getByRole('button', { name: 'Acme · 3 need you' })).toBeTruthy()
+    expect(within(spaces).getByRole('button', { name: 'Space: Personal · 3 need you' })).toBeTruthy()
     expect(screen.queryByText('Memory proposal')).toBeNull()
   })
 
@@ -1045,7 +1044,7 @@ describe('the sidebar’s heading, rows and counts', () => {
     fakeState.space = null
     render(<Sidebar />)
     const spaces = screen.getByRole('navigation', { name: 'Spaces' })
-    expect(within(spaces).getByRole('button', { name: 'Personal' }).getAttribute('aria-pressed')).toBe('true')
+    expect(within(spaces).getByRole('button', { name: 'Space: Personal' })).toBeTruthy()
     expect(spaces.querySelector('.rail-badge')).toBeNull()
     expect(screen.queryByRole('tab', { name: /Team|Channels/ })).toBeNull()
   })

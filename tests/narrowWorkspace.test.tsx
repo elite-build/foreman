@@ -289,9 +289,9 @@ describe('the rail with the list folded', () => {
     setUpSpace()
     render(<Sidebar list={false} folded />)
     const spaces = screen.getByRole('navigation', { name: 'Spaces' })
-    const acme = within(spaces).getByRole('button', { name: 'Acme' })
-    expect(acme.textContent).toBe('A')
-    expect(acme.getAttribute('aria-pressed')).toBe('true')
+    const acme = within(spaces).getByRole('button', { name: 'Space: Acme' })
+    expect(acme.querySelector('.rail-initial')?.textContent).toBe('A')
+    expect(acme.getAttribute('aria-haspopup')).toBe('menu')
     const card = acme.closest('.rail-space-card') as HTMLElement
     expect(within(card).getByRole('button', { name: 'Team' })).toBeTruthy()
     expect(within(card).getByRole('button', { name: 'Channels' })).toBeTruthy()
@@ -331,7 +331,7 @@ describe('the rail with the list folded', () => {
     setUpSpace()
     fakeState.space = null
     render(<Sidebar list={false} folded />)
-    expect(screen.getByRole('button', { name: 'Personal' }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByRole('button', { name: 'Space: Personal' })).toBeTruthy()
     expect(screen.queryByRole('tab', { name: /^Team|^Channels/ })).toBeNull()
   })
 })

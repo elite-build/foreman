@@ -407,10 +407,10 @@ const SCREENS: Record<string, (f: Fixture) => Promise<string | null> | string | 
     await waitFor(element('.ui-menu [role="menuitem"]'))
     return '.ui-menu'
   },
-  // The list's title opened: every space, what it is and what waits in it, then Add and Manage spaces.
+  // The rail's space switcher opened: every space, what it is and what waits in it, then Add and Manage spaces.
   'space-menu': async () => {
     setSidebarMode('work')
-    const trigger = await waitFor(element('.sidebar-space-trigger'))
+    const trigger = await waitFor(element('.rail-switch'))
     if (!trigger) return null
     // A portal menu closes when anything scrolls; let the rail and the list settle first.
     await new Promise((done) => setTimeout(done, 400))

@@ -25,7 +25,7 @@ export interface Organization {
   // memory stays on this computer.
   memoryLink?: MemoryLink
   // Its mark on the sidebar's rail and in Settings → Spaces: a Lucide icon, an emoji or a small image, as a repository's
-  // icon is (Settings → Spaces). Absent: its repository of the same name lends its icon (spaceIcon), else its initial.
+  // icon is (Settings → Spaces). Absent: its initial (never a repository's icon, even one of the same name).
   icon?: RepoIcon
   // Only in createOrganization's answer: why its program manager couldn't be made (the organization was). Never saved.
   teamProblem?: string
@@ -267,16 +267,6 @@ export function parseSpaceIcon(value: unknown): RepoIcon | undefined {
     return { kind: 'image', dataUrl: icon.dataUrl }
   }
   return undefined
-}
-
-/**
- * What an organization's tile shows: its own icon, else the icon of its repository of the same name (an organization
- * called "foreman" takes the foreman repository's), else nothing (the tile shows its initial).
- */
-export function spaceIcon(organization: Pick<Organization, 'id' | 'name' | 'icon'>, repos: readonly Pick<Repo, 'name' | 'spaceId' | 'icon'>[]): RepoIcon | undefined {
-  if (organization.icon) return organization.icon
-  const name = organization.name.trim().toLocaleLowerCase()
-  return repos.find((r) => r.spaceId === organization.id && r.icon && r.name.trim().toLocaleLowerCase() === name)?.icon
 }
 
 function parseMemoryLink(value: unknown): MemoryLink | undefined {

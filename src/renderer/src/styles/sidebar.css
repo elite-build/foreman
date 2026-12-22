@@ -24,7 +24,15 @@
   flex-direction: column;
   align-items: center;
   min-height: 0;
-  padding: 0 0 10px;
+  padding: 6px 0 10px;
+}
+/* The window's title bar is the list's top row; only macOS keeps a strip over the rail, for the window's buttons. */
+.rail-titlebar {
+  display: none;
+  width: 100%;
+}
+.app.platform-darwin:not(.main-first) .rail-titlebar {
+  display: block;
 }
 .sidebar-rail.names {
   width: 212px;
@@ -105,6 +113,60 @@
   padding: 6px;
   gap: 4px;
 }
+/* The space's switcher (a MenuButton, ui/): the card's head. Tiles mode stacks its face over its name, the chevrons beside the
+   face; names mode is a row, as the repository rows under it are. The badge (.rail-badge) counts what waits in the other
+   spaces. Layout only. */
+.rail-switch-wrap {
+  display: flex;
+  width: 100%;
+  padding-inline: 3px;
+}
+.rail-switch-wrap:has(.rail-switch.names) {
+  padding-inline: 0;
+}
+.rail-switch-wrap .rail-switch {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  flex-direction: column;
+  gap: 3px;
+  padding: 6px 1px 4px;
+}
+.rail-switch-wrap .rail-switch.names {
+  flex-direction: row;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 4px 8px;
+}
+.rail-switch-face {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+}
+.rail-switch-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+.rail-switch-name.names {
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: start;
+  font-size: var(--text-md);
+}
+.rail-switch-chevron {
+  position: absolute;
+  top: 7px;
+  left: 4px;
+}
+.rail-switch.names .rail-switch-chevron {
+  position: static;
+  flex: none;
+}
 .rail-org-modes,
 .rail-repos {
   display: flex;
@@ -166,14 +228,6 @@
   white-space: nowrap;
 }
 .rail-row-sub.warn {
-  color: var(--warn);
-}
-.rail-row-badge {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  font-size: var(--text-xs);
   color: var(--warn);
 }
 .rail-more-btn {
@@ -304,14 +358,13 @@
      the sidebar's own edge. */
   border-left: 1px solid var(--border);
 }
-/* The top row: the space and the mode, Group by (Work), ⌕ and the one +. It never wraps: the space's name gives way first. */
+/* The top row, which is the window's title bar (ui/ .titlebar): what is shown, Group by (Work), ⌕, the phone and Hide. It never
+   wraps: the title gives way first. */
 .sidebar-top {
-  flex: none;
   display: flex;
   align-items: center;
   gap: 2px;
-  min-height: 36px;
-  padding: 0 8px 4px 14px;
+  padding: 0 8px 0 14px;
 }
 .sidebar-top > .ui-icon-btn {
   flex: none;
@@ -319,33 +372,10 @@
 .sidebar-title {
   flex: 1 1 auto;
   min-width: 0;
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
   margin: 0;
-  white-space: nowrap;
-  font-size: var(--text-display-title);
-  font-weight: 700;
-}
-/* The space's name is the switcher (SpaceMenu, a ghost MenuButton): its text keeps the title's size, and the button's own
-   inset is taken back so the name lines up with the list under it. Layout and the title's type only. */
-.sidebar-space-menu,
-.sidebar-space-trigger {
-  min-width: 0;
-  max-width: 100%;
-}
-.sidebar-space-menu {
-  flex: 0 1 auto;
-  margin-left: -6px;
-}
-.sidebar-space-trigger {
-  gap: 4px;
-  padding-inline: 6px;
-}
-.sidebar-title-space {
-  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: var(--text-display-title);
   font-weight: 700;
 }
@@ -354,12 +384,6 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-}
-.sidebar-title-mode {
-  flex: none;
-  font-size: var(--text-md);
-  font-weight: 400;
-  color: var(--text-muted);
 }
 /* New (NewMenu): a primary SplitButton (ui/) the width of the list, under the top row. Its main half's label truncates
    before anything wraps; the key hint sits at its end. Layout only. */

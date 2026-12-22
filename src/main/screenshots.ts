@@ -606,7 +606,7 @@ export const SCREENS = [
   'clone-repo',
   'add-dialog',
   'add-menu',
-  // The sidebar title's space switcher, open.
+  // The rail's space switcher, open.
   'space-menu',
   // Settings › Quick (what Settings opens on) and the rail gear's popover of its first tiles.
   'settings-quick',
