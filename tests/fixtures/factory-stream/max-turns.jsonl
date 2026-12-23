@@ -1,0 +1,4 @@
+{"type":"system","subtype":"init","session_id":"s2"}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"Read","input":{"file_path":"/work/a"}}]}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"t2","name":"Read","input":{"file_path":"/work/b"}}]}}
+{"type":"result","subtype":"error_max_turns","is_error":false,"num_turns":3,"session_id":"s2"}
