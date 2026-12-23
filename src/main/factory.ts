@@ -744,7 +744,10 @@ export class FactoryService {
 
   /** Pauses the line (an order, or the app line) with no try counted, and arms its resume at the reset time when it is known. */
   private pauseForUsageLimit(appId: string, orderId: string | undefined, resetsAt?: string): void {
-    const reset = validIso(resetsAt)
+    // A reset that has already passed is not believed: resuming at once would meet the same limit again, in a loop that
+    // starts a station each time. It is treated as unknown, so a person resumes it.
+    const given = validIso(resetsAt)
+    const reset = given && Date.parse(given) > this.nowMs() ? given : undefined
     const pausedFor: PausedFor = { usageLimit: true, ...(reset ? { resetsAt: reset } : {}) }
     this.apply(appId, orderId, { kind: 'pause', reason: usageLimitReason(reset) }, { patch: { pausedFor }, data: { usageLimit: true, ...(reset ? { resetsAt: reset } : {}) } })
     if (reset) this.arm(appId, orderId, reset)
@@ -752,6 +755,8 @@ export class FactoryService {
 
   /** One timer per paused line; it fires at the reset plus the buffer chats use (`RESUME_BUFFER_MS`). */
   private arm(appId: string, orderId: string | undefined, resetsAt: string): void {
+    // The demo's line is frozen, as in schedule(): a seeded pause stays what the screenshot shows.
+    if (this.host.frozen?.()) return
     const key = `${appId}:${orderId ?? ''}`
     this.timers.get(key)?.()
     // setTimeout can't wait longer than this; the timer looks again when it fires early.
@@ -765,7 +770,11 @@ export class FactoryService {
 
   private resumeAfterLimit(appId: string, orderId: string | undefined): Promise<void> {
     return this.serial(async () => {
-      if (!this.host.enabled()) return
+      if (!this.host.enabled()) {
+        // The switch is off: the next start() (every factory command calls it) re-arms this line from its row, as the pump does.
+        this.started = false
+        return
+      }
       const app = this.db.factoryApp(appId)
       if (!app) return
       const order = orderId === undefined ? undefined : this.db.factoryOrders(appId).find((o) => o.id === orderId)
@@ -867,16 +876,19 @@ export class FactoryService {
 
   /** The first gate that holds `station` back, or null. Halted first, then the sandbox, then the model credential. */
   private async gate(station: string): Promise<FactoryHold | null> {
-    const halted = this.host.halted?.() ?? null
-    if (halted !== null) return { gate: 'halted', reason: halted }
     const why = (what: string) => (err: unknown) => `${what} couldn’t be consulted: ${err instanceof Error ? err.message : String(err)}`
-    if (BOX_STATIONS.includes(station) && this.host.sandboxReady) {
-      const hold = await this.host.sandboxReady().catch(why('the doctor'))
+    // A hook that throws (even synchronously) holds the line instead of ending its pump; an unreadable switch holds it too.
+    const consult = <T>(hook: () => Promise<T> | T): Promise<T> => Promise.resolve().then(hook)
+    const host = this.host
+    const halted = host.halted ? await consult(() => host.halted?.() ?? null).catch(why('the kill switch')) : null
+    if (halted !== null) return { gate: 'halted', reason: halted }
+    if (BOX_STATIONS.includes(station) && host.sandboxReady) {
+      const hold = await consult(() => host.sandboxReady?.() ?? null).catch(why('the doctor'))
       this.held = hold
       if (hold !== null) return { gate: 'sandbox', reason: hold }
     }
-    if (MODEL_STATIONS.includes(station) && this.host.modelReady) {
-      const hold = await Promise.resolve(this.host.modelReady()).catch(why('the model credential'))
+    if (MODEL_STATIONS.includes(station) && host.modelReady) {
+      const hold = await consult(() => host.modelReady?.() ?? null).catch(why('the model credential'))
       if (hold !== null) return { gate: 'model', reason: hold }
     }
     return null
@@ -982,8 +994,10 @@ export class FactoryService {
       return fail(checked.problems.length ? `${result.reason} (Its evidence was dropped: ${checked.problems.join(' ')})` : result.reason, checked.evidence)
     }
     if (result.outcome === 'hold') {
-      const data = { ...(checked.evidence ?? {}), reopenWhen: result.reopenWhen }
-      return this.apply(plan.appId, plan.orderId, { kind: 'hold', station, reason: result.reason }, { data, patch: { reopenWhen: result.reopenWhen } })
+      const reopenWhen = typeof result.reopenWhen === 'string' && result.reopenWhen.trim() ? result.reopenWhen : DEFAULT_REOPEN_WHEN
+      const reason = checked.problems.length ? `${result.reason} (Its evidence was dropped: ${checked.problems.join(' ')})` : result.reason
+      const data = { ...(checked.evidence ?? {}), reopenWhen }
+      return this.apply(plan.appId, plan.orderId, { kind: 'hold', station, reason }, { data, patch: { reopenWhen } })
     }
     if (checked.problems.length) return fail(`The ${station} station gave evidence that can’t be used. ${checked.problems.join(' ')}`)
     const shaping = !order && station === 'shape'

@@ -128,8 +128,10 @@ export function createStationKit(deps: StationDeps): StationKit {
     },
     publisher: createPublisher(deps),
     halted() {
-      const s = deps.db().factorySetting<{ reason?: string }>(HALTED_SETTING)
-      return s === undefined ? null : (s.reason ?? '')
+      // Absent or null: not halted (the db has no delete, so `unhalt` stores null). Any object: halted, for its reason.
+      const s = deps.db().factorySetting<{ reason?: unknown } | null>(HALTED_SETTING)
+      if (s === undefined || s === null) return null
+      return typeof s === 'object' && typeof s.reason === 'string' ? s.reason : ''
     },
     planText: (appId) => deps.db().factoryPlanText(appId) ?? '',
     now: () => Date.now()

@@ -5340,6 +5340,8 @@ export class Core {
     this.employeeWork.closeDown()
     this.autoArchive.stop()
     this.limitResume.stopTimer()
+    // The factory's usage-limit resumes; the next start re-arms them from the rows.
+    this.factory.close()
     if (this.powerTimer) clearInterval(this.powerTimer)
     await this.net.close()
     this.data.stop()

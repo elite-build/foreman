@@ -120,12 +120,17 @@ describe('the migration', () => {
     const file = path.join(dir, 'foreman.db')
     const fresh = new ForemanDb(file)
     fresh.putFactoryBlob('kept')
+    fresh.appendFactoryEvent({ appId: 'a1', orderId: null, kind: 'app-created', data: { folder: '/x' }, at: '2026-12-23T00:00:00.000Z' })
     fresh.db.exec('DROP TABLE factory_settings; DROP TABLE factory_blobs;')
     fresh.db.exec(`PRAGMA user_version = ${SCHEMA_VERSION - 1}`)
     fresh.close()
     const upgraded = new ForemanDb(file)
     opened.push(upgraded)
     expect((upgraded.db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version).toBe(SCHEMA_VERSION)
+    // The month-1 records stay, and stay append-only.
+    expect(upgraded.factoryEvents('a1').map((e) => [e.kind, e.data])).toEqual([['app-created', { folder: '/x' }]])
+    expect(() => upgraded.db.exec("UPDATE factory_events SET kind = 'x'")).toThrow(/append-only/)
+    expect(() => upgraded.db.exec('DELETE FROM factory_events')).toThrow(/append-only/)
     expect(upgraded.factoryBlob(createHash('sha256').update('kept').digest('hex'))).toBeUndefined()
     upgraded.putFactoryBlob('again')
     expect(upgraded.factoryBlob(createHash('sha256').update('again').digest('hex'))).toBe('again')
@@ -174,6 +179,9 @@ describe('createStationKit', () => {
     expect(kit.halted()).toBe('Maintenance.')
     db.putFactorySetting(HALTED_SETTING, {})
     expect(kit.halted()).toBe('')
+    // The db has no delete: `unhalt` stores null, which is not halted (and must not throw).
+    db.putFactorySetting(HALTED_SETTING, null)
+    expect(kit.halted()).toBeNull()
   })
 
   it('reads an app’s publishing opt-in from its settings: not armed until it is', async () => {
@@ -212,15 +220,14 @@ describe('createStationKit', () => {
     await odd.dispose()
   })
 
-  it('has stubs where a wave-1 slice goes: box, agent, git and starters say so, and the publisher is a dry run', async () => {
+  // Only the seams' presence: box, agent, git, starters and the publisher are replaced whole by their own slices (A1, A2,
+  // A3, K1, P2), each tested in its own file, so asserting the stubs' behaviour here would fail the moment one lands.
+  it('has every seam a station slice builds against', async () => {
     const { kit } = await kitRig()
-    const signal = new AbortController().signal
-    const box = { app: app(), station: 'build', command: ['true'], proxy: 'none' as const, timeoutMs: 1, signal }
-    await expect(kit.box.run(box)).rejects.toThrow('not built yet')
-    await expect(kit.agent.run({ station: 'build', persona: 'p', prompt: 'x', tools: 'write', model: FACTORY_MODELS.build, maxTurns: 1, box: { app: app(), station: 'build', timeoutMs: 1, signal } })).rejects.toThrow('not built yet')
-    expect(() => kit.git('/x')).toThrow('not built yet')
-    expect(() => kit.starter('web')).toThrow('not built yet')
-    const plan = {} as never
-    await expect(kit.publisher.publish(plan, 'h', signal)).resolves.toEqual({ dryRun: true })
+    expect(typeof kit.box.run).toBe('function')
+    expect(typeof kit.agent.run).toBe('function')
+    expect(typeof kit.git).toBe('function')
+    expect(typeof kit.starter).toBe('function')
+    expect(typeof kit.publisher.publish).toBe('function')
   })
 })

@@ -969,6 +969,28 @@ describe('the gates (halted, sandbox, model)', () => {
     expect(r.svc.orders(app.id)[0].position).toMatchObject({ station: 'tests', status: 'running' })
   })
 
+  it('a gate hook that throws, even at once, holds the line instead of ending its pump', async () => {
+    let broken = true
+    const r = await rig({
+      host: {
+        halted: () => {
+          if (broken) throw new Error('settings unreadable')
+          return null
+        },
+        modelReady: () => {
+          throw new Error('safeStorage is locked')
+        }
+      }
+    })
+    const app = await start(r)
+    await waitFor(() => expect(r.svc.holdOfApp(app.id)).toEqual({ gate: 'halted', reason: 'the kill switch couldn’t be consulted: settings unreadable' }))
+    broken = false
+    r.svc.recheck()
+    await waitFor(() => expect(r.svc.holdOfApp(app.id)).toEqual({ gate: 'model', reason: 'the model credential couldn’t be consulted: safeStorage is locked' }))
+    await r.svc.idle(app.id)
+    expect(kinds(r.svc.events(app.id, null))).toEqual(['app-created', 'start'])
+  })
+
   it('states the gate in words a person can act on', () => {
     expect(holdAsk({ gate: 'sandbox', reason: 'the doctor has not run' })).toBe('Run `foreman factory doctor`: the doctor has not run.')
     expect(holdAsk({ gate: 'halted', reason: 'maintenance' })).toBe('The factory is halted: maintenance. Run `foreman factory unhalt` to let it go on.')
@@ -994,6 +1016,22 @@ describe('hold, and the condition for reopening', () => {
     expect(events.at(-1)).toMatchObject({ kind: 'hold', data: { station: 'build', reason: 'It needs the Electron 41 image.', reopenWhen: 'The image holds Electron 41.' } })
     expect(needsYou('acme', APP_DONE, order)).toBe('Work order 1 is blocked at build. It needs the Electron 41 image.')
     expect(foldLine(ORDER_LINE, lineEvents(events) as never)).toEqual(order.position)
+  })
+
+  it('a hold with evidence it can’t use says so, stores none of it, and a hold with no condition gets the default one', async () => {
+    const r = await rig({
+      stations: stations({ app: shapeOf('One'), order: { build: async () => ({ outcome: 'hold', reason: 'Held.', reopenWhen: ' ', evidence: { findings: [] } }) as StationResult } })
+    })
+    const app = await start(r)
+    await approveApp(r, app.id)
+    await approveOrder(r, app.id, 1)
+    await waitFor(() => expect(orderPos(r, app.id, 1)?.status).toBe('blocked'))
+    const order = r.svc.orders(app.id)[0]
+    expect(order.position.reason).toMatch(/^Held\. \(Its evidence was dropped: The build station can’t record “findings” as evidence\.\)$/)
+    expect(order.reopenWhen).toBe('A new candidate after a send-back note.')
+    const hold = r.svc.events(app.id, order.id).at(-1)
+    expect(hold?.kind).toBe('hold')
+    expect(hold?.data).not.toHaveProperty('findings')
   })
 
   it('a fail that blocks the line stores the default condition; one that does not stores none', async () => {
@@ -1174,6 +1212,65 @@ describe('the plan’s usage limit pauses a line and the timer resumes it (D21)'
     expect(kinds(events)).not.toContain('fail')
     expect(kinds(events)).not.toContain('limit')
     expect(t.timers).toHaveLength(1)
+  })
+
+  it('does not believe a reset time that has passed: it stays paused and asks, instead of running the station again at once', async () => {
+    const now = Date.parse(RESET) + 10 * BUFFER
+    const t = fakeTimers()
+    let runs = 0
+    const r = await rig({
+      now: () => now,
+      host: { timer: t.timer },
+      stations: stations({ app: shapeOf('One'), order: { build: async () => (runs++, { outcome: 'usage-limit', resetsAt: RESET }) } })
+    })
+    const app = await toBuild(r)
+    await waitFor(() => expect(orderPos(r, app.id, 1)?.status).toBe('paused'))
+    await r.svc.idle(app.id)
+    const order = r.svc.orders(app.id)[0]
+    expect(runs).toBe(1)
+    expect(r.svc.events(app.id, order.id).filter((e) => e.kind === 'station-start')).toHaveLength(3)
+    expect(order.pausedFor).toEqual({ usageLimit: true })
+    expect(t.timers).toEqual([])
+    expect(needsYou('acme', APP_DONE, order)).toMatch(/run `foreman factory resume acme\/1`/)
+  })
+
+  it('a timer that fires while the factory is off leaves the line paused, and the next start re-arms it', async () => {
+    let now = Date.parse('2026-12-23T13:00:00.000Z')
+    let on = true
+    const t = fakeTimers()
+    let n = 0
+    const r = await rig({
+      enabled: () => on,
+      now: () => now,
+      host: { timer: t.timer },
+      stations: stations({ app: shapeOf('One'), order: { build: async () => (n++ === 0 ? { outcome: 'usage-limit', resetsAt: RESET } : { outcome: 'pass' }) } })
+    })
+    await r.svc.start()
+    const app = await toBuild(r)
+    await waitFor(() => expect(orderPos(r, app.id, 1)?.status).toBe('paused'))
+    on = false
+    now = Date.parse(RESET) + BUFFER
+    t.timers[0].run()
+    await r.svc.idle(app.id)
+    expect(orderPos(r, app.id, 1)?.status).toBe('paused')
+    on = true
+    await r.svc.start()
+    expect(t.timers).toHaveLength(2)
+    t.timers[1].run()
+    await waitFor(() => expect(orderPos(r, app.id, 1)?.status).toBe('done'))
+  })
+
+  it('arms nothing in the frozen demo: a seeded pause stays as it is', async () => {
+    const now = Date.parse('2026-12-23T13:00:00.000Z')
+    const first = await limited({ outcome: 'usage-limit', resetsAt: RESET }, { now: () => now, timers: fakeTimers() })
+    const app = await toBuild(first.r)
+    await waitFor(() => expect(orderPos(first.r, app.id, 1)?.status).toBe('paused'))
+    first.r.db.close()
+    const t = fakeTimers()
+    const second = await rig({ file: first.r.file, base: first.r.base, now: () => now, host: { timer: t.timer, frozen: () => true } })
+    await second.svc.start()
+    expect(t.timers).toEqual([])
+    expect(orderPos(second, app.id, 1)?.status).toBe('paused')
   })
 })
 
