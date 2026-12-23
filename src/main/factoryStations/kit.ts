@@ -1,12 +1,11 @@
 // What every station is given (docs/research/software-factory-impl-2.md §2.4): the box a command runs in, the agent runner,
-// git, the blob store, the target's profile and starter, scratch folders, the app's publishing opt-in, the publisher, the
+// git, the blob store, the target's profile and starter, scratch folders, the app's publishing opt-in, the
 // kill switch and the clock. Frozen by G0: a station slice replaces its own file and never edits this one; the pieces
-// behind it (box.ts, agent.ts, appGit.ts, publisher.ts, ../factoryStarters.ts) are replaced whole by their slices.
+// behind it (box.ts, agent.ts, appGit.ts, ../factoryStarters.ts) are replaced whole by their slices.
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import path from 'node:path'
 import type { FactoryApp, FactoryEvent, FactoryOrder } from '../../shared/factory'
 import type { TargetProfile } from '../../shared/factoryProfiles'
-import type { PublishPlan } from '../../shared/factoryPublish'
 import type { DockerCli } from '../cloud/dockerProvider'
 import type { ForemanDb } from '../db'
 import type { FactoryEgress } from '../factoryEgress'
@@ -17,7 +16,6 @@ import { createAgent } from './agent'
 import { createAppGit, type AppGit } from './appGit'
 import { createBox } from './box'
 import { resolveProfile } from './profile'
-import { createPublisher } from './publisher'
 
 export type { AppGit } from './appGit'
 
@@ -76,10 +74,6 @@ export interface AgentResult {
   resetsAt?: string
   error?: string
 }
-export interface Publisher {
-  publish(plan: PublishPlan, hash: string, signal: AbortSignal): Promise<{ url: string; head: string } | { dryRun: true }>
-}
-
 export interface StationKit {
   box: { run(r: BoxRun): Promise<BoxResult> }
   agent: { run(a: AgentRun): Promise<AgentResult> }
@@ -91,9 +85,9 @@ export interface StationKit {
   events(appId: string, orderId: string | null): FactoryEvent[]
   starter(id: string): { path: string; text: string }[]
   scratch(appId: string, label: string): Promise<{ dir: string; dispose(): Promise<void> }>
-  // The app's publishing opt-in (`factory publishing on`): the repository and the gh account, and whether it is armed.
-  publishing(appId: string): { repo?: string; account?: string; armed: boolean }
-  publisher: Publisher
+  // The app's publishing opt-in (`factory publishing on`): the repository and the gh account a plan is made for. The kit holds
+  // no way to push: only the owner's `foreman factory publish --plan` does (FactoryPublishing, in core).
+  publishing(appId: string): { repo?: string; account?: string }
   // Why the factory is halted (the kill switch), or null.
   halted(): string | null
   planText(appId: string): string
@@ -142,10 +136,9 @@ export function createStationKit(deps: StationDeps): StationKit {
       return { dir, dispose: () => rm(dir, { recursive: true, force: true }) }
     },
     publishing(appId) {
-      const s = deps.db().factorySetting<{ repo?: string; account?: string; armed?: boolean }>(publishingSetting(appId))
-      return { ...(s?.repo ? { repo: s.repo } : {}), ...(s?.account ? { account: s.account } : {}), armed: s?.armed === true }
+      const s = deps.db().factorySetting<{ repo?: string; account?: string }>(publishingSetting(appId))
+      return { ...(s?.repo ? { repo: s.repo } : {}), ...(s?.account ? { account: s.account } : {}) }
     },
-    publisher: createPublisher(deps),
     halted() {
       // Absent or null: not halted (the db has no delete, so `unhalt` stores null). Any object: halted, for its reason.
       const s = deps.db().factorySetting<{ reason?: unknown } | null>(HALTED_SETTING)

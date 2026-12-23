@@ -286,14 +286,14 @@ describe('createStationKit', () => {
     expect(kit.halted()).toBeNull()
   })
 
-  it('reads an app’s publishing opt-in from its settings: not armed until it is', async () => {
+  it('reads an app’s publishing opt-in from its settings: the repository and account a plan is made for, and no armed flag', async () => {
     const { kit, db } = await kitRig()
-    expect(kit.publishing('a1')).toEqual({ armed: false })
+    expect(kit.publishing('a1')).toEqual({})
     db.putFactorySetting(publishingSetting('a1'), { repo: 'acme/widgets', account: 'octo', armed: true })
-    expect(kit.publishing('a1')).toEqual({ repo: 'acme/widgets', account: 'octo', armed: true })
+    expect(kit.publishing('a1')).toEqual({ repo: 'acme/widgets', account: 'octo' })
     db.putFactorySetting(publishingSetting('a1'), { repo: 'acme/widgets', account: 'octo' })
-    expect(kit.publishing('a1')).toEqual({ repo: 'acme/widgets', account: 'octo', armed: false })
-    expect(kit.publishing('other')).toEqual({ armed: false })
+    expect(kit.publishing('a1')).toEqual({ repo: 'acme/widgets', account: 'octo' })
+    expect(kit.publishing('other')).toEqual({})
   })
 
   it('gives the app’s profile, the web one for an app with none pinned', async () => {
@@ -354,7 +354,7 @@ describe('createStationKit', () => {
     await odd.dispose()
   })
 
-  // Only the seams' presence: box, agent, git, starters and the publisher are replaced whole by their own slices (A1, A2,
+  // Only the seams' presence: box, agent, git and starters are replaced whole by their own slices (A1, A2,
   // A3, K1, P2), each tested in its own file, so asserting the stubs' behaviour here would fail the moment one lands.
   it('has every seam a station slice builds against', async () => {
     const { kit } = await kitRig()
@@ -362,6 +362,7 @@ describe('createStationKit', () => {
     expect(typeof kit.agent.run).toBe('function')
     expect(typeof kit.git).toBe('function')
     expect(typeof kit.starter).toBe('function')
-    expect(typeof kit.publisher.publish).toBe('function')
+    // The kit has no way to push: only the owner's `factory publish --plan` does.
+    expect(kit).not.toHaveProperty('publisher')
   })
 })

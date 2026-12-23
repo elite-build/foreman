@@ -71,7 +71,6 @@ interface World {
   outside: string
   box: ReturnType<typeof createFakeBox>
   state: { patch: Patch | undefined; review: string; reviewRuns: number }
-  publishCalls: string[]
   launch(at: 'build' | 'verify', over?: Partial<FactoryOrder>): Promise<{ order: FactoryOrder; events: FactoryEvent[] }>
   read(): { order: FactoryOrder; events: FactoryEvent[] }
   station(name: 'verify' | 'review' | 'pull-request', order?: FactoryOrder, events?: FactoryEvent[]): Promise<StationResult>
@@ -88,7 +87,6 @@ async function world(o: WorldOptions = {}): Promise<World> {
   const folder = path.join(root, 'acme')
   const fake = createFakeBox(o.box)
   const state = { patch: undefined as Patch | undefined, review: CLEAN_REVIEW, reviewRuns: 0 }
-  const publishCalls: string[] = []
   const real = createStationKit({ db: () => db, cli: {} as never, sandbox: {} as never, egress: {} as never, secrets: {} as never, dataDir, demo: () => false })
   let w: World
   const kit: StationKit = {
@@ -103,12 +101,6 @@ async function world(o: WorldOptions = {}): Promise<World> {
           return { stop: 'done', turns: 1, finalText: state.review }
         }
         return { stop: 'done', turns: 1, finalText: 'done' }
-      }
-    },
-    publisher: {
-      async publish(plan) {
-        publishCalls.push(plan.commit)
-        return { url: 'https://github.invalid/acme/widgets/pull/1', head: plan.commit }
       }
     }
   }
@@ -176,7 +168,6 @@ async function world(o: WorldOptions = {}): Promise<World> {
     outside,
     box: fake,
     state,
-    publishCalls,
     /** Puts the order at a station and lets the real line run until nothing more happens. */
     async launch(at: 'build' | 'verify', over: Partial<FactoryOrder> = {}) {
       db.putFactoryOrder(orderRow(at, over))
@@ -208,12 +199,10 @@ async function expectUnpublishable(w: World, res: { order: FactoryOrder; events:
   expect(res.order.position.status, JSON.stringify(res.order.position)).toBe('blocked')
   expect(res.order.publish).toBeUndefined()
   expect(res.events.some((e) => e.kind === 'pass' && e.data.station === 'pull-request')).toBe(false)
-  expect(w.publishCalls).toEqual([])
   // Ask the Pull request station itself: it holds, and nothing is pushed.
   const pr = await w.station('pull-request', res.order)
   expect(pr.outcome, JSON.stringify(pr)).not.toBe('pass')
   expect(['hold', 'fail']).toContain(pr.outcome)
-  expect(w.publishCalls).toEqual([])
 }
 
 const lastOf = (events: FactoryEvent[], kind: string): FactoryEvent | undefined => events.filter((e) => e.kind === kind).pop()
@@ -509,8 +498,9 @@ describe('planted patches: a stale pin or sha', () => {
       w.state.patch = solve
       const res = await w.launch('build')
       expect(res.order.position.status, JSON.stringify(res.order.position)).toBe('done')
-      expect(w.publishCalls).toEqual([res.order.verifiedCommit])
-      w.publishCalls.length = 0
+      // The station finishes the order at "ready to publish": a plan and its hash, no url, nothing pushed (the owner runs the push).
+      expect(res.order.publish).toMatchObject({ dryRun: true, planHash: expect.stringMatching(/^[0-9a-f]{64}$/) })
+      expect(res.order.publish?.url).toBeUndefined()
       return { w, ...res, sha: res.order.verifiedCommit as string }
     }
     const tamperPass = (events: FactoryEvent[], station: string, patch: (data: Record<string, unknown>) => Record<string, unknown>): FactoryEvent[] =>
@@ -534,7 +524,6 @@ describe('planted patches: a stale pin or sha', () => {
       } as never)
       expect(publishBlockers(inputs).join(' ')).toMatch(/evidence doesn't match/)
       expect(sha).not.toBe(other)
-      expect(w.publishCalls).toEqual([])
     })
 
     it('the plan head is not what was verified: the recorded passes name another commit, so it holds', async () => {
@@ -542,7 +531,6 @@ describe('planted patches: a stale pin or sha', () => {
       // The order says B was verified and reviewed, but the passes on record are for the real candidate.
       const res = await w.station('pull-request', { ...order, verifiedCommit: w.B, reviewedCommit: w.B }, events)
       expect(res).toMatchObject({ outcome: 'hold', reason: expect.stringMatching(/do not both name the verified commit/) })
-      expect(w.publishCalls).toEqual([])
     })
 
     it('a verified commit that is not in the app folder is a blocker', async () => {
@@ -551,7 +539,6 @@ describe('planted patches: a stale pin or sha', () => {
       const moved = tamperPass(tamperPass(events, 'verify', (d) => ({ ...d, commit: gone })), 'review', (d) => ({ ...d, commit: gone }))
       const res = await w.station('pull-request', { ...order, verifiedCommit: gone, reviewedCommit: gone }, moved)
       expect(res).toMatchObject({ outcome: 'hold', reason: expect.stringMatching(/Nothing can be published yet.*isn't in the app folder|Nothing can be published yet/) })
-      expect(w.publishCalls).toEqual([])
     })
 
     it('a result recorded against another commit than the verified one is a blocker', async () => {
@@ -581,7 +568,9 @@ describe('planted patches: a stale pin or sha', () => {
       expect(head).not.toBe(sha)
       const res = await w.station('pull-request', order, events)
       expect(res.outcome).toBe('pass')
-      expect(w.publishCalls).toEqual([sha])
+      const text = res.outcome === 'pass' ? (res.artifacts?.find((a) => a.name === 'pull-request.md')?.text ?? '') : ''
+      expect(text).toContain(sha.slice(0, 12))
+      expect(text).not.toContain(head.slice(0, 12))
     })
 
     it('Review refuses a candidate that is not the commit Verify passed, and never asks the reviewer', async () => {

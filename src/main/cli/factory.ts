@@ -408,6 +408,8 @@ const publish: MethodDef = {
     if (publishing.halted() !== null) throw refused('The factory is halted.')
     try {
       const done = await publishing.publish(run.plan, run.hash)
+      // The order stops waiting to be published. A failure to write this does not undo the push, which is on GitHub already.
+      await factory.recordPublished({ appId: app.id, orderId: order.id }, { planHash: run.hash, url: done.url, head: done.head }).catch(() => undefined)
       return { ...result, published: done, text: `Published ${run.plan.commit.slice(0, 12)} as ${run.plan.branch} to ${run.plan.repo}, as a draft pull request: ${done.url}
 Foreman never merges it: that is yours to do.` }
     } catch (err) {

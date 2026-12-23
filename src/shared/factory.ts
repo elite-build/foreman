@@ -390,7 +390,7 @@ export interface PausedFor {
 export function needsYou(
   appRef: string,
   app: LinePosition<AppStation>,
-  order?: { seq: number; position: LinePosition<OrderStation>; pausedFor?: PausedFor },
+  order?: { seq: number; position: LinePosition<OrderStation>; pausedFor?: PausedFor; publish?: { planHash: string; url?: string; dryRun: boolean } },
   appPausedFor?: PausedFor
 ): string | undefined {
   // `approve <app>` only approves the app line; an order is approved as <app>/<n>.
@@ -414,6 +414,11 @@ export function needsYou(
     return `Work order ${seq} is paused.${because(position.reason)}`
   }
   if (position.status === 'stopped') return `Work order ${seq} was stopped.${because(position.reason)}`
+  // The factory never publishes on its own (the owner's decision): a finished order whose plan was not yet pushed waits for you.
+  if (position.status === 'done' && order.publish && order.publish.dryRun && !order.publish.url) {
+    const ref = `${appRef}/${seq}`
+    return `Work order ${seq} is ready to publish: read \`foreman factory publish ${ref} --dry-run\`, then run \`foreman factory publish ${ref} --plan ${order.publish.planHash}\`.`
+  }
   return undefined
 }
 

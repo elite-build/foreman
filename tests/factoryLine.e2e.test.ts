@@ -6,12 +6,17 @@ import { execFileSync } from 'node:child_process'
 import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { FACTORY_METHODS, orderRow } from '../src/main/cli/factory'
 import { ForemanDb } from '../src/main/db'
 import { FactoryService, type StationRunner, type StationRunners } from '../src/main/factory'
 import { makeStations } from '../src/main/factoryStations'
+import { FactoryPublishing } from '../src/main/factoryPublishing'
 import { createStationKit, type StationKit } from '../src/main/factoryStations/kit'
+import { defaultSettings } from '../src/main/store'
+import type { FactoryPublishResult } from '../src/shared/cli/factory'
 import type { FactoryApp, FactoryOrder } from '../src/shared/factory'
 import { RESUME_BUFFER_MS } from '../src/shared/usageLimit'
+import { stubHost } from './cliHost'
 import { FIXTURE_PROFILE, createFakeBox, fixture, fixtureTree } from './fixtures/factory-verifier/rig'
 import { tempDir, waitFor } from './helpers'
 
@@ -226,10 +231,11 @@ const finished = (svc: FactoryService, appId: string): boolean => {
 }
 
 /** Runs the line to its end, starting Foreman again each time a station is killed. Returns the services it went through. */
-async function runToEnd(r: Rig, mode: Mode | undefined): Promise<{ appId: string; restarts: number }> {
+async function runToEnd(r: Rig, mode: Mode | undefined, onCreated?: (appId: string) => void): Promise<{ appId: string; restarts: number }> {
   r.kill.mode = mode
   let svc = r.service()
   const created = await svc.create({ folder: r.folder, plan: r.plan })
+  onCreated?.(created.id)
   const answered = { done: false }
   let restarts = 0
   const deadline = Date.now() + 100_000
@@ -276,6 +282,48 @@ describe('the whole line on fakes', () => {
     // The real candidate code was run by the box, with the withheld variations beside the visible tests.
     expect(r.box.calls.some((c) => c.station === 'verify' && c.command.startsWith('ACCEPT'))).toBe(true)
     expect(new Set(log.map((l) => l.subject)).size).toBe(log.length)
+  }, 120_000)
+
+  it('with publishing on, the line ends needing the owner, and nothing is pushed until `publish --plan` runs', async () => {
+    const r = await rig()
+    const calls: { command: string; args: string[] }[] = []
+    const publishing = new FactoryPublishing({
+      db: () => r.db,
+      dataDir: r.dataDir,
+      githubEnv: async () => ({ GH_TOKEN: 'token' }),
+      activeAccount: async () => 'owner',
+      exec: async (command, args) => {
+        calls.push({ command, args })
+        return { code: 0, stdout: command === 'gh' ? 'https://github.com/acme/widgets/pull/7\n' : '', stderr: '' }
+      }
+    })
+    const { appId } = await runToEnd(r, undefined, (id) => void publishing.optIn({ id } as FactoryApp, 'acme/widgets', 'owner'))
+    expect(publishing.armedNow(appId)).toEqual({ armed: true })
+    // Armed, and still the line ended without a push or a pull request: the order is done, at "ready to publish".
+    const order = r.db.factoryOrders(appId)[0] as FactoryOrder
+    expect(order.position.status).toBe('done')
+    expect(order.publish).toMatchObject({ dryRun: true })
+    expect(order.publish?.url).toBeUndefined()
+    expect(calls).toEqual([])
+    const hash = order.publish?.planHash as string
+    const needs = orderRow(order, 'acme').needsYou
+    expect(needs).toContain('foreman factory publish acme/1 --dry-run')
+    expect(needs).toContain(`foreman factory publish acme/1 --plan ${hash}`)
+
+    const svc = r.service()
+    const host = stubHost({ state: () => ({ repos: [], workspaces: [], sessions: [], settings: { ...defaultSettings(), flows: true } }), factory: svc, factoryPublishing: publishing })
+    const call = async (params: object): Promise<FactoryPublishResult> => (await FACTORY_METHODS['factory-publish'].handle(host, params, { request: { method: 'x' }, caller: undefined, signal: undefined, progress: () => undefined } as never)) as FactoryPublishResult
+    // Reading the plan pushes nothing, and it is the plan the station stored.
+    expect(await call({ order: 'acme/1', dryRun: true })).toMatchObject({ hash })
+    expect(calls).toEqual([])
+    // Only the owner's command with that exact hash pushes, once, and then the order no longer waits.
+    const done = await call({ order: 'acme/1', plan: hash })
+    expect(done.published?.url).toBe('https://github.com/acme/widgets/pull/7')
+    expect(calls.map((c) => c.command)).toEqual(['git', 'gh'])
+    expect(calls[0].args).toContain('push')
+    const after = r.db.factoryOrders(appId)[0] as FactoryOrder
+    expect(after.publish).toMatchObject({ dryRun: false, url: 'https://github.com/acme/widgets/pull/7', planHash: hash })
+    expect(orderRow(after, 'acme').needsYou).toBeUndefined()
   }, 120_000)
 
   describe.each(['during', 'after'] as const)('a kill at every station (%s its work is recorded), then a restart', (mode) => {

@@ -376,6 +376,18 @@ describe('derivations', () => {
     // The app line comes first.
     expect(needsYou('x', at<AppStation>('approve', 'waiting'), order(1, 'blocked'))).toMatch(/^The app is waiting/)
   })
+
+  it('needsYou: a finished order whose plan was not pushed is ready to publish, and the owner runs the push', () => {
+    const run = at<AppStation>('setup', 'done')
+    const done = order(1, 'done', 'pull-request')
+    const hash = 'c'.repeat(64)
+    expect(needsYou('x', run, { ...done, publish: { planHash: hash, dryRun: true } })).toBe(
+      `Work order 1 is ready to publish: read \`foreman factory publish x/1 --dry-run\`, then run \`foreman factory publish x/1 --plan ${hash}\`.`
+    )
+    // Pushed, or done with no plan: nothing waits.
+    expect(needsYou('x', run, { ...done, publish: { planHash: hash, dryRun: false, url: 'https://github.com/a/b/pull/1' } })).toBeUndefined()
+    expect(needsYou('x', run, done)).toBeUndefined()
+  })
 })
 
 describe('line v2 events', () => {

@@ -46,22 +46,22 @@ interface Rig {
   diffNames: ReturnType<typeof vi.fn>
   touched: string[]
 }
-function rig(events: FactoryEvent[], opts: { armed?: boolean; halted?: string | null; publisher?: (plan: PublishPlan) => unknown; account?: string; tree?: { path: string; blob: string; mode: string }[] } = {}): Rig {
+function rig(events: FactoryEvent[], opts: { armed?: boolean; halted?: string | null; account?: string; tree?: { path: string; blob: string; mode: string }[] } = {}): Rig {
   const tree = opts.tree ?? [{ path: 'src/counter.ts', blob: 'b'.repeat(40), mode: '100644' }]
-  const publish = vi.fn(async (plan: PublishPlan) => (opts.publisher ? opts.publisher(plan) : { dryRun: true }))
+  const publish = vi.fn(async (_plan: PublishPlan) => ({ dryRun: true }))
   const head = vi.fn(async () => LATER)
   const diffNames = vi.fn(async () => ['src/counter.ts'])
   const touched: string[] = []
-  // Any property of the publisher other than `publish` is a call the station must never make (merge, close, edit).
+  // The kit has no publisher; this is a tripwire: any property of it a station touched is a call it must never make.
   const publisher = new Proxy({ publish } as Record<string, unknown>, {
     get(target, key) {
-      if (key !== 'publish') touched.push(String(key))
+      touched.push(String(key))
       return target[key as string]
     }
   })
   const kit = {
     halted: () => (opts.halted === undefined ? null : opts.halted),
-    publishing: () => (opts.armed ? { repo: 'acme/widgets', account: opts.account ?? 'octo', armed: true } : { armed: false }),
+    publishing: () => (opts.armed ? { repo: 'acme/widgets', account: opts.account ?? 'octo' } : {}),
     git: () => ({ head, diffNames, lsTree: async () => tree, isAncestor: async (a: string, b: string) => a === b && (a === V || a === LATER) }),
     publisher,
     events: () => (events.some((e) => e.data.station === 'review') ? events : [...events, pass('review', { commit: V, findings: [] })])
@@ -160,7 +160,7 @@ describe('Pull request station', () => {
     if (res.outcome === 'pass') expect(evidenceProblems('pull-request', res.evidence)).toEqual([])
   })
 
-  it('is a dry run when publishing is off: it records the plan hash and pushes nothing', async () => {
+  it('records the plan hash and pushes nothing when publishing is off', async () => {
     const r = rig([verifyPass()])
     const res = await run(r)
     expect(r.publish).not.toHaveBeenCalled()
@@ -169,7 +169,7 @@ describe('Pull request station', () => {
     expect(r.touched).toEqual([])
   })
 
-  it('holds, and never calls the publisher, when the verified commit adds a link or a submodule', async () => {
+  it('holds, and plans nothing, when the verified commit adds a link or a submodule', async () => {
     for (const mode of ['120000', '160000']) {
       const r = rig([verifyPass()], { armed: true, tree: [{ path: 'src/counter.ts', blob: 'b'.repeat(40), mode }] })
       expect(await run(r)).toMatchObject({ outcome: 'hold', reason: expect.stringContaining('src/counter.ts') })
@@ -177,30 +177,21 @@ describe('Pull request station', () => {
     }
   })
 
-  it('hands an armed app’s plan to the publisher once, with the same hash it recorded, and takes only a url and head from it', async () => {
-    const r = rig([verifyPass()], { armed: true, account: 'factory-bot', publisher: () => ({ url: 'https://github.com/acme/widgets/pull/9', head: V }) })
+  it('with publishing on, still pushes nothing: it plans for the opted-in repository and finishes at ready to publish', async () => {
+    const r = rig([verifyPass()], { armed: true, account: 'factory-bot' })
     const res = await run(r)
-    expect(r.publish).toHaveBeenCalledTimes(1)
-    const [plan, hash] = r.publish.mock.calls[0] as unknown as [PublishPlan, string]
-    expect(plan.commit).toBe(V)
-    expect(plan.pr.draft).toBe(true)
-    expect(res).toMatchObject({ outcome: 'pass', order: { publish: { planHash: hash, url: 'https://github.com/acme/widgets/pull/9', head: V, dryRun: false } } })
+    // Not even a look at a publisher: the kit has none, and a tripwire put there is never touched.
+    expect(r.publish).not.toHaveBeenCalled()
     expect(r.touched).toEqual([])
-  })
-
-  it('stays a dry run when an armed publisher answers dryRun, and holds when it throws', async () => {
-    const dry = await run(rig([verifyPass()], { armed: true, account: 'factory-bot' }))
-    expect(dry).toMatchObject({ outcome: 'pass', order: { publish: { dryRun: true } } })
-    const failing = await run(
-      rig([verifyPass()], {
-        armed: true,
-        account: 'factory-bot',
-        publisher: () => {
-          throw new Error('gh is not signed in')
-        }
-      })
-    )
-    expect(failing).toMatchObject({ outcome: 'hold', reason: expect.stringContaining('gh is not signed in') })
+    expect(res).toMatchObject({ outcome: 'pass', note: NOT_PUBLISHED_NOTE, order: { publish: { dryRun: true } } })
+    if (res.outcome !== 'pass') return
+    const hash = res.order?.publish?.planHash as string
+    expect(hash).toMatch(/^[0-9a-f]{64}$/)
+    expect(res.order?.publish).not.toHaveProperty('url')
+    const text = bodyOf(res)
+    expect(text).toContain('https://github.com/acme/widgets.git')
+    expect(text).toContain(`Plan: ${hash}`)
+    expect(NOT_PUBLISHED_NOTE).toMatch(/never pushes by itself/)
   })
 
   it('never calls or names a merge', () => {

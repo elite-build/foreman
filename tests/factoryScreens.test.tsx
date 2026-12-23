@@ -128,6 +128,18 @@ describe('the page', () => {
     expect(Object.keys(fakeApi)).toEqual([])
   })
 
+  it('puts a finished order that waits to be published in what needs you, with the dry run to copy', async () => {
+    const user = userEvent.setup()
+    const ready = 'Work order 1 is ready to publish: read `foreman factory publish acme/1 --dry-run`, then run `foreman factory publish acme/1 --plan abc`.'
+    fakeState.factory = overview([app({}, [order({ station: 'pull-request', status: 'done', needsYou: ready, command: 'foreman factory publish acme/1 --dry-run' })])])
+    render(<FactoryView />)
+    const needs = screen.getByRole('region', { name: 'Needs you' })
+    expect(needs.textContent).toContain('is ready to publish')
+    await user.click(within(needs).getByRole('button', { name: 'Copy the command for acme/1' }))
+    expect(await navigator.clipboard.readText()).toBe('foreman factory publish acme/1 --dry-run')
+    expect(Object.keys(fakeApi)).toEqual([])
+  })
+
   it('says nothing needs you when nothing does, and the factory is off without Flows', () => {
     fakeState.factory = overview([app({}, [order({ needsYou: undefined, command: undefined, status: 'running' })])])
     render(<FactoryView />)

@@ -479,8 +479,8 @@ describe('no code path can merge', () => {
     }
   })
 
-  it('has no merge command or API call in the publisher’s or the publishing service’s source', () => {
-    for (const file of ['src/main/factoryPublishing.ts', 'src/main/factoryStations/publisher.ts']) {
+  it('has no merge command or API call in the publishing service’s or the Pull request station’s source', () => {
+    for (const file of ['src/main/factoryPublishing.ts', 'src/main/factoryStations/pullRequest.ts']) {
       const text = readFileSync(path.join(__dirname, '..', file), 'utf8')
       // Words in comments and in the names of fields read from gh (mergeCommit) are not commands.
       const code = text.replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '')

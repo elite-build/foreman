@@ -760,7 +760,7 @@ sha256. The app goes Shape, your approval, Setup, then each work order goes thro
 approval, Tests, Build, Verify, Review, Pull request). With --json the id is at the top level, for jq: id=$(foreman factory new ./acme --plan plan.md --json | jq -r .id)
 --turns is the app's budget in model calls when the factory uses a Claude subscription (each work order gets 300 of them); --limit is the budget in dollars when it uses an API key.
 From an agent turn this needs the repository's “Let agents start workspaces and queue messages”.
-The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy; nothing is published unless you turn publishing on for an app.
+The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy; nothing is published unless you turn publishing on for an app and run `foreman factory publish` yourself.
 ```
 
 ### foreman factory status
@@ -789,7 +789,7 @@ Exit codes:
   Every code: foreman help exit-codes
 
 Without an app: every app, newest first, with what needs you. With one: its phase, spending and work orders.
-The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy; nothing is published unless you turn publishing on for an app.
+The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy; nothing is published unless you turn publishing on for an app and run `foreman factory publish` yourself.
 ```
 
 ### foreman factory show
@@ -821,7 +821,7 @@ Exit codes:
   8  No such app or work order
   Every code: foreman help exit-codes
 
-Give --packet or --record, not both. The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy; nothing is published unless you turn publishing on for an app.
+Give --packet or --record, not both. The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy; nothing is published unless you turn publishing on for an app and run `foreman factory publish` yourself.
 ```
 
 ### foreman factory wait
@@ -858,7 +858,7 @@ Exit codes:
 
 --until needs-you returns when the app waits for you (an approval, or a blocked, paused or stopped work order) or is done.
 --until done waits through approvals someone else gives. Exit codes: 0 reached or done, 1 the app was stopped, 2 timed out.
-The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy; nothing is published unless you turn publishing on for an app.
+The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy; nothing is published unless you turn publishing on for an app and run `foreman factory publish` yourself.
 ```
 
 ### foreman factory approve
@@ -891,7 +891,7 @@ Exit codes:
 
 Approves exactly the packet `foreman factory show <target> --packet` printed: give its hash (12 characters or more). If
 the packet changed since, nothing is approved and the command exits 7. Never from an agent turn.
-The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy; nothing is published unless you turn publishing on for an app.
+The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy; nothing is published unless you turn publishing on for an app and run `foreman factory publish` yourself.
 ```
 
 ### foreman factory stop
@@ -920,7 +920,7 @@ Exit codes:
   Every code: foreman help exit-codes
 
 Stopping an app stops every work order that hasn't ended. Stopping one work order leaves the others as they are; the line doesn't move on past it.
-The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy; nothing is published unless you turn publishing on for an app.
+The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy; nothing is published unless you turn publishing on for an app and run `foreman factory publish` yourself.
 ```
 
 ### foreman factory doctor
@@ -949,7 +949,7 @@ Exit codes:
 Starts a sealed container exactly as a work order would be, on a throwaway internal network and an empty folder, and checks from inside it: not root, no capabilities, no sudo, a read-only root, only the app folder mounted from this computer, no docker.sock, no home or keyring folders of this computer, no route out, no internet, no outside DNS, and neither this computer's gateway nor its loopback reachable. It then starts the factory's proxy on its own networks and checks through it: a host off the list, this computer and the model API by tunnel are refused, npm is reached, and the model route replaces the key the container sends and refuses batches, files and web tools. It removes the container, network and folder afterwards.
 Work orders do not start until this has passed on the current Docker daemon since Foreman started: run it once after each start. The first run builds the sandbox image, which takes minutes and fetches from the network. Docker must be running on this computer (a remote daemon is refused).
 Exit codes: 0 every check passed, 1 a check failed or Docker isn't usable. With --json: { items: [{ name, status, detail, fix? }], text }.
-The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy; nothing is published unless you turn publishing on for an app.
+The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy; nothing is published unless you turn publishing on for an app and run `foreman factory publish` yourself.
 ```
 
 ### foreman factory key set
@@ -983,7 +983,7 @@ Exit codes:
 
 The default is your Claude subscription: run `claude setup-token` once and pipe what it prints (sk-ant-oat01-…) to this command with --stdin. The factory's budget is then model calls, not dollars (300 per work order and 1500 per app unless --turns says otherwise), and a run that reaches the plan's usage limit pauses and resumes by itself when it resets. --api keeps the other mode: an API key (sk-ant-api…) with --cap, a monthly limit in dollars; set the same limit on the key in the Anthropic Console, since Foreman counts only what goes through its proxy.
 The token or key is read from standard input (a pipe, or typed without echo), never from an argument. It is kept encrypted with this computer's keychain and is never printed, logged or put in a container's environment: only the factory's proxy holds it, and agents in the container see a placeholder. An admin key, or the wrong kind of credential for the mode, is refused.
-The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy; nothing is published unless you turn publishing on for an app.
+The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy; nothing is published unless you turn publishing on for an app and run `foreman factory publish` yourself.
 ```
 
 ### foreman factory key status
@@ -1008,7 +1008,7 @@ Exit codes:
   7  The factory is off
   Every code: foreman help exit-codes
 
-Shows only the last four characters of the token or key. The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy; nothing is published unless you turn publishing on for an app.
+Shows only the last four characters of the token or key. The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy; nothing is published unless you turn publishing on for an app and run `foreman factory publish` yourself.
 ```
 
 ### foreman factory key clear
@@ -1032,7 +1032,7 @@ Exit codes:
   7  The factory is off
   Every code: foreman help exit-codes
 
-The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy; nothing is published unless you turn publishing on for an app.
+The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy; nothing is published unless you turn publishing on for an app and run `foreman factory publish` yourself.
 ```
 
 ### foreman factory publish
@@ -1068,10 +1068,10 @@ Exit codes:
   8  No such work order
   Every code: foreman help exit-codes
 
-Plans pushing the work order's verified commit to the app's own GitHub repository, and the draft pull request that would follow. The repository and the gh account come from the app's opt-in (`foreman factory publishing on`), never from the app folder. With --dry-run it reads the one commit object from the app folder with a git that runs no hook and reads no config from that folder, then prints: the exact git and gh arguments (the body goes to gh on standard input, with --body-file -), the title and body, and a last line "Plan: <hash>", the sha256 of the plan. It writes nothing and uses no network.
-Without --dry-run it publishes the same plan, and only when --plan <hash> is that plan's hash: the exact verified commit is pushed from a mirror Foreman keeps in its data folder, as the opted-in gh account (it refuses when gh's active account is another one), to a factory/* branch only, and a draft pull request is opened with a body made from the records. It needs publishing to be on for the app and the factory not halted, and the kill switch is checked again just before the push. Foreman never merges: the pull request is yours to review and merge. Whether CI runs on a draft depends on the repository's workflows.
+Plans pushing the work order's verified commit to the app's own GitHub repository, and the draft pull request that would follow. The repository and the gh account come from the app's opt-in (`foreman factory publishing on`), never from the app folder. With --dry-run it reads the one commit object from the app folder with a git that runs no hook and reads no config from that folder (and refuses a folder whose .git/config includes another file or names a network path), then prints: the exact git and gh arguments (the body goes to gh on standard input, with --body-file -), the title and body, and a last line "Plan: <hash>", the sha256 of the plan. It writes nothing and uses no network.
+Without --dry-run it publishes the same plan, and only when --plan <hash> is that plan's hash: the exact verified commit is pushed from a mirror Foreman keeps in its data folder, as the opted-in gh account (it refuses when gh's active account is another one), to a factory/* branch only, and a draft pull request is opened with a body made from the records. It needs publishing to be on for the app and the factory not halted, and the kill switch is checked again just before the push. This is the only command that pushes: the Pull request station never does, so a finished work order waits for you to run it. Foreman never merges: the pull request is yours to review and merge. Whether CI runs on a draft depends on the repository's workflows.
 Exit codes: 0 a plan with no blocker, or published; 2 a missing option; 7 refused (publishing is off, the plan changed, the factory is halted or off) or blockers (all listed); 8 no such work order. With --json: { dryRun, plan?, hash?, blockers, published?, text }. Never from an agent turn.
-The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy; nothing is published unless you turn publishing on for an app.
+The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy; nothing is published unless you turn publishing on for an app and run `foreman factory publish` yourself.
 ```
 
 ### foreman factory answer
@@ -1109,7 +1109,7 @@ Exit codes:
 
 Answers the questions Shape asked, while the app waits at its approval. --accept-recommended answers every question that has no answer with the recommendation shown next to it; --file takes a JSON object of question id to answer text ({ "Q1": "Yes, with a CSV export" }); each --set Q2=<text> answers one question, and wins over the other two. An unknown question id is refused and nothing is saved.
 Answering changes what the approval covers, so the packet gets a new hash: read it again with `foreman factory show <app> --packet` before approving. The app can't be approved while a question has no answer.
-The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy; nothing is published unless you turn publishing on for an app.
+The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy; nothing is published unless you turn publishing on for an app and run `foreman factory publish` yourself.
 ```
 
 ### foreman factory send-back
@@ -1143,7 +1143,7 @@ Exit codes:
   Every code: foreman help exit-codes
 
 A person's way of saying "not like this". An app waiting at its approval goes back to Shape, and a work order waiting at its approval back to Spec; a work order that is done is reopened at Build. The note is what the station is told when it runs again. Any other state is refused: use `stop` or `pause` to hold work that is going.
-The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy; nothing is published unless you turn publishing on for an app.
+The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy; nothing is published unless you turn publishing on for an app and run `foreman factory publish` yourself.
 ```
 
 ### foreman factory pause
@@ -1174,7 +1174,7 @@ Exit codes:
 
 Pausing an app pauses its line while that is going, and otherwise its current work order; a station that is running is stopped and runs again after `resume`. What it spent until then is still counted. A line the Claude plan's usage limit paused resumes by itself when the limit resets, and needs `resume` only when the reset time isn't known.
 `resume` starts what is paused, blocked or stopped (a blocked line starts its tries over). On an app it resumes the app line and its current work order, or every work order after the whole app was stopped. A discarded work order is taken back.
-The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy; nothing is published unless you turn publishing on for an app.
+The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy; nothing is published unless you turn publishing on for an app and run `foreman factory publish` yourself.
 ```
 
 ### foreman factory resume
@@ -1205,7 +1205,7 @@ Exit codes:
 
 Pausing an app pauses its line while that is going, and otherwise its current work order; a station that is running is stopped and runs again after `resume`. What it spent until then is still counted. A line the Claude plan's usage limit paused resumes by itself when the limit resets, and needs `resume` only when the reset time isn't known.
 `resume` starts what is paused, blocked or stopped (a blocked line starts its tries over). On an app it resumes the app line and its current work order, or every work order after the whole app was stopped. A discarded work order is taken back.
-The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy; nothing is published unless you turn publishing on for an app.
+The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy; nothing is published unless you turn publishing on for an app and run `foreman factory publish` yourself.
 ```
 
 ### foreman factory budget
@@ -1240,7 +1240,7 @@ Exit codes:
   Every code: foreman help exit-codes
 
 A budget only goes up. --turns is the limit in model calls (an app's, or one work order's); --usd is an app's limit in dollars when the factory uses an API key. A line that paused at the old limit stays paused: run `foreman factory resume` once you have raised it. If the target waits for approval, its packet carries the budget and gets a new hash, so read it again with `foreman factory show <target> --packet`.
-The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy; nothing is published unless you turn publishing on for an app.
+The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy; nothing is published unless you turn publishing on for an app and run `foreman factory publish` yourself.
 ```
 
 ### foreman factory discard
@@ -1273,7 +1273,7 @@ Exit codes:
   Every code: foreman help exit-codes
 
 A discarded work order no longer holds the line: the ones after it go on. A plain `stop` still holds it. --reopen-when records, in your words, what would make it worth doing again. `foreman factory resume <order>` takes it back. A work order that is done can't be discarded.
-The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy; nothing is published unless you turn publishing on for an app.
+The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy; nothing is published unless you turn publishing on for an app and run `foreman factory publish` yourself.
 ```
 
 ### foreman factory order add
@@ -1304,7 +1304,7 @@ Exit codes:
   Every code: foreman help exit-codes
 
 Adds a work order to an app whose line is done (Shape, your approval and Setup have finished). The requirement is its provisional spec, one new scenario; the Spec station writes the real one, and you approve that before anything is built. Needs the repository's “Let agents start workspaces and queue messages” from an agent turn.
-The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy; nothing is published unless you turn publishing on for an app.
+The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy; nothing is published unless you turn publishing on for an app and run `foreman factory publish` yourself.
 ```
 
 ### foreman factory halt
@@ -1332,7 +1332,7 @@ Exit codes:
   Every code: foreman help exit-codes
 
 The kill switch. Every running station is stopped now, nothing new starts (at any station, on any app), and publishing is switched off for every app: `unhalt` doesn't switch it back on. Records and branches are kept, and what was running runs its station again after `unhalt`. It is kept across restarts of Foreman. Anyone may halt, an agent too; only you may `unhalt`.
-The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy; nothing is published unless you turn publishing on for an app.
+The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy; nothing is published unless you turn publishing on for an app and run `foreman factory publish` yourself.
 ```
 
 ### foreman factory unhalt
@@ -1356,7 +1356,7 @@ Exit codes:
   7  The factory is off
   Every code: foreman help exit-codes
 
-What waited goes on; publishing stays off until you switch it on for each app. The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy; nothing is published unless you turn publishing on for an app.
+What waited goes on; publishing stays off until you switch it on for each app. The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy; nothing is published unless you turn publishing on for an app and run `foreman factory publish` yourself.
 ```
 
 ### foreman factory review-note
@@ -1391,7 +1391,7 @@ Exit codes:
   Every code: foreman help exit-codes
 
 Records how many minutes you spent on a work order's pull request and whether you changed it, which the scorecard reads. Give --edited or --no-edits.
-The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy; nothing is published unless you turn publishing on for an app.
+The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy; nothing is published unless you turn publishing on for an app and run `foreman factory publish` yourself.
 ```
 
 ### foreman factory records
@@ -1421,7 +1421,7 @@ Exit codes:
 
 A work order's record is folded from its events: the commits it started and ended on (the packet's, the baseline's, each candidate, the verified, reviewed and published ones), the model, model calls, tokens and time of each station and how often it was tried, every time a person was needed (answers, approvals, send-backs, resumes, budget raises, halts) and how long they took, each usage-limit pause and how long it waited, when it could be worth reopening, and how many minutes the review took and whether the pull request was accepted without edits.
 Scenarios that are only partly verified are listed as partly and never counted as passed. Give an app for all its work orders, or <app>/<n> for one.
-The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy; nothing is published unless you turn publishing on for an app.
+The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy; nothing is published unless you turn publishing on for an app and run `foreman factory publish` yourself.
 ```
 
 ### foreman factory scorecard
@@ -1457,7 +1457,7 @@ Adds up the records of each app: work orders that reached a pull request, were a
 --baseline reads a JSON file of what the same plans took by hand and prints it beside the factory's numbers, per app:
 { "version": 1, "name": "owner's hand-built baseline", "plans": [ { "app": "acme", "orders": 5, "reachedPr": 5, "acceptedWithoutEdits": 5, "tries": 12, "turns": 400, "tokens": 9000000, "minutes": 600, "reviewMinutes": 90, "interventions": 6, "usd": 40 } ] }
 Every field but "app" is optional; "app" is an app's name or its folder's name. A plan no app is named for is listed as not matched.
-The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy; nothing is published unless you turn publishing on for an app.
+The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy; nothing is published unless you turn publishing on for an app and run `foreman factory publish` yourself.
 ```
 
 ### foreman factory targets
@@ -1477,7 +1477,7 @@ Common options:
 Examples:
   foreman factory targets
 
-`foreman factory targets show <profile>` prints one in full. The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy; nothing is published unless you turn publishing on for an app.
+`foreman factory targets show <profile>` prints one in full. The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy; nothing is published unless you turn publishing on for an app and run `foreman factory publish` yourself.
 ```
 
 ### foreman factory targets show
@@ -1504,7 +1504,7 @@ Exit codes:
   8  No such profile
   Every code: foreman help exit-codes
 
-The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy; nothing is published unless you turn publishing on for an app.
+The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy; nothing is published unless you turn publishing on for an app and run `foreman factory publish` yourself.
 ```
 
 ### foreman factory line show
@@ -1524,7 +1524,7 @@ Common options:
 Examples:
   foreman factory line show --json
 
-The app's own line (Shape, your approval, Setup) is shown with the work orders' line. The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy; nothing is published unless you turn publishing on for an app.
+The app's own line (Shape, your approval, Setup) is shown with the work orders' line. The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy; nothing is published unless you turn publishing on for an app and run `foreman factory publish` yourself.
 ```
 
 ### foreman factory publishing on
@@ -1560,7 +1560,7 @@ Exit codes:
 Turns publishing on for one app: after this, `foreman factory publish` may push that app's verified commits to <owner/name> as the gh account <login>, and open draft pull requests there. Nothing is read from the app folder: the repository and the account are the ones you give here, and Foreman stores them. Foreman uses that account's token only in its own process, never in a container, and refuses if gh's active account is another one. It pushes only to factory/* branches and never merges.
 What you take on, compared with a separate factory account: GitHub can't stop Foreman from merging, since the account that pushes could (only Foreman's code stops it); your account is the last pusher, so a protected branch that needs a review from someone other than the last pusher will need a second reviewer; a same-repository branch runs workflows with the repository's secrets, so keep secrets out of workflows triggered by factory/* branches; and pushes appear as you.
 Using the kill switch (`foreman factory halt`) turns publishing off for every app, and `unhalt` does not turn it back on: run this command again. Exit codes: 0 done, 2 a missing or unusable option, 7 the factory is off, 8 no such app. Never from an agent turn.
-The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy; nothing is published unless you turn publishing on for an app.
+The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy; nothing is published unless you turn publishing on for an app and run `foreman factory publish` yourself.
 ```
 
 ### foreman factory publishing off
@@ -1589,7 +1589,7 @@ Exit codes:
   Every code: foreman help exit-codes
 
 Turns publishing off for the app. The repository and account stay recorded, so a dry run still shows its plan; `foreman factory publishing on` turns it on again. Branches already pushed and pull requests already opened are not touched.
-The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy; nothing is published unless you turn publishing on for an app.
+The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy; nothing is published unless you turn publishing on for an app and run `foreman factory publish` yourself.
 ```
 
 ### foreman factory publishing status
@@ -1619,7 +1619,7 @@ Exit codes:
   Every code: foreman help exit-codes
 
 Says, for one app or for every app, the repository and gh account publishing is set up for and whether it can publish now. It is off when the factory is halted, or was halted after publishing was turned on.
-The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy; nothing is published unless you turn publishing on for an app.
+The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy; nothing is published unless you turn publishing on for an app and run `foreman factory publish` yourself.
 ```
 
 ### foreman factory ci-receipt
@@ -1649,7 +1649,7 @@ Exit codes:
 
 Reads the draft pull request Foreman opened for a work order, with gh, and prints its head commit, state, merge commit and checks. It changes nothing on GitHub. A draft pull request has CI only if the repository's workflows run on drafts: GitHub starts `pull_request` workflows for a draft unless the workflow skips it, and a push to the factory/* branch may start others, so there may be no checks to show.
 Exit codes: 0 read, 7 nothing was published or gh could not read it, 8 no such work order.
-The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy; nothing is published unless you turn publishing on for an app.
+The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy; nothing is published unless you turn publishing on for an app and run `foreman factory publish` yourself.
 ```
 
 ## Workspaces

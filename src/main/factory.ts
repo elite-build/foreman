@@ -1,5 +1,5 @@
 // The software factory (docs/research/software-factory-impl.md §3.4): apps and their work orders move along fixed lines
-// of stations. The stations themselves are in factoryStations/; their agents run in the sealed box, and only the publisher, once an app opts in, sends anything out. The rules of a line live in
+// of stations. The stations themselves are in factoryStations/; their agents run in the sealed box, and nothing is sent out except by the owner's own `factory publish --plan`. The rules of a line live in
 // shared/factory.ts (`lineStep`); this file stores the result and runs the stations. Every change to a position goes
 // through `apply`, which appends the event and writes the row in one transaction.
 import { createHash, randomUUID } from 'node:crypto'
@@ -945,6 +945,23 @@ export class FactoryService {
       const next: FactoryOrder = { ...order, review: { minutes, acceptedWithoutEdits: !edited }, updatedAt: at }
       this.tx(() => {
         this.db.appendFactoryEvent({ appId: app.id, orderId: order.id, kind: 'review-note', data: { minutes, edited }, at })
+        this.db.putFactoryOrder(next)
+        this.pending.add(app.id)
+      })
+      return next
+    })
+  }
+
+  /** The owner's own `factory publish --plan` pushed this work order's plan: its record says so, and it no longer waits to be published. */
+  async recordPublished(target: { appId: string; orderId: string }, input: { planHash: string; url: string; head: string }): Promise<FactoryOrder> {
+    return this.serial(async () => {
+      this.requireOn()
+      const app = this.mustApp(target.appId)
+      const order = this.mustOrder(app.id, target.orderId)
+      const at = this.iso()
+      const next: FactoryOrder = { ...order, publish: { planHash: input.planHash, url: input.url, head: input.head, dryRun: false }, updatedAt: at }
+      this.tx(() => {
+        this.db.appendFactoryEvent({ appId: app.id, orderId: order.id, kind: 'published', data: { url: input.url, head: input.head, planHash: input.planHash }, at })
         this.db.putFactoryOrder(next)
         this.pending.add(app.id)
       })

@@ -169,6 +169,9 @@ describe('the next command', () => {
     expect(nextCommand('acme/1', { status: 'waiting', needsYou: 'x' })).toBe('foreman factory show acme/1 --packet')
     expect(nextCommand('acme/1', { status: 'paused', needsYou: 'x' })).toBe('foreman factory resume acme/1')
     expect(nextCommand('acme/1', { status: 'blocked', needsYou: 'x' })).toBe('foreman factory status acme/1')
+    // Ready to publish: read the plan first; the push, with its hash, comes after.
+    expect(nextCommand('acme/1', { status: 'done', needsYou: 'x' })).toBe('foreman factory publish acme/1 --dry-run')
+    expect(nextCommand('acme/1', { status: 'done' })).toBeUndefined()
     expect(shellWord('my app/2')).toBe('"my app/2"')
     expect(shellWord('a"b$c')).toBe('"a\\"b\\$c"')
   })

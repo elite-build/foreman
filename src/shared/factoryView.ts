@@ -249,6 +249,8 @@ export function nextCommand(ref: string, row: { status: string; needsYou?: strin
   const word = shellWord(ref)
   if (row.status === 'waiting') return `foreman factory show ${word} --packet`
   if (row.status === 'paused') return `foreman factory resume ${word}`
+  // A finished order that waits to be published: read the plan first.
+  if (row.status === 'done') return publishDryRunCommand(ref)
   return `foreman factory status ${word}`
 }
 
