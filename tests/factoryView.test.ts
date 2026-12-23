@@ -1,5 +1,6 @@
 // The window's read-only view of the factory (src/main/factoryView.ts, src/shared/factoryView.ts): empty while Flows is
 // off, the CLI's rows with the command to run next, and only the count of withheld variations.
+import { createHash } from 'node:crypto'
 import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -81,6 +82,32 @@ describe('factoryDetail', () => {
     expect(some.detail?.order.id).toBe(order.id)
     expect(some.detail?.scenarios).toEqual(order.spec.scenarios.map((s) => ({ id: s.id, kind: s.kind, text: s.text })))
     expect(factoryDetail(factory, true, { appId: app.id }).detail).toBeNull()
+  })
+
+  it('carries the packet hash `show --packet` prints, with the file names and dependencies but not their contents', async () => {
+    const { db, factory, app, order } = await rig()
+    db.putFactoryOrder({ ...order, files: { 'factory/spec.md': 'a'.repeat(40), 'factory/changes.md': 'b'.repeat(40) }, dependencies: ['left-pad'], turnLimit: 120 })
+    const { detail } = factoryDetail(factory, true, { appId: app.id, orderId: order.id })
+    // `show --packet` answers `factory.orderPacket(order).hash`, the sha256 of the packet's canonical text.
+    const printed = factory.orderPacket(order.id)
+    expect(detail?.packet.hash).toBe(printed.hash)
+    expect(detail?.packet.hash).toBe(createHash('sha256').update(printed.text).digest('hex'))
+    expect(detail?.packet.files).toEqual(['factory/changes.md', 'factory/spec.md'])
+    expect(detail?.packet.dependencies).toEqual(['left-pad'])
+    expect(detail?.packet.turnLimit).toBe(120)
+    expect(JSON.stringify(detail)).not.toContain('a'.repeat(40))
+    expect(detail?.packet.approved).toBeUndefined()
+  })
+
+  it('carries the packet approved before, a hold’s reopenWhen and a usage-limit pause with its reset', async () => {
+    const { db, factory, app, order } = await rig()
+    db.putFactoryOrder({ ...order, approvedPacket: 'c'.repeat(64), reopenWhen: 'The limiter is shared', pausedFor: { usageLimit: true, resetsAt: '2026-12-21T14:05:00.000Z' } })
+    const { detail } = factoryDetail(factory, true, { appId: app.id, orderId: order.id })
+    expect(detail?.packet.approved).toBe('c'.repeat(64))
+    expect(detail?.order.reopenWhen).toBe('The limiter is shared')
+    expect(detail?.order.pausedFor).toEqual({ resetsAt: '2026-12-21T14:05:00.000Z' })
+    db.putFactoryOrder({ ...order, pausedFor: { usageLimit: true } })
+    expect(factoryDetail(factory, true, { appId: app.id, orderId: order.id }).detail?.order.pausedFor).toEqual({})
   })
 
   it('says nothing about an app that is gone', async () => {

@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FactoryList } from '../src/renderer/src/components/factory/FactoryList'
 import { FactoryView } from '../src/renderer/src/components/factory/FactoryView'
 import { sidebarModes } from '../src/renderer/src/sidebarModes'
-import type { FactoryAppView, FactoryOrderView, FactoryOverview } from '../src/shared/factoryView'
+import type { FactoryAppView, FactoryDetail, FactoryOrderDetail, FactoryOrderView, FactoryOverview } from '../src/shared/factoryView'
 import { countNeedsYou } from '../src/shared/factoryView'
 import { fakeApi, fakeState, resetFake, storeModule } from './rendererStore'
 
@@ -275,5 +275,137 @@ describe('Shape’s questions', () => {
     render(<FactoryView />)
     expect(screen.queryByRole('group', { name: /Q1/ })).toBeNull()
     expect(screen.getByRole('group', { name: /Q2/ })).toBeTruthy()
+  })
+})
+
+describe('a work order’s page', () => {
+  const HASH = 'b'.repeat(64)
+  const detail = (over: Partial<FactoryOrderView> = {}, packet: Partial<FactoryOrderDetail['packet']> = {}, appOver: Partial<FactoryAppView> = {}): FactoryDetail => {
+    const o = order(over)
+    return {
+      enabled: true,
+      app: { ...app({}, [o]), ...appOver },
+      detail: {
+        order: o,
+        scenarios: [
+          { id: 'S1', kind: 'new', text: 'It greets Ada by name.' },
+          { id: 'S2', kind: 'keep', text: 'Anonymous visitors see the old page.' }
+        ],
+        packet: { hash: HASH, files: ['factory/spec.md'], dependencies: ['left-pad'], ...packet }
+      }
+    }
+  }
+  const open = (d: FactoryDetail) => {
+    fakeApi.factoryDetail = vi.fn(async () => d)
+    fakeState.factoryView = { appId: 'a1', orderId: 'o1' }
+    fakeState.factory = overview(d.app ? [d.app] : [])
+    return render(<FactoryView />)
+  }
+  const station = (name: string) => screen.getByRole('button', { name: new RegExp(`^${name}`) })
+
+  it('shows the packet in tabs that move with the arrow keys, Home and End', async () => {
+    const user = userEvent.setup()
+    open(detail())
+    const scenarios = await screen.findByRole('tab', { name: 'Scenarios' })
+    expect(scenarios.getAttribute('aria-selected')).toBe('true')
+    const panel = screen.getByRole('tabpanel', { name: 'Scenarios' })
+    // Each scenario says in a word whether it is new or kept.
+    expect(within(panel).getByText('It greets Ada by name.')).toBeTruthy()
+    expect(within(panel).getByText('New')).toBeTruthy()
+    expect(within(panel).getByText('Keep')).toBeTruthy()
+    scenarios.focus()
+    await user.keyboard('{ArrowRight}')
+    expect(screen.getByRole('tab', { name: 'Files and dependencies' }).getAttribute('aria-selected')).toBe('true')
+    const files = screen.getByRole('tabpanel', { name: 'Files and dependencies' })
+    expect(within(files).getByText('factory/spec.md')).toBeTruthy()
+    expect(within(files).getByText('left-pad')).toBeTruthy()
+    await user.keyboard('{End}')
+    expect(screen.getByRole('tab', { name: 'Record' }).getAttribute('aria-selected')).toBe('true')
+    await user.keyboard('{Home}')
+    expect(screen.getByRole('tab', { name: 'Scenarios' }).getAttribute('aria-selected')).toBe('true')
+  })
+
+  it('shows the packet hash the CLI prints and an approve command that carries it, copied and never run', async () => {
+    const user = userEvent.setup()
+    open(detail())
+    expect((await screen.findByTestId('packet-hash')).textContent).toBe(HASH)
+    expect(screen.getByText(`foreman factory approve acme/1 --packet ${HASH}`)).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Copy the command for acme/1 approval' }))
+    expect(await navigator.clipboard.readText()).toBe(`foreman factory approve acme/1 --packet ${HASH}`)
+    await user.click(screen.getByRole('button', { name: 'Copy the command for acme/1 send back' }))
+    expect(await navigator.clipboard.readText()).toBe('foreman factory send-back acme/1')
+    // The only Api asked is the read.
+    expect(Object.keys(fakeApi)).toEqual(['factoryDetail'])
+  })
+
+  it('shows Shape’s answers, and says what changed since the last approval', async () => {
+    const user = userEvent.setup()
+    open(detail({}, { approved: 'c'.repeat(64) }, { questions: [{ id: 'Q1', text: 'Which database?', recommended: 'SQLite', answer: 'Postgres' }, { id: 'Q2', text: 'Keep a history?', recommended: 'Yes' }] }))
+    await user.click(await screen.findByRole('tab', { name: 'Answers' }))
+    const answers = screen.getByRole('tabpanel', { name: 'Answers' })
+    expect(within(answers).getByText('Postgres')).toBeTruthy()
+    expect(within(answers).getByText('Not answered yet. Recommended: Yes')).toBeTruthy()
+    expect(screen.getAllByText(/changed since the one you last approved/).length).toBeGreaterThan(0)
+    await user.click(screen.getByRole('tab', { name: 'Record' }))
+    expect(within(screen.getByRole('tabpanel', { name: 'Record' })).getByText('c'.repeat(64))).toBeTruthy()
+  })
+
+  it('offers no approve command for an order that is not waiting for approval, and shows only the count of withheld variations', async () => {
+    open(detail({ station: 'build', status: 'running', needsYou: undefined, command: undefined, withheld: 3 }))
+    expect(await screen.findByText('This work order isn’t waiting for approval.')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /Copy the command/ })).toBeNull()
+    expect(screen.queryByText(/foreman factory approve/)).toBeNull()
+    await userEvent.setup().click(screen.getByRole('tab', { name: 'Record' }))
+    expect(screen.getByText('3 variations')).toBeTruthy()
+  })
+
+  it('draws the stations in order with the current one selected and every state in words', async () => {
+    const user = userEvent.setup()
+    open(detail({ station: 'build', status: 'running', needsYou: undefined, command: undefined, tries: { build: 2 } }))
+    const strip = await screen.findByRole('list', { name: 'Stations of acme/1' })
+    const names = within(strip).getAllByRole('button').map((b) => b.querySelector('strong')?.textContent)
+    expect(names).toEqual(['Spec', 'Approve', 'Tests', 'Build', 'Verify', 'Review', 'Pull request'])
+    expect(station('Build').getAttribute('aria-pressed')).toBe('true')
+    expect(station('Build').getAttribute('aria-current')).toBe('step')
+    expect(station('Spec').getAttribute('aria-pressed')).toBe('false')
+    expect(station('Spec').textContent).toContain('Done')
+    expect(station('Build').textContent).toContain('Running')
+    expect(station('Build').textContent).toContain('2 of 3 tries used')
+    expect(station('Verify').textContent).toContain('To come')
+    expect(screen.getByRole('heading', { name: 'Running at Build' })).toBeTruthy()
+    // Choosing another station shows it, and the current one stays marked.
+    await user.click(station('Spec'))
+    expect(station('Spec').getAttribute('aria-pressed')).toBe('true')
+    expect(station('Build').getAttribute('aria-current')).toBe('step')
+    expect(screen.getByRole('heading', { name: 'Done at Spec' })).toBeTruthy()
+    expect(Object.keys(fakeApi)).toEqual(['factoryDetail'])
+  })
+
+  it('says what holds a blocked order and when it could be reopened', async () => {
+    open(detail({ station: 'build', status: 'blocked', needsYou: 'Work order 1 is blocked at build.', command: 'foreman factory status acme/1', reason: 'The lock-out test still fails.', reopenWhen: 'The login limiter is shared between workers' }))
+    expect(await screen.findByText('The lock-out test still fails.')).toBeTruthy()
+    expect(screen.getAllByText('Blocked at Build').length).toBeGreaterThan(0)
+    expect(screen.getByText('Worth reopening when: The login limiter is shared between workers')).toBeTruthy()
+    expect(station('Build').textContent).toContain('Blocked')
+  })
+
+  it('says a usage-limit pause is not a failure, and when it resumes', async () => {
+    open(detail({ station: 'review', status: 'paused', needsYou: undefined, command: undefined, pausedFor: { resetsAt: '2026-12-21T14:05:00.000Z' } }))
+    expect(await screen.findByText('Paused for the usage limit')).toBeTruthy()
+    expect(screen.getByText(/It resumes by itself at .*\. Nothing is lost\./)).toBeTruthy()
+    expect(station('Review').textContent).toContain('Paused')
+    cleanup()
+    open(detail({ station: 'review', status: 'paused', needsYou: 'The app is paused.', pausedFor: {} }))
+    expect(await screen.findByText(/When the limit resets isn’t known/)).toBeTruthy()
+  })
+
+  it('goes back to the floor, and says so when the work order is gone', async () => {
+    const user = userEvent.setup()
+    open(detail())
+    await user.click(await screen.findByRole('button', { name: 'Back to the floor' }))
+    expect(spy('openFactory')).toHaveBeenCalledWith({ appId: 'a1' })
+    cleanup()
+    open({ enabled: true, app: app(), detail: null })
+    expect(await screen.findByText('This work order is no longer there.')).toBeTruthy()
   })
 })

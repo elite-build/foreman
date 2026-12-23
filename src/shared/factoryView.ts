@@ -11,6 +11,21 @@ export interface FactoryOrderView extends FactoryOrderRow {
   withheld: number
   // The command to run next when the order needs you (to copy; nothing here runs it).
   command?: string
+  // When a hold or a discard says it could be worth reopening (a person's or a station's own words).
+  reopenWhen?: string
+  // Set while it is paused for the plan's usage limit; `resetsAt` (an ISO time) is absent when the reset isn't known.
+  pausedFor?: { resetsAt?: string }
+}
+
+/** The packet approval 1 approves, as `foreman factory show <order> --packet` prints it: its hash is that command's. */
+export interface FactoryOrderPacketView {
+  hash: string
+  // The files the stations wrote, by name (never their contents).
+  files: string[]
+  dependencies: string[]
+  turnLimit?: number
+  // The packet approved at this order's Approve, once approved: when it differs from `hash`, the packet changed since.
+  approved?: string
 }
 
 /** A question Shape asked, with its recommendation and the answer given, if any. Shape's own text, never a withheld variation. */
@@ -42,6 +57,7 @@ export interface FactoryOrderDetail {
   order: FactoryOrderView
   // The scenarios as the order's spec states them, not the withheld variations.
   scenarios: FactoryScenario[]
+  packet: FactoryOrderPacketView
 }
 
 /** What `factoryDetail` answers: one app, and one of its work orders when asked; nulls while Flows is off or when it is gone. */
@@ -90,4 +106,12 @@ export function countNeedsYou(apps: readonly FactoryAppView[]): number {
     for (const o of a.orders) if (o.needsYou && !o.discarded) n++
   }
   return n
+}
+
+/** The commands that settle approval 1: approve exactly this packet, or send it back. */
+export function approveCommand(ref: string, hash: string): string {
+  return `foreman factory approve ${shellWord(ref)} --packet ${hash}`
+}
+export function sendBackCommand(ref: string): string {
+  return `foreman factory send-back ${shellWord(ref)}`
 }

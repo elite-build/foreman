@@ -15,13 +15,20 @@ import type { FactoryApp, FactoryOrder } from '../shared/factory'
 import { appRefOf, appRow, orderRow } from './cli/factory'
 import type { FactoryService } from './factory'
 
-type Source = Pick<FactoryService, 'apps' | 'orders' | 'holdOfApp' | 'holdOfOrder'>
+type Source = Pick<FactoryService, 'apps' | 'orders' | 'holdOfApp' | 'holdOfOrder' | 'orderPacket'>
 
 function orderView(order: FactoryOrder, ref: string, factory: Source): FactoryOrderView {
   const row = orderRow(order, ref, factory.holdOfOrder(order.id))
   const discarded = Boolean(order.discarded)
   const command = discarded ? undefined : nextCommand(row.ref, row)
-  return { ...row, discarded, withheld: order.baseline?.withheld.length ?? 0, ...(command ? { command } : {}) }
+  return {
+    ...row,
+    discarded,
+    withheld: order.baseline?.withheld.length ?? 0,
+    ...(command ? { command } : {}),
+    ...(order.reopenWhen ? { reopenWhen: order.reopenWhen } : {}),
+    ...(order.pausedFor ? { pausedFor: order.pausedFor.resetsAt ? { resetsAt: order.pausedFor.resetsAt } : {} } : {})
+  }
 }
 
 function appView(app: FactoryApp, apps: FactoryApp[], factory: Source): FactoryAppView {
@@ -50,5 +57,23 @@ export function factoryDetail(factory: Source, enabled: boolean, input: { appId:
   const view = appView(app, apps, factory)
   const order = input.orderId ? factory.orders(app.id).find((o) => o.id === input.orderId) : undefined
   const shown = order ? view.orders.find((o) => o.id === order.id) : undefined
-  return { enabled: true, app: view, detail: order && shown ? { order: shown, scenarios: order.spec.scenarios.map((s) => ({ id: s.id, kind: s.kind, text: s.text })) } : null }
+  if (!order || !shown) return { enabled: true, app: view, detail: null }
+  // The hash `show --packet` prints, from the same function.
+  const { packet, hash } = factory.orderPacket(order.id)
+  const approved = order.approvedPacket
+  return {
+    enabled: true,
+    app: view,
+    detail: {
+      order: shown,
+      scenarios: order.spec.scenarios.map((s) => ({ id: s.id, kind: s.kind, text: s.text })),
+      packet: {
+        hash,
+        files: Object.keys(packet.files ?? {}).sort(),
+        dependencies: packet.dependencies ?? [],
+        ...(packet.turnLimit !== undefined ? { turnLimit: packet.turnLimit } : {}),
+        ...(approved ? { approved } : {})
+      }
+    }
+  }
 }

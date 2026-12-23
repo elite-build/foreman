@@ -7,6 +7,7 @@ import { closeFactory, useStore } from '../../store'
 import { ActionRow, Callout, IconButton, Spinner, Status, Tag } from '../../ui'
 import { CopyCommand } from './CopyCommand'
 import { FactoryBoard } from './FactoryBoard'
+import { OrderPage } from './OrderStrip'
 import { STATION_WORD, STATUS_TONE, STATUS_WORD, shownStatus } from './words'
 import '../../styles/factory.css'
 
@@ -86,8 +87,7 @@ export function FactoryView() {
                 </ul>
               )}
             </section>
-            <FactoryBoard apps={apps} selectedId={route?.appId} />
-
+            {route?.appId && route.orderId ? <OrderPage appId={route.appId} orderId={route.orderId} /> : <FactoryBoard apps={apps} selectedId={route?.appId} />}
           </>
         )}
       </div>
