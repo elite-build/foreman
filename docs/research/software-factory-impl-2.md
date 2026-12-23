@@ -1,5 +1,13 @@
 # Software factory, months 2–4: implementation design
 
+Status (2026-12-23): built through the screens, on `YatinChaubal/strands-factory-lessons`. That is Shape, Setup, the
+stations (Spec, Tests, Build, Verify, Review, Pull request), the web, Electron and API profiles with their starters, the
+subscription credential, publishing to the app's own repository, records and the scorecard, the kill switch and the Factory
+screens. Open: keeping Verify's acceptance run out of the candidate's reach is in progress; Electron's `notVerified`
+list (the Windows installer, code signing, auto-update, Windows-only native modules, Windows paths and shell integration,
+GPU rendering and tray behaviour) is copied into every Electron Verify; the owner's items in §9 (token, per-app publishing
+opt-in, a sample plan) and the trial are still to do.
+
 Status: design for parallel Sonnet coders and an Opus verifier, 2026-12-23. The plan is
 [software-factory.md](software-factory.md) (v2, §3–§8). Month 1 is [software-factory-impl.md](software-factory-impl.md)
 (D1–D15) and is committed on `YatinChaubal/strands-factory-lessons`. This document covers everything after month 1. It

@@ -1,11 +1,14 @@
 # A software factory inside Foreman: plan v2
 
-Status: draft, 2026-12-23. Nothing built. Mocks: `C:/Users/yatin/foreman/mocks/software-factory/` (index.html).
+Status: built through the screens, 2026-12-23; the trial is next (§7). Where the owner changed this plan, the later
+document [software-factory-impl-2.md](software-factory-impl-2.md) wins: the targets are web, Electron and API (no iOS), the
+model credential is the owner's Claude subscription, and publishing goes to the app's own repository (no fork account).
+Mocks: `C:/Users/yatin/foreman/mocks/software-factory/` (index.html).
 Inputs: the owner's factory brief, the Strands Factory post, a read-only audit of this repository at `b8300659`, three
 model reviews of v1 (appendix A) and the owner's six-point review of v1 (appendix B).
 
 **What changed from v1.** The factory now starts from **a structured plan and an empty folder**, not only from an
-existing repository. It builds **any kind of product** (web app, iOS app, API, command-line tool…) through
+existing repository. It builds **any kind of product** (web app, Electron desktop app, API) through
 **target profiles**. It is driven first through **the Foreman CLI**, so other tools can hand work to it. The owner's
 six fixes are in, and the build is laid out over **four months**.
 
@@ -47,7 +50,7 @@ Also relevant: the in-turn CLI token "is attribution, not a security boundary: a
 
 ```
 plan.md + empty folder
-   │  foreman factory new ./my-app --plan plan.md [--target web|ios|api|cli|auto]
+   │  foreman factory new ./my-app --plan plan.md [--target web|electron|api|auto]
    ▼
 Shape ─────── improves the plan into a product spec, feature list, target, questions (one agent, fresh context)
    ▼
@@ -81,7 +84,7 @@ One agent (strong model, fresh context) turns the plan into four files in `facto
 |---|---|
 | `spec.md` | Who it's for, the problems, every feature with a priority, the first version's cut, what's left out on purpose |
 | `features.md` | The first version as 5–10 ordered work orders, each with numbered scenarios, each scenario marked **new** (doesn't exist yet) or **keep** (must keep working) |
-| `target.md` | The recommended target profile and why (web, iOS, API…), and what it needs (a Mac for iOS, accounts, services) |
+| `target.md` | The recommended target profile and why (web, Electron or API), and what it needs (accounts, services) |
 | `changes.md` | What Shape changed or added to the plan and why, gaps it found, risks, its questions with a recommended answer each, and a cost estimate |
 
 Shape is improvement, not reinvention: anything it changes in the plan's intent is listed in `changes.md` and shown
@@ -99,7 +102,7 @@ Approve as usual (default), or treat a work order whose scenarios are unchanged 
 Foreman refuses a folder that isn't empty (or holds only `plan.md`). Setup then follows the target profile: copy the
 starter, `git init`, install with scripts off inside the container, configure the profile's checks, make the first
 commit, and confirm the checks pass on that commit before any feature starts. If the target needs a GitHub repository,
-Foreman creates it **only after you confirm** (creating a repository is outward), and the factory's account forks it
+Foreman creates it **only after you confirm** (creating a repository is outward), and publishing goes to it
 (5.3).
 
 ## 4. Flexible targets: target profiles
@@ -108,22 +111,23 @@ The factory's stations never know what kind of product they're building. They as
 a small versioned file (built-in ones ship with Foreman; you can add your own in `.foreman/targets/<name>.toml`), and
 it is part of the line's fingerprint.
 
-| A profile says | Web app | iOS app | API / service | Command-line tool |
-|---|---|---|---|---|
-| Starter | TypeScript, Next.js, Postgres, Drizzle, Tailwind, Vitest, Playwright (the brief's default stack) | Swift + SwiftUI, XCTest, XCUITest (or Expo + Maestro, if the plan wants Android too) | TypeScript, Fastify or Hono, Postgres, Vitest | TypeScript or Go, a test runner |
-| Where it builds and tests | Linux container on this computer | **A Mac runner** (a Mac you connect, or a cloud Mac); the Windows side only edits | Linux container | Linux container |
-| Checks, cheapest first | types, lint, unit, build | build, unit (XCTest) | types, lint, unit, build | build, unit |
-| Real-interface tests | Playwright against the running app | XCUITest or Maestro on a simulator | HTTP tests against the running service | Runs the binary with inputs, compares outputs |
-| "Try it" | A preview URL served from the container | A simulator recording and a TestFlight-ready build (upload is yours) | A URL with example requests | The binary and a sample command |
-| Network allowlist | model gateway, npm registry | model gateway, Swift Package and CocoaPods mirrors | model gateway, npm registry | model gateway, the language's registry |
-| Out of scope | Production deploy | App Store submission, signing with your Apple account | Production deploy | Publishing to a registry |
+| A profile says | Web app | Electron desktop app | API / service |
+|---|---|---|---|
+| Starter | TypeScript, Next.js, Postgres, Drizzle, Tailwind, Vitest, Playwright | electron-vite, React, TypeScript, Vitest, Playwright `_electron` | TypeScript, Fastify or Hono, Postgres, Vitest |
+| Where it builds and tests | Linux container on this computer | Linux container, under xvfb | Linux container |
+| Checks, cheapest first | types, lint, unit, build | types, lint, unit, build | types, lint, unit, build |
+| Real-interface tests | Playwright against the running app | Playwright launching the built app | HTTP tests against the running service |
+| "Try it" | A preview URL served from the container | The checks' output and a description of what to run | A URL with example requests |
+| Network allowlist | model gateway, npm registry | model gateway, npm registry | model gateway, npm registry |
+| Out of scope | Production deploy | Packaging or releasing an installer, production deploy | Production deploy |
 
 Adding a target means writing a profile and a starter, nothing else. "Auto" lets Shape recommend one; you confirm it
 at the app approval.
 
-**iOS, honestly:** it can't be built or tested on Windows. It needs a Mac runner with Xcode, and the same container
-rules apply on it (a separate macOS user or a VM, no access to your keychain). Until one is connected, an iOS app can
-reach Approve and Setup but no further, and the factory says why.
+**Electron, honestly:** everything runs on Linux in the container, so what only Windows or macOS can show is not
+verified, and every Verify says so (`notVerified` in the profile): the Windows installer, code signing, auto-update,
+Windows-only native modules, Windows paths and shell integration, and GPU rendering and tray behaviour. The factory never
+packages an installer.
 
 ## 5. The line and its safety (with the six fixes)
 
@@ -137,7 +141,7 @@ reach Approve and Setup but no further, and the factory says why.
 | Build | Developer persona | Shell and code in the container; can't change the frozen tests or harness | It says done and hands over a commit |
 | Verify | Foreman, no agent | Runs the profile's checks and real-interface tests on that exact commit, in the container | Everything passes, or it goes back to Build (3 tries, then Blocked) |
 | Review | Reviewer persona | Read only, fresh context | No unresolved finding above "low", or back to Build |
-| Pull request | Foreman, no agent | Pushes the verified commit from the factory's fork and opens a draft PR with the evidence | You merge, send back, or close |
+| Pull request | Foreman, no agent | Pushes the verified commit to a `factory/*` branch of the app's repository and opens a draft PR with the evidence | You merge, send back, or close |
 
 ### 5.2 The sealed container (fixes 1 and 3, both before the trial)
 
@@ -153,11 +157,11 @@ reach Approve and Setup but no further, and the factory says why.
 
 ### 5.3 Publishing (fix 2)
 
-"Write but can't merge" isn't a GitHub role. So the factory uses **its own GitHub account, which only ever writes to
-its own fork** of the app's repository. It opens pull requests from the fork; your repository never gives it write
-access, so it can't merge, push to your branches, or change your settings. Foreman pushes the verified commit from
-outside the container. (A ruleset alternative, required approval with no bypass for the factory's account, is weaker
-because a mistake in the rules opens it.)
+The factory publishes to **the app's own GitHub repository**, with the owner's `gh` login, from the host only, never from
+inside the container. It is off for every app until the owner turns it on for that app
+(`foreman factory publishing on <app> --repo <owner/name> --account <login>`). It pushes only `factory/*` branches and
+opens **draft** pull requests, so the owner merges; the halt switch turns publishing off for every app. There is no fork
+and no separate factory account.
 
 ### 5.4 Verify decides
 
@@ -216,10 +220,29 @@ slices as recent features went; they are guesses, not measurements.
 
 | Month | Build | Done when |
 |---|---|---|
-| **1. The sealed box and the CLI skeleton** | Container per work order (no host access, no Foreman pipe), network proxy with allowlists, capped API key in the proxy, the factory's GitHub account and fork publishing, `foreman factory new/status/wait/show` on stub stations. In parallel: a baseline of two features built the ordinary way | From inside the container your files, keyring, Docker socket, local services, Foreman's pipe and the internet (bar the allowlist) are unreachable; a run stops at its limit; a PR comes from the fork |
+| **1. The sealed box and the CLI skeleton** | Container per work order (no host access, no Foreman pipe), network proxy with allowlists, the model credential in the proxy, publishing to the app's repository, `foreman factory new/status/wait/show` on stub stations. In parallel: a baseline of two features built the ordinary way | From inside the container your files, keyring, Docker socket, local services, Foreman's pipe and the internet (bar the allowlist) are unreachable; a run stops at its limit; a draft PR opens in the app's repository |
 | **2. From plan to a running empty app** | Shape and its four files, questions with recommended answers, the app approval with its hash, the web target profile and starter, Setup, work orders and their events in SQLite with crash recovery | Given a plan and an empty folder, the factory produces a spec, gets approval, and leaves a committed starter whose checks pass; killing Foreman at any step loses nothing and duplicates nothing |
 | **3. The feature line and the trial** | Spec, Approve, Tests (new vs keep), Build, Verify (pinned commits, withheld variations, partly verified), Review, Pull request with evidence, records. Then the trial: 3 of your plans built as web apps | Planted cheating all blocks publication; on the trial, at least 5 of 7 work orders reach a PR you'd merge without editing code, compared with the month-1 baseline |
-| **4. A second target and the screens** | The API or iOS profile (iOS needs a Mac runner), the Factory screens from the mocks if the trial passed (floor, work order, both approvals, line, records), hardening from the trial | One plan builds on the second target end to end; the screens read the stored records and change nothing |
+| **4. A second target and the screens** | The Electron and API profiles, the Factory screens from the mocks if the trial passed (floor, work order, both approvals, line, records), hardening from the trial | One plan builds on the second target end to end; the screens read the stored records and change nothing |
+
+### Build status (2026-12-23)
+
+**Built.** The sealed container, `foreman factory doctor`, the egress proxy with its meter, the subscription credential
+(and an API key with a cap as the alternative), Shape with its four files and questions, the app approval, Setup from an
+empty folder, and the Spec, Tests, Build, Verify, Review and Pull request stations. The profiles are `web`, `electron` and
+`api`, each with a starter. Publishing to the app's own repository is built and off by default. Records, the scorecard, the
+kill switch (`halt` and `unhalt`) and the Factory screens (board, work order page, both approvals shown, records) are
+built. Everything is tested with a fake model, recorded streams and a fake `gh`; nothing has yet run on a real
+subscription. One item is still in progress: keeping Verify's acceptance run out of the candidate's reach.
+
+**Needs the owner.**
+1. The subscription token: `claude setup-token | foreman factory key set --stdin`.
+2. Publishing, per app: `foreman factory publishing on <app> --repo <owner/name> --account <login>`.
+3. A sample plan, so the plan reader is checked against a real one rather than three fixture formats.
+4. The three trial plans and their hand-built baseline numbers.
+
+**Next: the trial** (3 plans built as web apps, compared with the baseline). Electron cannot be fully verified in the
+box: see the Electron note in §4.
 
 ## 8. Screens
 
@@ -236,8 +259,7 @@ line changing itself, replays, full hidden tests beyond withheld variations.
 ## 10. Open questions for the owner
 
 1. A sample plan in your format, so Shape reads it as written.
-2. First target: web (recommended for month 3), then API or iOS in month 4?
-3. For iOS: is there a Mac to connect as a runner, or a cloud Mac account?
+2. First target: web (recommended for month 3), then Electron and API in month 4.
 4. A separate GitHub account for the factory, and an API key with a monthly cap for the proxy: OK to set up?
 5. Default spending limit per app.
 
@@ -291,8 +313,8 @@ All six points checked against v1 and its mocks; all six were right.
 | # | Point | Checked | Outcome in v2 |
 |---|---|---|---|
 | 1 | The "Run" button on approval 2 runs agent code on the owner's machine | Mock 06 shows `npm run dev` three times; v1's container step didn't list previews | Previews run in the container; you get a link or recording (5.2) |
-| 2 | "Write but can't merge" isn't a GitHub role | Right: write access includes merging | The factory's own account writes only to its fork (5.3) |
+| 2 | "Write but can't merge" isn't a GitHub role | Right: write access includes merging | Publishing goes to the app's own repository as draft PRs, opted into per app (5.3) |
 | 3 | Internet and the Claude login stay in reach until S7 | Right | Network allowlist and a capped API key held by a proxy, in month 1, before the trial (5.2, 7) |
 | 4 | Good tests rejected: "keep working" scenarios can't fail first | Right: v1 required every scenario to fail | Scenarios are new (must fail) or keep (must pass) (3.2, 5.1) |
-| 5 | It can't start new apps; iOS not covered | Right: v1 started from an existing repository | Empty folder + plan, Setup from a starter per target profile; iOS through a Mac runner (3, 4) |
+| 5 | It can't start new apps | Right: v1 started from an existing repository | Empty folder + plan, Setup from a starter per target profile (3, 4) |
 | 6 | A screen marks 50,000 rows "Passed" after 10,000 | Right: mock 06 said "✓ Passed (10,000 rows)" | Mock 06 now says "Partly verified", never counted as passed (5.4) |
