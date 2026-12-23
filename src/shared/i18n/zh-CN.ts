@@ -3274,6 +3274,7 @@ export const zhCN: Catalogue = {
   'handOff.continue.newer': '有一条更新的消息正在等待回答。',
   'handOff.continue.notCompleted': '最近一个轮次未完成。',
   'handOff.continue.noAnswer': '最近一个轮次没有可供继续的回答。',
+  'handOff.continue.run': '此轮属于一次运行，会留在该运行所选的智能体上。',
 
   // ---- Settings → Advanced → Environment: the variables page and its add, edit and view sheets ----
   'settings.env.desc.user': '传递给智能体、脚本和终端的变量。智能体的 API 密钥也存放在这里。',
@@ -4445,6 +4446,11 @@ export const zhCN: Catalogue = {
   'secondOpinion.noneYet': '（暂无）',
   'secondOpinion.kb': '{size} KB',
   'secondOpinion.reviewNote': '审查说明和你的 diff 评论会照常一并发送。',
+  'secondOpinion.files.carried': { other: '它的 {count} 个附件也会带上：{names}' },
+  'secondOpinion.files.notCarriedTag': '未带上',
+  'secondOpinion.files.missing': '{name}：文件已不在工作区中。',
+  'secondOpinion.files.tooLarge': '{name}：超出附件大小上限。',
+  'secondOpinion.limitNote': '此聊天停在了用量上限，因此它未完成的消息已勾选为任务。开始后会取消此聊天已安排的恢复（如果有）。',
   'secondOpinion.firstMessage': '第一条消息',
   'secondOpinion.sending': '发送 {size} · 内联最多 40 KB；超出部分作为附件发送，被截断时标记为“已截断”。',
   'secondOpinion.newChatNote': '在此工作树中新建对话；智能体仍可读取仓库。这只是一个意见，而非验证。',
@@ -7353,6 +7359,8 @@ export const zhCN: Catalogue = {
   'usageLimit.paused.armed': 'Foreman 将在 {time} 于此标签页发送一次“{text}”。你先在此标签页做任何操作都会取消它。',
   'usageLimit.continueOn': '在账户 {account} 上继续',
   'usageLimit.continueHint': '账户 {account} 还有额度。Foreman 不会自行移动聊天。',
+  'usageLimit.continueWith': '用 {agent} 继续…',
+  'usageLimit.continueWithTitle': '{model} 上的新聊天会收到此聊天未完成的消息和上下文。开始之前你可以看到它收到的内容。',
   'limits.section.title': '限额',
   'limits.section.desc': '实时来自各个智能体。Foreman 只显示智能体报告的内容及其来源。',
   'limits.refresh': '刷新',

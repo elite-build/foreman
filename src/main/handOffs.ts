@@ -7,21 +7,27 @@ import { modelInfo } from '../shared/agents'
 import {
   assembleHandOff,
   byteLength,
+  carriedFiles,
   CONTINUE_MESSAGE,
   continueEligibility,
   continueFollowUp,
   defaultTask,
   lastAnswer,
+  LIMIT_CONTINUE_MESSAGE,
   MAX_OPEN_TABS,
+  notCarriedNote,
   REVIEW_MESSAGE,
   SECOND_OPINION_MESSAGE,
+  taskFingerprint,
+  taskLabel,
   userTasks,
+  type CarriedFile,
   type ContextSection
 } from '../shared/handOff'
 import { reviewInstructions } from '../shared/prompts'
-import type { Attachment, ChatItem, HandedOffFrom, HandOffKind, HandOffPreview, HandOffRequest, HandOffResult, Loadout } from '../shared/types'
+import type { Attachment, ChatItem, HandedOffFrom, HandOffKind, HandOffPreview, HandOffRequest, HandOffResult, Loadout, Session } from '../shared/types'
 import { workspaceDiffPatch, workspaceDiffStat, workspaceDiffText } from './diff'
-import { attachFromData } from './files'
+import { attachFromData, attachmentSize, copyAttachment, MAX_ATTACHMENT_BYTES } from './files'
 import { workspaceTarget } from './runtime'
 import type { SessionService } from './sessions'
 import type { Store } from './store'
@@ -39,7 +45,8 @@ type Diff = NonNullable<HandOffPreview['diff']> & { text: string }
 
 interface Gathered {
   items: ChatItem[]
-  tasks: { turnId: string; text: string; hash: string }[]
+  // `files`: the message's attachments as found now, each carried or saying why not.
+  tasks: { turnId: string; text: string; hash: string; files: CarriedFile[] }[]
   answer: { id: string; turnId: string; text: string; hash: string } | null
   diff: Diff | null
 }
@@ -51,7 +58,9 @@ export class HandOffService {
   constructor(
     private store: Store,
     private sessions: SessionService,
-    private workspaces: WorkspaceService
+    private workspaces: WorkspaceService,
+    // Docs/agents.md 7.2: told once a chat stopped at a usage limit has gone on in the new tab (core cancels its resume).
+    private hooks: { continuedAtLimit?: (sourceId: string, session: Session) => void } = {}
   ) {}
 
   /** The source's task, answer and diff as they are right now. */
@@ -59,7 +68,16 @@ export class HandOffService {
     const source = this.sessions.session(sourceId)
     const ws = this.workspaces.workspace(source.workspaceId)
     const items = await this.store.readChat(sourceId)
-    const tasks = userTasks(items).map((t) => ({ ...t, hash: hash(t.text) }))
+    const found = userTasks(items)
+    // Opening the dialog is the person's doing, so a sleeping sandbox wakes to look at the task's attachments.
+    const target = found.some((t) => t.attachments.length) ? workspaceTarget(ws, { wake: true }) : undefined
+    const tasks = await Promise.all(
+      found.map(async (t) => {
+        const probes = target ? await Promise.all(t.attachments.map((a) => attachmentSize(target, a.path))) : []
+        const files = carriedFiles(t.attachments, probes, MAX_ATTACHMENT_BYTES)
+        return { turnId: t.turnId, text: t.text, files, hash: hash(taskFingerprint(t.text, files)) }
+      })
+    )
     const reply = lastAnswer(items)
     const answer = reply ? { ...reply, hash: hash(reply.text) } : null
     let diff: Diff | null = null
@@ -89,18 +107,27 @@ export class HandOffService {
   async prepare(sourceId: string, kind: HandOffKind): Promise<HandOffPreview> {
     const { items, tasks, answer, diff } = await this.gather(sourceId, kind)
     const eligibility = kind === 'continue' ? continueEligibility(this.sessions.session(sourceId), items) : undefined
-    const follow = eligibility?.ok ? continueFollowUp(items, eligibility.turnId) : null
+    // Stopped at a usage limit: the unfinished message is the task, and its template's follow-up (meant for an answer) doesn't apply.
+    const limit = eligibility?.ok && eligibility.limit ? eligibility.turnId : undefined
+    const follow = eligibility?.ok && !limit ? continueFollowUp(items, eligibility.turnId) : null
     return {
       kind,
       sourceId,
-      tasks: tasks.map((t) => ({ turnId: t.turnId, label: t.text.replace(/\s+/g, ' ').trim().slice(0, 90), bytes: byteLength(t.text), hash: t.hash })),
-      defaultTaskTurnId: defaultTask(tasks, answer),
+      tasks: tasks.map((t) => ({
+        turnId: t.turnId,
+        label: taskLabel({ text: t.text, attachments: t.files }),
+        bytes: byteLength(t.text),
+        hash: t.hash,
+        ...(t.files.length ? { files: t.files.map(({ name, kind, bytes, notCarried }) => ({ name, kind, ...(bytes !== undefined ? { bytes } : {}), ...(notCarried ? { notCarried } : {}) })) } : {})
+      })),
+      defaultTaskTurnId: (limit && tasks.find((t) => t.turnId === limit)?.turnId) || defaultTask(tasks, answer),
       answer: answer ? { bytes: byteLength(answer.text), hash: answer.hash, turnId: answer.turnId } : undefined,
       diff: diff ? { bytes: diff.bytes, hash: diff.hash, files: diff.files, additions: diff.additions, deletions: diff.deletions, baseRef: diff.baseRef, stat: diff.stat } : undefined,
-      message: kind === 'review' ? REVIEW_MESSAGE : kind === 'continue' ? (follow?.prompt ?? CONTINUE_MESSAGE) : SECOND_OPINION_MESSAGE,
+      message: kind === 'review' ? REVIEW_MESSAGE : kind === 'continue' ? (limit ? LIMIT_CONTINUE_MESSAGE : (follow?.prompt ?? CONTINUE_MESSAGE)) : SECOND_OPINION_MESSAGE,
       model: follow?.model ?? this.defaultModel(sourceId, kind),
       followUp: follow ? { title: follow.title, prompt: follow.prompt, model: follow.model } : undefined,
-      blocked: eligibility && !eligibility.ok ? eligibility.reason : undefined
+      blocked: eligibility && !eligibility.ok ? eligibility.reason : undefined,
+      ...(limit ? { stoppedAtLimit: true as const } : {})
     }
   }
 
@@ -123,15 +150,20 @@ export class HandOffService {
 
     // What was previewed has to be what is sent.
     const now = await this.gather(sourceId, request.kind)
+    let atLimit = false
     if (request.kind === 'continue') {
       const eligibility = continueEligibility(source, now.items)
       if (!eligibility.ok) return { stale: `${eligibility.reason} Continue is no longer available here.` }
+      atLimit = Boolean(eligibility.limit)
     }
     const sections: ContextSection[] = []
+    // The task's own attachments, as previewed (the hash covers them): they go with it, and the ones that can't are named.
+    let files: CarriedFile[] = []
     if (request.taskTurnId) {
       const task = now.tasks.find((t) => t.turnId === request.taskTurnId)
-      if (!task || task.hash !== request.expect.task) return { stale: 'The chat changed since this preview (a message was rewound or edited).' }
+      if (!task || task.hash !== request.expect.task) return { stale: 'The chat changed since this preview (a message was rewound or edited, or an attachment changed).' }
       sections.push({ kind: 'task', label: 'Task', text: task.text })
+      files = task.files
     }
     if (request.answer) {
       if (!now.answer || now.answer.hash !== request.expect.answer) return { stale: 'The chat’s last answer changed since this preview.' }
@@ -155,6 +187,15 @@ export class HandOffService {
     }
     const assembled = assembleHandOff(request.message, sections)
     const attachments: Attachment[] = []
+    // Copied first: one that went missing since the look above makes the start stale before anything else is written.
+    for (const file of files) {
+      if (file.notCarried) continue
+      try {
+        attachments.push(await copyAttachment(workspaceTarget(ws, { wake: true }), file))
+      } catch {
+        return { stale: `The task’s attachment “${file.name}” changed since this preview.` }
+      }
+    }
     if (request.kind === 'review') {
       const prompts = this.workspaces.settingsFor(ws.repoId).prompts
       const instructions = reviewInstructions({ base: ws.baseBranch, customPrompt: prompts.codeReview, hasDiffTool: staticCapabilities(request.model.agent)?.features.diffTool === true })
@@ -166,7 +207,7 @@ export class HandOffService {
     try {
       const session = await this.sessions.handOff(sourceId, {
         model: request.model,
-        text: assembled.text,
+        text: assembled.text + notCarriedNote(files),
         attachments,
         title: request.kind === 'continue' ? (source.title ? `${source.title} (continued)` : 'Continued chat') : TITLES[request.kind],
         // #16: enforced by the session (refused for an agent that can't enforce it).
@@ -181,6 +222,7 @@ export class HandOffService {
           if (!eligibility.ok) throw new StaleHandOff(`${eligibility.reason} Continue is no longer available here.`)
         }
       })
+      if (atLimit) this.hooks.continuedAtLimit?.(sourceId, session)
       return { session }
     } catch (err) {
       if (err instanceof StaleHandOff) return { stale: err.message }

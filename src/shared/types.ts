@@ -1037,7 +1037,8 @@ export interface Session {
   // `limit`: the turn ended at a usage limit and the tab is paused, not failed (docs/agents.md 7.2). The turn's own
   // turn-end item still says `error`, with `limit`.
   // `resetAt`: with `limit`, when the limit resets, if the turn's error or the agent said.
-  // `restartedBy`: the turn was cut by "Interrupt and send" (docs/agents.md 2.5) and the message with this id started the next one: neither attention nor failure.
+  // `restartedBy`: the turn was cut by "Interrupt and send" (docs/agents.md 2.5) and the message with this id started the next one,
+  // or (`handoff:<tab id>`) it stopped at a usage limit and went on in that new tab (7.2): neither attention nor failure.
   lastTurn?: { outcome: LastTurnOutcome; turnId?: string; endedAt: string; additions?: number; deletions?: number; resetAt?: string; restartedBy?: string }
   queue: QueuedMessage[]
   // Goes up with every change to the queue (queued, edited, moved, sent, removed); edits and moves are checked against it.
@@ -2616,8 +2617,11 @@ export interface HandedOffFrom {
 export interface HandOffPreview {
   kind: HandOffKind
   sourceId: string
-  // The source chat's user messages (not steered ones), oldest first. `hash` binds the preview to the text.
-  tasks: { turnId: string; label: string; bytes: number; hash: string }[]
+  // The source chat's user messages (not steered ones), oldest first. `hash` binds the preview to the text and to the
+  // attachments as found. `files`: what was attached to the message, each carried over with it unless `notCarried` says why not.
+  tasks: { turnId: string; label: string; bytes: number; hash: string; files?: { name: string; kind: Attachment['kind']; bytes?: number; notCarried?: 'missing' | 'tooLarge' }[] }[]
+  // Continue only: the latest turn stopped at a usage limit, so its unfinished message is the default task.
+  stoppedAtLimit?: true
   // The message the last answer replied to.
   defaultTaskTurnId?: string
   answer?: { bytes: number; hash: string; turnId: string }

@@ -5,6 +5,7 @@
 import { createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { chooseHomeLayout } from './components/HomeBoard'
+import { defaultModel } from '../../shared/agents'
 import { FLOW_STARTERS } from '../../shared/flowStarters'
 import type { WindowLayout } from '../../shared/types'
 import {
@@ -16,6 +17,7 @@ import {
   openCreateOrganization,
   openEmployees,
   openFlowDraft,
+  openHandOffDialog,
   openMemory,
   openNewWorkspace,
   openOverlay,
@@ -44,6 +46,8 @@ interface Fixture {
   workspaceId: string
   chatId: string
   queueChatId: string
+  pausedWorkspaceId: string
+  pausedChatId: string
   flowWorkspaceId: string
   flowChatId: string
   // Acme, its employees and a run's workspace (main/screensOrganization.ts).
@@ -132,6 +136,12 @@ async function windowLayout(layout: WindowLayout): Promise<void> {
 function openWorkspace(f: Fixture, sessionId = f.chatId): void {
   selectWorkspace(f.workspaceId)
   selectSession(f.workspaceId, sessionId)
+}
+
+/** The chat paused at a usage limit (main/screenshots.ts seedPausedChat). */
+function openPaused(f: Fixture): void {
+  selectWorkspace(f.pausedWorkspaceId)
+  selectSession(f.pausedWorkspaceId, f.pausedChatId)
 }
 
 // The screens taken with Settings → Advanced → Experimental → Flows on; every other screen turns it off, so they look as they did.
@@ -226,6 +236,14 @@ const SCREENS: Record<string, (f: Fixture) => Promise<string | null> | string | 
     return '.context-pop'
   },
   'composer-queue': (f) => (openWorkspace(f, f.queueChatId), '.composer .queued, .queued'),
+  // docs/agents.md 7.2: the paused chat's card, and Continue opened from it on Codex (the button the card offers).
+  'chat-paused': (f) => (openPaused(f), '.chat .resume-source'),
+  'handoff-continue': async (f) => {
+    openPaused(f)
+    if (!(await waitFor(element('.chat .resume-source')))) return null
+    openHandOffDialog({ sourceId: f.pausedChatId, kind: 'continue', model: { agent: 'codex', model: defaultModel('codex'), fast: false } })
+    return '.dlg .dlg-stack'
+  },
   // The composer's microphone pressed with the speech model not downloaded (the fixture never has it): the setup panel
   // beside it. The button at rest is on `workspace-chat`.
   'composer-dictate-setup': async (f) => {

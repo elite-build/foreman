@@ -3,10 +3,11 @@
 // context, and the plain-language lines the dialog shows. Pure, so the dialog
 // and the main process agree on the numbers.
 import { catalogAgent } from './agentCatalog'
-import { AGENTS, modelInfo, type AgentKind } from './agents'
+import { AGENTS, defaultModel, modelInfo, type AgentKind, type Loadout } from './agents'
 import { createT, type PlainKey, type TFunction } from './i18n'
+import { accountState, limitsOf, type AccountLimits } from './limits'
 import { isChildItem } from './subagents'
-import type { ChatItem, MessageFollowUp, Session } from './types'
+import type { Attachment, ChatItem, MessageFollowUp, Session } from './types'
 
 const enT = createT('en')
 
@@ -119,13 +120,63 @@ export function sizeLine(placements: Placement[], agent: AgentKind, t: TFunction
 export interface TaskChoice {
   turnId: string
   text: string
+  // The images and files the person attached to the message; a hand-off that sends the task carries them over.
+  attachments: Attachment[]
 }
 
-/** The chat's own messages, oldest first. Steered ones were sent into a running turn and aren't tasks. */
+/** The chat's own messages, oldest first, with what was attached to them. Steered ones were sent into a running turn and aren't tasks. */
 export function userTasks(items: ChatItem[]): TaskChoice[] {
   const tasks: TaskChoice[] = []
-  for (const item of items) if (item.kind === 'user' && !item.steered && item.text.trim()) tasks.push({ turnId: item.turnId, text: item.text })
+  for (const item of items) {
+    if (item.kind !== 'user' || item.steered) continue
+    const attachments = item.attachments ?? []
+    if (item.text.trim() || attachments.length) tasks.push({ turnId: item.turnId, text: item.text, attachments })
+  }
   return tasks
+}
+
+/** The task menu's words for a message: its text on one line, or its files' names when it was only files. */
+export function taskLabel(task: Pick<TaskChoice, 'text' | 'attachments'>): string {
+  const text = task.text.replace(/\s+/g, ' ').trim() || task.attachments.map((a) => a.name).join(', ')
+  return text.slice(0, 90)
+}
+
+// ---- the task's attachments ----
+
+/** A task's attachment as the hand-off found it: its size in bytes, or gone. */
+export type FileProbe = number | 'missing'
+
+/** One of the task's attachments and whether it goes with the new chat; `notCarried` says why it doesn't. */
+export interface CarriedFile {
+  name: string
+  path: string
+  kind: Attachment['kind']
+  bytes?: number
+  notCarried?: 'missing' | 'tooLarge'
+}
+
+/** Which of the task's attachments go: each one found and no larger than `max` bytes. The rest are listed, never dropped silently. */
+export function carriedFiles(attachments: Attachment[], probes: FileProbe[], max: number): CarriedFile[] {
+  return attachments.map((a, n) => {
+    const probe = probes[n] ?? 'missing'
+    const file = { name: a.name, path: a.path, kind: a.kind }
+    if (probe === 'missing') return { ...file, notCarried: 'missing' as const }
+    return probe > max ? { ...file, bytes: probe, notCarried: 'tooLarge' as const } : { ...file, bytes: probe }
+  })
+}
+
+/** What the stale check compares for a task: its text and, when it has attachments, each one's name, place and size as found. */
+export function taskFingerprint(text: string, files: CarriedFile[]): string {
+  if (!files.length) return text
+  return `${text}\0${files.map((f) => `${f.name}|${f.path}|${f.notCarried ?? f.bytes}`).join('\n')}`
+}
+
+/** The lines the new chat's message gets about the task's attachments that didn't come with it; '' when every one did. */
+export function notCarriedNote(files: CarriedFile[]): string {
+  const left = files.filter((f) => f.notCarried)
+  if (!left.length) return ''
+  const lines = left.map((f) => `- ${f.name}: ${f.notCarried === 'missing' ? 'the file is gone' : 'too large to copy'}`)
+  return `\n\nAttached to the task but not carried over:\n${lines.join('\n')}`
 }
 
 /** The agent's latest finished reply: the last assistant message with text. */
@@ -146,7 +197,7 @@ export function turnAnswer(items: ChatItem[], turnId: string): string {
 }
 
 /** The message the last answer replied to; failing that, the latest one. */
-export function defaultTask(tasks: TaskChoice[], answer: { turnId: string } | null): string | undefined {
+export function defaultTask(tasks: Pick<TaskChoice, 'turnId'>[], answer: { turnId: string } | null): string | undefined {
   return (answer && tasks.find((t) => t.turnId === answer.turnId)?.turnId) ?? tasks.at(-1)?.turnId
 }
 
@@ -165,18 +216,27 @@ export const SECOND_OPINION_MESSAGE =
   "Review this change for bugs and regressions. List concrete problems with file and line. Don't edit code."
 export const REVIEW_MESSAGE = 'Please review the changes in this workspace.'
 export const CONTINUE_MESSAGE = 'Continue from this context:'
+/** Continue's first message when the source stopped at a usage limit, so the new agent knows the task wasn't finished. */
+export const LIMIT_CONTINUE_MESSAGE = 'The previous agent hit a usage limit before it finished this task. Continue from this context:'
 
 // ---- continuing ----
 
-export type ContinueEligibility = { ok: true; turnId: string } | { ok: false; reason: string }
+// `limit`: the latest turn stopped at a usage limit, so it may have no answer, and its own message is the task to carry.
+export type ContinueEligibility = { ok: true; turnId: string; limit?: true } | { ok: false; reason: string }
 
 /**
  * Whether "Continue in another chat" is on offer: the chat is idle with nothing
  * queued, and its latest turn completed with an answer (a stopped, failed or
- * interrupted turn gets Retry instead). The plan card's Hand off is exempt: it
- * is the answer to a question the source is waiting on.
+ * interrupted turn gets Retry instead). A turn that stopped at a usage limit is
+ * the exception: its chat may go on with another agent (docs/agents.md 7.2),
+ * unless it is a run's, which stays where its run put it. The plan card's Hand
+ * off is exempt: it is the answer to a question the source is waiting on.
  */
-export function continueEligibility(session: Pick<Session, 'status' | 'queue' | 'lastTurn'>, items: ChatItem[], t: TFunction = enT): ContinueEligibility {
+export function continueEligibility(
+  session: Pick<Session, 'status' | 'queue' | 'lastTurn'> & Partial<Pick<Session, 'limitHeld' | 'limitResume'>>,
+  items: ChatItem[],
+  t: TFunction = enT
+): ContinueEligibility {
   if (session.status !== 'idle') return { ok: false, reason: t('handOff.continue.working') }
   if (session.queue.length > 0) return { ok: false, reason: t('handOff.continue.queued') }
   let end: Extract<ChatItem, { kind: 'turn-end' }> | undefined
@@ -191,6 +251,10 @@ export function continueEligibility(session: Pick<Session, 'status' | 'queue' | 
   if (!end) return { ok: false, reason: t('handOff.continue.noTurn') }
   if (items.slice(endAt + 1).some((i) => i.kind === 'user')) return { ok: false, reason: t('handOff.continue.newer') }
   const outcome = session.lastTurn?.outcome ?? end.outcome
+  if (outcome === 'limit' && end.limit && session.lastTurn?.turnId === end.turnId) {
+    if (session.limitHeld || session.limitResume?.unattended) return { ok: false, reason: t('handOff.continue.run') }
+    return { ok: true, turnId: end.turnId, limit: true }
+  }
   if (end.outcome !== 'completed' || outcome !== 'completed') return { ok: false, reason: t('handOff.continue.notCompleted') }
   const answer = lastAnswer(items)
   if (!answer || answer.turnId !== end.turnId) return { ok: false, reason: t('handOff.continue.noAnswer') }
@@ -207,4 +271,38 @@ export function continueFollowUp(items: ChatItem[], turnId: string): MessageFoll
   const message = sent.filter((m) => !m.steered)
   if (message.length !== 1 || sent.some((m) => m.steered)) return null
   return message[0].followUp ?? null
+}
+
+// ---- continuing with another agent at a usage limit ----
+
+/** An agent the picker lists, and whether the evidence says it can run a turn now (installed, signed in or keyed). */
+export interface ContinueCandidate {
+  id: string
+  ready: boolean
+}
+
+/**
+ * The agents a chat paused at a usage limit could go on with (docs/agents.md 7.2): every other agent the picker offers that is
+ * ready, that `canRun` allows (the capability record: a cloud workspace needs one that runs in its sandbox), and whose account,
+ * when Foreman knows its limits, isn't blocked too. Each comes as the person's first loadout for it, else its default model.
+ * Offered only: the person picks one and sees the hand-off preview before anything moves.
+ */
+export function continueAgents(
+  from: AgentKind,
+  candidates: ContinueCandidate[],
+  loadouts: Loadout[],
+  limits: AccountLimits[] | undefined,
+  now: number,
+  canRun: (agent: AgentKind) => boolean
+): Loadout[] {
+  const out: Loadout[] = []
+  for (const c of candidates) {
+    const agent = c.id as AgentKind
+    if (agent === from || !c.ready || !AGENTS[agent] || !canRun(agent)) continue
+    const model = loadouts.find((l) => l.agent === agent) ?? { agent, model: defaultModel(agent), fast: false }
+    const known = limitsOf(limits, agent, model.instance)
+    if (known?.windows.length && accountState(known, now) === 'blocked') continue
+    out.push(model)
+  }
+  return out
 }

@@ -111,8 +111,10 @@ describe('the demo’s organization', () => {
     expect(employees.filter((e) => e.state === 'active').map((e) => e.name).sort()).toEqual(['Noor', 'Priya', 'Sami', 'Theo'])
     expect(employees.filter((e) => e.changed || e.problems.length)).toEqual([])
     expect(lumen.programManagerId).toBe(employees.find((e) => e.name === 'Priya')!.id)
-    const paused = store.state.sessions.find((s) => s.lastTurn?.outcome === 'limit')!
-    expect(paused).toMatchObject({ workspaceId: 'ws-oslo', instanceId: 'ai-client01' })
+    // Two chats wait at a limit: the fixture's own in quito (the paused card's screens) and Lumen's in oslo.
+    const paused = store.state.sessions.filter((s) => s.lastTurn?.outcome === 'limit')
+    expect(paused.map((s) => s.workspaceId).sort()).toEqual(['ws-oslo', 'ws-quito'])
+    expect(paused.find((s) => s.workspaceId === 'ws-oslo')).toMatchObject({ instanceId: 'ai-client01' })
     // Single sign-on goes on in the demo: the parts the fixture left running start again when it opens.
     expect((store.db as ForemanDb).project('proj-sso')?.parts).toMatchObject({ copy: { state: 'pending' }, guide: { state: 'pending' } })
   }, 120_000)

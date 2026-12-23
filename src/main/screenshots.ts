@@ -8,7 +8,7 @@
 // the DevTools protocol, the focus and live-region text recorded after each, compared with tests/fixtures/walks.
 // Without the flag nothing here runs.
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
-import { writeFile } from 'node:fs/promises'
+import { mkdir, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { nativeTheme, type BrowserWindow } from 'electron'
@@ -20,12 +20,14 @@ import { selectWalks } from './walks'
 import { ORGANIZATION_FIXTURE, seedOrganization, type OrganizationFixture } from './screensOrganization'
 import { seedDemoOrganization } from './demoOrganization'
 import { seedHostedMcp } from './screensHostedMcp'
+import { excludeContextDir } from './files'
 import { git } from './git'
 import { Store } from './store'
 import { DEFAULT_MODEL } from '../shared/agents'
 import { DEMO_PARTS, scenarioFromEnv, type DemoPart, type Resolved } from '../shared/scenarios'
 import type { FlowRun, FlowRunStep } from '../shared/flows'
 import type { PromptQuestion } from '../shared/promptWriter'
+import { RESUME_TEXT } from '../shared/usageLimit'
 import type { ApprovalResponse, ChatItem, CheckResult, ColorVision, ContextUsage, GithubRepo, Repo, Session, Settings, Workspace } from '../shared/types'
 
 export const SCREENSHOTS = process.env.FOREMAN_SCREENSHOTS === '1'
@@ -206,6 +208,9 @@ export interface ScreensFixture {
   workspaceId: string
   chatId: string
   queueChatId: string
+  /** A chat paused at Claude's usage limit, its message carrying an image: the paused card and its Continue dialog. */
+  pausedWorkspaceId: string
+  pausedChatId: string
   /** The workspace a flow run made, and its implement tab: the Flow and Lineage screens (only the flow screens turn Flows on). */
   flowWorkspaceId: string
   flowChatId: string
@@ -502,6 +507,7 @@ export async function seedScreens(root: string, dataDir: string, overrides: Part
   )
   for (const [id, items] of Object.entries(flowChats())) for (const item of items) await store.appendChat(id, item)
   store.state.flowRuns = flowRuns()
+  await seedPausedChat(store, quito)
   const organizationSeed = { repos, worktrees, store, minutesAgo, commitAll, makeRepo, makeWorktree, writeFiles }
   const organization = await seedOrganization(organizationSeed)
   if (parts.length) await seedDemoOrganization(organizationSeed, parts)
@@ -538,8 +544,48 @@ export async function seedScreens(root: string, dataDir: string, overrides: Part
   return { ...FIXTURE_IDS, organization, now: seededAt + 30_000 }
 }
 
+// An 8×4 PNG, the "mock" the paused chat's message carries.
+const MOCK_PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAgAAAAECAIAAAA8r+mnAAAAFklEQVR4nGOwbvqGFTG8ePMJKyJdAgBf+lApwbyFmwAAAABJRU5ErkJggg=='
+
+/**
+ * docs/agents.md 7.2: a chat in quito stopped at Claude's usage limit, its resume armed, while the Work account and Codex
+ * report room. Its message carries an image, so the Continue dialog shows what it takes along (screens `chat-paused`, `handoff-continue`).
+ */
+async function seedPausedChat(store: Store, quito: string): Promise<void> {
+  const id = PAUSED_CHAT
+  const turn = `${id}-t1`
+  const resetAt = new Date(seededAt + 135 * 60_000).toISOString()
+  const folder = path.join(quito, '.context', 'attachments', 'mock0001')
+  await mkdir(folder, { recursive: true })
+  const mock = path.join(folder, 'banner-mock.png')
+  await writeFile(mock, Buffer.from(MOCK_PNG, 'base64'))
+  // As a real attachment is: kept out of git, so it isn't one of the workspace's changes.
+  await excludeContextDir(quito)
+  store.state.sessions.push(
+    session(id, 'ws-quito', 'Incident banner', 4, {
+      createdAt: minutesAgo(30),
+      lastTurn: { outcome: 'limit', turnId: turn, endedAt: minutesAgo(4), resetAt },
+      limitResume: { turnId: turn, resetAt, at: new Date(Date.parse(resetAt) + 60_000).toISOString(), source: 'five_hour', from: 'event', text: RESUME_TEXT, armedAt: minutesAgo(4), auto: true }
+    })
+  )
+  const items: ChatItem[] = [
+    { kind: 'user', id: `${turn}:user`, turnId: turn, at: minutesAgo(12), text: 'Show a banner on the status page while an incident is open. Match the attached mock.', attachments: [{ name: 'banner-mock.png', path: mock, kind: 'image' }] },
+    { kind: 'assistant', id: `${turn}:a1`, turnId: turn, text: 'I’ll read the open incident from `/api/incidents` and render the banner above the service list.' },
+    { kind: 'turn-end', id: `turn-end:${turn}`, turnId: turn, outcome: 'error', error: 'Claude usage limit reached.', durationMs: 480_000, limit: { resetAt, source: 'five_hour', from: 'event' } }
+  ]
+  for (const item of items) await store.appendChat(id, item)
+  const window = (usedPercent: number, state: 'ok' | 'blocked', minutes: number) => ({ kind: 'session' as const, usedPercent, state, resetsAt: new Date(seededAt + minutes * 60_000).toISOString() })
+  // Only the accounts the card offers: the default account's own windows would hold the fixture's AI employees' Claude work too.
+  store.state.limits = [
+    { agent: 'claude', instance: 'ai-work0001', windows: [window(22, 'ok', 260)], updatedAt: minutesAgo(4) },
+    { agent: 'codex', windows: [window(35, 'ok', 190)], updatedAt: minutesAgo(4) }
+  ]
+}
+
+const PAUSED_CHAT = 's-quito-2'
+
 // The fixture's ids are the same in every seed.
-const FIXTURE_IDS = { repoId: 'repo-atlas', workspaceId: 'ws-lisbon', chatId: 's-lisbon-1', queueChatId: 's-lisbon-2', flowWorkspaceId: 'ws-osaka', flowChatId: IMPLEMENT_TAB }
+const FIXTURE_IDS = { repoId: 'repo-atlas', workspaceId: 'ws-lisbon', chatId: 's-lisbon-1', queueChatId: 's-lisbon-2', pausedWorkspaceId: 'ws-quito', pausedChatId: PAUSED_CHAT, flowWorkspaceId: 'ws-osaka', flowChatId: IMPLEMENT_TAB }
 
 /** The fixture as a demo kept from an earlier launch has it (`npm run dev demo <scenario>` opens on one of its screens). */
 export function keptFixture(): ScreensFixture {
@@ -584,6 +630,10 @@ export const SCREENS = [
   'workspace-chat',
   'context-usage',
   'composer-queue',
+  // docs/agents.md 7.2: a chat paused at a usage limit (Resume now, Continue on another account or with another agent),
+  // and its Continue dialog opened on Codex, showing the attachment it carries.
+  'chat-paused',
+  'handoff-continue',
   // The composer's microphone pressed for the first time: the speech model's download, offered there.
   'composer-dictate-setup',
   'run-launcher',

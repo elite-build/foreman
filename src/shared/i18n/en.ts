@@ -3666,6 +3666,7 @@ export const en = {
   'handOff.continue.newer': 'A newer message is waiting for its answer.',
   'handOff.continue.notCompleted': 'The latest turn did not complete.',
   'handOff.continue.noAnswer': 'The latest turn has no answer to continue from.',
+  'handOff.continue.run': 'This turn belongs to a run, which stays on the agent its run chose.',
   // ---- Settings → Advanced → Environment: the variables page and its add, edit and view sheets ----
   'settings.env.desc.user': 'Variables passed to agents, scripts and terminals. API keys for agents live here too.',
   'settings.env.desc.repo': 'Variables passed to agents, scripts and terminals in this repository. They take precedence over your user variables.',
@@ -5010,6 +5011,11 @@ export const en = {
   // A size in kilobytes, e.g. "3.2 KB".
   'secondOpinion.kb': '{size} KB',
   'secondOpinion.reviewNote': 'The review instructions and your diff comments always go along, as before.',
+  'secondOpinion.files.carried': { one: 'Its attachment goes too: {names}', other: 'Its {count} attachments go too: {names}' },
+  'secondOpinion.files.notCarriedTag': 'Not carried',
+  'secondOpinion.files.missing': '{name}: the file is gone from the workspace.',
+  'secondOpinion.files.tooLarge': '{name}: larger than an attachment may be.',
+  'secondOpinion.limitNote': 'This chat stopped at a usage limit, so its unfinished message is ticked as the task. Starting cancels the chat’s scheduled resume, if it has one.',
   'secondOpinion.firstMessage': 'First message',
   // {size} is the bold total, e.g. "12.4 KB inline".
   'secondOpinion.sending': 'Sending {size} · up to 40 KB inline; anything more goes as attachments, marked “truncated” if cut.',
@@ -8103,6 +8109,8 @@ export const en = {
   'usageLimit.paused.armed': 'Foreman sends “{text}” in this tab at {time}, once. Anything you do in this tab first cancels it.',
   'usageLimit.continueOn': 'Continue on account {account}',
   'usageLimit.continueHint': 'Account {account} has room. Foreman never moves a chat on its own.',
+  'usageLimit.continueWith': 'Continue with {agent}…',
+  'usageLimit.continueWithTitle': 'A new chat on {model} gets this chat’s unfinished message and context. You see what it is given before it starts.',
   'limits.section.title': 'Limits',
   'limits.section.desc': 'Live from each agent. Foreman shows only what the agent reports, and where it came from.',
   'limits.refresh': 'Refresh',

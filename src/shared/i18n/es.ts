@@ -3320,6 +3320,7 @@ export const es: Catalogue = {
   'handOff.continue.newer': 'Un mensaje más reciente está esperando su respuesta.',
   'handOff.continue.notCompleted': 'El último turno no se completó.',
   'handOff.continue.noAnswer': 'El último turno no tiene ninguna respuesta desde la que continuar.',
+  'handOff.continue.run': 'Este turno pertenece a una ejecución, que se queda en el agente que eligió.',
 
   // ---- Settings → Advanced → Environment: the variables page and its add, edit and view sheets ----
   'settings.env.desc.user': 'Variables que se pasan a agentes, scripts y terminales. Las claves de API de los agentes también van aquí.',
@@ -4491,6 +4492,11 @@ export const es: Catalogue = {
   'secondOpinion.noneYet': '(aún ninguna)',
   'secondOpinion.kb': '{size} KB',
   'secondOpinion.reviewNote': 'Las instrucciones de revisión y tus comentarios del diff siempre se incluyen, como antes.',
+  'secondOpinion.files.carried': { one: 'Su adjunto también va: {names}', other: 'Sus {count} adjuntos también van: {names}' },
+  'secondOpinion.files.notCarriedTag': 'No se lleva',
+  'secondOpinion.files.missing': '{name}: el archivo ya no está en el espacio de trabajo.',
+  'secondOpinion.files.tooLarge': '{name}: más grande de lo que puede ser un adjunto.',
+  'secondOpinion.limitNote': 'Este chat se detuvo en un límite de uso, así que su mensaje sin terminar está marcado como tarea. Empezar cancela la reanudación programada del chat, si tiene una.',
   'secondOpinion.firstMessage': 'Primer mensaje',
   'secondOpinion.sending': 'Enviando {size} · hasta 40 KB en línea; el resto va como adjuntos, marcados como «truncado» si se cortan.',
   'secondOpinion.newChatNote': 'Chat nuevo en este worktree; el agente puede seguir leyendo el repo. Es una opinión, no una verificación.',
@@ -7398,6 +7404,8 @@ export const es: Catalogue = {
   'usageLimit.paused.armed': 'Foreman envía “{text}” en esta pestaña a las {time}, una sola vez. Cualquier cosa que hagas antes en esta pestaña lo cancela.',
   'usageLimit.continueOn': 'Continuar en la cuenta {account}',
   'usageLimit.continueHint': 'La cuenta {account} tiene margen. Foreman nunca mueve un chat por su cuenta.',
+  'usageLimit.continueWith': 'Continuar con {agent}…',
+  'usageLimit.continueWithTitle': 'Un chat nuevo con {model} recibe el mensaje sin terminar y el contexto de este chat. Ves lo que recibe antes de que empiece.',
   'limits.section.title': 'Límites',
   'limits.section.desc': 'En directo de cada agente. Foreman solo muestra lo que el agente informa y de dónde viene.',
   'limits.refresh': 'Actualizar',

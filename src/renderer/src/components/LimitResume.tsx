@@ -2,13 +2,19 @@
 // with the words the time came from, or "Reset time unknown"), and the armed resume's row on Home's
 // Scheduled card. The rules live in main/limitResume.ts; what to show is shared/usageLimit.ts.
 import { AlarmClock, Clock } from 'lucide-react'
-import { AGENTS } from '../../../shared/agents'
+import { useEffect, useState } from 'react'
+import { capabilitiesFor } from '../../../shared/agentCapabilities'
+import { catalogAgent } from '../../../shared/agentCatalog'
+import { pickerGroups } from '../../../shared/agentPicker'
+import { AGENTS, modelInfo } from '../../../shared/agents'
+import { continueAgents } from '../../../shared/handOff'
 import { formatDateTime } from '../../../shared/i18n/time'
 import type { ChatItem, LimitResume, Session } from '../../../shared/types'
 import { continueOptions } from '../../../shared/limits'
 import { clockTime, dayOf, limitCardView, RESUME_TEXT } from '../../../shared/usageLimit'
+import { useAgentStatuses } from '../agentReadiness'
 import { useT, type RendererT } from '../i18n'
-import { api, attempt, selectSession, useStore } from '../store'
+import { api, attempt, openHandOffDialog, selectSession, useStore } from '../store'
 import { Button, Callout, Checkbox, LinkButton, Tag } from '../ui'
 import { formatDuration } from './turnResult'
 import './limitResume.css'
@@ -122,10 +128,71 @@ export function LimitResumePart({ item, session, canAct }: { item: Extract<ChatI
   }
 }
 
+/** Each agent's own answer to whether it is installed, asked once per set of agents; absent until it answers. */
+function useInstalled(agents: string[]): Partial<Record<string, boolean>> {
+  const [found, setFound] = useState<Partial<Record<string, boolean>>>({})
+  const key = agents.join(',')
+  useEffect(() => {
+    let live = true
+    for (const agent of agents) {
+      Promise.resolve(api.agentStatus(agent as Session['agent']))
+        .then((status) => live && setFound((was) => ({ ...was, [agent]: Boolean(status?.installed) })))
+        .catch(() => live && setFound((was) => ({ ...was, [agent]: false })))
+    }
+    return () => {
+      live = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key])
+  return found
+}
+
+/** At most this many "Continue with …" buttons; the dialog's model chooser reaches every other agent. */
+const MAX_AGENT_CHOICES = 3
+
+/**
+ * Docs/agents.md 7.2: "Continue with Codex…" on a paused chat, for each other agent that is ready (installed, signed in or
+ * keyed), can work in this workspace (a cloud one needs an agent the record says runs in its sandbox) and, when Foreman knows
+ * its limits, has room. It opens the Continue dialog on that agent, so the person sees what is sent before anything starts.
+ */
+function ContinueWithAgents({ session, now }: { session: Session; now: number }) {
+  const t = useT()
+  const settings = useStore((s) => s.snapshot!.settings)
+  const limits = useStore((s) => s.snapshot!.limits)
+  const view = useStore((s) => s.snapshot!.agentCapabilities)
+  const cloud = useStore((s) => Boolean(s.snapshot!.workspaces.find((w) => w.id === session.workspaceId)?.cloud))
+  const cursor = useStore((s) => s.snapshot!.agentKeys.CURSOR_API_KEY !== undefined)
+  const opencode = useStore((s) => s.opencodeInstalled)
+  const statuses = useAgentStatuses()
+  const listed = pickerGroups(settings.agentPrefs, { cursor, opencode, statuses })
+    .filter((g) => g.level !== 'terminal')
+    .flatMap((g) => g.agents)
+  // An agent judged by being installed is asked for its own status here: the picker's shared answer for those is OpenCode's.
+  const byInstall = listed.filter((a) => a.id !== session.agent && catalogAgent(a.id)?.readiness === 'installed').map((a) => a.id)
+  const installed = useInstalled(byInstall)
+  const candidates = listed.map((a) => ({ id: a.id, ready: byInstall.includes(a.id) ? installed[a.id] === true : a.ready && (a.readiness?.ready ?? true) }))
+  const choices = continueAgents(session.agent, candidates, settings.loadouts, limits, now, (agent) => !cloud || capabilitiesFor(view, agent)?.features.cloud === true).slice(0, MAX_AGENT_CHOICES)
+  return (
+    <>
+      {choices.map((model) => (
+        <Button
+          key={model.agent}
+          size="sm"
+          title={t('usageLimit.continueWithTitle', { model: modelInfo(model.agent, model.model).label })}
+          onClick={() => openHandOffDialog({ sourceId: session.id, kind: 'continue', model })}
+        >
+          {t('usageLimit.continueWith', { agent: AGENTS[model.agent].label })}
+        </Button>
+      ))}
+    </>
+  )
+}
+
 /**
  * Docs/agents.md 7.2: the card of a chat paused at a usage limit, in place of the failed turn's red card. It says when the chat
  * resumes by itself (or, when nothing is armed, offers a time as it always has), and offers Resume now, Dismiss and, where
- * another account of the agent has room and the move rule allows it, Continue on that account (never automatic).
+ * another account of the agent has room and the move rule allows it, Continue on that account (never automatic), then Continue with
+ * another agent (through the Continue dialog).
  */
 export function PausedCard({ item, session, canAct }: { item: Extract<ChatItem, { kind: 'turn-end' }>; session: Session; canAct: boolean }) {
   const t = useT()
@@ -136,7 +203,8 @@ export function PausedCard({ item, session, canAct }: { item: Extract<ChatItem, 
   const armed = resume && !resume.missed ? resume : undefined
   const resetAt = item.limit?.resetAt ? Date.parse(item.limit.resetAt) : undefined
   const title = resetAt ? t('usageLimit.paused.title', { time: clockTime(resetAt, t.locale) }) : t('usageLimit.paused.titleUnknown')
-  const options = session.limitHeld || resume?.unattended ? [] : continueOptions(session, settings, limits, now, t('agentAccounts.default'))
+  const run = Boolean(session.limitHeld || resume?.unattended)
+  const options = run ? [] : continueOptions(session, settings, limits, now, t('agentAccounts.default'))
   const acting = canAct && !resume?.missed
   return (
     <Callout
@@ -154,6 +222,7 @@ export function PausedCard({ item, session, canAct }: { item: Extract<ChatItem, 
                 {t('usageLimit.continueOn', { account: o.label })}
               </Button>
             ))}
+            {!run && session.queue.length === 0 && <ContinueWithAgents session={session} now={now} />}
             {armed && <LinkButton onClick={() => void attempt(() => api.cancelLimitResume(session.id))}>{t('usageLimit.dismiss')}</LinkButton>}
             {options.length > 0 && <span className="muted small">{t('usageLimit.continueHint', { account: options[0].label })}</span>}
           </>
