@@ -4,6 +4,7 @@
 // own, so a mistake in `workOrderRunArgs` can't ship a container with a hole in it.
 import { createHash, randomBytes } from 'node:crypto'
 import { chmod, lstat, mkdir, mkdtemp, readFile, readdir, readlink, realpath, rm, writeFile } from 'node:fs/promises'
+import { realpathSync } from 'node:fs'
 import { createServer, type AddressInfo } from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
@@ -361,7 +362,27 @@ const RUN_OPTIONS: Record<string, boolean> = {
 // ---- the doctor: proof from inside a real container ----
 
 /** A path as the screens show it (`shownPath`): under the home folder from `~`, so a refusal that reaches the board holds no user name. */
-const shown = (p: string): string => shownPath(p, { home: os.homedir() })
+const shown = (p: string): string => shownPath(longPath(p), { home: longPath(os.homedir()) })
+
+/**
+ * `p` with its longest existing part resolved by the OS, so a Windows 8.3 alias (`C:\Users\RUNNER~1`, as the temp folder often
+ * is) reads as the long name the home folder has and is shown from `~`. What doesn't exist yet is kept as it was written.
+ */
+function longPath(p: string): string {
+  if (!path.isAbsolute(p)) return p
+  let head = p
+  const rest: string[] = []
+  for (;;) {
+    try {
+      return path.join(realpathSync.native(head), ...rest)
+    } catch {
+      const up = path.dirname(head)
+      if (up === head) return p
+      rest.unshift(path.basename(head))
+      head = up
+    }
+  }
+}
 
 /** The app folder as the daemon will see it: symlinks and junctions resolved, then the folder checks run again on the real path. */
 export async function realAppFolder(folder: string): Promise<string> {
