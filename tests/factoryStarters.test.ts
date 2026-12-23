@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { dockerfileArgs } from '../src/main/factoryImage'
 import { FORWARDER, JUDGE_UID, hasJudge, judgeCommand, judgeHarness, judgeResidual, judgeRun, judgeUser } from '../src/main/factoryJudge'
 import { starterFiles, starterIds } from '../src/main/factoryStarters'
+import { matchGlob } from '../src/shared/factoryPaths'
 import { API_PROFILE, BUILT_IN_PROFILES, ELECTRON_PROFILE, WEB_PROFILE } from '../src/shared/factoryProfiles'
 
 const byPath = (id: string) => new Map(starterFiles(id).map((f) => [f.path, f.text]))
@@ -93,9 +94,11 @@ describe.each([
     expect(profile.acceptance?.dir).toBe('acceptance')
   })
 
-  it('has every path the profile freezes', () => {
-    const paths = new Set(starterFiles(id).map((f) => f.path))
-    for (const p of profile.frozen) expect(paths.has(p), p).toBe(true)
+  it('freezes every config file and acceptance file it ships', () => {
+    const files = starterFiles(id).map((f) => f.path)
+    const config = files.filter((f) => /(^|\/)(next|electron\.vite|vite|vitest|playwright|eslint)\.config\.[cm]?[jt]s$|(^|\/)tsconfig[^/]*\.json$|^(e2e|acceptance)\//.test(f))
+    expect(config.length).toBeGreaterThan(0)
+    for (const f of config) expect(profile.frozen.some((p) => matchGlob(p, f)), f).toBe(true)
   })
 
   it('is strict TypeScript and carries no secret', () => {
