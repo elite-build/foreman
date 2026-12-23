@@ -55,7 +55,7 @@ foreman factory approve acme --packet <hash>
 
 The hash is 12 characters or more. If the packet changed since you read it, nothing is approved. For a work order use `<app>/<n>`, for example `acme/2`. `foreman factory send-back acme/2 --note "<what should change>"` returns a packet instead. Agents cannot approve.
 
-Approval 2 is each work order's pull request, once it has passed Verify and Review: read it on the work order's page (open the work order from the Floor), then publish it (below), send it back with `send-back`, or `discard` it.
+Approval 2 is each work order's pull request, once it has passed Verify and Review: read it on the work order's page (open the work order from the Floor), then publish it (below), send it back with `send-back`, or take it off the line with `discard <app>/<n> --reopen-when "<when to look again>"`.
 
 ## Watch it
 
@@ -79,7 +79,7 @@ foreman factory publish acme/1 --dry-run
 foreman factory publish acme/1 --plan <hash>
 ```
 
-The dry run prints the plan and its hash and pushes nothing. `--plan <hash>` publishes exactly that plan, and refuses if the plan has changed since. `--base <branch>` names the branch the pull request targets (`main` by default). While publishing is on, the Pull request station also publishes each work order that reaches it, the same way; while it is off, the station only records the plan, and its page shows the `publish` command to copy. `publishing off <app>` and `publishing status [<app>]` do the rest, and `ci-receipt <app>/<n>` reads the pull request's checks.
+The dry run prints the plan and its hash and pushes nothing. `--plan <hash>` publishes exactly that plan, and refuses if the plan has changed since. `--base <branch>` names the branch the pull request targets (`main` by default). While publishing is on, the Pull request station also publishes each work order that reaches it, with the plan it has just made and without a dry run of yours: turning publishing on is your consent to that. While it is off, the station only records the plan, and the work order's page shows the `publish` command to copy. After a halt, a work order that reaches the station holds until you turn publishing on again (or off). `publishing off <app>` and `publishing status [<app>]` do the rest, and `ci-receipt <app>/<n>` reads the pull request's checks.
 
 ## Halt and resume
 
