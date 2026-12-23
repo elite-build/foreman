@@ -28,7 +28,8 @@ const MARKER = '.foreman-demo'
 // 4: a chat paused at Claude's usage limit in quito, its message carrying an image, with room on Work and on Codex.
 // 5: the software factory's apps and work orders (demoFactory.ts).
 // 6: the factory's evidence in the shared schema (scenario variations, severities low/medium/high/info).
-export const DEMO_VERSION = 6
+// 7: the factory's app pages: ledger-desk (Electron, past Setup, a work order paused at the usage limit) and shelf-api (Shape's questions open).
+export const DEMO_VERSION = 7
 const READY = `ready ${DEMO_VERSION}`
 
 /** What this launch was asked to start with: `full` unless a scenario is named. A name nobody knows ends the launch. */

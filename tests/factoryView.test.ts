@@ -1,7 +1,7 @@
 // The window's read-only view of the factory (src/main/factoryView.ts, src/shared/factoryView.ts): empty while Flows is
 // off, the CLI's rows with the command to run next, and only the count of withheld variations.
 import { createHash } from 'node:crypto'
-import { writeFile } from 'node:fs/promises'
+import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { ForemanDb } from '../src/main/db'
@@ -9,7 +9,7 @@ import { FactoryService } from '../src/main/factory'
 import { factoryDetail, factoryLine, factoryOverview } from '../src/main/factoryView'
 import { ELECTRON_PROFILE } from '../src/shared/factoryProfiles'
 import type { FactoryOrder } from '../src/shared/factory'
-import { countNeedsYou, nextCommand, publishCommand, publishDryRunCommand, shellWord } from '../src/shared/factoryView'
+import { countNeedsYou, newAppCommand, nextCommand, pathWord, publishCommand, publishDryRunCommand, shellWord } from '../src/shared/factoryView'
 import { tempDir } from './helpers'
 
 const dbs: ForemanDb[] = []
@@ -46,7 +46,7 @@ describe('factoryOverview', () => {
   it('is empty while Flows is off, whatever is stored', async () => {
     const { factory } = await rig()
     const off = factoryOverview(factory, false)
-    expect(off).toEqual({ enabled: false, apps: [], needsYou: 0 })
+    expect(off).toEqual({ enabled: false, apps: [], targets: [], needsYou: 0 })
     expect(factoryDetail(factory, false, { appId: 'x' })).toEqual({ enabled: false, app: null, detail: null })
   })
 
@@ -109,6 +109,52 @@ describe('factoryDetail', () => {
     expect(detail?.order.pausedFor).toEqual({ resetsAt: '2026-12-21T14:05:00.000Z' })
     db.putFactoryOrder({ ...order, pausedFor: { usageLimit: true } })
     expect(factoryDetail(factory, true, { appId: app.id, orderId: order.id }).detail?.order.pausedFor).toEqual({})
+  })
+
+  it('carries the app page: the packet hash `show --packet` prints, Shape’s files only while unchanged, and Setup’s result', async () => {
+    const { db, factory, app } = await rig()
+    const sha = (text: string) => createHash('sha256').update(text).digest('hex')
+    await mkdir(path.join(app.folder, 'factory'), { recursive: true })
+    await writeFile(path.join(app.folder, 'factory', 'spec.md'), '# Spec\n')
+    await writeFile(path.join(app.folder, 'factory', 'target.md'), 'edited since\n')
+    const shaped = {
+      ...app,
+      target: 'electron',
+      profile: { name: 'electron', version: 1, fingerprint: 'f' },
+      shape: {
+        files: { spec: sha('# Spec\n'), features: sha('f'), target: sha('what Shape wrote\n'), changes: sha('c') },
+        questions: [{ id: 'Q1', text: 'Where is the data kept?', recommended: 'In a file' }],
+        estimate: { turns: 900 },
+        planCoverage: [{ heading: 'Left out', where: 'missing' as const }]
+      },
+      setup: { commit: '5e0b1d7c3a94', checks: [{ name: 'types', outcome: 'passed' as const, ms: 11000, log: 'NEVER-SHOWN' }] }
+    }
+    db.putFactoryApp(shaped, '', 'approve')
+    const { page } = factoryDetail(factory, true, { appId: app.id })
+    expect(page?.packet.hash).toBe(factory.appPacket(app.id).hash)
+    expect(page?.packet.orders.map((o) => o.title)).toEqual(['Greet people by name'])
+    expect(page?.open).toBe(1)
+    const files = Object.fromEntries((page?.shape?.files ?? []).map((f) => [f.name, f]))
+    expect(files.spec).toMatchObject({ changed: false, text: '# Spec\n' })
+    expect(files.target.changed).toBe(true)
+    expect(files.target.text).toBeUndefined()
+    expect(files.changes.changed).toBe(true)
+    expect(page?.shape?.estimate).toEqual({ turns: 900 })
+    expect(page?.notVerified).toEqual(ELECTRON_PROFILE.notVerified)
+    expect(page?.verifies).toEqual(['types', 'lint', 'unit', 'build', 'electron'])
+    expect(page?.setup).toEqual({ commit: '5e0b1d7c3a94', checks: [{ name: 'types', outcome: 'passed', ms: 11000 }] })
+    expect(JSON.stringify(page)).not.toContain('NEVER-SHOWN')
+    // A work order's detail has none of it.
+    expect(factoryDetail(factory, true, { appId: app.id, orderId: 'order-1' }).page).toBeUndefined()
+  })
+
+  it('offers the targets with their checks and what nobody checks, and an app paused for the usage limit', async () => {
+    const { db, factory, app } = await rig()
+    db.putFactoryApp({ ...app, pausedFor: { usageLimit: true, resetsAt: '2026-12-21T14:05:00.000Z' } }, '', 'approve')
+    const view = factoryOverview(factory, true)
+    expect(view.targets.map((t) => t.name)).toEqual(['web', 'electron', 'api'])
+    expect(view.targets[1].notVerified).toContain('The Windows installer (NSIS or Squirrel)')
+    expect(view.apps[0].pausedFor).toEqual({ resetsAt: '2026-12-21T14:05:00.000Z' })
   })
 
   it('says nothing about an app that is gone', async () => {
@@ -210,5 +256,15 @@ describe('approval 2, records and the line', () => {
     expect(by.verify).toMatchObject({ who: 'foreman', sealed: true })
     expect(by['pull-request']).toMatchObject({ who: 'foreman', sealed: false })
     expect(line.frozen).toContain('acceptance/**')
+  })
+})
+
+describe('the new-app command', () => {
+  it('quotes a path with a space and leaves a Windows path’s backslashes alone', () => {
+    expect(pathWord('C:\\apps\\ledger')).toBe('C:\\apps\\ledger')
+    expect(pathWord('C:\\my apps\\ledger')).toBe('"C:\\my apps\\ledger"')
+    expect(pathWord('/home/a/plan.md')).toBe('/home/a/plan.md')
+    expect(newAppCommand({ folder: 'C:\\my apps\\ledger', plan: 'plan.md', target: 'electron', turns: 900 })).toBe('foreman factory new "C:\\my apps\\ledger" --plan plan.md --target electron --turns 900')
+    expect(newAppCommand({ folder: './acme', plan: 'plan.md', target: 'auto' })).toBe('foreman factory new ./acme --plan plan.md --target auto')
   })
 })

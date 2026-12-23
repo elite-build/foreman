@@ -11,9 +11,9 @@
 // The demo itself never moves them: the line is frozen there (FactoryHost.frozen), the doctor answers with a recording
 // (FactorySandbox's `demo`) and no Docker command or egress proxy starts (core.demoMode, set by index.ts).
 import path from 'node:path'
-import type { FactoryApp, FactoryOrder, LineEvent, OrderSpec } from '../shared/factory'
+import type { FactoryApp, FactoryOrder, FactoryQuestion, LineEvent, OrderSpec } from '../shared/factory'
 import type { ForemanDb } from './db'
-import { FactoryService, type StationEvidence, type StationRunners } from './factory'
+import { FactoryService, sha256Hex, usageLimitReason, type StationEvidence, type StationResult, type StationRunners } from './factory'
 import { gitOut } from './git'
 import type { OrganizationSeed } from './screensOrganization'
 
@@ -22,6 +22,10 @@ export const demoFactoryRoot = (seed: Pick<OrganizationSeed, 'repos'>): string =
 
 export const ACME_NAME = 'acme-reports'
 export const TINY_NAME = 'tiny-habits'
+/** An Electron app past Setup, with a work order paused for the plan's usage limit. */
+export const LEDGER_NAME = 'ledger-desk'
+/** An API app whose Shape has asked questions nobody has answered. */
+export const SHELF_NAME = 'shelf-api'
 /** The app's spending limit, in cents: $60 over five work orders; Tiny Habits keeps the default $25. */
 export const ACME_LIMIT_CENTS = 6000
 
@@ -175,6 +179,85 @@ Add three habits, tick two, close the browser, open it again the next morning: t
 and the third habit is first in the list.
 `
 
+const LEDGER_ORDERS: OrderSpec[] = [
+  {
+    title: 'Record a sale or an expense',
+    scenarios: [
+      n('S1', 'A person enters a date, an amount and a note, presses Save, and the entry appears at the top of the day’s list.'),
+      n('S2', 'An entry without an amount is refused with a message beside the field.'),
+      n('S3', 'Entries are still there after the app is closed and opened again.')
+    ]
+  },
+  {
+    title: 'See the day’s total',
+    scenarios: [n('S1', 'The day’s total shows sales, expenses and what is left, and changes as entries are added.'), n('S2', 'A day with no entries shows zero, not a blank.'), k('S3', 'Recording an entry still works.')]
+  }
+]
+const LEDGER_PLAN = `# Ledger Desk
+
+A desktop bookkeeping program for one shop owner on a Windows PC: record sales and expenses, see the day's total.
+
+## Not in the first version
+
+Invoices, tax, several users, syncing between computers.
+`
+const LEDGER_QUESTIONS: FactoryQuestion[] = [
+  { id: 'Q1', text: 'Where is the data kept?', recommended: 'In a file on this computer, with a Back up button' },
+  { id: 'Q2', text: 'Which currency and tax?', recommended: 'One currency, no tax maths in the first version' }
+]
+const SHELF_ORDERS: OrderSpec[] = [
+  {
+    title: 'List the books on a shelf',
+    scenarios: [n('S1', 'GET /shelves/{id}/books answers with the books on that shelf, newest first.'), n('S2', 'An unknown shelf answers 404 with a message.'), k('S3', 'GET /health still answers ok.')]
+  },
+  {
+    title: 'Add a book to a shelf',
+    scenarios: [n('S1', 'POST /shelves/{id}/books with a title adds it and answers 201 with the new book.'), n('S2', 'A missing title answers 400 and adds nothing.')]
+  }
+]
+const SHELF_PLAN = `# Shelf API
+
+A small HTTP service that keeps lists of books on shelves, for a reading app to call.
+`
+const SHELF_QUESTIONS: FactoryQuestion[] = [
+  { id: 'Q1', text: 'Who may call it?', recommended: 'Only the reading app, with one shared key' },
+  { id: 'Q2', text: 'Where is the data kept?', recommended: 'In a Postgres database the service owns' },
+  { id: 'Q3', text: 'How are books identified?', recommended: 'By a generated id; the title is not unique' }
+]
+
+/** What Shape records for an app: its files (on disk and, by hash, in the packet), questions and where the plan's headings went. */
+function shapeOf(app: FactoryApp, orders: OrderSpec[], target: string, questions: FactoryQuestion[], what: string): { files: Record<string, string>; result: StationResult } {
+  const files: Record<string, string> = {
+    'factory/spec.md': specFile(app.name, what, orders, 'Everything the plan lists as not in the first version.'),
+    'factory/features.md': featuresFile(orders),
+    'factory/target.md': targetFile.replace('**web** (profile web, version 1)', `**${target}**`),
+    'factory/changes.md': changesFile(['Added a “keep” scenario to each work order, so what already works is checked to still work.', ...questions.map((q) => `Gap: ${q.text} Recommended answer: ${q.recommended}.`)])
+  }
+  const hash = (name: string) => sha256Hex(files[`factory/${name}.md`])
+  return {
+    files,
+    result: {
+      outcome: 'pass',
+      target,
+      orders,
+      spentCents: 120,
+      artifacts: Object.entries(files).map(([name, text]) => ({ name, text })),
+      app: {
+        shape: {
+          files: { spec: hash('spec'), features: hash('features'), target: hash('target'), changes: hash('changes') },
+          questions,
+          estimate: { turns: 900 },
+          planCoverage: [
+            { heading: 'Not in the first version', where: 'spec' },
+            { heading: 'How it should be built', where: 'changes' },
+            { heading: 'How we will know it works', where: 'missing' }
+          ]
+        }
+      }
+    }
+  }
+}
+
 const specFile = (title: string, who: string, orders: OrderSpec[], out: string) => `# ${title}: product spec
 
 ## Who it is for
@@ -317,6 +400,13 @@ export async function seedFactory(seed: OrganizationSeed): Promise<void> {
   const stations: StationRunners = {
     app: {
       shape: async ({ app }) => {
+        if (app.name === LEDGER_NAME || app.name === SHELF_NAME) {
+          const ledgerApp = app.name === LEDGER_NAME
+          jump(ledgerApp ? 28 : 9)
+          const made = shapeOf(app, ledgerApp ? LEDGER_ORDERS : SHELF_ORDERS, ledgerApp ? 'electron' : 'api', ledgerApp ? LEDGER_QUESTIONS : SHELF_QUESTIONS, ledgerApp ? 'One shop owner on a Windows PC.' : 'A reading app that calls it over HTTP.')
+          await writeFiles(app.folder, made.files)
+          return made.result
+        }
         const acmeApp = app.name === ACME_NAME
         jump(acmeApp ? 4395 : 35)
         const orders = acmeApp ? ACME_ORDERS : TINY_ORDERS
@@ -332,6 +422,13 @@ export async function seedFactory(seed: OrganizationSeed): Promise<void> {
         return { outcome: 'pass', target: 'web', orders, spentCents: acmeApp ? 180 : 90 }
       },
       setup: async ({ app }) => {
+        if (app.name === LEDGER_NAME) {
+          // No git repository is made for the demo's Electron app: Setup's record is what the page shows.
+          jump(24)
+          const ms = [11_000, 6_000, 9_000, 38_000, 14_000]
+          const names = ['types', 'lint', 'unit', 'build', 'app starts']
+          return { outcome: 'pass', app: { setup: { commit: '5e0b1d7c3a94f6082be1d5a7c04e9f3162ab8d70', checks: names.map((name, i) => ({ name, outcome: 'passed' as const, ms: ms[i] })) } } }
+        }
         // Acme only: Tiny Habits never gets this far. A real local repository, local git only, never a remote.
         jump(4330)
         await gitOut(app.folder, ['init', '-q', '-b', 'main'])
@@ -444,6 +541,39 @@ export async function seedFactory(seed: OrganizationSeed): Promise<void> {
   jump(60)
   const second = await service.create({ folder: tiny, plan: tinyPlan, target: 'web' })
   await settle(second)
+
+  // ---- Ledger Desk: Electron, approved and set up; work order 2 stopped at the plan's usage limit ----
+  const ledgerFolder = path.join(root, LEDGER_NAME)
+  await writeFiles(ledgerFolder, { 'plan.md': LEDGER_PLAN })
+  jump(30)
+  const ledger = await service.create({ folder: ledgerFolder, plan: path.join(ledgerFolder, 'plan.md'), target: 'electron', turnLimit: 1500 })
+  await settle(ledger)
+  await service.answer(ledger.id, { acceptRecommended: true })
+  jump(26)
+  await approve(ledger)
+  await settle(ledger)
+  // Work order 1 waits at its Approve; work order 2 is stepped by hand behind it, to Build, where the limit stopped it.
+  const ledgerOrder = (seq: number): FactoryOrder => service.orders(ledger.id).find((o) => o.seq === seq)!
+  const lgo = (seq: number, event: LineEvent<string>, options?: Parameters<ApplyFn>[3]) => apply(ledger.id, ledgerOrder(seq).id, event, options)
+  jump(20)
+  lgo(2, { kind: 'start' })
+  lgo(2, { kind: 'station-start', station: 'spec' })
+  lgo(2, { kind: 'pass', station: 'spec', packet: service.orderPacket(ledgerOrder(2).id).hash }, { spentCents: 100 })
+  await approve(ledger, ledgerOrder(2))
+  await settle(ledger)
+  lgo(2, { kind: 'station-start', station: 'tests' })
+  lgo(2, { kind: 'pass', station: 'tests' }, { spentCents: 200 })
+  lgo(2, { kind: 'station-start', station: 'build' })
+  // Resets in the future of the fixture's own clock. No timer is armed: the pause is written as the line writes it, minus arm().
+  const resetsAt = minutesAgo(-95)
+  lgo(2, { kind: 'pause', reason: usageLimitReason(resetsAt) }, { patch: { pausedFor: { usageLimit: true, resetsAt }, turnsUsed: 47 }, data: { usageLimit: true, resetsAt } })
+
+  // ---- Shelf API: Shape has asked its questions and nobody has answered ----
+  const shelfFolder = path.join(root, SHELF_NAME)
+  await writeFiles(shelfFolder, { 'plan.md': SHELF_PLAN })
+  jump(12)
+  const shelf = await service.create({ folder: shelfFolder, plan: path.join(shelfFolder, 'plan.md'), target: 'api', turnLimit: 1500 })
+  await settle(shelf)
   // No setting is written here: the demo turns Flows on itself (index.ts), and a screenshot run must keep the fixture's
   // switch, or the factory would start and sweep Docker there (it is frozen only in the demo).
 }

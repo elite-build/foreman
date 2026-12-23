@@ -330,6 +330,53 @@
   margin: 6px 0 0;
   padding-left: 18px;
 }
+/* The app's own pages: a new app, Shape's output, the app approval, Setup and the usage limit (mocks 09 to 13). */
+.factory-newapp {
+  max-width: 760px;
+}
+.factory-target {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.factory-files,
+.factory-feature-list,
+.factory-budgets {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.factory-file {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 14px;
+}
+.factory-budgets li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.factory-list {
+  margin: 0;
+  padding-left: 18px;
+}
+.factory-setup-verify {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+.factory-setup-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+}
 /* The line and records tables: a caption and headers, one plain divider between rows. */
 .factory-table {
   width: 100%;

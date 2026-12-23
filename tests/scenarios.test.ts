@@ -2,7 +2,7 @@
 // only screens the screenshot run can take.
 import { describe, expect, it, vi } from 'vitest'
 import { DATA_PARTS, DEMO_PARTS, PART_ABOUT, resolveScenario, scenarioFromEnv, SCENARIOS, SCENARIO_NAMES } from '../src/shared/scenarios'
-import { CHANNEL_SCREENS, SCREENS } from '../src/main/screenshots'
+import { CHANNEL_SCREENS, FACTORY_SCREENS, SCREENS } from '../src/main/screenshots'
 import { knowsScenario } from '../scripts/pr-screens.mjs'
 import { scenarioNames, scenariosText } from '../scripts/scenarios.mjs'
 import { tempDir } from './helpers'
@@ -40,13 +40,15 @@ describe('demo scenarios', () => {
   it('lists only parts and screens there are', () => {
     expect(Object.keys(PART_ABOUT)).toEqual([...DEMO_PARTS])
     for (const part of DATA_PARTS) expect(DEMO_PARTS).toContain(part)
-    const screens: readonly string[] = [...SCREENS, ...CHANNEL_SCREENS]
+    const screens: readonly string[] = [...SCREENS, ...CHANNEL_SCREENS, ...FACTORY_SCREENS]
     for (const name of SCENARIO_NAMES) {
       const scenario = SCENARIOS[name]
       for (const part of scenario.parts) expect(DEMO_PARTS, `${name}'s part ${part}`).toContain(part)
       for (const screen of [...scenario.screens, ...(scenario.open ? [scenario.open] : [])]) expect(screens, `${name}'s screen ${screen}`).toContain(screen)
       // A screen of a channel at a stage is taken only by a run that plays the channels.
       if (scenario.screens.some((s) => (CHANNEL_SCREENS as readonly string[]).includes(s))) expect(scenario.parts, name).toContain('channels')
+      // The factory's screens need the factory's data.
+      if (scenario.screens.some((s) => (FACTORY_SCREENS as readonly string[]).includes(s))) expect(scenario.parts, name).toContain('factory')
     }
   })
 

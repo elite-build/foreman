@@ -17,6 +17,7 @@ import { defaultSettings, Store } from '../src/main/store'
 import type { FactoryDoctorResult, FactoryPublishResult, FactoryStatusResult } from '../src/shared/cli/factory'
 import { APP_LINE, LINE_KINDS, ORDER_LINE, foldLine, type FactoryApp, type FactoryOrder, type LineEvent } from '../src/shared/factory'
 import { scenarioFromEnv } from '../src/shared/scenarios'
+import type { FactoryPublishing } from '../src/main/factoryPublishing'
 import { stubHost } from './cliHost'
 import { tempDir } from './helpers'
 
@@ -55,7 +56,8 @@ function snapshot(service: FactoryService): string {
   return text
     .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, 'ID')
     .replace(/[0-9a-f]{40,64}/g, 'HASH')
-    .replace(/"(createdAt|updatedAt|at)":"[^"]+"/g, '"$1":"T"')
+    .replace(/"(createdAt|updatedAt|at|resetsAt)":"[^"]+"/g, '"$1":"T"')
+    .replace(/resets at \d\d:\d\d UTC/g, 'resets at TIME')
     .replace(/"(path|plan)":\{?"?path"?:?"[^"]*"/g, '"path":"P"')
 }
 
@@ -68,7 +70,7 @@ describe('the demo factory part', () => {
     const { store, service } = await seeded(path.join(await tempDir('foreman-demo-factory-'), 'demo'), {})
     try {
       expect(store.state.settings.flows).toBe(false)
-      expect(service.apps()).toHaveLength(2)
+      expect(service.apps()).toHaveLength(4)
     } finally {
       store.close()
     }
@@ -79,7 +81,7 @@ describe('the demo factory part', () => {
     const { store, service, stations } = await seeded(root)
     try {
       const apps = service.apps()
-      expect(apps.map((a) => a.name)).toEqual(['tiny-habits', 'acme-reports'])
+      expect(apps.map((a) => a.name).sort()).toEqual(['acme-reports', 'ledger-desk', 'shelf-api', 'tiny-habits'])
       const acme = apps.find((a) => a.name === 'acme-reports') as FactoryApp
       const tiny = apps.find((a) => a.name === 'tiny-habits') as FactoryApp
       expect(acme).toMatchObject({ target: 'web', limitCents: 6000, spentCents: 6000, position: { station: 'setup', status: 'done' } })
@@ -105,8 +107,23 @@ describe('the demo factory part', () => {
       expect(tiny.position.packetHash).toBe(service.appPacket(tiny.id).hash)
       expect(service.orders(tiny.id)).toHaveLength(4)
 
-      // The folders: shaped files for both, and a real local repository for Acme.
-      for (const app of [acme, tiny]) {
+      // Ledger Desk: Electron, approved and set up with its checks recorded, work order 2 paused for the usage limit with a reset still to come.
+      const ledger = apps.find((a) => a.name === 'ledger-desk') as FactoryApp
+      expect(ledger).toMatchObject({ target: 'electron', turnLimit: 1500, position: { station: 'setup', status: 'done' } })
+      expect(ledger.profile?.name).toBe('electron')
+      expect(ledger.setup?.checks.map((c) => [c.name, c.outcome])).toEqual([['types', 'passed'], ['lint', 'passed'], ['unit', 'passed'], ['build', 'passed'], ['app starts', 'passed']])
+      expect(service.orders(ledger.id).map((o) => [o.seq, o.position.station, o.position.status])).toEqual([[1, 'approve', 'waiting'], [2, 'build', 'paused']])
+      const paused = order(service, ledger, 2)
+      expect(paused.pausedFor?.usageLimit).toBe(true)
+      expect(Date.parse(paused.pausedFor?.resetsAt ?? '')).toBeGreaterThan(Date.now())
+      expect(paused.turnsUsed).toBe(47)
+      // Shelf API: Shape's three questions are open, so the approval can't be given yet.
+      const shelf = apps.find((a) => a.name === 'shelf-api') as FactoryApp
+      expect(shelf).toMatchObject({ target: 'api', position: { station: 'approve', status: 'waiting' } })
+      expect((shelf.shape?.questions ?? []).filter((q) => !shelf.answers?.[q.id])).toHaveLength(3)
+
+      // The folders: shaped files for all, and a real local repository for Acme.
+      for (const app of [acme, tiny, ledger, shelf]) {
         expect(readFileSync(path.join(app.folder, 'plan.md'), 'utf8')).toMatch(/^# /)
         for (const f of ['spec.md', 'features.md', 'target.md', 'changes.md']) expect(existsSync(path.join(app.folder, 'factory', f)), `${app.name} ${f}`).toBe(true)
       }
@@ -149,13 +166,16 @@ describe('the demo factory part', () => {
   it('says what needs you, and plans work order 1’s publish with no blockers', async () => {
     const { store, service } = await seeded(path.join(await tempDir('foreman-demo-factory-'), 'demo'))
     try {
-      const host = stubHost({ state: () => ({ repos: [], workspaces: [], sessions: [], settings: { ...defaultSettings(), flows: true } }), factory: service })
-      const status = (await FACTORY_METHODS['factory-status'].handle(host, {}, ctx)) as FactoryStatusResult
+      // The app opted in to publishing to its own repository (`factory publishing on`), as the CLI reads it.
+      const factoryPublishing = { record: () => ({ repo: 'acme/reports', account: 'acme-dev' }) } as unknown as FactoryPublishing
+      const host = stubHost({ state: () => ({ repos: [], workspaces: [], sessions: [], settings: { ...defaultSettings(), flows: true } }), factory: service, factoryPublishing })
+      const status =(await FACTORY_METHODS['factory-status'].handle(host, {}, ctx)) as FactoryStatusResult
       const rows = status.apps ?? []
-      expect(rows.map((a) => [a.name, a.phase, a.spentUsd, a.limitUsd])).toEqual([['tiny-habits', 'approve', 0.9, 25], ['acme-reports', 'building', 60, 60]])
-      expect(rows[0].needsYou).toMatch(/waiting at approve for you/)
-      expect(rows[1].needsYou).toMatch(/Work order 2 is waiting at approve for you/)
-      const published = (await FACTORY_METHODS['factory-publish'].handle(host, { order: 'acme-reports/1', dryRun: true, upstream: 'acme/reports', forkOwner: 'acme-factory' }, ctx)) as FactoryPublishResult
+const row = (name: string) => rows.find((a) => a.name === name)!
+      expect(['tiny-habits', 'acme-reports'].map((name) => [row(name).name, row(name).phase, row(name).spentUsd, row(name).limitUsd])).toEqual([['tiny-habits', 'approve', 0.9, 25], ['acme-reports', 'building', 60, 60]])
+      expect(row('tiny-habits').needsYou).toMatch(/waiting at approve for you/)
+      expect(row('acme-reports').needsYou).toMatch(/Work order 2 is waiting at approve for you/)
+      const published = (await FACTORY_METHODS['factory-publish'].handle(host, { order: 'acme-reports/1', dryRun: true }, ctx)) as FactoryPublishResult
       expect(published.blockers).toEqual([])
       expect(published.plan?.pr.body).toContain('10,000')
       expect(published.plan?.branch).toContain('acme-reports')

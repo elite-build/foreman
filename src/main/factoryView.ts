@@ -1,6 +1,8 @@
 // The window's read-only view of the factory (docs/research/software-factory-impl-2.md §5.2): the CLI's own rows
 // (cli/factory.ts), projected for the renderer. Empty while Flows is off. It never reads a withheld variation's text:
 // the only thing it takes from the baseline is how many there are.
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
 import {
   EMPTY_FACTORY_DETAIL,
   EMPTY_FACTORY_OVERVIEW,
@@ -8,23 +10,26 @@ import {
   nextCommand,
   publishCommand,
   publishDryRunCommand,
+  type FactoryAppPageView,
   type FactoryAppView,
   type FactoryDetail,
   type FactoryLineView,
   type FactoryOrderView,
   type FactoryOverview,
-  type FactoryPullRequestView
+  type FactoryPullRequestView,
+  type FactoryShapeFileView,
+  type FactoryTargetView
 } from '../shared/factoryView'
 import { MAX_TRIES, ORDER_LINE, ORDER_STATIONS, type FactoryApp, type FactoryEvent, type FactoryOrder, type TestOutcome } from '../shared/factory'
 import { FACTORY_FROZEN } from '../shared/factoryPaths'
 import { BUILT_IN_PROFILES } from '../shared/factoryProfiles'
 import { appRecords, appScorecard, orderRecord } from '../shared/factoryRecords'
 import { appRefOf, appRow, orderRow } from './cli/factory'
-import { BOX_STATIONS, type FactoryService } from './factory'
+import { BOX_STATIONS, sha256Hex, type FactoryService } from './factory'
 import { FACTORY_MODELS } from './factoryStations/kit'
 import { STATION_LIMITS, type AgentStation } from './factoryStations/prompts'
 
-type Source = Pick<FactoryService, 'apps' | 'orders' | 'events' | 'holdOfApp' | 'holdOfOrder' | 'orderPacket'>
+type Source = Pick<FactoryService, 'apps' | 'orders' | 'events' | 'holdOfApp' | 'holdOfOrder' | 'orderPacket' | 'appPacket'>
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 const text = (v: unknown): v is string => typeof v === 'string' && v.length > 0
@@ -47,6 +52,62 @@ export function factoryLine(app: Pick<FactoryApp, 'line'>): FactoryLineView {
       }
     }),
     frozen: [...FACTORY_FROZEN]
+  }
+}
+
+/** The targets the new-app form offers, from the built-in profiles: stack, checks, how to try it and what nobody checks. */
+export function factoryTargets(): FactoryTargetView[] {
+  return BUILT_IN_PROFILES.map((p) => ({
+    name: p.name,
+    version: p.version,
+    stack: [...p.starter.stack],
+    checks: p.checks.map((c) => c.name),
+    ...(p.realInterface ? { realInterface: p.realInterface.kind } : {}),
+    tryIt: p.tryIt,
+    notVerified: [...p.notVerified]
+  }))
+}
+
+const SHAPE_FILES = ['spec', 'target', 'changes'] as const
+
+/** Shape's files as the folder holds them now: shown only while each is still what Shape wrote (the packet's blob hash). */
+function shapeFiles(app: FactoryApp): FactoryShapeFileView[] {
+  if (!app.shape) return []
+  return SHAPE_FILES.map((name) => {
+    const rel = `factory/${name}.md`
+    let text: string | undefined
+    try {
+      text = readFileSync(path.join(app.folder, rel), 'utf8')
+    } catch {
+      text = undefined
+    }
+    const same = text !== undefined && sha256Hex(text) === app.shape?.files[name]
+    return { name, path: rel, changed: !same, ...(same ? { text } : {}) }
+  })
+}
+
+/** Shape's result, the app packet and Setup's result: the app's own pages. */
+function appPage(app: FactoryApp, view: FactoryAppView, factory: Source): FactoryAppPageView {
+  const { packet, hash } = factory.appPacket(app.id)
+  const profile = BUILT_IN_PROFILES.find((p) => p.name === app.profile?.name)
+  const refs = new Map(view.orders.map((o) => [o.seq, o.ref]))
+  const questions = new Map((app.shape?.questions ?? []).map((q) => [q.id, q.text]))
+  const verifies = profile ? [...profile.checks.map((c) => c.name), ...(profile.realInterface ? [profile.realInterface.kind] : [])] : []
+  return {
+    folder: app.folder,
+    plan: { path: app.plan.path, sha256: app.plan.sha256, bytes: app.plan.bytes },
+    target: app.target,
+    ...(app.shape ? { shape: { files: shapeFiles(app), coverage: app.shape.planCoverage, ...(app.shape.estimate ? { estimate: app.shape.estimate } : {}) } } : {}),
+    open: (app.shape?.questions ?? []).filter((q) => !app.answers?.[q.id]).length,
+    packet: {
+      hash,
+      ...(packet.turnLimit !== undefined ? { turnLimit: packet.turnLimit } : {}),
+      orders: packet.orders.map((o) => ({ seq: o.seq, ref: refs.get(o.seq) ?? `${view.app.name}/${o.seq}`, title: o.title, scenarios: o.scenarios.map((s) => ({ id: s.id, kind: s.kind, text: s.text })) })),
+      answers: Object.entries(app.answers ?? {}).map(([id, a]) => ({ id, question: questions.get(id) ?? id, text: a.text, recommended: a.recommended }))
+    },
+    verifies,
+    notVerified: profile ? [...profile.notVerified] : [],
+    ...(app.setup ? { setup: { commit: app.setup.commit, checks: app.setup.checks.map((c) => ({ name: c.name, outcome: c.outcome, ms: c.ms })) } } : {})
   }
 }
 
@@ -128,7 +189,13 @@ function appView(app: FactoryApp, apps: FactoryApp[], factory: Source): FactoryA
   const row = appRow(app, orders, ref, factory)
   const command = nextCommand(ref, row)
   const questions = app.shape?.questions.map((q) => ({ id: q.id, text: q.text, recommended: q.recommended, ...(app.answers?.[q.id] ? { answer: app.answers[q.id].text } : {}) }))
-  return { app: row, orders: orders.map((o) => orderView(o, ref, factory)), ...(questions?.length ? { questions } : {}), ...(command ? { command } : {}) }
+  return {
+    app: row,
+    orders: orders.map((o) => orderView(o, ref, factory)),
+    ...(app.pausedFor ? { pausedFor: app.pausedFor.resetsAt ? { resetsAt: app.pausedFor.resetsAt } : {} } : {}),
+    ...(questions?.length ? { questions } : {}),
+    ...(command ? { command } : {})
+  }
 }
 
 /** Every app with its work orders, or nothing while the switch is off. */
@@ -136,7 +203,7 @@ export function factoryOverview(factory: Source, enabled: boolean): FactoryOverv
   if (!enabled) return EMPTY_FACTORY_OVERVIEW
   const apps = factory.apps()
   const views = apps.map((a) => appView(a, apps, factory))
-  return { enabled: true, apps: views, needsYou: countNeedsYou(views) }
+  return { enabled: true, apps: views, targets: factoryTargets(), needsYou: countNeedsYou(views) }
 }
 
 /**
@@ -153,7 +220,7 @@ export function factoryDetail(factory: Source, enabled: boolean, input: { appId:
   const now = new Date().toISOString()
   if (!input.orderId) {
     const orders = factory.orders(app.id)
-    return { enabled: true, app: view, detail: null, line: factoryLine(app), records: appRecords(orders, events, { now }), scorecard: appScorecard(app, orders, events, { now }).card }
+    return { enabled: true, app: view, detail: null, page: appPage(app, view, factory), line: factoryLine(app), records: appRecords(orders, events, { now }), scorecard: appScorecard(app, orders, events, { now }).card }
   }
   const order = factory.orders(app.id).find((o) => o.id === input.orderId)
   const shown = order ? view.orders.find((o) => o.id === order.id) : undefined

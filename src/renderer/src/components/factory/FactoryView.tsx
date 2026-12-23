@@ -7,10 +7,15 @@ import { useT } from '../../i18n'
 import { api, closeFactory, useStore } from '../../store'
 import { ActionRow, Callout, IconButton, Select, Spinner, Status, Tab, TabList, TabPanel, Tabs, Tag } from '../../ui'
 import { CopyCommand } from './CopyCommand'
+import { AppPacket } from './AppPacket'
 import { FactoryBoard } from './FactoryBoard'
 import { FactoryLine } from './FactoryLine'
 import { FactoryRecords } from './FactoryRecords'
+import { NewApp } from './NewApp'
 import { OrderPage } from './OrderStrip'
+import { SetupView } from './SetupView'
+import { ShapeOutput } from './ShapeOutput'
+import { UsageLimit } from './UsageLimit'
 import { STATION_WORD, STATUS_TONE, STATUS_WORD, shownStatus } from './words'
 import '../../styles/factory.css'
 
@@ -33,10 +38,10 @@ function asks(apps: readonly FactoryAppView[]): Ask[] {
   return out
 }
 
-type Page = 'board' | 'records' | 'line'
+type Page = 'board' | 'app' | 'records' | 'line' | 'new'
 
-/** The records, scorecard and line of one app, asked again whenever the factory changes. */
-function AppPages({ apps, selectedId, page }: { apps: readonly FactoryAppView[]; selectedId: string | null | undefined; page: 'records' | 'line' }) {
+/** The app's own pages, the records, scorecard and line of one app, asked again whenever the factory changes. */
+function AppPages({ apps, selectedId, page }: { apps: readonly FactoryAppView[]; selectedId: string | null | undefined; page: 'app' | 'records' | 'line' }) {
   const t = useT()
   const factory = useStore((s) => s.factory)
   const [picked, setPicked] = useState<string | null>(null)
@@ -70,6 +75,13 @@ function AppPages({ apps, selectedId, page }: { apps: readonly FactoryAppView[];
       </div>
       {!ready ? (
         <Spinner label={t('factory.loading')} />
+      ) : page === 'app' && ready.app && ready.page ? (
+        <>
+          {ready.page.shape && <ShapeOutput view={ready.app} page={ready.page} />}
+          {ready.page.shape && ready.app.app.station !== 'shape' && <AppPacket view={ready.app} page={ready.page} />}
+          {ready.app.app.station === 'setup' && <SetupView view={ready.app} page={ready.page} />}
+          {!ready.page.shape && <p className="faint">{t('factory.shape.none')}</p>}
+        </>
       ) : page === 'line' && ready.line ? (
         <FactoryLine line={ready.line} />
       ) : page === 'records' && ready.records && ready.scorecard ? (
@@ -137,23 +149,32 @@ export function FactoryView() {
                 </ul>
               )}
             </section>
+            <UsageLimit apps={apps} />
             {route?.appId && route.orderId ? (
               <OrderPage appId={route.appId} orderId={route.orderId} />
             ) : (
               <Tabs value={page} onChange={(v) => setPage(v as Page)}>
                 <TabList label={t('factory.pages.label')}>
                   <Tab value="board">{t('factory.pages.board')}</Tab>
+                  <Tab value="app">{t('factory.pages.app')}</Tab>
                   <Tab value="records">{t('factory.pages.records')}</Tab>
                   <Tab value="line">{t('factory.pages.line')}</Tab>
+                  <Tab value="new">{t('factory.pages.new')}</Tab>
                 </TabList>
                 <TabPanel value="board" className="factory-packet-panel">
-                  <FactoryBoard apps={apps} selectedId={route?.appId} />
+                  <FactoryBoard apps={apps} selectedId={route?.appId} onPage={setPage} />
+                </TabPanel>
+                <TabPanel value="app" className="factory-packet-panel">
+                  <AppPages apps={apps} selectedId={route?.appId} page="app" />
                 </TabPanel>
                 <TabPanel value="records" className="factory-packet-panel">
                   <AppPages apps={apps} selectedId={route?.appId} page="records" />
                 </TabPanel>
                 <TabPanel value="line" className="factory-packet-panel">
                   <AppPages apps={apps} selectedId={route?.appId} page="line" />
+                </TabPanel>
+                <TabPanel value="new" className="factory-packet-panel">
+                  <NewApp targets={factory.targets} />
                 </TabPanel>
               </Tabs>
             )}

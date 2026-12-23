@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FactoryList } from '../src/renderer/src/components/factory/FactoryList'
 import { FactoryView } from '../src/renderer/src/components/factory/FactoryView'
 import { sidebarModes } from '../src/renderer/src/sidebarModes'
-import type { FactoryAppView, FactoryDetail, FactoryLineView, FactoryOrderDetail, FactoryOrderView, FactoryOverview, FactoryPullRequestView } from '../src/shared/factoryView'
+import type { FactoryAppPageView, FactoryAppView, FactoryDetail, FactoryLineView, FactoryOrderDetail, FactoryOrderView, FactoryOverview, FactoryPullRequestView, FactoryTargetView } from '../src/shared/factoryView'
 import type { OrderRecord, Scorecard } from '../src/shared/factoryRecords'
 import { countNeedsYou } from '../src/shared/factoryView'
 import { fakeApi, fakeState, resetFake, storeModule } from './rendererStore'
@@ -16,6 +16,11 @@ import { fakeApi, fakeState, resetFake, storeModule } from './rendererStore'
 vi.mock('../src/renderer/src/store', async () => (await import('./rendererStore')).storeModule)
 
 const spy = (name: string) => storeModule[name] as ReturnType<typeof vi.fn>
+const TARGETS: FactoryTargetView[] = [
+  { name: 'web', version: 1, stack: ['TypeScript', 'Next.js'], checks: ['types', 'lint'], realInterface: 'playwright', tryIt: 'preview-url', notVerified: ['Production deploy'] },
+  { name: 'electron', version: 1, stack: ['TypeScript', 'Electron'], checks: ['types', 'lint'], realInterface: 'electron', tryIt: 'recording', notVerified: ['The Windows installer (NSIS or Squirrel)', 'Code signing'] },
+  { name: 'api', version: 1, stack: ['TypeScript', 'Hono'], checks: ['types', 'lint'], realInterface: 'http', tryIt: 'url', notVerified: ['Production deploy'] }
+]
 const original = fakeState.snapshot
 
 const order = (over: Partial<FactoryOrderView> = {}): FactoryOrderView => ({
@@ -56,7 +61,7 @@ const app = (over: Partial<FactoryAppView['app']> = {}, orders: FactoryOrderView
   },
   orders
 })
-const overview = (apps: FactoryAppView[]): FactoryOverview => ({ enabled: true, apps, needsYou: countNeedsYou(apps) })
+const overview = (apps: FactoryAppView[]): FactoryOverview => ({ enabled: true, apps, targets: TARGETS, needsYou: countNeedsYou(apps) })
 
 beforeEach(() => {
   resetFake()
@@ -334,7 +339,7 @@ describe('a work order’s page', () => {
     await user.click(screen.getByRole('button', { name: 'Copy the command for acme/1 approval' }))
     expect(await navigator.clipboard.readText()).toBe(`foreman factory approve acme/1 --packet ${HASH}`)
     await user.click(screen.getByRole('button', { name: 'Copy the command for acme/1 send back' }))
-    expect(await navigator.clipboard.readText()).toBe('foreman factory send-back acme/1')
+    expect(await navigator.clipboard.readText()).toBe('foreman factory send-back acme/1 --note "…"')
     // The only Api asked is the read.
     expect(Object.keys(fakeApi)).toEqual(['factoryDetail'])
   })
@@ -645,5 +650,133 @@ describe('records and the scorecard', () => {
     expect(await screen.findAllByText('You were needed 1 times')).toBeTruthy()
     await user.click(screen.getAllByRole('button', { name: 'Open the work order' })[0])
     expect(spy('openFactory')).toHaveBeenCalledWith({ appId: 'a1', orderId: 'o1' })
+  })
+})
+
+describe('the app pages (mocks 09 to 13)', () => {
+  const HASH = 'd'.repeat(64)
+  const page = (over: Partial<FactoryAppPageView> = {}): FactoryAppPageView => ({
+    folder: 'C:\\apps\\ledger',
+    plan: { path: 'C:\\apps\\ledger\\plan.md', sha256: 'a'.repeat(64), bytes: 400 },
+    target: 'electron',
+    shape: {
+      files: [
+        { name: 'spec', path: 'factory/spec.md', text: '# ledger: product spec', changed: false },
+        { name: 'target', path: 'factory/target.md', changed: true },
+        { name: 'changes', path: 'factory/changes.md', text: '# What Shape changed', changed: false }
+      ],
+      coverage: [{ heading: 'How we will know it works', where: 'missing' }],
+      estimate: { turns: 900 }
+    },
+    open: 0,
+    packet: {
+      hash: HASH,
+      turnLimit: 1500,
+      orders: [{ seq: 1, ref: 'ledger/1', title: 'Record a sale', scenarios: [{ id: 'S1', kind: 'new', text: 'An entry is saved.' }, { id: 'S2', kind: 'keep', text: 'Old entries stay.' }] }],
+      answers: [{ id: 'Q1', question: 'Where is the data kept?', text: 'In a file', recommended: true }]
+    },
+    verifies: ['types', 'lint', 'electron'],
+    notVerified: ['The Windows installer (NSIS or Squirrel)', 'Code signing'],
+    ...over
+  })
+  const open = (view: FactoryAppView, p: FactoryAppPageView) => {
+    fakeApi.factoryDetail = vi.fn(async () => ({ enabled: true, app: view, detail: null, page: p }) as FactoryDetail)
+    fakeState.factory = overview([view])
+    return userEvent.setup()
+  }
+  const appTab = async (user: ReturnType<typeof userEvent.setup>) => {
+    render(<FactoryView />)
+    await user.click(screen.getByRole('tab', { name: 'App' }))
+  }
+
+  it('builds the new-app command from the form and copies it, creating nothing', async () => {
+    const user = userEvent.setup()
+    render(<FactoryView />)
+    await user.click(screen.getByRole('tab', { name: 'New app' }))
+    expect(screen.getByText('Fill in the folder and the plan to see the command.')).toBeTruthy()
+    await user.type(screen.getByRole('textbox', { name: 'Folder for the app' }), 'C:\\apps\\ledger desk')
+    await user.type(screen.getByRole('textbox', { name: 'Plan file' }), 'C:\\apps\\plan.md')
+    await user.click(screen.getByRole('radio', { name: /Electron desktop/ }))
+    await user.type(screen.getByRole('textbox', { name: /Model calls/ }), '900')
+    const command = 'foreman factory new "C:\\apps\\ledger desk" --plan C:\\apps\\plan.md --target electron --turns 900'
+    expect(screen.getByText(command)).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Copy the command for the new app command' }))
+    expect(await navigator.clipboard.readText()).toBe(command)
+    expect(Object.keys(fakeApi)).toEqual([])
+  })
+
+  it('says what each target checks and, for Electron, that the Windows installer is not', async () => {
+    const user = userEvent.setup()
+    render(<FactoryView />)
+    await user.click(screen.getByRole('tab', { name: 'New app' }))
+    const electron = screen.getByRole('radio', { name: /Electron desktop/ }).closest('label') as HTMLElement
+    expect(electron.textContent).toContain('Not checked: The Windows installer')
+    expect(screen.getByRole('radio', { name: /Let Shape recommend/ })).toBeTruthy()
+    await user.type(screen.getByRole('textbox', { name: /Model calls/ }), 'x')
+    expect(screen.getByText('Enter a whole number above zero.')).toBeTruthy()
+  })
+
+  it('shows Shape’s questions first, then its files, and never the text of a file changed since', async () => {
+    const view: FactoryAppView = { ...app({ station: 'approve', status: 'waiting' }, []), questions: [{ id: 'Q1', text: 'Where is the data kept?', recommended: 'In a file' }] }
+    const user = open(view, page({ open: 1 }))
+    await appTab(user)
+    expect(await screen.findByRole('heading', { name: 'Shape’s result for acme' })).toBeTruthy()
+    expect(screen.getByRole('region', { name: 'Questions for acme' })).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: /factory\/spec\.md/ }))
+    expect(screen.getByText('# ledger: product spec')).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: /factory\/target\.md/ }))
+    expect(screen.getByText(/changed since Shape wrote it/)).toBeTruthy()
+    expect(screen.getByText('How we will know it works')).toBeTruthy()
+    expect(screen.getByText('Missing')).toBeTruthy()
+  })
+
+  it('shows the app packet hash exactly and an approve command that carries it, only while waiting and answered', async () => {
+    const waiting = app({ station: 'approve', status: 'waiting', needsYou: 'acme is waiting at approve for you.' }, [])
+    const user = open({ app: waiting.app, orders: [] }, page())
+    await appTab(user)
+    expect((await screen.findByTestId('app-packet-hash')).textContent).toBe(HASH)
+    expect(screen.getByText(`foreman factory approve acme --packet ${HASH}`)).toBeTruthy()
+    expect(screen.getByText('foreman factory send-back acme --note "…"')).toBeTruthy()
+    expect(screen.getByText('The Windows installer (NSIS or Squirrel)')).toBeTruthy()
+    cleanup()
+    const user2 = open({ app: waiting.app, orders: [] }, page({ open: 2 }))
+    await appTab(user2)
+    expect(await screen.findByText(/2 questions are still open/)).toBeTruthy()
+    expect(screen.queryByText(`foreman factory approve acme --packet ${HASH}`)).toBeNull()
+  })
+
+  it('lists what Setup ran and, for Electron, what the box verifies and what it cannot', async () => {
+    const done = app({ station: 'setup', status: 'done' }, [])
+    const user = open({ app: done.app, orders: [] }, page({ setup: { commit: '5e0b1d7c3a94', checks: [{ name: 'types', outcome: 'passed', ms: 11000 }, { name: 'unit', outcome: 'failed', ms: 9000 }] } }))
+    await appTab(user)
+    const table = await screen.findByRole('table', { name: /Checks run on the first commit 5e0b1d7/ })
+    expect(within(table).getByRole('columnheader', { name: 'Result' })).toBeTruthy()
+    expect(within(table).getByText('11 s')).toBeTruthy()
+    expect(within(table).getByText('Failed')).toBeTruthy()
+    expect(screen.getAllByRole('heading', { name: 'Verified in the box' }).length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Code signing').length).toBeGreaterThan(0)
+    expect(screen.getByText(/cannot build or test the Windows installer/)).toBeTruthy()
+  })
+
+  it('shows which work orders wait for the usage limit, when they resume and their budget in turns, as paused and not failed', async () => {
+    const paused = order({ id: 'o9', seq: 2, ref: 'acme/2', title: 'Bulk delete', station: 'build', status: 'paused', needsYou: undefined, command: undefined, turnLimit: 300, turnsUsed: 47, pausedFor: { resetsAt: '2026-12-21T14:05:00.000Z' } })
+    const unknown = order({ id: 'o10', seq: 3, ref: 'acme/3', title: 'Dark mode', station: 'spec', status: 'paused', needsYou: 'Work order 3 is paused.', command: 'foreman factory resume acme/3', pausedFor: {} })
+    fakeState.factory = overview([app({}, [paused, unknown])])
+    render(<FactoryView />)
+    const limit = screen.getByRole('region', { name: 'Usage limit' })
+    expect(within(limit).getByText('Waiting for the usage limit to reset')).toBeTruthy()
+    const table = within(limit).getByRole('table')
+    expect(within(table).getByText('Bulk delete', { exact: false })).toBeTruthy()
+    expect(within(table).getByRole('meter', { name: 'Turns of acme/2' }).getAttribute('aria-valuetext')).toBe('47 of 300 turns')
+    expect(within(table).getByText('when you resume it')).toBeTruthy()
+    expect(within(table).getAllByText('Paused').length).toBe(2)
+    await userEvent.setup().click(within(table).getByRole('button', { name: 'Copy the command for acme/3' }))
+    expect(await navigator.clipboard.readText()).toBe('foreman factory resume acme/3')
+    expect(Object.keys(fakeApi)).toEqual([])
+  })
+
+  it('shows no usage-limit section when nothing is paused for it', () => {
+    render(<FactoryView />)
+    expect(screen.queryByRole('region', { name: 'Usage limit' })).toBeNull()
   })
 })
