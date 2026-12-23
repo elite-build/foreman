@@ -51,6 +51,11 @@ export interface AppGit {
   exportTo(sha: string, dir: string): Promise<void>
   /** Copies the commit and its history into a bare repository Foreman owns, made at `bareDir` when missing. */
   mirrorCommit(sha: string, bareDir: string): Promise<void>
+  /**
+   * Puts HEAD back on `main` at `sha`, leaving the folder's files as they are: a commit an agent made itself is taken out of the
+   * history (Foreman makes every commit) while its work stays, uncommitted, for the next try.
+   */
+  rewindTo(sha: string): Promise<void>
 }
 
 const SHA = /^[0-9a-f]{40}$/
@@ -58,7 +63,7 @@ const TRAILER = /^[A-Za-z][A-Za-z0-9-]*: [^\r\n\0]+$/
 const BRANCH = 'main'
 
 /** Every subcommand this runner will start. */
-const ALLOWED = new Set(['init', 'status', 'add', 'commit', 'rev-parse', 'merge-base', 'diff', 'ls-tree', 'ls-files', 'cat-file', 'restore', 'rm', 'fetch', 'checkout', 'config', 'update-ref'])
+const ALLOWED = new Set(['init', 'status', 'add', 'commit', 'rev-parse', 'merge-base', 'diff', 'ls-tree', 'ls-files', 'cat-file', 'restore', 'rm', 'fetch', 'checkout', 'config', 'update-ref', 'symbolic-ref'])
 
 interface RunOptions {
   cwd: string
@@ -382,6 +387,12 @@ class AppGitImpl implements AppGit {
     } finally {
       rmSync(holder, { recursive: true, force: true })
     }
+  }
+
+  async rewindTo(sha: string): Promise<void> {
+    checkSha(sha)
+    await this.run('symbolic-ref', ['HEAD', `refs/heads/${BRANCH}`])
+    await this.run('update-ref', ['--no-deref', `refs/heads/${BRANCH}`, sha])
   }
 
   async mirrorCommit(sha: string, bareDir: string): Promise<void> {

@@ -129,7 +129,11 @@ async function rig(opts: RigOptions = {}): Promise<Rig> {
       run: async (r: BoxRun): Promise<BoxResult> => {
         boxRuns.push(r)
         const ok: BoxResult = { code: 0, stdout: '', stderr: '', timedOut: false, aborted: false }
-        if (r.proxy !== 'none') return ok
+        // The install and the build: the variations are not in the copy yet, so nothing they run can see one
+        if (!r.command[2].startsWith(profile.acceptance!.command)) {
+          for (const s of scenarios) expect(existsSync(path.join(r.folder!, `acceptance/orders/1/${s.id}.v1.test.ts`))).toBe(false)
+          return ok
+        }
         const all = await walk(r.folder!, 'acceptance/orders/1')
         scratchFiles.push(Object.fromEntries(await Promise.all(all.map(async (f) => [f, await readFile(path.join(r.folder!, f), 'utf8')] as const))))
         const tests = Object.fromEntries(all.filter((f) => /\.test\.ts$/.test(f)).map((f) => [path.join(r.folder!, f), behaviour(path.basename(f))]))
@@ -182,9 +186,8 @@ describe('Tests station', () => {
     // The frozen blobs and the scripts hash come from B
     expect(res.order!.baseline!.frozen.map((f) => f.path)).toEqual(expect.arrayContaining(['acceptance/orders/1/S1.test.ts', 'acceptance/harness/setup.ts', testsMarker(1)]))
     expect(res.order!.baseline!.scripts).toBe(scriptsHash(PACKAGE))
-    // Install in the box with the package proxy, then the tests with none
-    expect(r.boxRuns.map((x) => x.proxy)).toEqual(['packages', 'none'])
-    expect(r.boxRuns[1].command.join(' ')).toContain('acceptance/orders/1/')
+    // Install in the box with the package proxy, then the build (the harness runs the built app) and the tests with none
+    expect(r.boxRuns.map((x) => [x.proxy, x.command[2]])).toEqual([['packages', profile.install], ['none', 'npm run build'], ['none', expect.stringContaining('acceptance/orders/1/')]])
   })
 
   it('fails a "new" scenario whose test passes, leaving no commit and no files', async () => {
@@ -278,7 +281,22 @@ describe('Tests station', () => {
     expect(gitOut(r.app.folder, ['rev-list', '--count', 'HEAD'])).toBe(count)
     // It neither ran the agent nor the box again
     expect(r.agentRuns).toHaveLength(1)
-    expect(r.boxRuns).toHaveLength(2)
+    expect(r.boxRuns).toHaveLength(3)
+  })
+
+  it('after a reopen at Spec, an older B still in the tree is not taken for this run\'s commit', async () => {
+    const r = await rig()
+    await testsStation(r.kit)(r.ctx())
+    // Spec runs again on top of B (and of whatever Build added): the old marker is still in HEAD's tree, for the same order.
+    await writeFile(path.join(r.app.folder, 'factory-spec-again.md'), 'a revised spec\n')
+    const spec = await r.git.commitAll('Spec for work order 1, again', 'Foreman-Factory-Spec: order-1')
+    expect(await r.git.readAt(spec, testsMarker(1))).toBeDefined()
+    const res = await testsStation(r.kit)({ ...r.ctx(), order: { ...r.order, packetCommit: spec } as FactoryOrder })
+    // The writer ran again and a new B was made on the new pin; the old marker did not pass the station.
+    expect(r.agentRuns).toHaveLength(2)
+    expect(res).toMatchObject({ outcome: 'pass' })
+    expect(res.outcome === 'pass' && res.commit).not.toBe(spec)
+    expect(res.outcome === 'pass' && res.order?.baseline?.commit).toBe(await r.git.head())
   })
 
   it('does not take another order\'s commit for its own', async () => {

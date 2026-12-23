@@ -221,6 +221,20 @@ describe('the Spec station', () => {
     if (again.outcome === 'pass') expect(again.spec?.scenarios.map((s) => s.kind)).toEqual(['new', 'keep'])
   })
 
+  it('never takes files that merely sit at HEAD for its own work: only its own commit, by its trailer', async () => {
+    const r = await rig()
+    // Another commit (a builder's for an earlier order, say) planted this order's two files, and the folder is clean.
+    await mkdir(path.join(r.dir, 'factory/orders/2'), { recursive: true })
+    await writeFile(path.join(r.dir, SPEC), 'planted\n')
+    await writeFile(path.join(r.dir, SCENARIOS), '- S1 [new] Anything at all\n- S2 [keep] The list loads\n')
+    await r.git.commitAll('Build for work order 1', 'Foreman-Factory-Build: order-1/1')
+    const res = await r.run({ recovered: true })
+    // The agent ran, and what passed is what it wrote, committed with Spec's trailer.
+    expect(r.runs).toHaveLength(1)
+    expect(res).toMatchObject({ outcome: 'pass', spec: { scenarios: [{ id: 'S1', text: expect.stringContaining('CSV') }, { id: 'S2' }] } })
+    expect(log(r.dir, ['log', '-1', '--format=%B'])).toContain('Foreman-Factory-Spec: order-2')
+  })
+
   it('works without Shape\'s files (an order added by hand)', async () => {
     const r = await rig({ shape: false })
     expect((await r.run()).outcome).toBe('pass')

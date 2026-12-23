@@ -2,15 +2,17 @@
 // The approved blobs and the starter are written to the folder, installed and checked in the sealed box on a scratch copy (so
 // the app's folder never holds node_modules or build output), and committed once, with a trailer that lets a re-run find its own
 // finished commit.
-import { execFile } from 'node:child_process'
-import { mkdir, readdir, writeFile } from 'node:fs/promises'
+import type { Dirent } from 'node:fs'
+import { readdir } from 'node:fs/promises'
 import path from 'node:path'
 import { type StationContext, type StationResult, type StationRunner } from '../factory'
 import type { CheckRun } from '../../shared/factory'
 import { normalizePath } from '../../shared/factoryPaths'
 import { SHAPE_FILES } from '../../shared/factoryShape'
-import { hardenedGitEnv, hardenedGitOptions } from '../factoryPublish'
+import { UnsafePath, writeInside } from './fsSafe'
 import type { BoxResult, StationKit } from './kit'
+import { installSteps } from './profile'
+import { commitTrailer } from './trailer'
 
 const JUNK_FILES = ['.DS_Store', 'Thumbs.db', 'desktop.ini']
 const INSTALL_TIMEOUT_MS = 10 * 60_000
@@ -22,25 +24,43 @@ const caseKey = (p: string): string => (WIN ? p.toLowerCase() : p)
 
 const tail = (text: string): string => (text.length > LOG_TAIL ? `[earlier output dropped]\n${text.slice(-LOG_TAIL)}` : text)
 
-/** The value of the Foreman-Factory-Setup trailer of a commit, read through hardened git, or undefined. */
-function commitTrailer(folder: string, sha: string): Promise<string | undefined> {
-  const env = { ...hardenedGitEnv(), GIT_CEILING_DIRECTORIES: path.dirname(path.resolve(folder)) }
-  return new Promise((resolve) => {
-    execFile('git', [...hardenedGitOptions(), '--no-pager', 'cat-file', 'commit', sha], { cwd: folder, env, windowsHide: true, shell: false, encoding: 'utf8', timeout: 20_000 }, (err, stdout) => {
-      if (err) return resolve(undefined)
-      const body = stdout.slice(stdout.indexOf('\n\n') + 2).trimEnd().split('\n')
-      const last = body[body.length - 1] ?? ''
-      resolve(last.startsWith(`${TRAILER_KEY}: `) ? last.slice(TRAILER_KEY.length + 2) : undefined)
-    })
-  })
+/**
+ * Every path in the folder Setup may not find there: anything but the plan, the junk files, `.git`, the approved files and, on a
+ * re-run, the starter's own paths, at any depth, a link included. A stray inside `src/` or `factory/` (left by a killed Shape,
+ * say) would otherwise be committed with the starter, unchecked: the box checks the starter as written, not the folder.
+ */
+async function notOurs(root: string, allowed: ReadonlySet<string>): Promise<string[]> {
+  const dirs = new Set<string>()
+  for (const p of allowed) {
+    const parts = p.split('/')
+    for (let i = 1; i < parts.length; i++) dirs.add(parts.slice(0, i).join('/'))
+  }
+  const junk = new Set(JUNK_FILES.map(caseKey))
+  const out: string[] = []
+  async function walk(rel: string): Promise<void> {
+    let entries: Dirent[]
+    try {
+      entries = await readdir(rel ? path.join(root, ...rel.split('/')) : root, { withFileTypes: true })
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT') return
+      throw e
+    }
+    for (const d of entries) {
+      const p = rel ? `${rel}/${d.name}` : d.name
+      const k = caseKey(p)
+      if (!rel && k === '.git' && d.isDirectory()) continue
+      if (d.isFile() && (allowed.has(k) || junk.has(caseKey(d.name)))) continue
+      if (d.isDirectory() && dirs.has(k)) await walk(p)
+      else out.push(p)
+    }
+  }
+  await walk('')
+  return out.sort()
 }
 
+/** Writes each file below `dir`, never through a link: a write lands in the folder or not at all. */
 async function writeAll(dir: string, files: { path: string; text: string }[]): Promise<void> {
-  for (const f of files) {
-    const p = path.join(dir, ...f.path.split('/'))
-    await mkdir(path.dirname(p), { recursive: true })
-    await writeFile(p, f.text)
-  }
+  for (const f of files) await writeInside(dir, f.path, f.text)
 }
 
 export const setupStation = (kit: StationKit): StationRunner => async (ctx: StationContext): Promise<StationResult> => {
@@ -74,15 +94,8 @@ export const setupStation = (kit: StationKit): StationRunner => async (ctx: Stat
     ...approved
   ]
 
-  // 1. Is the folder still ours?
-  const ours = new Set([...JUNK_FILES, '.git', 'factory', ...(planRel ? [planRel] : []), ...written.map((f) => f.path.split('/')[0] as string)].map(caseKey))
-  let entries: string[] = []
-  try {
-    entries = await readdir(app.folder)
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e
-  }
-  const extra = entries.filter((n) => !ours.has(caseKey(n))).sort()
+  // 1. Is the folder still ours? The plan, the junk files, `.git`, and the approved and starter paths themselves, at any depth.
+  const extra = await notOurs(app.folder, new Set([...(planRel ? [planRel] : []), ...written.map((f) => f.path)].map(caseKey)))
   if (extra.length) {
     const more = extra.length > 5 ? ` and ${extra.length - 5} more` : ''
     return { outcome: 'fail', reason: `${app.folder} holds files that aren’t the plan or the starter (${extra.slice(0, 5).join(', ')}${more}). Setup wrote nothing; move them out and run it again.` }
@@ -90,11 +103,16 @@ export const setupStation = (kit: StationKit): StationRunner => async (ctx: Stat
   if (ctx.signal.aborted) return stopped()
 
   // 2. Write what was approved (it wins over any edit), then the starter. 3. Git; a finished commit of ours is found by its trailer.
-  await writeAll(app.folder, written)
+  try {
+    await writeAll(app.folder, written)
+  } catch (e) {
+    if (e instanceof UnsafePath) return { outcome: 'fail', reason: `Setup could not write the starter: ${e.message}. Nothing was written through it.` }
+    throw e
+  }
   const git = kit.git(app.folder)
   await git.init()
   const head = await git.head()
-  const done = head !== undefined && (await commitTrailer(app.folder, head)) === app.id
+  const done = head !== undefined && (await commitTrailer(app.folder, head, TRAILER_KEY)) === app.id
 
   // 4. Install and check, in the box on a scratch copy of what is (or was) committed.
   const scratch = await kit.scratch(app.id, 'setup')
@@ -103,9 +121,8 @@ export const setupStation = (kit: StationKit): StationRunner => async (ctx: Stat
     if (done) await git.exportTo(head as string, scratch.dir)
     else await writeAll(scratch.dir, written)
     const steps: { name: string; command: string; timeoutMs: number }[] = []
-    if (profile.install) steps.push({ name: 'install', command: profile.install, timeoutMs: INSTALL_TIMEOUT_MS })
-    // Electron's binary comes from the image's cache, offline.
-    if (profile.name === 'electron') steps.push({ name: 'electron', command: 'node node_modules/electron/install.js', timeoutMs: INSTALL_TIMEOUT_MS })
+    // The install, then (Electron) its binary from the image's cache, offline: the steps Tests and Verify run too.
+    for (const s of installSteps(profile)) steps.push({ ...s, timeoutMs: INSTALL_TIMEOUT_MS })
     for (const c of profile.checks) steps.push({ name: c.name, command: c.command, timeoutMs: CHECK_TIMEOUT_MS })
     for (const s of steps) {
       const started = kit.now()

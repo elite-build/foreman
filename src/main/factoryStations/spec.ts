@@ -1,7 +1,7 @@
 // The Spec station (docs/research/software-factory-impl-2.md §4.4, O1). The product persona writes
 // factory/orders/<n>/{spec.md,scenarios.md}; Foreman checks the diff (D18), parses the scenarios, commits the two files and
 // passes the spec, the files (by blob), the dependencies Spec lists (D33) and the commit that pins the packet (P).
-import { readFile } from 'node:fs/promises'
+import { lstat, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { orderSpecProblems, type FactoryOrder, type FactoryScenario, type OrderSpec } from '../../shared/factory'
 import { outOfScope } from '../../shared/factoryPaths'
@@ -10,7 +10,10 @@ import type { StationContext, StationResult, StationRunner } from '../factory'
 import { FACTORY_MODELS, type StationKit } from './kit'
 import { PERSONAS, STATION_LIMITS, buildPrompt, type DataBlock } from './prompts'
 import { changedSince } from './scope'
+import { commitTrailer } from './trailer'
 
+const TRAILER_KEY = 'Foreman-Factory-Spec'
+const MAX_FILE_BYTES = 512 * 1024
 const PACKAGE_SPEC = /^(?:@[a-z0-9][\w.-]*\/)?[a-z0-9][\w.-]*(?:@[^\s,]+)?$/i
 const DEPENDENCIES_LINE = /^\s*(?:[-*+]\s*)?(?:\*\*|__)?\s*dependenc(?:y|ies)\s*(?:\*\*|__)?\s*:\s*(?:\*\*|__)?\s*(.*)$/i
 
@@ -59,11 +62,17 @@ function check(order: FactoryOrder, specText: string, scenariosText: string): Ch
   return { spec: problems.length ? undefined : spec, dependencies: deps.dependencies, problems }
 }
 
-const readText = (folder: string, file: string): Promise<string | undefined> =>
-  readFile(path.join(folder, file), 'utf8').then(
-    (t) => t,
-    () => undefined
-  )
+/** A file the agent wrote, only when it is a plain file of a sane size: a link is never followed. */
+async function readText(folder: string, file: string): Promise<string | undefined> {
+  const full = path.join(folder, ...file.split('/'))
+  try {
+    const st = await lstat(full)
+    if (!st.isFile() || st.size > MAX_FILE_BYTES) return undefined
+    return await readFile(full, 'utf8')
+  } catch {
+    return undefined
+  }
+}
 
 export const specStation = (kit: StationKit): StationRunner =>
   async function spec(ctx: StationContext): Promise<StationResult> {
@@ -76,9 +85,10 @@ export const specStation = (kit: StationKit): StationRunner =>
     const head = await git.head()
     if (!head) return { outcome: 'fail', reason: 'The app folder has no commit: Setup has not committed the starter.' }
 
-    // A crash after the commit and before the pass: the files are already at HEAD and no pin was recorded. Pass again
-    // from what was committed; never a second commit.
-    if (!order.packetCommit) {
+    // A crash after the commit and before the pass: HEAD is Spec's own commit for this order (by its trailer) and not the pin
+    // already recorded. Pass again from what was committed; never a second commit. Files that merely sit at HEAD (left by
+    // another order's builder, say) are never taken for Spec's work.
+    if (order.packetCommit !== head && (await commitTrailer(app.folder, head, TRAILER_KEY)) === order.id) {
       const [committedSpec, committedScenarios] = await Promise.all([git.readAt(head, paths.spec), git.readAt(head, paths.scenarios)])
       if (committedSpec !== undefined && committedScenarios !== undefined && (await git.status()).length === 0) {
         const done = check(order, committedSpec, committedScenarios)
@@ -117,7 +127,7 @@ export const specStation = (kit: StationKit): StationRunner =>
     const checked = check(order, specText as string, scenariosText as string)
     if (!checked.spec) return { outcome: 'fail', reason: `Spec's files have problems: ${checked.problems.slice(0, 6).join(' ')}` }
 
-    const sha = await git.commitAll(`Spec for work order ${order.seq}: ${order.spec.title}`.slice(0, 200), `Foreman-Factory-Spec: ${order.id}`)
+    const sha = await git.commitAll(`Spec for work order ${order.seq}: ${order.spec.title}`.slice(0, 200), `${TRAILER_KEY}: ${order.id}`)
     return passed(kit, order, checked, specText as string, scenariosText as string, sha)
   }
 
@@ -145,7 +155,10 @@ async function removeStray(git: ReturnType<StationKit['git']>, head: string, own
     if (code === '??') await git.cleanPaths([p])
     else await git.restore(head, [p])
   }
-  return { stray, committed: changed.moved !== undefined || changed.rewritten }
+  const committed = changed.moved !== undefined || changed.rewritten
+  // Foreman makes every commit: one the agent made is taken out of the history (its files stay, and are judged as files).
+  if (committed) await git.rewindTo(head).catch(() => undefined)
+  return { stray, committed }
 }
 
 function promptFor(kit: StationKit, ctx: StationContext, order: FactoryOrder, paths: ReturnType<typeof specPaths>, prevSpec?: string, prevScenarios?: string): string {

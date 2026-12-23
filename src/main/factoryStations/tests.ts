@@ -18,6 +18,8 @@ import { scriptsHash } from './pins'
 import { buildPrompt, PERSONAS, STATION_LIMITS, type DataBlock } from './prompts'
 import { changedSince } from './scope'
 import { FACTORY_MODELS, type AgentResult, type StationKit } from './kit'
+import { buildStep, installSteps } from './profile'
+import { commitTrailer } from './trailer'
 
 /** Each scenario needs this many withheld variations (the design asks for 2-3). */
 export const MIN_VARIATIONS = 2
@@ -26,7 +28,8 @@ const MAX_FILES = 200
 const INSTALL_MS = 10 * 60_000
 const RUN_MS = 15 * 60_000
 
-export const testsTrailer = (orderId: string): string => `Foreman-Factory-Tests: ${orderId}`
+const TRAILER_KEY = 'Foreman-Factory-Tests'
+export const testsTrailer = (orderId: string): string => `${TRAILER_KEY}: ${orderId}`
 export { scriptsHash }
 export const ordersDir = acceptanceOrderDir
 /** The record B carries: which order it is for and the withheld blobs, so a re-run can pass without a second commit. */
@@ -117,8 +120,10 @@ export const testsStation = (kit: StationKit): StationRunner => {
     const head = await git.head()
     if (!head) return fail('The app has no commit to put the tests on.')
 
-    // Commit B for this order is already at HEAD (killed after the commit, before the pass): pass again, commit nothing.
-    const done = await git.readAt(head, marker)
+    // Commit B for this order is already at HEAD (killed after the commit, before the pass): pass again, commit nothing. HEAD
+    // must be that commit itself, by its trailer: after a reopen at Spec an older B's marker is still in the tree, and taking it
+    // would pass Tests on a commit that holds no new tests and all of an earlier build.
+    const done = (await commitTrailer(app.folder, head, TRAILER_KEY)) === order.id ? await git.readAt(head, marker) : undefined
     if (done !== undefined) {
       let m: Marker | undefined
       try {
@@ -150,6 +155,8 @@ export const testsStation = (kit: StationKit): StationRunner => {
       const changed = await changedSince(git, head)
       const strays = outOfScope(changed.paths, [`${dir}/**`])
       if (strays.length || changed.moved || changed.rewritten) {
+        // Foreman makes every commit: one the writer made is taken out of the history before anything else is put back.
+        if (changed.moved || changed.rewritten) await git.rewindTo(head).catch(() => undefined)
         if (strays.length) await git.restore(head, strays)
         return fail(
           changed.moved || changed.rewritten
@@ -220,6 +227,20 @@ export const testsStation = (kit: StationKit): StationRunner => {
       const sc = await kit.scratch(app.id, `tests-${seq}`)
       scratch.push(sc)
       await git.exportTo(head, sc.dir)
+      const base = { app, order, station: 'tests', folder: sc.dir, ...(profile.display ? { display: true } : {}), env: profile.env, signal: ctx.signal }
+      // The copy is made runnable as Setup and Verify make theirs: the install, Electron's binary, then the build, which every
+      // starter's harness needs (it runs the built app). All before any test is in the copy, so none of it sees a variation.
+      for (const step of installSteps(profile)) {
+        const inst = await kit.box.run({ ...base, command: ['sh', '-c', step.command], proxy: 'packages', timeoutMs: INSTALL_MS })
+        if (inst.aborted) return fail('The test run was stopped.')
+        if (inst.timedOut || inst.code !== 0) return fail(`Installing the app's packages failed (${step.name}): ${tail(`${inst.stderr}\n${inst.stdout}`)}`)
+      }
+      const build = buildStep(profile)
+      if (build) {
+        const built = await kit.box.run({ ...base, command: ['sh', '-c', build.command], proxy: 'none', timeoutMs: INSTALL_MS })
+        if (built.aborted) return fail('The test run was stopped.')
+        if (built.timedOut || built.code !== 0) return fail(`The baseline does not build, so its tests can't run: ${tail(`${built.stderr}\n${built.stdout}`)}`)
+      }
       try {
         for (const f of visible) await writeInside(sc.dir, `${dir}/${f}`, await readPlain(path.join(app.folder, dir, f)))
       } catch (e) {
@@ -234,12 +255,6 @@ export const testsStation = (kit: StationKit): StationRunner => {
         } catch (e) {
           return fail(`A withheld variation could not be placed: ${e instanceof Error ? e.message : String(e)}.`)
         }
-      }
-      const base = { app, order, station: 'tests', folder: sc.dir, ...(profile.display ? { display: true } : {}), env: profile.env, signal: ctx.signal }
-      if (profile.install) {
-        const inst = await kit.box.run({ ...base, command: ['sh', '-c', profile.install], proxy: 'packages', timeoutMs: INSTALL_MS })
-        if (inst.aborted) return fail('The test run was stopped.')
-        if (inst.timedOut || inst.code !== 0) return fail(`Installing the app's packages failed: ${tail(`${inst.stderr}\n${inst.stdout}`)}`)
       }
       const run = await kit.box.run({ ...base, command: ['sh', '-c', acceptanceCommand(acceptance.command, [orderTarget(seq)])], proxy: 'none', timeoutMs: RUN_MS, maxOutputBytes: RESULTS_BYTES })
       if (run.aborted) return fail('The test run was stopped.')

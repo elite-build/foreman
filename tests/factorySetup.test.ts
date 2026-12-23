@@ -1,7 +1,7 @@
 // The Setup station (docs/research/software-factory-impl-2.md §3.6) against a fake box, real git and a real scratch folder.
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { StationContext } from '../src/main/factory'
@@ -168,6 +168,26 @@ describe('the Setup station', () => {
     const a = await rig({ box: () => ok({ code: null, aborted: true }) })
     expect(await a.station(a.ctx())).toMatchObject({ outcome: 'fail', reason: expect.stringContaining('stopped') })
     expect(git(a.folder, ['rev-list', '--all', '--count'])).toBe('0')
+  })
+
+  it('refuses a stray inside a starter or factory folder, and a link, at any depth (a killed Shape can leave one)', async () => {
+    const inSrc = await rig()
+    await mkdir(path.join(inSrc.folder, 'src'))
+    await writeFile(path.join(inSrc.folder, 'src', 'left-behind.ts'), 'export const x = 1\n')
+    await mkdir(path.join(inSrc.folder, 'factory'))
+    await writeFile(path.join(inSrc.folder, 'factory', 'notes.md'), 'not one of the four\n')
+    const res = await inSrc.station(inSrc.ctx())
+    expect(res).toMatchObject({ outcome: 'fail', reason: expect.stringContaining('src/left-behind.ts') })
+    expect(res.outcome === 'fail' && res.reason).toContain('factory/notes.md')
+    expect(inSrc.runs).toEqual([])
+    expect(await readdir(path.join(inSrc.folder, 'src'))).toEqual(['left-behind.ts'])
+
+    const linked = await rig()
+    const elsewhere = path.join(linked.root, 'elsewhere')
+    await mkdir(elsewhere)
+    await symlink(elsewhere, path.join(linked.folder, 'src'), 'junction')
+    expect(await linked.station(linked.ctx())).toMatchObject({ outcome: 'fail', reason: expect.stringContaining('src') })
+    expect(await readdir(elsewhere)).toEqual([])
   })
 
   it('fails when an approved file is not in the blob store', async () => {
