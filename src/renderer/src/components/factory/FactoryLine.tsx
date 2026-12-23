@@ -46,7 +46,7 @@ function Row({ s }: { s: FactoryStationView }) {
           t(s.who === 'person' ? 'factory.line.who.person' : 'factory.line.who.foreman')
         )}
       </td>
-      <td>{s.model ? <Tag mono>{s.model}</Tag> : t('factory.line.noModel')}</td>
+      <td className="factory-nowrap">{s.model ? <Tag mono>{s.model}</Tag> : t('factory.line.noModel')}</td>
       <td>{may ? t(may) : t('factory.none')}</td>
       <td>
         {s.turns !== undefined && s.minutes !== undefined && s.tries !== undefined

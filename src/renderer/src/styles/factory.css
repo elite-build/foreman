@@ -123,11 +123,27 @@
   gap: 6px;
   padding: 10px 12px;
 }
-.factory-card > .ui-meter {
+.factory-card > .factory-budget {
   align-self: stretch;
 }
-.factory-card-title {
+/* The ref stays whole (acme-reports/5, never broken at its hyphen or slash) and the title wraps beside or under it. Two
+   classes, so the wrap beats LinkButton's one-line inline-flex. */
+.factory-card .factory-card-title {
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 6px;
+  max-width: 100%;
   text-align: left;
+}
+.factory-card-title .factory-card-ref {
+  flex: none;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.factory-card-name {
+  min-width: 0;
   overflow-wrap: anywhere;
 }
 .factory-card-copy {
@@ -203,14 +219,14 @@
   list-style: none;
   overflow-x: auto;
 }
-.factory-station {
+/* Two classes, so the column beats .ui-pressable's display: block; the inner space is CardButton's padding="sm". */
+.factory-strip .factory-station {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: 4px;
   width: 100%;
   height: 100%;
-  padding: 8px 10px;
   text-align: left;
 }
 .factory-station-detail {
@@ -361,6 +377,28 @@
   align-items: center;
   gap: 8px 12px;
 }
+/* A budget: its meter with the same amount in words beside it, so it never rests on the bar's colour or length alone. */
+.factory-budget {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+}
+.factory-budget > .ui-meter {
+  flex: 1 1 120px;
+  min-width: 80px;
+}
+.factory-budgets .factory-budget {
+  flex: 1 1 240px;
+  max-width: 480px;
+}
+.factory-resumes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
 .factory-list {
   margin: 0;
   padding-left: 18px;
@@ -395,6 +433,10 @@
 }
 .factory-table .num {
   text-align: right;
+}
+/* A model name in a cell stays on one line (claude-sonnet-5-5, never split at a hyphen). */
+.factory-table .factory-nowrap {
+  white-space: nowrap;
 }
 .factory-crew {
   display: inline-flex;

@@ -54,7 +54,7 @@ export function OrderStrip({ order }: { order: FactoryOrderView }) {
           const n = order.tries[station] ?? 0
           return (
             <li key={station}>
-              <CardButton className="factory-station" selected={shown === station} aria-pressed={shown === station} aria-current={station === order.station ? 'step' : undefined} onClick={() => setPicked(station)}>
+              <CardButton className="factory-station" padding="sm" selected={shown === station} aria-pressed={shown === station} aria-current={station === order.station ? 'step' : undefined} onClick={() => setPicked(station)}>
                 <strong>{t(STATION_WORD[station])}</strong>
                 <Status tone={m.tone} label={t(m.word)} />
                 {n > 0 && <span className="faint small">{t('factory.tries', { n: Math.min(n, MAX_TRIES), max: MAX_TRIES })}</span>}

@@ -17,31 +17,29 @@ import '../../styles/factory.css'
 
 export function Budget({ row, label }: { row: { turnLimit?: number; turnsUsed?: number; limitUsd?: number; spentUsd?: number }; label: string }) {
   const t = useT()
-  if (row.turnLimit !== undefined && row.turnLimit > 0) {
-    const used = row.turnsUsed ?? 0
-    return (
+  const turns = row.turnLimit !== undefined && row.turnLimit > 0
+  const usd = row.limitUsd !== undefined && row.limitUsd > 0
+  if (!turns && !usd) return null
+  const value = turns ? (row.turnsUsed ?? 0) : (row.spentUsd ?? 0)
+  const max = (turns ? row.turnLimit : row.limitUsd) as number
+  const words = turns
+    ? t('factory.turns.value', { used: value, limit: max })
+    : t('factory.spend.value', { spent: usdText(Math.round(value * 100)), limit: usdText(Math.round(max * 100)) })
+  // The amount in words beside the bar, so it never rests on the bar's colour or length; the meter says it to a screen reader.
+  return (
+    <span className="factory-budget">
       <Meter
-        label={t('factory.turns.label', { ref: label })}
-        value={used}
-        max={row.turnLimit}
-        tone={used >= row.turnLimit ? 'error' : used >= row.turnLimit * 0.8 ? 'warn' : 'ok'}
-        valueText={t('factory.turns.value', { used, limit: row.turnLimit })}
+        label={t(turns ? 'factory.turns.label' : 'factory.spend.label', { ref: label })}
+        value={value}
+        max={max}
+        tone={value >= max ? 'error' : value >= max * 0.8 ? 'warn' : 'ok'}
+        valueText={words}
       />
-    )
-  }
-  if (row.limitUsd !== undefined && row.limitUsd > 0) {
-    const spent = row.spentUsd ?? 0
-    return (
-      <Meter
-        label={t('factory.spend.label', { ref: label })}
-        value={spent}
-        max={row.limitUsd}
-        tone={spent >= row.limitUsd ? 'error' : spent >= row.limitUsd * 0.8 ? 'warn' : 'ok'}
-        valueText={t('factory.spend.value', { spent: usdText(Math.round(spent * 100)), limit: usdText(Math.round(row.limitUsd * 100)) })}
-      />
-    )
-  }
-  return null
+      <span className="faint small" aria-hidden>
+        {words}
+      </span>
+    </span>
+  )
 }
 
 export function FactoryBoard({ apps, selectedId, onPage }: { apps: readonly FactoryAppView[]; selectedId: string | null | undefined; onPage?: (page: 'app' | 'new') => void }) {
@@ -121,7 +119,7 @@ function OrderCard({ appId, order }: { appId: string; order: FactoryOrderView })
   return (
     <Card as="li" interactive className="factory-card" stripe={order.needsYou ? 'warn' : undefined}>
       <LinkButton className="factory-card-title" onClick={() => openFactory({ appId, orderId: order.id })}>
-        <span className="mono">{order.ref}</span> {order.title}
+        <span className="mono factory-card-ref">{order.ref}</span> <span className="factory-card-name">{order.title}</span>
       </LinkButton>
       <Status tone={STATUS_TONE[status]} label={t(STATUS_WORD[status])} />
       {/* The CLI's own sentence, in English like the CLI's output. */}

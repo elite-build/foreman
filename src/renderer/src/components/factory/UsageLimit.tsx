@@ -68,9 +68,11 @@ export function UsageLimit({ apps }: { apps: readonly FactoryAppView[] }) {
               </th>
               <td>{t(STATION_WORD[r.station])}</td>
               <td>
-                <Status tone={STATUS_TONE.paused} label={t(STATUS_WORD.paused)} />{' '}
-                {r.resetsAt ? t('factory.limit.resumesAt', { time: formatClock(r.resetsAt, locale) }) : t('factory.limit.resumeUnknown')}
-                {!r.resetsAt && r.command && <CopyCommand command={r.command} forRef={r.ref} />}
+                <span className="factory-resumes">
+                  <Status tone={STATUS_TONE.paused} label={t(STATUS_WORD.paused)} />{' '}
+                  <span>{r.resetsAt ? t('factory.limit.resumesAt', { time: formatClock(r.resetsAt, locale) }) : t('factory.limit.resumeUnknown')}</span>
+                  {!r.resetsAt && r.command && <CopyCommand command={r.command} forRef={r.ref} />}
+                </span>
               </td>
               <td>
                 <Budget row={r.budget} label={r.ref} />
