@@ -115,6 +115,11 @@ function promptOf(app: FactoryApp, planText: string, outline: PlanOutline): stri
 async function readOutputs(folder: string): Promise<{ files: Record<ShapeFileKey, string>; problems: string[] }> {
   const files = { spec: '', features: '', target: '', changes: '' }
   const problems: string[] = []
+  // `factory/` itself, as it is after the run: the agent can have put a link in its place (the snapshot sees a folder that was
+  // there before and is there after, not that it became a link), and an lstat of a file below a link goes through the link.
+  const dir = await lstat(path.join(folder, DIR)).catch(() => undefined)
+  if (!dir) return { files, problems: SHAPE_FILES.map((key) => `${DIR}/${key}.md was not written.`) }
+  if (!dir.isDirectory()) return { files, problems: [`${DIR} is not a folder (a link is never followed).`] }
   for (const key of SHAPE_FILES) {
     const rel = `${DIR}/${key}.md`
     const full = path.join(folder, DIR, `${key}.md`)

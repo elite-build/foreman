@@ -1,6 +1,6 @@
 // The Shape station (src/main/factoryStations/shape.ts; docs/research/software-factory-impl-2.md Â§3.3), on a fake agent and a
 // fake box: no Docker and no model. The fake agent writes files into a real temporary app folder, as Claude Code would.
-import { mkdir, readFile, readdir, stat, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
@@ -170,6 +170,28 @@ describe('the Shape station', () => {
     if (!linked) return
     expect(res.outcome).toBe('fail')
     expect(res.outcome === 'fail' && res.reason).toContain('elsewhere.txt')
+  })
+
+  it('never reads through a link the agent put in place of factory/ itself, on a re-run where the folder was there before', async () => {
+    const outside = await tempDir('foreman-factory-shape-outside-')
+    await writeFiles(outside, GOOD)
+    let linked = true
+    const r = await rig({
+      write: async (folder) => {
+        await rm(path.join(folder, 'factory'), { recursive: true, force: true })
+        // A junction needs no privilege on Windows; elsewhere a symlink.
+        await symlink(path.join(outside, 'factory'), path.join(folder, 'factory'), process.platform === 'win32' ? 'junction' : 'dir').catch(() => {
+          linked = false
+        })
+      }
+    })
+    await mkdir(path.join(r.folder, 'factory'))
+    const res = await r.run()
+    if (!linked) return
+    expect(res).toMatchObject({ outcome: 'fail' })
+    expect(res.outcome === 'fail' && res.reason).toContain('factory is not a folder')
+    // Nothing that was behind the link was read.
+    expect([...r.blobs.values()]).not.toContain(SPEC)
   })
 
   it('fails on a missing file, a parse problem and a coverage miss, each saying what', async () => {
