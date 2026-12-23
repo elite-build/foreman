@@ -2882,7 +2882,7 @@ export interface Api {
   cancelEmployeeTask(taskId: string): Promise<import('./employeeWork').EmployeeTask>
   // An employee's question (ask_person, docs/ai-employees.md §6.4): one answer per question, refused for a second. The
   // answer is the task's continuation, admitted (held or refused) like any run. It never approves anything.
-  answerEmployeeQuestion(taskId: string, questionId: string, answer: string): Promise<import('./employeeWork').EmployeeTask>
+  answerEmployeeQuestion(taskId: string, questionId: string, answer: string | string[]): Promise<import('./employeeWork').EmployeeTask>
   // An employee's proposed memory change: Keep commits it as the person (a file changed since is a conflict, and it
   // stays proposed); Retire drops it, writing nothing.
   keepMemoryProposal(organizationId: string, proposalId: string): Promise<{ ok: true; commit: string | null } | { ok: false; path: string; conflict: { blob: string | null; text: string | null } }>

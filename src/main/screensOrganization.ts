@@ -45,6 +45,8 @@ export interface OrganizationSeed {
 export interface OrganizationFixture {
   orgId: string
   employeeId: string
+  // The employee whose question waits for the person (an ask with a recommended option).
+  askingEmployeeId: string
   draftEmployeeId: string
   employeeWorkspaceId: string
   employeeChatId: string
@@ -76,7 +78,7 @@ function definition(id: string, colour: string, text: Partial<EmployeeDefinition
 }
 
 /** The same in every seed, so a demo kept from an earlier launch can be opened on a screen too. */
-export const ORGANIZATION_FIXTURE: OrganizationFixture = { orgId: ORG_ID, employeeId: MAX, draftEmployeeId: LIN, employeeWorkspaceId: MAX_WORKSPACE, employeeChatId: MAX_TAB }
+export const ORGANIZATION_FIXTURE: OrganizationFixture = { orgId: ORG_ID, employeeId: MAX, askingEmployeeId: ADA, draftEmployeeId: LIN, employeeWorkspaceId: MAX_WORKSPACE, employeeChatId: MAX_TAB }
 
 export async function seedOrganization(seed: OrganizationSeed): Promise<OrganizationFixture> {
   const { store, minutesAgo, commitAll } = seed
@@ -204,7 +206,7 @@ export async function seedOrganization(seed: OrganizationSeed): Promise<Organiza
   const tasks: EmployeeTask[] = [
     task({ id: 'task-launch', employeeId: MAX, title: 'Write the Atlas 2.4 launch post', body: 'Write the Atlas 2.4 launch post, from what changed, and push it to a branch for me to look at.', from: 'person', cause: 'person', state: 'closed', closureReason: 'done', resultSummary: 'Drafted the Atlas 2.4 launch post and asked to push it to max/launch-2.4.', result: { status: 'done', summary: 'Drafted the Atlas 2.4 launch post and asked to push it to max/launch-2.4.', artifacts: ['memory/org/docs/launch-2.4.md'], runId: 'run-max-2', at: at(41) } }, 90, 41),
     task({ id: 'task-changes', employeeId: ADA, title: 'List what changed in Atlas since 2.3', body: 'List what changed in Atlas since 2.3, customer-facing changes first.', from: 'employee', rootId: 'task-launch', parentId: 'task-launch', depth: 1, cause: 'run:run-max-1', requestedBy: { employeeId: MAX, name: 'Max', taskId: 'task-launch', runId: 'run-max-1' }, contract: { expecting: 'A list in memory/org/docs/changes-2.4.md' }, state: 'closed', closureReason: 'done', resultSummary: 'Two customer-facing changes: API rate limits, and sign-in returning to the page you came from.', result: { status: 'done', summary: 'Two customer-facing changes: API rate limits, and sign-in returning to the page you came from.', artifacts: ['memory/org/docs/changes-2.4.md'], runId: 'run-ada-1', at: at(62) } }, 84, 62),
-    task({ id: 'task-date', employeeId: ADA, title: 'Which day does 2.4 launch?', body: 'Find out which day Atlas 2.4 launches, so the post can say it.', from: 'person', cause: 'person', state: 'waiting', waitingOn: 'person', reason: 'Which day does Atlas 2.4 launch?', question: { id: 'q-date', question: 'Which day does Atlas 2.4 launch?', options: ['Tuesday 17 November', 'Thursday 19 November'], runId: 'run-ada-3', askedAt: at(23) } }, 32, 23),
+    task({ id: 'task-date', employeeId: ADA, title: 'Which day does 2.4 launch?', body: 'Find out which day Atlas 2.4 launches, so the post can say it.', from: 'person', cause: 'person', state: 'waiting', waitingOn: 'person', reason: 'Which day does Atlas 2.4 launch?', question: { id: 'q-date', question: 'Which day does Atlas 2.4 launch?', options: ['Tuesday 17 November', 'Thursday 19 November'], items: [{ question: 'Which day does Atlas 2.4 launch?', options: [{ label: 'Tuesday 17 November', detail: 'The usual release day in PROJECT.md.' }, { label: 'Thursday 19 November', detail: 'What 2.3 did; the release branch is cut on Tuesday.' }], recommended: 1, whyRecommended: 'The release checklist in docs says 2.4 follows 2.3’s Thursday.' }], runId: 'run-ada-3', askedAt: at(23) } }, 32, 23),
     task({ id: 'task-monday', employeeId: MAX, title: 'Draft this week’s release notes from what merged.', body: 'Draft this week’s release notes from what merged.', from: 'schedule', cause: 'trigger:monday-notes', trigger: { id: 'monday-notes', plannedAt: at(4 * 24 * 60) }, state: 'closed', closureReason: 'no-follow-on', resultSummary: 'Nothing merged since last Monday’s notes.', result: { status: 'no-update', summary: 'Nothing merged since last Monday’s notes.', runId: 'run-max-0', at: at(4 * 24 * 60 - 6) } }, 4 * 24 * 60, 4 * 24 * 60 - 6)
   ]
   const run = (r: Partial<EmployeeRun> & Pick<EmployeeRun, 'id' | 'taskId' | 'employeeId' | 'attempt' | 'state'>, from: number, to: number): EmployeeRun => ({
@@ -233,7 +235,7 @@ export async function seedOrganization(seed: OrganizationSeed): Promise<Organiza
     { taskId: 'task-date', runId: 'run-ada-3', at: at(30), from: 'open', to: 'running', event: 'admitted', detail: 'Attempt 1' },
     { taskId: 'task-date', runId: 'run-ada-3', at: at(23), from: 'running', to: 'waiting', event: 'asked', detail: 'Which day does Atlas 2.4 launch?' }
   ]
-  const question: EmployeeQuestion = { id: 'q-date', orgId: ORG_ID, taskId: 'task-date', runId: 'run-ada-3', employeeId: ADA, question: 'Which day does Atlas 2.4 launch?', options: ['Tuesday 17 November', 'Thursday 19 November'], workspaceId: ADA_WORKSPACE, sessionId: ADA_TAB, state: 'open', askedAt: at(23), updatedAt: at(23) }
+  const question: EmployeeQuestion = { id: 'q-date', orgId: ORG_ID, taskId: 'task-date', runId: 'run-ada-3', employeeId: ADA, question: 'Which day does Atlas 2.4 launch?', options: ['Tuesday 17 November', 'Thursday 19 November'], items: [{ question: 'Which day does Atlas 2.4 launch?', options: [{ label: 'Tuesday 17 November', detail: 'The usual release day in PROJECT.md.' }, { label: 'Thursday 19 November', detail: 'What 2.3 did; the release branch is cut on Tuesday.' }], recommended: 1, whyRecommended: 'The release checklist in docs says 2.4 follows 2.3’s Thursday.' }], workspaceId: ADA_WORKSPACE, sessionId: ADA_TAB, state: 'open', askedAt: at(23), updatedAt: at(23) }
   const push: EmployeeAction = {
     id: 'act-push', orgId: ORG_ID, employeeId: MAX, taskId: 'task-launch', runId: 'run-max-2', repoId: SITE_REPO, kind: 'push',
     payload: {
@@ -281,8 +283,8 @@ export async function seedOrganization(seed: OrganizationSeed): Promise<Organiza
           taskId: 'proj-sso-ask',
           understood: ['Teams on the Business plan want to sign in with their company accounts.'],
           questions: [
-            { question: 'Which identity providers must work first?', why: 'So I don’t guess Okta only.', options: ['Okta only', 'Okta and Azure AD', 'Any SAML 2.0 provider'] },
-            { question: 'Who sets up a team’s connection?', why: 'It decides whether we build a settings page.', options: ['Each team’s admin, in Settings', 'Our support team'] },
+            { question: 'Which identity providers must work first?', why: 'So I don’t guess Okta only.', options: [{ label: 'Okta only' }, { label: 'Okta and Azure AD' }, { label: 'Any SAML 2.0 provider' }] },
+            { question: 'Who sets up a team’s connection?', why: 'It decides whether we build a settings page.', options: [{ label: 'Each team’s admin, in Settings' }, { label: 'Our support team' }] },
             { question: 'Does password sign-in stay?', options: [] }
           ],
           at: at(48),
@@ -305,6 +307,44 @@ export async function seedOrganization(seed: OrganizationSeed): Promise<Organiza
         { waitKind: 'plan', decision: 'approve', at: at(37) },
         { waitKind: 'gate', partId: 'reqs', decision: 'approve', at: at(13) }
       ]
+    }),
+    // Dark mode waits for the person's answers before Ada plans it: each option says what it means, and she marks the one
+    // she would pick and why (shared/asks.ts); nothing is picked for the person.
+    project('proj-dark', 'settings-dark-mode', 'Add dark mode to Settings', 8, {
+      phase: 'planning',
+      updatedAt: at(2),
+      asks: [
+        {
+          round: 1,
+          taskId: 'proj-dark-ask',
+          understood: ['A dark theme for the whole app, reachable from Settings.'],
+          questions: [
+            {
+              question: 'Should dark mode follow the computer’s setting, or be a choice in Settings?',
+              why: 'Otherwise I’d guess, and the build part changes with it.',
+              options: [{ label: 'Follow the computer', detail: 'No new setting; matches how Atlas already handles fonts.' }, { label: 'A choice in Settings', detail: 'Light, Dark, System. One more row in Settings → Appearance.' }],
+              recommended: 0,
+              whyRecommended: 'smallest change, nothing to explain.'
+            },
+            {
+              question: 'Do the charts on the billing page need dark colours too?',
+              why: 'They use their own palette; changing it adds a part.',
+              options: [{ label: 'Yes, in this project', detail: 'Adds “Chart colours” to the build part.' }, { label: 'Later', detail: 'Keeps this project to 3 parts; I’d note it as out of scope.' }],
+              recommended: 1,
+              whyRecommended: 'keeps the project small.'
+            },
+            {
+              question: 'Which screens must be checked in dark before it ships?',
+              options: [{ label: 'Sign-in' }, { label: 'Dashboard' }, { label: 'Settings' }, { label: 'Billing' }],
+              multi: true
+            },
+            { question: 'Anything else I should know?', options: [] }
+          ],
+          at: at(2)
+        }
+      ],
+      waits: [{ id: 'wait-dark-questions', kind: 'questions', since: at(2) }],
+      steps: [{ kind: 'plan', round: 1, taskId: 'proj-dark-ask', employeeId: ADA, state: 'done', summary: 'Four questions before I plan.', startedAt: at(6), endedAt: at(2) }]
     }),
     project('proj-metrics', 'weekly-metrics-email', 'A weekly email of the five metrics the team watches', 6 * DAY, {
       phase: 'closed', outcome: 'done', closedAt: at(3 * DAY), updatedAt: at(3 * DAY), artifacts: Object.fromEntries([file('weekly-metrics-email', 'plan.md', 6 * DAY), file('weekly-metrics-email', 'email.md', 4 * DAY), file('weekly-metrics-email', 'test-report.md', 3 * DAY)])

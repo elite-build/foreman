@@ -51,7 +51,7 @@ interface Fixture {
   flowWorkspaceId: string
   flowChatId: string
   // Acme, its employees and a run's workspace (main/screensOrganization.ts).
-  organization: { orgId: string; employeeId: string; draftEmployeeId: string; employeeWorkspaceId: string; employeeChatId: string }
+  organization: { orgId: string; employeeId: string; askingEmployeeId: string; draftEmployeeId: string; employeeWorkspaceId: string; employeeChatId: string }
   // A scenario with the `channels` part: the project standing at each stage after the play (main/demoEmployees.ts).
   channels?: Record<string, { id: string; orgId: string }>
   now: number
@@ -665,6 +665,21 @@ const SCREENS: Record<string, (f: Fixture) => Promise<string | null> | string | 
     setSpace(f.organization.orgId)
     openEmployees({ orgId: f.organization.orgId, page: 'project', id: 'proj-sso' })
     return (await waitFor(() => Boolean(document.querySelector('.channel-page .channel-workflow .ui-graph__node')))) ? '.channel-page' : null
+  },
+  // A project waiting on the program manager's questions (docs/ai-employees.md §15): each option with what it means, her
+  // recommended pick marked with why, nothing picked for you, and "Use Ada's picks for the rest" in the card's foot.
+  'project-questions': async (f) => {
+    setSpace(f.organization.orgId)
+    openEmployees({ orgId: f.organization.orgId, page: 'project', id: 'proj-dark' })
+    if (!(await waitFor(() => Boolean(document.querySelector('.channel-page .channel-questions input'))))) return null
+    document.querySelector('.channel-page .channel-questions')?.scrollIntoView({ block: 'start' })
+    return '.channel-page'
+  },
+  // An employee's ask_person waiting on its page: the options with what they mean and the one it recommends.
+  'employee-ask': async (f) => {
+    setSpace(f.organization.orgId)
+    openEmployees({ orgId: f.organization.orgId, page: 'employee', id: f.organization.askingEmployeeId })
+    return (await waitFor(() => Boolean(document.querySelector('.employee-page .employee-question input')))) ? '.employee-page' : null
   },
   // The same project scrolled to its plan: the workflow, the order, and what she understood.
   'project-plan': async (f) => {

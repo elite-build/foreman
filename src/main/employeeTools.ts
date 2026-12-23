@@ -4,7 +4,7 @@
 // memory read is framed as data. Writes go through the memory service, staged for the run (its own folder, and shared
 // folders its definition grants) or filed as proposals for a person (the organization's files), never anywhere else.
 import type { AgentKind } from '../shared/agents'
-import { DATA_NOTE, dataBlock, memoryBlock, memoryConflictNote, memoryWriteDecision, plainSnippet, rememberLine, ROSTER_NOTE, type EmployeeToolName, type MemoryWriteGrants } from '../shared/employeeTools'
+import { DATA_NOTE, dataBlock, memoryBlock, memoryConflictNote, memoryWriteDecision, plainSnippet, rememberLine, ROSTER_NOTE, type AskPersonInput, type EmployeeToolName, type MemoryWriteGrants } from '../shared/employeeTools'
 import { newTriggerId, triggerKey } from '../shared/employeeTriggers'
 import { closureFor, type EmployeeRun } from '../shared/employeeWork'
 import {
@@ -85,7 +85,7 @@ export class EmployeeTools {
         case 'finish_task':
           return await this.finish(sessionId, args as unknown as EmployeeFinishInput)
         case 'ask_person':
-          await this.host.work.askPerson(sessionId, args as { question: string; options?: string[] })
+          await this.host.work.askPerson(sessionId, args as AskPersonInput)
           return { text: 'Asked. Your task now waits for the person’s answer, which starts your next run with your question and their answer first. End your turn now: nothing more you do in this run counts.' }
         case 'report_no_update':
           this.host.work.noUpdate(sessionId)

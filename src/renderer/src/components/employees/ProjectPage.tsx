@@ -29,6 +29,7 @@ import { joinWorkspace } from '../../../../shared/openIn'
 import type { ArchivedWork, Workspace } from '../../../../shared/types'
 import { projectNeeds } from '../../../../shared/needsYou'
 import { findScmLink } from '../../../../shared/scm'
+import { askAnswers, AskItemFields, UsePicksButton, type AskOwn, type AskPicks } from './AskFields'
 import { gateNoteTo, isArchived, lastApproval, MAX_ANSWER, MAX_NOTE, MAX_QUESTION_ROUNDS, MAX_REPLANS, mentionOf, ownerId, ownerName, planDiff, planSeen, planStages, roundSeen, waitingOnRepo, type PlanPart, type Project, type ProjectArtifact, type ProjectDecideOptions, type ProjectDecision, type ProjectDecisionRecord, type ProjectLive, type ProjectPublication, type ProjectPlan, type ProjectStep, type ProjectWait, type QuestionRound } from '../../../../shared/projects'
 import { useT } from '../../i18n'
 import { api, attempt, openArchivedChats, openEmployees, openMemory, restoreArchived, selectWorkspace, showToast, useStore } from '../../store'
@@ -740,20 +741,14 @@ function QuestionsCard({ project, wait, pmName, stop, age, who }: { project: Pro
   const round = (project.asks ?? []).find((r) => !r.answers && !r.skipped)
   // Kept for these questions as they were shown: answers typed for one round never land under another's.
   const seen = round ? roundSeen(round) : ''
-  const [choices, setChoices] = useWaitDraft<Record<number, string>>(project.id, wait.id, `choices:${seen}`, {})
-  const [own, setOwn] = useWaitDraft<Record<number, string>>(project.id, wait.id, `own:${seen}`, {})
+  const [picks, setPicks] = useWaitDraft<AskPicks>(project.id, wait.id, `picks:${seen}`, {})
+  const [own, setOwn] = useWaitDraft<AskOwn>(project.id, wait.id, `own:${seen}`, {})
   const [busy, setBusy] = useState(false)
   // Send was pressed with a question unanswered: the foot names which ones until each is.
   const [tried, setTried] = useState(false)
   const list = useRef<HTMLOListElement>(null)
   if (!round) return null
-  const answerOf = (i: number): string => {
-    const q = round.questions[i]
-    const choice = choices[i]
-    if (q.options.length && choice !== undefined && choice !== 'own') return q.options[Number(choice)] ?? ''
-    return (own[i] ?? '').trim()
-  }
-  const answers = round.questions.map((_, i) => answerOf(i))
+  const answers = askAnswers(round.questions, picks, own)
   const done = answers.filter(Boolean).length
   const missing = answers.flatMap((a, i) => (a ? [] : [i]))
   const send = (skip: boolean) => {
@@ -780,13 +775,16 @@ function QuestionsCard({ project, wait, pmName, stop, age, who }: { project: Pro
       subject={t('projects.questions.subject', { name: pmName, count: round.questions.length })}
       consequence={t('projects.questions.consequence', { name: pmName })}
       footStart={
-        <span role="status">
-          {tried && missing.length ? (
-            <Status tone="warn" label={t('projects.questions.missing', { count: missing.length, list: new Intl.ListFormat(t.locale, { type: 'conjunction' }).format(missing.map((i) => formatNumber(i + 1, t.locale))) })} />
-          ) : (
-            <span className="employee-faint">{t('projects.questions.progress', { done, count: round.questions.length })}</span>
-          )}
-        </span>
+        <>
+          <span role="status">
+            {tried && missing.length ? (
+              <Status tone="warn" label={t('projects.questions.missing', { count: missing.length, list: new Intl.ListFormat(t.locale, { type: 'conjunction' }).format(missing.map((i) => formatNumber(i + 1, t.locale))) })} />
+            ) : (
+              <span className="employee-faint">{t('projects.questions.progress', { done, count: round.questions.length })}</span>
+            )}
+          </span>
+          <UsePicksButton items={round.questions} picks={picks} answers={answers} name={pmName} onPicks={setPicks} disabled={busy} />
+        </>
       }
       escDeclines={false}
       modEnter="main"
@@ -795,35 +793,12 @@ function QuestionsCard({ project, wait, pmName, stop, age, who }: { project: Pro
       main={{ label: t('projects.questions.send'), disabled: busy, onAct: () => send(false) }}
     >
       <ol className="channel-questions" ref={list}>
-        {round.questions.map((q, i) => {
-          const ownField = (
-            <Field label={t(q.options.length ? 'employees.question.own' : 'employees.question.answer')} description={q.options.length ? undefined : q.why}>
-              {(c) => <TextArea {...c} rows={2} maxLength={MAX_ANSWER} value={own[i] ?? ''} onChange={(e) => setOwn({ ...own, [i]: e.target.value })} />}
-            </Field>
-          )
-          return (
-            <li key={i}>
-              <span className="employee-question-text">{q.question}</span>
-              {q.options.length > 0 ? (
-                <>
-                  {q.why && <span className="employee-faint">{q.why}</span>}
-                  <RadioList
-                    legend={q.question}
-                    hideLegend
-                    value={choices[i]}
-                    onChange={(v) => setChoices({ ...choices, [i]: v })}
-                    options={[
-                      ...q.options.map((o, n) => ({ value: String(n), label: o })),
-                      { value: 'own', label: t('employees.question.ownOption'), ...(choices[i] === 'own' ? { extra: ownField } : {}) }
-                    ]}
-                  />
-                </>
-              ) : (
-                ownField
-              )}
-            </li>
-          )
-        })}
+        {round.questions.map((q, i) => (
+          <li key={i}>
+            <span className="employee-question-text">{q.question}</span>
+            <AskItemFields item={q} name={pmName} picked={picks[i] ?? []} own={own[i] ?? ''} onPick={(p) => setPicks({ ...picks, [i]: p })} onOwn={(text) => setOwn({ ...own, [i]: text })} />
+          </li>
+        ))}
       </ol>
     </DecisionCard>
   )

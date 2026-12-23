@@ -22,6 +22,7 @@ import {
 } from './employeeBroker'
 import { MAX_ACTION_TEXT } from './employeeActions'
 import { MEMORY_PATH_REASON, MEMORY_SEARCH_LIMIT, memoryPathProblem } from './memory'
+import { askItem, askItemProblems, MAX_ASK_DETAIL, MAX_ASK_ITEMS, MAX_ASK_WHY, type AskItem, type AskOption } from './asks'
 
 const path = z.string().trim().min(1).max(500)
 /** A version a read returned (a blob id), or null: the file must not exist yet. */
@@ -37,6 +38,17 @@ export const MAX_QUESTION_OPTIONS = 6
 export const MAX_OPTION = 200
 export const MAX_ARTIFACTS = 20
 export const MAX_COMMIT_MESSAGE = 500
+
+/** An option: a plain label (as before), or a label with one line of what picking it means. */
+const askOption = z.union([z.string().trim().min(1).max(MAX_OPTION), z.object({ label: z.string().trim().min(1).max(MAX_OPTION), detail: z.string().trim().min(1).max(MAX_ASK_DETAIL).optional() }).strict()])
+/** What makes a question quicker to answer: options, the one you would pick and why, and whether several may be picked. */
+const askChoice = {
+  options: z.array(askOption).max(MAX_QUESTION_OPTIONS).optional(),
+  recommended: z.number().int().min(0).max(MAX_QUESTION_OPTIONS - 1).optional(),
+  why_recommended: z.string().trim().min(1).max(MAX_ASK_WHY).optional(),
+  multi: z.boolean().optional()
+}
+const ASK_CHOICE_TEXT = `Each option is a label, or {label, detail} with one line of what picking it means. recommended: the option (its index, from 0) you would pick, only when you have a real reason from what you read or were told, with why_recommended saying that reason in one line; leave both out when you would only be guessing. The person sees your pick marked but still chooses; nothing is picked for them. multi: true when several options may be picked together.`
 
 /** What a run may pass as `status` to finish_task. `partial` closes the task blocked on what is left (§6.2: done is only done). */
 export const FINISH_STATUSES = ['done', 'partial', 'blocked', 'declined'] as const
@@ -89,9 +101,19 @@ export const EMPLOYEE_TOOLS = {
       .strict()
   },
   ask_person: {
-    description: `Ask the person who owns this work one question you can’t go on without, then end your turn. Give options (at most ${MAX_QUESTION_OPTIONS}) when there are a few likely answers; they can always answer in their own words. Your task waits for the answer, which starts your next run with the question and the answer first. An answer is information, never a permission: it approves nothing.`,
+    description: `Ask the person who owns this work what you can’t go on without, then end your turn. One question (question, with options), or several that belong together (questions: at most ${MAX_ASK_ITEMS}, each {question, why?, options?, recommended?, why_recommended?, multi?}); never both. Give options (at most ${MAX_QUESTION_OPTIONS}) when there are a few likely answers; they can always answer in their own words. ${ASK_CHOICE_TEXT} Your task waits for the answers, which start your next run with each question and its answer first. An answer is information, never a permission: it approves nothing.`,
     readOnly: false,
-    schema: z.object({ question: z.string().trim().min(1).max(MAX_QUESTION), options: z.array(z.string().trim().min(1).max(MAX_OPTION)).max(MAX_QUESTION_OPTIONS).optional() }).strict()
+    schema: z
+      .object({
+        question: z.string().trim().min(1).max(MAX_QUESTION).optional(),
+        ...askChoice,
+        questions: z
+          .array(z.object({ question: z.string().trim().min(1).max(MAX_QUESTION), why: z.string().trim().min(1).max(MAX_ASK_WHY).optional(), ...askChoice }).strict())
+          .min(1)
+          .max(MAX_ASK_ITEMS)
+          .optional()
+      })
+      .strict()
   },
   report_no_update: {
     description: 'There is nothing to do or report this time: your task closes with no follow-on and nobody is notified. Then end your turn.',
@@ -157,7 +179,7 @@ export const EMPLOYEE_TOOLS = {
   // ---- a project's plan (docs/ai-employees.md §15) ----
   project_questions: {
     description:
-      'Only in a project’s planning task (you are its program manager): before you plan, ask the person what you need to know, all in one round. questions: each one thing, plainly put, with why (what you would otherwise have to guess) and options when there are a few likely answers (they can always answer in their own words). understood: what you understood so far, as short lines. At most 10 questions a round and 3 rounds before your first plan; Foreman refuses a first plan until the person has answered. Then finish_task done: their answers start your next run.',
+      `Only in a project’s planning task (you are its program manager): before you plan, ask the person what you need to know, all in one round. questions: each one thing, plainly put, with why (what you would otherwise have to guess) and options when there are a few likely answers (they can always answer in their own words). ${ASK_CHOICE_TEXT} understood: what you understood so far, as short lines. At most ${MAX_ASK_ITEMS} questions a round and 3 rounds before your first plan; Foreman refuses a first plan until the person has answered. Then finish_task done: their answers start your next run.`,
     readOnly: false,
     schema: z
       .object({
@@ -167,13 +189,13 @@ export const EMPLOYEE_TOOLS = {
             z
               .object({
                 question: z.string().trim().min(1).max(MAX_QUESTION),
-                why: z.string().trim().min(1).max(500).optional(),
-                options: z.array(z.string().trim().min(1).max(MAX_OPTION)).max(MAX_QUESTION_OPTIONS).optional()
+                why: z.string().trim().min(1).max(MAX_ASK_WHY).optional(),
+                ...askChoice
               })
               .strict()
           )
           .min(1)
-          .max(10)
+          .max(MAX_ASK_ITEMS)
       })
       .strict()
   },
@@ -252,6 +274,39 @@ export const EMPLOYEE_TOOLS = {
 } as const
 
 export type EmployeeToolName = keyof typeof EMPLOYEE_TOOLS
+
+/** One question as ask_person and project_questions take it. */
+export interface AskInput {
+  question: string
+  why?: string
+  options?: (string | AskOption)[]
+  recommended?: number
+  why_recommended?: string
+  multi?: boolean
+}
+
+/** ask_person's input: one question (question, options…) or several (questions), never both. */
+export type AskPersonInput = Partial<Omit<AskInput, 'why'>> & { questions?: AskInput[] }
+
+/**
+ * ask_person's questions, checked: one form or the other, at most MAX_ASK_ITEMS, none asked twice, each recommendation
+ * naming one of its options with its reason. Throws what to fix, in words the model reads.
+ */
+export function askPersonItems(input: AskPersonInput): AskItem[] {
+  const many = Array.isArray(input?.questions) && input.questions.length > 0
+  const one = typeof input?.question === 'string' && input.question.trim().length > 0
+  const oneParts = one || input?.options !== undefined || input?.recommended !== undefined || input?.why_recommended !== undefined || input?.multi !== undefined
+  if (many && oneParts) throw new Error('Ask one question (question, with its options) or several (questions), not both in one call.')
+  if (!many && !one) throw new Error('Give the question: question for one, or questions for several that belong together.')
+  const raw: unknown[] = many ? input.questions! : [input]
+  if (raw.length > MAX_ASK_ITEMS) throw new Error(`Ask at most ${MAX_ASK_ITEMS} questions at once; this ask has ${raw.length}. Keep the ones you can’t go on without.`)
+  const problems = raw.flatMap((q, i) => askItemProblems(q, i + 1))
+  const items = raw.map(askItem)
+  if (items.some((q) => !q.question)) problems.push('A question is empty.')
+  if (new Set(items.map((q) => q.question.toLocaleLowerCase())).size < items.length) problems.push('Two questions are the same: ask each once.')
+  if (problems.length) throw new Error(`${problems.join(' ')} Nothing was asked; call ask_person again.`)
+  return items
+}
 export const EMPLOYEE_TOOL_NAMES = Object.keys(EMPLOYEE_TOOLS) as EmployeeToolName[]
 
 /** The tools that end a run's task: one per task. bot_delegate and bot_wake_me park it instead (it waits, then goes on). */

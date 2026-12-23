@@ -12,6 +12,7 @@
 // person. A large project ends with Priya's acceptance and the person's final gate; a small one that changes the code
 // ends with the person's final gate after its last part; any other small one ends when its last part does. Pure, so main,
 // the renderer and the tests read the same rules. The words a task carries are English: the agent reads them.
+import { askItem, askItemProblems, type AskItem, type AskOption } from './asks'
 import type { EmployeeAction, EmployeeActionState } from './employeeActions'
 import type { EmployeeRunState } from './employeeWork'
 
@@ -105,13 +106,12 @@ export interface ProjectPlan {
 // stopped: running when the person stopped the project (only in a closed one).
 export type PartState = 'pending' | 'running' | 'gate' | 'done' | 'stuck' | 'stopped'
 
-/** A question the program manager asks the person before she plans. */
-export interface ProjectQuestion {
-  question: string
-  // Why she asks: what she would otherwise have to guess.
-  why?: string
-  options: string[]
-}
+/**
+ * A question the program manager asks the person before she plans (shared/asks.ts): why she asks, options with what each
+ * means, the one she would pick and why. A round kept before options had details holds plain strings; the record is read
+ * through normalizeAsks.
+ */
+export type ProjectQuestion = AskItem
 
 /** A round of questions, given with project_questions in a planning task, and the person's answers. */
 export interface QuestionRound {
@@ -388,10 +388,10 @@ export interface PlanContext {
   proposedWrite?: boolean
 }
 
-/** Priya's questions as her tool takes them (shared/employeeTools.ts, project_questions). */
+/** Priya's questions as her tool takes them (shared/employeeTools.ts, project_questions). Options: plain or {label, detail}. */
 export interface QuestionsInput {
   understood?: string[]
-  questions: { question: string; why?: string; options?: string[] }[]
+  questions: { question: string; why?: string; options?: (string | AskOption)[]; recommended?: number; why_recommended?: string; multi?: boolean }[]
 }
 
 /** Where a project's questions stand: answered (or the person said to plan with what she has), and rounds left. */
@@ -401,6 +401,15 @@ export interface QuestionState {
   // A round waits for the person's answers.
   open: boolean
   left: number
+}
+
+/**
+ * A project as the database kept it, with every round's questions read through askItem: a round asked before options had
+ * details (plain strings) reads as options with labels only, and a recommendation that names no option is dropped.
+ */
+export function normalizeAsks<P extends { asks?: QuestionRound[] }>(project: P): P {
+  if (!project.asks?.length) return project
+  return { ...project, asks: project.asks.map((r) => ({ ...r, questions: (Array.isArray(r.questions) ? r.questions : []).map(askItem) })) }
 }
 
 export function questionState(asks: readonly QuestionRound[] | undefined): QuestionState {
@@ -433,12 +442,10 @@ export function checkQuestions(input: QuestionsInput, state: QuestionState): { o
   if (given.length > MAX_QUESTIONS) problems.push(`Ask at most ${MAX_QUESTIONS} questions in a round; this one has ${given.length}. Keep the ones you can’t plan without.`)
   const questions: ProjectQuestion[] = []
   for (const [i, q] of given.entries()) {
-    const text = typeof q?.question === 'string' ? q.question.trim() : ''
-    if (!text) problems.push(`Question ${i + 1} is empty.`)
-    const options = lineList(q?.options, MAX_ANSWER_OPTIONS + 1, 200)
-    if (options.length > MAX_ANSWER_OPTIONS) problems.push(`Question ${i + 1} has more than ${MAX_ANSWER_OPTIONS} options.`)
-    const why = typeof q?.why === 'string' ? q.why.trim().slice(0, 500) : ''
-    questions.push({ question: text.slice(0, 2_000), ...(why ? { why } : {}), options: options.slice(0, MAX_ANSWER_OPTIONS) })
+    const item = askItem(q)
+    if (!item.question) problems.push(`Question ${i + 1} is empty.`)
+    problems.push(...askItemProblems(q, i + 1))
+    questions.push(item)
   }
   if (new Set(questions.map((q) => q.question.toLocaleLowerCase())).size < questions.length) problems.push('Two questions are the same: ask each once.')
   return problems.length ? { ok: false, problems: [...new Set(problems)] } : { ok: true, questions, understood: lineList(input?.understood, 12) }

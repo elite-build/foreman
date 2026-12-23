@@ -549,6 +549,22 @@
   overflow-wrap: anywhere;
   white-space: pre-line;
 }
+/* An option's lines (what it means; why it is recommended), and a question that takes several picks (AskFields.tsx). */
+.employee-ask-line {
+  display: block;
+}
+.employee-ask-option {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.employee-ask-multi {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
 .employee-proposal-text {
   margin: 0;
   max-height: 12em;

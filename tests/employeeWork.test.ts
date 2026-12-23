@@ -1066,10 +1066,10 @@ describe('employee work: foreman.db', () => {
     const fresh = new ForemanDb(file)
     expect(tables(fresh)).toEqual(want)
     // From before the five employee work migrations (the tables; a task's json and the questions; the chains' ledgers;
-    // the outward actions; projects), nor the Langfuse ledger after them.
+    // the outward actions; projects), nor the Langfuse ledger and the questions' json after them.
     fresh.db.exec('DROP TABLE employee_projects; DROP TABLE employee_actions; DROP TABLE employee_roots; DROP TABLE employee_questions; DROP TABLE employee_runs; DROP TABLE employee_task_transitions; DROP TABLE employee_tasks;')
     fresh.db.exec('DROP TABLE langfuse_sent; DROP INDEX items_turn_end;')
-    fresh.db.exec(`PRAGMA user_version = ${SCHEMA_VERSION - 6}`)
+    fresh.db.exec(`PRAGMA user_version = ${SCHEMA_VERSION - 7}`)
     fresh.close()
     const upgraded = new ForemanDb(file)
     opened.push(upgraded)
@@ -1089,9 +1089,9 @@ describe('employee work: foreman.db', () => {
     delete closed.hold
     upgraded.putEmployeeTask(closed)
     expect(upgraded.employeeTask('t1')).toEqual(closed)
-    upgraded.putEmployeeQuestion({ id: 'q1', orgId: 'o1', taskId: 't1', runId: 'r1', employeeId: 'e-1', question: 'Which?', options: ['A', 'B'], state: 'open', askedAt: now, updatedAt: now })
+    upgraded.putEmployeeQuestion({ id: 'q1', orgId: 'o1', taskId: 't1', runId: 'r1', employeeId: 'e-1', question: 'Which?', options: ['A', 'B'], items: [{ question: 'Which?', options: [{ label: 'A' }, { label: 'B' }] }], state: 'open', askedAt: now, updatedAt: now })
     upgraded.putEmployeeQuestion({ ...upgraded.employeeQuestion('q1')!, state: 'answered', answer: 'A', answeredAt: now })
-    expect(upgraded.employeeQuestions('t1')).toEqual([{ id: 'q1', orgId: 'o1', taskId: 't1', runId: 'r1', employeeId: 'e-1', question: 'Which?', options: ['A', 'B'], state: 'answered', answer: 'A', askedAt: now, answeredAt: now, updatedAt: now }])
+    expect(upgraded.employeeQuestions('t1')).toEqual([{ id: 'q1', orgId: 'o1', taskId: 't1', runId: 'r1', employeeId: 'e-1', question: 'Which?', options: ['A', 'B'], items: [{ question: 'Which?', options: [{ label: 'A' }, { label: 'B' }] }], state: 'answered', answer: 'A', askedAt: now, answeredAt: now, updatedAt: now }])
     upgraded.putEmployeeTask(task)
     upgraded.putEmployeeRun({ id: 'r1', taskId: 't1', employeeId: 'e-1', orgId: 'o1', attempt: 1, state: 'running', started: true, turnIds: ['a'], repoId: 'site', access: 'write', profile: 'no-shell', minutes: 30, memoryBase: 'm', usage: { durationMs: 5 }, createdAt: now, updatedAt: now })
     expect(upgraded.employeeRun('r1')).toEqual({ id: 'r1', taskId: 't1', employeeId: 'e-1', orgId: 'o1', attempt: 1, state: 'running', started: true, turnIds: ['a'], repoId: 'site', access: 'write', profile: 'no-shell', minutes: 30, memoryBase: 'm', usage: { durationMs: 5 }, createdAt: now, updatedAt: now })

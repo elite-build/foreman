@@ -105,7 +105,8 @@ import {
 import { ACTION_KEEPS_WORKSPACE, ACTION_NEEDS_PERSON, actionSummary, type EmployeeAction, type EmployeeActionNews } from '../shared/employeeActions'
 import { employeePath, employeePromptPath, employeeStatus, type EmployeeDefinition, type EmployeeSummary } from '../shared/employees'
 import { jobPromptVersion } from '../shared/employeePrompts'
-import { memoryConflictNote } from '../shared/employeeTools'
+import { askPersonItems, memoryConflictNote, type AskPersonInput } from '../shared/employeeTools'
+import { askAnswersText, askHeadline, askItem, type AskItem } from '../shared/asks'
 import { isEmployeeId, MEMORY_PATH_REASON, memoryPathProblem } from '../shared/memory'
 import { reposInSpace, spaceOf, type Organization } from '../shared/organizations'
 import { readOnlyEnforcement } from '../shared/permissions'
@@ -1479,22 +1480,24 @@ export class EmployeeWorkService {
    * Slack's needs-me event), and the task waits for a person. The turn ends cleanly when the agent stops; the run then
    * completes and its lane is free. One answer per question starts the continuation.
    */
-  async askPerson(sessionId: string, input: { question: string; options?: string[] }): Promise<EmployeeQuestion> {
+  async askPerson(sessionId: string, input: AskPersonInput): Promise<EmployeeQuestion> {
     const { run, task, session } = this.toolRun(sessionId)
     this.stillRunning(task.id)
-    const question = input.question.trim()
-    await this.commitNamed(run, task, (p) => question.includes(p))
+    const items = askPersonItems(input)
+    const question = askHeadline(items)
+    await this.commitNamed(run, task, (p) => items.some((i) => i.question.includes(p)))
     const now = this.stillRunning(task.id)
-    return this.parkOnQuestion(run, now, session, question, input.options ?? [], 'asked')
+    return this.parkOnQuestion(run, now, session, question, items, 'asked')
   }
 
   /** Park the task on a question for the person (ask_person, or an escalation with nowhere else to go). */
-  private parkOnQuestion(run: EmployeeRun, now: EmployeeTask, session: Session, question: string, given: readonly string[], event: string): EmployeeQuestion {
+  private parkOnQuestion(run: EmployeeRun, now: EmployeeTask, session: Session, question: string, given: readonly AskItem[], event: string): EmployeeQuestion {
     const task = now
     const sessionId = session.id
     const at = this.iso()
-    const options = [...new Set(given.map((o) => o.trim()).filter(Boolean))]
-    const q: EmployeeQuestion = { id: randomUUID(), orgId: run.orgId, taskId: task.id, runId: run.id, employeeId: run.employeeId, question, options, ...(run.workspaceId ? { workspaceId: run.workspaceId } : {}), sessionId, state: 'open', askedAt: at, updatedAt: at }
+    const items = given.length ? [...given] : [askItem({ question })]
+    const options = items[0].options.map((o) => o.label)
+    const q: EmployeeQuestion = { id: randomUUID(), orgId: run.orgId, taskId: task.id, runId: run.id, employeeId: run.employeeId, question, options, items, ...(run.workspaceId ? { workspaceId: run.workspaceId } : {}), sessionId, state: 'open', askedAt: at, updatedAt: at }
     if (run.workspaceId) {
       try {
         const reportId = this.host.report?.({ workspaceId: run.workspaceId, sessionId, ...(session.turnId ? { turnId: session.turnId } : {}), text: question })
@@ -1507,7 +1510,7 @@ export class EmployeeWorkService {
     this.markParked(run)
     // The reason is the employee's own question, with no words of Foreman's around it: the window words it from the
     // task's question (the renderer's employees/words.ts), in the person's language.
-    this.moveTask(now, { state: 'waiting', reason: firstLine(question), question: { id: q.id, question, options, runId: run.id, askedAt: at } }, event, run.id, question)
+    this.moveTask(now, { state: 'waiting', reason: firstLine(question), question: { id: q.id, question, options, ...(items.length > 1 || items.some((i) => i.recommended !== undefined || i.multi || i.why || i.options.some((o) => o.detail)) ? { items } : {}), runId: run.id, askedAt: at } }, event, run.id, question)
     this.touched()
     return q
   }
@@ -1526,10 +1529,11 @@ export class EmployeeWorkService {
    * A person answers an employee's question (§6.4): one answer per question, and the answer is the task's continuation, a
    * new run admitted (held or refused) like any, with the question and the answer first in its message. Never a permission.
    */
-  async answerQuestion(taskId: string, questionId: string, answer: string): Promise<EmployeeTask> {
-    const text = typeof answer === 'string' ? answer.trim() : ''
-    if (!text) throw new Error('Write an answer, or pick one of the options.')
-    if (text.length > MAX_ANSWER) throw new Error(`Keep the answer under ${MAX_ANSWER} characters.`)
+  async answerQuestion(taskId: string, questionId: string, answer: string | string[]): Promise<EmployeeTask> {
+    // One answer for each question of the ask: a text for an ask of one, or a list (one each) for an ask of several.
+    const given = (Array.isArray(answer) ? answer : [answer]).map((a) => (typeof a === 'string' ? a.trim() : ''))
+    if (!given.length || given.some((a) => !a)) throw new Error('Write an answer, or pick one of the options.')
+    if (given.some((a) => a.length > MAX_ANSWER)) throw new Error(`Keep the answer under ${MAX_ANSWER} characters.`)
     this.task(taskId)
     return this.exclusive(async () => {
       const q = typeof questionId === 'string' ? this.db.employeeQuestion(questionId) : undefined
@@ -1538,8 +1542,10 @@ export class EmployeeWorkService {
       if (q.state !== 'open') throw new Error('This question was withdrawn: its task was canceled.')
       const task = this.task(taskId)
       if (task.state !== 'waiting' || task.question?.id !== q.id) throw new Error('This task isn’t waiting for that answer any more.')
+      if (given.length !== q.items.length) throw new Error(q.items.length === 1 ? 'Give one answer.' : `Answer each of the ${q.items.length} questions.`)
+      const text = q.items.length === 1 ? given[0] : askAnswersText(q.items, given)
       const at = this.iso()
-      this.db.putEmployeeQuestion({ ...q, state: 'answered', answer: text, answeredAt: at, updatedAt: at })
+      this.db.putEmployeeQuestion({ ...q, state: 'answered', answer: text, ...(q.items.length > 1 ? { answers: given } : {}), answeredAt: at, updatedAt: at })
       this.saveTask(task, { state: 'open', hold: undefined, waitingOn: undefined, reason: undefined, question: undefined }, 'answered', { runId: q.runId, detail: firstLine(text) })
       this.settleQuestion(q, 'replied')
       this.touched()

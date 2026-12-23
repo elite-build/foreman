@@ -713,6 +713,8 @@ export const SCREENS = [
   'new-list',
   'project',
   'project-plan',
+  'project-questions',
+  'employee-ask',
   'project-parts',
   'employee',
   'employee-approve',

@@ -190,6 +190,30 @@ describe('a run’s banner', () => {
     await user.click(screen.getByRole('button', { name: /^Send answer/ }))
     expect(fakeApi.answerEmployeeQuestion).toHaveBeenCalledWith('t-date', 'q1', 'Thursday')
   })
+
+  it('answers an ask of several questions at once, with the employee’s pick marked and nothing picked for you', async () => {
+    const user = userEvent.setup()
+    fakeApi.answerEmployeeQuestion = vi.fn(async () => undefined)
+    const items = [
+      { question: 'Which day does Atlas 2.4 launch?', options: [{ label: 'Tuesday', detail: 'The usual day.' }, { label: 'Thursday' }], recommended: 1, whyRecommended: '2.3 shipped on a Thursday' },
+      { question: 'Which post goes first?', options: [] }
+    ]
+    const several = { ...question, question: { ...question.question!, question: '1. Which day does Atlas 2.4 launch?\n2. Which post goes first?', items } }
+    fakeState.snapshot = { ...fakeState.snapshot!, employeeWork: { o1: { ...work, tasks: [several] } } }
+    const adaWorkspace = { ...maxWorkspace, id: 'ws-ada', startedBy: { via: 'employee', orgId: 'o1', employeeId: 'e-ada', taskId: 't-date', runId: 'r-ada', title: 'Which day does 2.4 launch?' } } as unknown as Workspace
+    render(<EmployeeRunBanner ws={adaWorkspace} />)
+    await user.click(screen.getByRole('button', { name: 'Answer…' }))
+    expect(screen.getByText('Why Ada would pick it: 2.3 shipped on a Thursday')).toBeTruthy()
+    expect(screen.getAllByRole('radio').some((r) => (r as HTMLInputElement).checked)).toBe(false)
+    const send = screen.getByRole('button', { name: /^Send answers/ }) as HTMLButtonElement
+    expect(send.disabled).toBe(true)
+    await user.click(screen.getByRole('button', { name: 'Use Ada’s picks for the rest' }))
+    expect((screen.getByRole('radio', { name: /Thursday/ }) as HTMLInputElement).checked).toBe(true)
+    await user.type(screen.getByRole('textbox', { name: 'Your answer' }), 'The blog')
+    expect(screen.getByText('2 of 2 answered')).toBeTruthy()
+    await user.click(send)
+    expect(fakeApi.answerEmployeeQuestion).toHaveBeenCalledWith('t-date', 'q1', ['Thursday', 'The blog'])
+  })
 })
 
 describe('a draft’s page is its plan', () => {

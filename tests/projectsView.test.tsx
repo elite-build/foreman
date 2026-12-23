@@ -239,7 +239,7 @@ describe('a project’s channel', () => {
 
   it('asks you her questions on one card: Send answers once each is answered, or let her plan with what is known', async () => {
     const user = userEvent.setup()
-    const asks = [{ round: 1, taskId: 't1', understood: ['Enterprise customers log in with company accounts.'], questions: [{ question: 'Which identity providers?', why: 'So I don’t guess Okta only.', options: ['Okta only', 'Any SAML 2.0'] }, { question: 'Does password login stay?', options: [] }], at: NOW }]
+    const asks = [{ round: 1, taskId: 't1', understood: ['Enterprise customers log in with company accounts.'], questions: [{ question: 'Which identity providers?', why: 'So I don’t guess Okta only.', options: [{ label: 'Okta only' }, { label: 'Any SAML 2.0' }] }, { question: 'Does password login stay?', options: [] }], at: NOW }]
     const asking = project({ phase: 'planning', plans: [], asks, steps: [{ kind: 'plan', round: 1, taskId: 't1', employeeId: 'e-pri1', state: 'done', summary: 'Two questions first.', startedAt: NOW, endedAt: NOW }], artifacts: {}, waits: [{ id: 'wq', kind: 'questions', since: NOW }] })
     setSnapshot([asking])
     fakeApi.answerProject = vi.fn(async () => asking)
@@ -264,6 +264,38 @@ describe('a project’s channel', () => {
     // Plan with what you have sends what was answered too.
     await user.click(screen.getByRole('button', { name: /^Plan with what you have/ }))
     await waitFor(() => expect(fakeApi.answerProject).toHaveBeenLastCalledWith('p1', 'wq', ['Any SAML 2.0', 'Yes, for small teams'], { skip: true, seen: `1@${NOW}` }))
+  })
+
+  it('shows what each option means and her pick with why, picks nothing for you, and fills only what is unanswered', async () => {
+    const user = userEvent.setup()
+    const questions = [
+      { question: 'Follow the computer, or a choice in Settings?', options: [{ label: 'Follow the computer', detail: 'No new setting.' }, { label: 'A choice in Settings', detail: 'One more row.' }], recommended: 0, whyRecommended: 'smallest change' },
+      { question: 'Billing charts dark too?', options: [{ label: 'Yes, now' }, { label: 'Later', detail: 'Keeps it to 3 parts.' }], recommended: 1, whyRecommended: 'keeps it small' },
+      { question: 'Which screens to check?', options: [{ label: 'Sign-in' }, { label: 'Billing' }], multi: true }
+    ]
+    const asking = project({ phase: 'planning', plans: [], asks: [{ round: 1, taskId: 't1', understood: [], questions, at: NOW }], steps: [], artifacts: {}, waits: [{ id: 'wq', kind: 'questions', since: NOW }] })
+    setSnapshot([asking])
+    fakeApi.answerProject = vi.fn(async () => asking)
+    render(<ProjectPage orgId="o1" project={asking} />)
+    const follow = screen.getByRole('radio', { name: /Follow the computer/ }) as HTMLInputElement
+    // Her pick is marked in words and says why; each option says what it means. Nothing is chosen for you.
+    expect(follow.labels?.[0]?.textContent).toContain('Recommended')
+    expect(screen.getByText('No new setting.')).toBeTruthy()
+    expect(screen.getByText('Why Priya would pick it: smallest change')).toBeTruthy()
+    expect(screen.getAllByRole('radio').filter((r) => (r as HTMLInputElement).checked)).toHaveLength(0)
+    expect(screen.getByText('0 of 3 answered')).toBeTruthy()
+    // You answer the first yourself, against her pick; her picks then fill only the second (the third has none).
+    await user.click(screen.getByRole('radio', { name: /A choice in Settings/ }))
+    await user.click(screen.getByRole('button', { name: 'Use Priya’s picks for the rest' }))
+    expect((screen.getByRole('radio', { name: /A choice in Settings/ }) as HTMLInputElement).checked).toBe(true)
+    expect((screen.getByRole('radio', { name: /^\s*Later/ }) as HTMLInputElement).checked).toBe(true)
+    expect(screen.getByText('2 of 3 answered')).toBeTruthy()
+    // Nothing is left to fill, so the button goes; several picks answer the last.
+    expect(screen.queryByRole('button', { name: 'Use Priya’s picks for the rest' })).toBeNull()
+    await user.click(screen.getByRole('checkbox', { name: /Sign-in/ }))
+    await user.click(screen.getByRole('checkbox', { name: /Billing/ }))
+    await user.click(screen.getByRole('button', { name: /^Send answers/ }))
+    await waitFor(() => expect(fakeApi.answerProject).toHaveBeenCalledWith('p1', 'wq', ['A choice in Settings', 'Later', 'Sign-in, Billing'], { seen: `1@${NOW}` }))
   })
 
   it('shows a part waiting at its gate with what it wrote, and the parts beside the channel', async () => {
@@ -575,7 +607,7 @@ describe('who is at work on a project now', () => {
 })
 
 describe('a project’s channel: what you type and decide is kept, bound and undoable', () => {
-  const asks = [{ round: 1, taskId: 't1', understood: [], questions: [{ question: 'Which identity providers?', options: ['Okta only', 'Any SAML 2.0'] }, { question: 'Does password login stay?', options: [] }], at: NOW }]
+  const asks = [{ round: 1, taskId: 't1', understood: [], questions: [{ question: 'Which identity providers?', options: [{ label: 'Okta only' }, { label: 'Any SAML 2.0' }] }, { question: 'Does password login stay?', options: [] }], at: NOW }]
   const asking = () => project({ phase: 'planning', plans: [], asks, steps: [{ kind: 'plan', round: 1, taskId: 't1', employeeId: 'e-pri1', state: 'done', startedAt: NOW, endedAt: NOW }], artifacts: {}, waits: [{ id: 'wq', kind: 'questions', since: NOW }] })
   const mocks = ['index.html', '1-export-a.html', '1-export-b.html'].map((f) => `memory/org/projects/csv-export/mocks/build/${f}`)
   const atGate = (patch: Partial<Project> = {}) =>

@@ -9,7 +9,8 @@ import type { ChatItem, CheckResult, DiffComment, Session, Workspace } from '../
 import type { MemoryChange, MemoryMutationState } from '../shared/memory'
 import type { EmployeeQuestion, EmployeeRootLedger, EmployeeRun, EmployeeTask, EmployeeTaskTransition } from '../shared/employeeWork'
 import type { EmployeeAction } from '../shared/employeeActions'
-import type { Project } from '../shared/projects'
+import { normalizeAsks, type Project } from '../shared/projects'
+import { askItem, type AskItem } from '../shared/asks'
 import { perf } from './perf'
 
 type SqliteModule = typeof import('node:sqlite')
@@ -335,6 +336,12 @@ const SCHEMA: string[] = [
   `
   CREATE TABLE langfuse_sent (target TEXT NOT NULL, key TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (target, key));
   CREATE INDEX items_turn_end ON items (at) WHERE kind = 'turn-end';
+  `,
+  // An employee's ask (docs/ai-employees.md §6.4) may hold several questions, each with options that say what they mean
+  // and the one it recommends (shared/asks.ts), and takes one answer per question. A row from before reads as its one
+  // question with label-only options.
+  `
+  ALTER TABLE employee_questions ADD COLUMN json TEXT NOT NULL DEFAULT '{}';
   `
 ]
 
@@ -431,7 +438,20 @@ function taskExtra(json: string | null | undefined): Partial<Pick<EmployeeTask, 
 
 type RawQuestion = {
   id: string; org_id: string; task_id: string; run_id: string; employee_id: string; question: string; options: string; workspace_id: string | null; session_id: string | null
-  report_id: string | null; state: string; answer: string | null; asked_at: string; answered_at: string | null; updated_at: string
+  report_id: string | null; state: string; answer: string | null; asked_at: string; answered_at: string | null; updated_at: string; json?: string
+}
+
+/** The questions of an ask as kept: its items (several, with details and a recommendation), or, from a row made before, its one question. */
+function questionItems(r: RawQuestion, options: unknown): { items: AskItem[]; answers?: string[] } {
+  let extra: { items?: unknown; answers?: unknown } = {}
+  try {
+    extra = JSON.parse(r.json || '{}') as typeof extra
+  } catch {
+    extra = {}
+  }
+  const items = Array.isArray(extra.items) ? extra.items.map(askItem).filter((i) => i.question) : []
+  const answers = Array.isArray(extra.answers) ? extra.answers.map((a) => (typeof a === 'string' ? a : '')) : undefined
+  return { items: items.length ? items : [askItem({ question: r.question, options })], ...(answers ? { answers } : {}) }
 }
 
 const questionRow = (r: RawQuestion): EmployeeQuestion => ({
@@ -441,7 +461,8 @@ const questionRow = (r: RawQuestion): EmployeeQuestion => ({
   runId: r.run_id,
   employeeId: r.employee_id,
   question: r.question,
-  options: JSON.parse(r.options || '[]') as string[],
+  options: (JSON.parse(r.options || '[]') as unknown[]).map((o) => (typeof o === 'string' ? o : String((o as { label?: unknown })?.label ?? ''))).filter(Boolean),
+  ...questionItems(r, JSON.parse(r.options || '[]')),
   ...(r.workspace_id ? { workspaceId: r.workspace_id } : {}),
   ...(r.session_id ? { sessionId: r.session_id } : {}),
   ...(r.report_id ? { reportId: r.report_id } : {}),
@@ -1143,13 +1164,13 @@ export class ForemanDb {
 
   project(id: string): Project | undefined {
     const r = this.stmt('SELECT json FROM employee_projects WHERE id = ?').get(id) as { json: string } | undefined
-    return r ? (JSON.parse(r.json) as Project) : undefined
+    return r ? normalizeAsks(JSON.parse(r.json) as Project) : undefined
   }
 
   /** An organization's projects (every organization's when none is given), newest first; only those in `states` when given. */
   projects(orgId?: string, states?: readonly string[]): Project[] {
     const rows = (orgId ? this.stmt('SELECT json, state FROM employee_projects WHERE org_id = ? ORDER BY created_at DESC').all(orgId) : this.stmt('SELECT json, state FROM employee_projects ORDER BY created_at DESC').all()) as { json: string; state: string }[]
-    return rows.filter((r) => !states || states.includes(r.state)).map((r) => JSON.parse(r.json) as Project)
+    return rows.filter((r) => !states || states.includes(r.state)).map((r) => normalizeAsks(JSON.parse(r.json) as Project))
   }
 
   deleteProject(id: string): void {
@@ -1286,12 +1307,12 @@ export class ForemanDb {
 
   putEmployeeQuestion(q: EmployeeQuestion): void {
     this.stmt(
-      `INSERT INTO employee_questions (id, org_id, task_id, run_id, employee_id, question, options, workspace_id, session_id, report_id, state, answer, asked_at, answered_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT (id) DO UPDATE SET report_id = excluded.report_id, state = excluded.state, answer = excluded.answer, answered_at = excluded.answered_at, updated_at = excluded.updated_at`
+      `INSERT INTO employee_questions (id, org_id, task_id, run_id, employee_id, question, options, workspace_id, session_id, report_id, state, answer, asked_at, answered_at, updated_at, json)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT (id) DO UPDATE SET report_id = excluded.report_id, state = excluded.state, answer = excluded.answer, answered_at = excluded.answered_at, updated_at = excluded.updated_at, json = excluded.json`
     ).run(
       q.id, q.orgId, q.taskId, q.runId, q.employeeId, q.question, JSON.stringify(q.options), q.workspaceId ?? null, q.sessionId ?? null, q.reportId ?? null, q.state,
-      q.answer ?? null, q.askedAt, q.answeredAt ?? null, q.updatedAt
+      q.answer ?? null, q.askedAt, q.answeredAt ?? null, q.updatedAt, JSON.stringify({ items: q.items, ...(q.answers ? { answers: q.answers } : {}) })
     )
   }
 

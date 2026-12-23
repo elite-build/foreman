@@ -907,7 +907,7 @@ describe('projects: asking before planning', () => {
     let p = r.get(project.id)
     expect(p.phase).toBe('planning')
     expect(p.waits).toEqual([expect.objectContaining({ kind: 'questions' })])
-    expect(p.asks).toEqual([expect.objectContaining({ round: 1, taskId: planning.id, questions: [expect.objectContaining({ question: 'Which identity providers?', options: ['Okta only', 'Any SAML 2.0'] }), expect.objectContaining({ options: [] })] })])
+    expect(p.asks).toEqual([expect.objectContaining({ round: 1, taskId: planning.id, questions: [expect.objectContaining({ question: 'Which identity providers?', options: [{ label: 'Okta only' }, { label: 'Any SAML 2.0' }] }), expect.objectContaining({ options: [] })] })])
     const wait = p.waits[0]
     // Only answers (or Stop) answer it.
     await expect(r.service.decide(project.id, wait.id, 'approve')).rejects.toThrow('isn’t one of this decision’s choices')
