@@ -56,6 +56,50 @@ function packageJson(text: string | undefined): { value?: Record<string, unknown
 }
 
 const DEP_SECTIONS = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'] as const
+const INSTALL_SHAPING = ['overrides', 'workspaces', 'bundleDependencies', 'bundledDependencies'] as const
+
+const REGISTRY = 'https://registry.npmjs.org/'
+
+/**
+ * Lockfile entries that don't install the package they name from the npm registry: a link (a workspace standing in for a
+ * package), a file, git or other URL, a missing integrity, or a registry tarball of another name or version. `npm ci` installs
+ * what the lockfile says, so one such entry could put a test runner that reports every test as passed where `vitest` or
+ * `@playwright/test` goes, with package.json unchanged. Bundled entries come inside their parent's tarball and are skipped.
+ */
+export function lockfileProblems(text: string | undefined): string[] {
+  if (text === undefined) return []
+  let lock: unknown
+  try {
+    lock = JSON.parse(text)
+  } catch {
+    return ['package-lock.json is not valid JSON.']
+  }
+  const packages = (lock as { packages?: unknown } | null)?.packages
+  if (typeof packages !== 'object' || packages === null || Array.isArray(packages)) return ['package-lock.json has no "packages" (lockfile version 2 or 3).']
+  const out: string[] = []
+  for (const [key, raw] of Object.entries(packages as Record<string, unknown>)) {
+    if (key === '') continue
+    const v = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>
+    if (v.inBundle === true) continue
+    const at = key.lastIndexOf('node_modules/')
+    if (at < 0) {
+      out.push(`${key} (not a package folder)`)
+      continue
+    }
+    if (v.link === true) {
+      out.push(`${key} (a link to ${String(v.resolved ?? 'a folder')})`)
+      continue
+    }
+    // An alias (`"x": "npm:y@1"`) names its real package in `name`.
+    const name = typeof v.name === 'string' ? v.name : key.slice(at + 'node_modules/'.length)
+    const version = typeof v.version === 'string' ? v.version : ''
+    const base = name.slice(name.lastIndexOf('/') + 1)
+    const want = `${REGISTRY}${name}/-/${base}-${version}.tgz`
+    if (typeof v.resolved !== 'string' || v.resolved !== want) out.push(`${key} (resolved from ${typeof v.resolved === 'string' ? v.resolved.slice(0, 120) : 'nowhere'})`)
+    else if (typeof v.integrity !== 'string' || !v.integrity) out.push(`${key} (no integrity)`)
+  }
+  return out
+}
 
 function depsOf(pkg: Record<string, unknown> | undefined): Map<string, string> {
   const out = new Map<string, string>()
@@ -89,8 +133,10 @@ export interface DependencyFacts {
   added: string[]
   // `order.dependencies`, as Spec listed them
   allowed: string[]
-  // Added and not allowed
+  // Added or changed (and `overrides`, when it changed) and not allowed
   outside: string[]
+  // Packages the base had whose spec the candidate changed (Electron aside), by name
+  changed?: string[]
   // Electron's version in the candidate when it differs from the base's
   electron?: { from: string; to: string }
   problem?: string
@@ -106,7 +152,14 @@ export function dependencyFacts(base: string | undefined, candidate: string | un
   const after = depsOf(c.value)
   const added = [...after.keys()].filter((n) => !before.has(n)).sort()
   const ok = new Set(allowedList.map(packageName))
-  const out: DependencyFacts = { added, allowed: allowedList, outside: added.filter((n) => !ok.has(n)) }
+  // A package already there that now points elsewhere (another version, `npm:other@…`, a git or file source) or that an
+  // `overrides` entry now replaces is a dependency change too (D33): left unasked, it could swap the test runner itself for a
+  // package that reports every test as passed. Electron's own version change has its own hold below.
+  const changed = [...after.keys()].filter((n) => before.has(n) && before.get(n) !== after.get(n) && n !== 'electron').sort()
+  // The fields that decide which package a name installs as: an override, a workspace of the same name, a bundled copy.
+  const overridden = INSTALL_SHAPING.filter((k) => JSON.stringify(b.value?.[k] ?? null) !== JSON.stringify(c.value?.[k] ?? null))
+  const outside = [...new Set([...added, ...changed].filter((n) => !ok.has(n)).concat(overridden))].sort()
+  const out: DependencyFacts = { added, allowed: allowedList, outside, ...(changed.length ? { changed } : {}) }
   const from = before.get('electron')
   const to = after.get('electron')
   if (from !== undefined && to !== undefined && from !== to) out.electron = { from, to }
@@ -124,6 +177,18 @@ export interface FrozenFacts {
   baselineFrozen: readonly { path: string; blob: string }[]
   blobAtCandidate: Readonly<Record<string, string | undefined>>
   scriptsChanged: boolean
+  // Changed paths that the candidate holds as a link or a submodule (`linksIn`)
+  links?: readonly string[]
+}
+
+/**
+ * The changed paths a commit holds as a symbolic link (git mode 120000) or a submodule (160000). Neither is app code: a link can
+ * point anywhere on the computer that checks the commit out (Verify's copy, a reviewer's clone, CI), and a submodule brings in
+ * a tree no station looked at. Build, Verify and Pull request all refuse one, so none reaches a published commit.
+ */
+export function linksIn(tree: readonly { path: string; mode: string }[], changed: readonly string[]): string[] {
+  const touched = new Set(changed)
+  return tree.filter((e) => (e.mode === '120000' || e.mode === '160000') && touched.has(e.path)).map((e) => e.path).sort()
 }
 
 /**
@@ -141,6 +206,8 @@ export function frozenReport(f: FrozenFacts): { ok: boolean; violations: string[
       const blob = kept.get(p)
       if (blob === undefined || f.blobAtCandidate[p] !== blob) violations.add(`${p} (frozen path changed)`)
     } else if (WITHHELD_FILE.test(p) || p.split('/').includes('.withheld')) violations.add(`${p} (a withheld variation)`)
+    // npm's own config: its `node-options` would load the candidate's code into the test runner, which then reports what it likes.
+    else if (p.split('/').pop() === '.npmrc') violations.add(`${p} (npm's config, which can load code into the test runner)`)
   }
   for (const { path, blob } of f.baselineFrozen) {
     const now = f.blobAtCandidate[path]
@@ -148,6 +215,7 @@ export function frozenReport(f: FrozenFacts): { ok: boolean; violations: string[
     else if (now !== blob) violations.add(`${path} (frozen file differs from the baseline)`)
   }
   if (f.scriptsChanged) violations.add('package.json (scripts changed)')
+  for (const p of f.links ?? []) violations.add(`${p} (a link or submodule, which can point outside the folder)`)
   const list = [...violations].sort()
   return { ok: list.length === 0, violations: list }
 }
@@ -218,17 +286,17 @@ export interface Verdicts {
   holds: { reason: string; reopenWhen: string }[]
 }
 
-const clip = (s: string, n = 300): string => {
-  const t = s.replace(/\s+/g, ' ').trim()
-  return t.length > n ? `${t.slice(0, n)}…` : t
-}
-
-/** What a red scenario says in words for Build. A withheld variation is named, never quoted: its assertion stays secret. */
+/**
+ * What a red scenario says in words for Build. A withheld variation is named, never quoted: its assertion stays secret. Nor is a
+ * visible test's failure message quoted: the run that produced it had the variations in its folder, and the app's own code runs
+ * in it and chooses what the message holds (the "received" value), so it could carry a variation's text, encoded past any scrub,
+ * into Build's next prompt. The builder has the visible tests and a shell, and sees their messages by running them itself.
+ */
 function redWords(f: ScenarioFacts): string {
   const r = f.result
   if (!r || r.outcome === 'missing') return `Scenario ${f.id} has no passing test result (a missing, malformed, skipped or neutral result counts as failed).`
   const visible = r.visible.find((t) => !countsAsPassed(t.outcome))
-  if (visible) return `Scenario ${f.id} fails${visible.message ? `: ${clip(visible.message)}` : '.'}`
+  if (visible) return `Scenario ${f.id} fails its visible test${visible.outcome === 'failed' ? '' : ` (it was ${visible.outcome}, which counts as failed)`}; run it to see why.`
   if (r.visible.some((t) => t.flaky)) return `Scenario ${f.id} passed only on a retry.`
   if (r.variationsTotal < f.expectedVariations) return `Scenario ${f.id}: a withheld variation produced no result.`
   return `Scenario ${f.id}: a withheld variation of it failed.`
@@ -318,7 +386,7 @@ export function staticDecision(f: Pick<VerifyFacts, 'pins' | 'frozen' | 'depende
   if (d && d.outside.length) {
     return {
       outcome: 'hold',
-      reason: `The candidate adds packages the order’s packet did not approve: ${d.outside.join(', ')}.`,
+      reason: `The candidate ${d.outside.some((n) => (INSTALL_SHAPING as readonly string[]).includes(n) || d.changed?.includes(n)) ? 'adds or changes' : 'adds'} packages the order’s packet did not approve: ${d.outside.join(', ')}.`,
       reopenWhen: `The order’s dependencies list ${d.outside.join(', ')}, or the candidate drops ${d.outside.length === 1 ? 'it' : 'them'}`,
       evidence
     }

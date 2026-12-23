@@ -2,6 +2,9 @@
 // scratch folder it owns (D30). No agent runs here. It checks the pins, the frozen set and the dependencies on the diff, then
 // runs the install, the checks, the acceptance tests with the withheld variations added, and the real interface in the box;
 // `verifyDecision` (src/shared/factoryVerify.ts) says what the results mean. Nothing is ever run in the app's own folder.
+import { createHash } from 'node:crypto'
+import { lstat, readFile } from 'node:fs/promises'
+import path from 'node:path'
 import type { TestOutcome } from '../../shared/factory'
 import { frozenSet } from '../../shared/factoryPaths'
 import { parseResults, scenarioResults, type ParsedResults } from '../../shared/factoryResults'
@@ -16,6 +19,8 @@ import {
   dependencyFacts,
   frozenReport,
   howToTry,
+  linksIn,
+  lockfileProblems,
   pinProblems,
   scenarioOutcome,
   staticDecision,
@@ -24,9 +29,10 @@ import {
   type ScenarioFacts
 } from '../../shared/factoryVerify'
 import type { StationResult, StationRunner } from '../factory'
-import { UnsafePath, writeInside } from './fsSafe'
+import { UnsafePath, checkInside, filesInside, removeInside, writeInside } from './fsSafe'
 import type { BoxResult, StationKit } from './kit'
 import { scriptsHash } from './pins'
+import { buildStep, installSteps } from './profile'
 
 const INSTALL_MS = 10 * 60_000
 const CHECK_MS = 10 * 60_000
@@ -84,9 +90,15 @@ export const verifyStation =
       baselineFrozen: baseline.frozen,
       blobAtCandidate,
       // The one scripts pin Tests recorded in the baseline (the same hash Build compares).
-      scriptsChanged: scriptsHash(candPkg) !== baseline.scripts
+      scriptsChanged: scriptsHash(candPkg) !== baseline.scripts,
+      // A link or submodule the candidate adds or changes: it can point outside any folder the commit is checked out into.
+      links: linksIn(await git.lsTree(candidate), changed)
     })
-    const dependencies = dependencyFacts(basePkg, candPkg, order.dependencies ?? [])
+    const deps = dependencyFacts(basePkg, candPkg, order.dependencies ?? [])
+    // Lockfile entries that install something other than the registry's package of that name and version, which the base didn't have.
+    const wasOdd = new Set(lockfileProblems(await git.readAt(baseline.commit, 'package-lock.json')))
+    const lockOdd = lockfileProblems(await git.readAt(candidate, 'package-lock.json')).filter((x) => !wasOdd.has(x))
+    const dependencies = lockOdd.length && !deps.problem ? { ...deps, problem: `The candidate’s package-lock.json installs packages from somewhere other than the npm registry, or under another name: ${lockOdd.slice(0, 5).join(', ')}${lockOdd.length > 5 ? ` and ${lockOdd.length - 5} more` : ''}.` } : deps
     const trial = howToTry(profile, candidate)
     const facts = { commit: candidate, notVerified, scenarios: [] as ScenarioFacts[], checks: [] as CheckFacts[], pins, frozen, dependencies, howToTry: trial }
     const early = staticDecision(facts)
@@ -108,14 +120,27 @@ export const verifyStation =
         }
       }
 
+      // A copy of a commit, made runnable the way Setup and Tests make theirs. The withheld variations are not in it yet: they go
+      // in just before its first acceptance run (`placeWithheld`), so the install, the checks and their logs never see them, and
+      // no check (the app's own unit tests and build) can rewrite them before they run.
       const prepare = async (sha: string, label: string): Promise<{ dir: string; failed?: BoxResult }> => {
         const s = await kit.scratch(app.id, `verify-${order.seq}-${label}`)
         folders.push(s)
         await git.exportTo(sha, s.dir)
+        // A commit that holds a link where the tests go is refused before anything runs in its copy (and again at the write).
+        for (const w of withheld) await checkInside(s.dir, w.file)
+        for (const step of installSteps(profile)) {
+          const r = await exec(s.dir, step.command, 'packages', INSTALL_MS)
+          if (green(r) !== 'passed') return { dir: s.dir, failed: r }
+        }
+        return { dir: s.dir }
+      }
+      const placed = new Set<string>()
+      const placeWithheld = async (dir: string): Promise<void> => {
+        if (placed.has(dir)) return
         // Written without following a link: a candidate that holds one where the tests go can't aim the write elsewhere.
-        for (const w of withheld) await writeInside(s.dir, w.file, w.text ?? '')
-        const failed = profile.install ? await exec(s.dir, profile.install, 'packages', INSTALL_MS) : undefined
-        return { dir: s.dir, ...(failed && green(failed) !== 'passed' ? { failed } : {}) }
+        for (const w of withheld) await writeInside(dir, w.file, w.text ?? '')
+        placed.add(dir)
       }
       const exec = (dir: string, command: string, proxy: 'packages' | 'none', timeoutMs: number, display = false, maxOutputBytes?: number): Promise<BoxResult> =>
         kit.box.run({
@@ -131,7 +156,7 @@ export const verifyStation =
           ...(maxOutputBytes ? { maxOutputBytes } : {})
         })
 
-      // 4. Run, on the candidate: install, the checks cheapest first, acceptance, then the real interface.
+      // 4. Run, on the candidate: install, the checks cheapest first and the real interface (and their reruns), then acceptance.
       const cand = await prepare(candidate, 'candidate')
       if (cand.failed) {
         return { outcome: 'fail', reason: `The install failed on the candidate: ${tail(outputOf(cand.failed), 600).trim() || `exit ${cand.failed.code ?? 'none'}`}`, evidence: { ...evidence, frozen, dependencies, howToTry: trial } }
@@ -152,30 +177,8 @@ export const verifyStation =
         if (stop) return stop
       }
 
-      // Acceptance: this order's folder only, the visible tests and the withheld variations beside them.
-      const scenarios: ScenarioFacts[] = order.spec.scenarios.map((s) => ({
-        id: s.id,
-        kind: s.kind,
-        text: s.text,
-        expectedVariations: baseline.withheld.filter((w) => w.scenario === s.id).length
-      }))
-      const orderDir = orderTarget(order.seq)
-      let parsed: ParsedResults | undefined
-      const acc = profile.acceptance
-      const expected = scenarios.map((s) => s.id)
-      const ownParsed = (p: ParsedResults): ParsedResults => ownResults(p, order.seq)
-      const roll = (p: ParsedResults | undefined) => new Map(scenarioResults(p?.ok ? p : { tests: [] }, expected).map((r) => [r.id, r]))
-      if (acc) {
-        const r = await exec(cand.dir, acceptanceCommand(acc.command, [orderDir]), 'none', ACCEPTANCE_MS, profile.display, RESULTS_BYTES)
-        parsed = ownParsed(parseResults(r.stdout, acc.results))
-        const stop = stopped()
-        if (stop) return stop
-        const byId = roll(parsed)
-        for (const s of scenarios) s.result = byId.get(s.id)
-      }
-      // No acceptance command, or no results: every scenario stays without a result, and so red.
-
-      // 5. Classify. Each red result runs 3 times on the candidate; `keep` scenarios and checks also 3 times on the base.
+      // 5. Classify. Each red result runs 3 times on the candidate; `keep` scenarios and checks also 3 times on the base. The
+      // checks' reruns come first, while no variation is in either copy.
       let base: { dir: string; failed?: BoxResult } | undefined
       const onBase = async (): Promise<{ dir: string; failed?: BoxResult }> => (base ??= await prepare(baseline.commit, 'base'))
 
@@ -196,6 +199,58 @@ export const verifyStation =
         if (stop) return stop
       }
 
+      // The checks ran the app's own code in this copy (its unit tests, its build, its interface), which could have rewritten what
+      // runs the acceptance tests. So before they run: the frozen files (the harness, the configs), package.json and its lockfile
+      // go back to the candidate's, a file under acceptance/ the candidate doesn't have goes, an .npmrc it doesn't have goes (npm's
+      // node-options would load code into the runner), and the packages are installed afresh (npm ci starts from an empty
+      // node_modules). The build's output, the app under test, stays.
+      if (profile.acceptance) {
+        const kept = await git.lsTree(candidate, [...frozenSet(profile), 'package.json', 'package-lock.json'])
+        for (const f of kept) {
+          if (await sameBlob(cand.dir, f.path, f.blob)) continue
+          const text = await git.readAt(candidate, f.path)
+          if (text !== undefined) await writeInside(cand.dir, f.path, text)
+        }
+        const tracked = new Set(kept.map((f) => f.path))
+        for (const p of await filesInside(cand.dir, 'acceptance')) if (!tracked.has(p)) await removeInside(cand.dir, p)
+        if ((await git.readAt(candidate, '.npmrc')) === undefined) await removeInside(cand.dir, '.npmrc')
+        for (const step of installSteps(profile)) {
+          const r = await exec(cand.dir, step.command, 'packages', INSTALL_MS)
+          if (green(r) !== 'passed') return { outcome: 'fail', reason: `The install failed on the candidate: ${tail(outputOf(r), 600).trim() || `exit ${r.code ?? 'none'}`}`, evidence: { ...evidence, frozen, dependencies, howToTry: trial } }
+        }
+        const stop = stopped()
+        if (stop) return stop
+      }
+
+      // Acceptance: this order's folder only, the visible tests and the withheld variations beside them, on the copy the checks
+      // built.
+      const scenarios: ScenarioFacts[] = order.spec.scenarios.map((s) => ({
+        id: s.id,
+        kind: s.kind,
+        text: s.text,
+        expectedVariations: baseline.withheld.filter((w) => w.scenario === s.id).length
+      }))
+      const orderDir = orderTarget(order.seq)
+      let parsed: ParsedResults | undefined
+      // How the first acceptance run on the candidate ended. Its results are printed by a process the app's own code runs beside,
+      // so "every test passed" from a run that crashed, timed out or exited non-zero is never taken for a pass.
+      let acceptanceRun: BoxResult | undefined
+      const acc = profile.acceptance
+      const expected = scenarios.map((s) => s.id)
+      const ownParsed = (p: ParsedResults): ParsedResults => ownResults(p, order.seq)
+      const roll = (p: ParsedResults | undefined) => new Map(scenarioResults(p?.ok ? p : { tests: [] }, expected).map((r) => [r.id, r]))
+      if (acc) {
+        await placeWithheld(cand.dir)
+        const r = await exec(cand.dir, acceptanceCommand(acc.command, [orderDir]), 'none', ACCEPTANCE_MS, profile.display, RESULTS_BYTES)
+        acceptanceRun = r
+        parsed = ownParsed(parseResults(r.stdout, acc.results))
+        const stop = stopped()
+        if (stop) return stop
+        const byId = roll(parsed)
+        for (const s of scenarios) s.result = byId.get(s.id)
+      }
+      // No acceptance command, or no results: every scenario stays without a result, and so red.
+
       const red = scenarios.filter((s) => scenarioOutcome(s.result, s.expectedVariations) !== 'passed')
       if (acc && red.length) {
         const target = rerunTarget(red, withheld, orderDir, parsed)
@@ -215,8 +270,13 @@ export const verifyStation =
         const keepRed = red.filter((s) => s.kind === 'keep' && s.reruns!.candidate.every((o) => o !== 'passed'))
         if (keepRed.length) {
           const b = await onBase()
+          // The harness runs the built app, so the base is built too, as the candidate's checks built it: unbuilt, a regression
+          // would read as pre-existing.
+          const step = b.failed ? undefined : buildStep(profile)
+          const ready = !b.failed && (!step || green(await exec(b.dir, step.command, 'none', CHECK_MS, profile.display)) === 'passed')
+          if (ready) await placeWithheld(b.dir)
           for (let i = 0; i < RERUNS; i++) {
-            if (b.failed) for (const s of keepRed) s.reruns!.base.push('failed')
+            if (!ready) for (const s of keepRed) s.reruns!.base.push('failed')
             else {
               const got = await rerun(b.dir, keepRed)
               for (const s of keepRed) s.reruns!.base.push(got.get(s.id) ?? 'failed')
@@ -230,6 +290,14 @@ export const verifyStation =
       // 6 and 7. Partly, and the verdict.
       const decision = verifyDecision({ ...facts, scenarios, checks })
       if (decision.outcome !== 'pass') return decided(decision)
+      if (!acceptanceRun || green(acceptanceRun) !== 'passed') {
+        const how = !acceptanceRun ? 'did not run' : acceptanceRun.timedOut ? 'timed out' : acceptanceRun.aborted ? 'was stopped' : `exited with ${acceptanceRun.code ?? 'no code'}`
+        return {
+          outcome: 'fail',
+          reason: `The acceptance run ${how}, though its results say every test passed. Results that disagree with how the run ended can’t be trusted, so the candidate is not verified.`,
+          evidence: decision.evidence
+        }
+      }
       const summary = scenarios.map((s) => `${s.id}: ${scenarioLine(s, decision.evidence.results?.find((r) => r.id === s.id)?.outcome)}`).join('\n')
       logs.push({ name: `verify-${order.seq}-acceptance.txt`, text: `${summary}\n` })
       return {
@@ -247,6 +315,18 @@ export const verifyStation =
       for (const f of folders) await f.dispose().catch(() => undefined)
     }
   }
+
+/** Whether the file at `rel` in `dir` is a plain file holding exactly the git blob `blob`. */
+async function sameBlob(dir: string, rel: string, blob: string): Promise<boolean> {
+  try {
+    const full = path.join(dir, ...rel.split('/'))
+    if (!(await lstat(full)).isFile()) return false
+    const bytes = await readFile(full)
+    return createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex') === blob
+  } catch {
+    return false
+  }
+}
 
 const scenarioLine = (s: ScenarioFacts, outcome: string | undefined): string => `${outcome ?? 'failed'}, ${s.result?.variationsPassed ?? 0}/${Math.max(s.result?.variationsTotal ?? 0, s.expectedVariations)} variations`
 

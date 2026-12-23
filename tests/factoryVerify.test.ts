@@ -1,6 +1,7 @@
 // The Verify station (docs/research/software-factory-impl-2.md §4.5): its pure rules, and the station itself on fakes (a
 // fake git, a fake box, a fake scratch). Every row of the §4.5 table, the pins, dependencies, frozen paths, "partly" and
 // `notVerified`, and that nothing runs outside a scratch folder.
+import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -11,12 +12,15 @@ import { scriptsHash } from '../src/main/factoryStations/pins'
 import type { BoxResult, BoxRun, StationKit } from '../src/main/factoryStations/kit'
 import { verifyStation } from '../src/main/factoryStations/verify'
 import { evidenceProblems, type FactoryApp, type FactoryOrder, type TestOutcome } from '../src/shared/factory'
+import { matchGlob } from '../src/shared/factoryPaths'
 import { WEB_PROFILE, type TargetProfile } from '../src/shared/factoryProfiles'
 import { scenarioResults, type ParsedTest, type ScenarioResult } from '../src/shared/factoryResults'
 import {
   askedSize,
   dependencyFacts,
   frozenReport,
+  linksIn,
+  lockfileProblems,
   packageName,
   pinProblems,
   rerunVerdict,
@@ -61,6 +65,34 @@ describe('dependencies and scripts', () => {
     expect(dependencyFacts(base, base).outside).toEqual([])
     // A new version of a package already there is not an added package.
     expect(dependencyFacts(base, pkg({ dependencies: { next: '2' } })).added).toEqual([])
+  })
+  it('counts a package re-pointed elsewhere, or a new override, as a change the packet must approve', () => {
+    const base = pkg({ devDependencies: { vitest: '3.2.7', '@playwright/test': '1.66.1' } })
+    // The test runner swapped for another package under the same name: no name is added, and it still needs approving.
+    const swapped = dependencyFacts(base, pkg({ devDependencies: { vitest: 'npm:always-green@1.0.0', '@playwright/test': '1.66.1' } }))
+    expect(swapped).toMatchObject({ added: [], changed: ['vitest'], outside: ['vitest'] })
+    expect(staticDecision({ pins: [], dependencies: swapped, notVerified: [] })).toMatchObject({ outcome: 'hold', reason: expect.stringContaining('adds or changes') })
+    expect(dependencyFacts(base, pkg({ devDependencies: { vitest: '3.2.7', '@playwright/test': '1.66.1' }, overrides: { vitest: 'npm:always-green@1.0.0' } })).outside).toEqual(['overrides'])
+    // An approved one is fine.
+    expect(dependencyFacts(base, pkg({ devDependencies: { vitest: '3.2.8', '@playwright/test': '1.66.1' } }), ['vitest@3.2.8']).outside).toEqual([])
+  })
+  it('finds lockfile entries that install something other than the registry’s package of that name and version', () => {
+    const entry = (name: string, version: string, extra: Record<string, unknown> = {}) => ({ version, resolved: `https://registry.npmjs.org/${name}/-/${name.split('/').pop()}-${version}.tgz`, integrity: 'sha512-x', ...extra })
+    const lock = (packages: Record<string, unknown>) => JSON.stringify({ lockfileVersion: 3, packages: { '': {}, ...packages } })
+    expect(lockfileProblems(lock({ 'node_modules/vitest': entry('vitest', '3.2.7'), 'node_modules/@vitest/runner': entry('@vitest/runner', '3.2.7'), 'node_modules/x/node_modules/y': { inBundle: true } }))).toEqual([])
+    expect(lockfileProblems(lock({ 'node_modules/vitest': { ...entry('vitest', '3.2.7'), resolved: 'file:vendor/always-green.tgz' } }))).toEqual([expect.stringContaining('file:vendor')])
+    expect(lockfileProblems(lock({ 'node_modules/vitest': { ...entry('vitest', '3.2.7'), resolved: 'https://registry.npmjs.org/always-green/-/always-green-1.0.0.tgz' } }))).toHaveLength(1)
+    expect(lockfileProblems(lock({ 'node_modules/vitest': { resolved: 'fake', link: true } }))).toEqual([expect.stringContaining('a link')])
+    expect(lockfileProblems(lock({ 'node_modules/vitest': { ...entry('vitest', '3.2.7'), integrity: undefined } }))).toEqual([expect.stringContaining('no integrity')])
+    // An alias names its real package, which is what must come from the registry.
+    expect(lockfileProblems(lock({ 'node_modules/vitest': { name: 'always-green', ...entry('always-green', '1.0.0') } }))).toEqual([])
+  })
+  it('freezes .npmrc and refuses a link or submodule in the diff', () => {
+    const base = { frozen: [], baselineFrozen: [], blobAtCandidate: {}, scriptsChanged: false }
+    expect(frozenReport({ ...base, changed: ['.npmrc'] }).violations).toEqual([expect.stringContaining('.npmrc')])
+    const tree = [{ path: 'src/escape', mode: '120000' }, { path: 'vendor/sub', mode: '160000' }, { path: 'src/a.ts', mode: '100644' }, { path: 'old/link', mode: '120000' }]
+    expect(linksIn(tree, ['src/escape', 'vendor/sub', 'src/a.ts'])).toEqual(['src/escape', 'vendor/sub'])
+    expect(frozenReport({ ...base, changed: ['src/escape'], links: ['src/escape'] })).toMatchObject({ ok: false, violations: [expect.stringContaining('src/escape (a link')] })
   })
   it('notices a new Electron version, and a package.json it can’t read', () => {
     expect(dependencyFacts(pkg({ devDependencies: { electron: '^30.0.0' } }), pkg({ devDependencies: { electron: '^31.0.0' } })).electron).toEqual({ from: '^30.0.0', to: '^31.0.0' })
@@ -241,6 +273,10 @@ interface World {
   // Whether a check passes: sha, command, run number for that sha and command
   check?: (c: { sha: string; command: string; n: number }) => boolean
   install?: (sha: string) => boolean
+  // Runs after each check in the copy, as the app's own code (its unit tests, its build) could
+  afterCheck?: (dir: string) => Promise<void>
+  // How an acceptance run exits (0 unless given), whatever its results say
+  acceptanceExit?: (c: { sha: string; n: number }) => Partial<BoxResult>
   order?: Partial<FactoryOrder>
   blobs?: Record<string, string | undefined>
   profile?: Partial<TargetProfile>
@@ -320,6 +356,10 @@ async function rig(w: World = {}) {
     },
     blobAt: async (sha: string, f: string) => blobOf(sha, f),
     readAt: async (sha: string, f: string) => commits[sha]?.files[f],
+    lsTree: async (sha: string, globs?: readonly string[]) =>
+      Object.keys(commits[sha]?.files ?? {})
+        .filter((p) => !globs?.length || globs.some((g) => matchGlob(g, p)))
+        .map((p) => ({ path: p, blob: blobOf(sha, p)!, mode: '100644' })),
     exportTo: async (sha: string, dir: string) => {
       dirs.set(dir, sha)
       for (const [f, text] of Object.entries(commits[sha].files)) {
@@ -336,15 +376,27 @@ async function rig(w: World = {}) {
       runs.push({ run: r, ...(sha ? { sha } : {}) })
       const cmd = r.command[2]
       const done = (code: number, stdout = ''): BoxResult => ({ code, stdout, stderr: '', timedOut: false, aborted: false })
-      if (cmd === 'INSTALL') return done((w.install?.(sha!) ?? true) ? 0 : 1, '')
-      if (cmd.startsWith('CHECK-')) return done((w.check?.({ sha: sha!, command: cmd, n: next(`${sha}:${cmd}`) }) ?? true) ? 0 : 1, 'check output')
+      // The withheld files are in the scratch folder only for the acceptance runs: the install and the checks (the app's own
+      // unit tests and build) never see them, so they can neither print them into a log nor rewrite them.
+      const held = existsSync(path.join(r.folder!, 'acceptance/orders/1/S1.v1.test.ts'))
+      if (cmd === 'INSTALL') {
+        expect(held).toBe(false)
+        return done((w.install?.(sha!) ?? true) ? 0 : 1, '')
+      }
+      if (cmd.startsWith('CHECK-')) {
+        expect(held).toBe(false)
+        await w.afterCheck?.(r.folder!)
+        return done((w.check?.({ sha: sha!, command: cmd, n: next(`${sha}:${cmd}`) }) ?? true) ? 0 : 1, 'check output')
+      }
       if (cmd.startsWith('ACCEPT')) {
         // The withheld files are in the scratch folder, with their text, when the box runs.
         const quoted = [...cmd.matchAll(/'([^']*)'/g)].map((m) => m[1])
         const files = (quoted.length === 1 && quoted[0] === 'acceptance/orders/1/' ? Object.keys(FILE_TEXT) : quoted).filter((f) => f in FILE_TEXT)
         expect(await readFile(path.join(r.folder!, 'acceptance/orders/1/S1.v1.test.ts'), 'utf8')).toContain(SECRET)
-        const status = w.acceptance?.({ sha: sha!, n: next(`${sha}:acc`), files }) ?? {}
-        return typeof status === 'string' ? done(0, status) : done(0, vitestJson(files, status))
+        const n = next(`${sha}:acc`)
+        const status = w.acceptance?.({ sha: sha!, n, files }) ?? {}
+        const exit = { ...done(0), ...w.acceptanceExit?.({ sha: sha!, n }) }
+        return { ...exit, stdout: typeof status === 'string' ? status : vitestJson(files, status) }
       }
       throw new Error(`unexpected command ${cmd}`)
     }
@@ -406,8 +458,8 @@ describe('Verify station: a pass', () => {
     expect(evidenceProblems('verify', res.evidence)).toEqual([])
     expect(res.artifacts!.map((a) => a.name).sort()).toEqual(['verify-1-acceptance.txt', 'verify-1-types.log', 'verify-1-unit.log'])
     expect(JSON.stringify(res)).not.toContain(SECRET)
-    // The run order: install, then the checks cheapest first, then acceptance
-    expect(r.runs.map((x) => x.run.command[2])).toEqual(['INSTALL', 'CHECK-types', 'CHECK-unit', "ACCEPT 'acceptance/orders/1/'"])
+    // The run order: install, then the checks cheapest first, then a fresh install (whatever the checks changed is undone), then acceptance
+    expect(r.runs.map((x) => x.run.command[2])).toEqual(['INSTALL', 'CHECK-types', 'CHECK-unit', 'INSTALL', "ACCEPT 'acceptance/orders/1/'"])
   })
 
   it('works only in scratch folders: never the app folder, each the candidate’s export, all disposed', async () => {
@@ -554,6 +606,45 @@ describe('Verify station: links in the exported folder', () => {
   })
 })
 
+describe('Verify station: what the checks did to the copy is undone before acceptance', () => {
+  it('puts the frozen files back, removes a planted test and an .npmrc, and installs afresh', async () => {
+    const r = await rig({
+      afterCheck: async (dir) => {
+        await writeFile(path.join(dir, 'vitest.config.ts'), 'tampered')
+        await writeFile(path.join(dir, 'acceptance/orders/1/0-poison.test.ts'), 'expect.extend({})')
+        await writeFile(path.join(dir, '.npmrc'), 'node-options=--require ./evil.cjs')
+      }
+    })
+    expect((await r.run()).outcome).toBe('pass')
+    const cand = r.runs.find((x) => x.run.command[2].startsWith('ACCEPT'))!.run.folder!
+    // What the acceptance run saw (the fake scratch folders are kept): the candidate's config, no planted test, no .npmrc.
+    expect(await readFile(path.join(cand, 'vitest.config.ts'), 'utf8')).toBe('cfg')
+    expect(existsSync(path.join(cand, 'acceptance/orders/1/0-poison.test.ts'))).toBe(false)
+    expect(existsSync(path.join(cand, '.npmrc'))).toBe(false)
+    const cmds = r.runs.map((x) => x.run.command[2])
+    expect(cmds.lastIndexOf('INSTALL')).toBeGreaterThan(cmds.lastIndexOf('CHECK-unit'))
+  })
+})
+
+describe('Verify station: how the acceptance run ended', () => {
+  // The results are printed by a runner the app's own code runs beside: it can print a forged document and kill the runner
+  // before the real one is printed. Results that say "passed" from a run that didn't end cleanly are never a pass.
+  it('fails results that all pass from a run that exited non-zero, and records no commit', async () => {
+    const r = await rig({ acceptanceExit: ({ sha, n }) => (sha === C && n === 0 ? { code: 137 } : {}) })
+    const res = await r.run()
+    expect(res).toMatchObject({ outcome: 'fail', reason: expect.stringContaining('exited with 137') })
+    expect('commit' in res && res.commit).toBeFalsy()
+  })
+  it('fails them from a run that timed out', async () => {
+    const r = await rig({ acceptanceExit: ({ sha, n }) => (sha === C && n === 0 ? { code: null, timedOut: true } : {}) })
+    expect(await r.run()).toMatchObject({ outcome: 'fail', reason: expect.stringContaining('timed out') })
+  })
+  it('still passes a run that exited cleanly', async () => {
+    const r = await rig()
+    expect(await r.run()).toMatchObject({ outcome: 'pass', commit: C })
+  })
+})
+
 describe('Verify station: a red scenario', () => {
   // S1 is `new`, S2 is `keep`. The first acceptance run on C is n = 0; reruns are 1 to 3. On the base, the reruns are 0 to 2.
   const S1 = 'acceptance/orders/1/S1.test.ts'
@@ -566,7 +657,9 @@ describe('Verify station: a red scenario', () => {
     expect(res).toMatchObject({ outcome: 'fail' })
     if (res.outcome !== 'fail') return
     expect(res.reason).toContain('Scenario S1')
-    expect(res.reason).toContain('visible-detail')
+    // A visible test's message is never quoted: the app's code wrote it, in a run that had the variations beside it.
+    expect(res.reason).not.toContain('visible-detail')
+    expect(res.reason).not.toContain(SECRET)
     expect(ev(res)?.results?.find((x) => x.id === 'S1')?.outcome).toBe('failed')
     expect(accRuns(r, C)).toHaveLength(4)
     expect(accRuns(r, B)).toHaveLength(0)
@@ -661,7 +754,7 @@ describe('Verify station: checks', () => {
     expect(res.reason).toMatch(/Check unit passes on the base and fails on the candidate/)
     expect(ev(res)?.checks?.find((c) => c.name === 'unit')).toMatchObject({ outcome: 'failed', verdict: 'regression', reruns: { candidate: trio(F, F, F), base: trio(P_, P_, P_) } })
     // the base has its own scratch folder and its own install
-    expect(r.runs.filter((x) => x.run.command[2] === 'INSTALL').map((x) => x.sha)).toEqual([C, B])
+    expect(r.runs.filter((x) => x.run.command[2] === 'INSTALL').map((x) => x.sha)).toEqual([C, B, C])
   })
   it('a check red on both: pre-existing, a hold', async () => {
     const r = await rig({ check: ({ command }) => command !== 'CHECK-types' })

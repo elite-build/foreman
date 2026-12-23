@@ -21,3 +21,15 @@ export function resolveProfile(app: Pick<FactoryApp, 'profile' | 'target'>): Tar
     `This app is pinned to the ${pin.name} profile, version ${pin.version}, and this version of Foreman ${have.length ? `only has ${have.join(', ')}` : 'has no such profile'}. It is not run on another version’s rules.`
   )
 }
+
+/**
+ * What makes a fresh copy of the app runnable in the box, in order: the install (its scripts are off), then, for Electron, its
+ * binary from the image's cache (offline), which the install scripts would otherwise have fetched. Setup, Tests and Verify run
+ * the same steps, so a copy each of them tests is put together the same way.
+ */
+export function installSteps(profile: Pick<TargetProfile, 'name' | 'install'>): { name: string; command: string }[] {
+  return [...(profile.install ? [{ name: 'install', command: profile.install }] : []), ...(profile.name === 'electron' ? [{ name: 'electron', command: 'node node_modules/electron/install.js' }] : [])]
+}
+
+/** The profile's build check: every starter's acceptance harness runs the built app (`npm run build` first), so it runs before them. */
+export const buildStep = (profile: Pick<TargetProfile, 'checks'>): { name: string; command: string } | undefined => profile.checks.find((c) => c.name === 'build')
