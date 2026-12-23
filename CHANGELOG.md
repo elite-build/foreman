@@ -2,6 +2,37 @@
 
 Notable changes to Foreman, newest first. Versions follow [semver](https://semver.org/); see "Releases" in [docs/maintenance.md](docs/maintenance.md) for how a release is made. Each release's sections come in the order a reader needs them: **Before you update** (anything to do or know first), **Security**, **Fixed**, **Added**, **Changed**, and **Development** (for contributors only, left out of the release's notes in the app). Releases up to 1.2.12 list them as Added, Changed, Fixed, Security and Development.
 
+## 2.4.0 (2026-12-23)
+
+### Security
+
+- **Second opinion**, **Review** and **Continue in another chat** now send the images and files attached to the task message along with its text, so they reach the receiving agent and its provider. Before, only the text went. The dialog lists what it carries before you press **Start**, and names any file it can't carry (gone, or over 100 MB). ([#330](https://github.com/elite-build/foreman/pull/330))
+
+### Fixed
+
+- A Claude chat no longer stops halfway, showing **Completed**, when you send a follow-up while Claude is thinking between steps. Before, Claude was closed as it began answering, and any subagent it had just started showed as stopped. ([#331](https://github.com/elite-build/foreman/pull/331))
+- Filtering the sidebar by a label now also filters **Needs your attention**. ([#327](https://github.com/elite-build/foreman/pull/327))
+- A workspace row's label marks now hide when you hover the row, so they no longer collide with its shortcut and **Archive**. ([#327](https://github.com/elite-build/foreman/pull/327))
+
+### Added
+
+- **Opus 5.6** and **Sonnet 5.6** in the Claude model picker. Foreman now bundles Claude Code 2.1.354. ([#329](https://github.com/elite-build/foreman/pull/329))
+- When a chat pauses at a usage limit, its card offers **Continue with** another agent that is signed in and has room, for example Codex when Claude Code is at its limit. It opens **Continue in another chat** on that agent with the unfinished message as the task, and nothing moves until you press **Start**. Starting cancels the paused chat's scheduled resume. ([#330](https://github.com/elite-build/foreman/pull/330))
+
+### Changed
+
+- **Labels** moved from the bottom of the sidebar to a row of filter chips under **New workspace**. Its **Labels** button lets you create, edit, reorder and delete labels, and pick an icon from a grid, without right-clicking. ([#327](https://github.com/elite-build/foreman/pull/327))
+- Workspace rows show each label as an icon only; the row's hover card lists the labels' names. ([#327](https://github.com/elite-build/foreman/pull/327))
+- The rail shows only the space you're in. Click its name at the top of the rail to switch spaces, add a repository or organization, or open **Manage spaces…**; what waits in your other spaces shows as a count on that button. Before, every space was a tile on the rail and the list's title opened a space menu. ([#328](https://github.com/elite-build/foreman/pull/328))
+- An organization without an icon now shows its initial instead of borrowing the icon of a repository with the same name. Pick an icon in **Settings → Spaces**. ([#328](https://github.com/elite-build/foreman/pull/328))
+- The sidebar's title row (with **Group by**, **Find**, the phone button and **Hide sidebar**) now sits in the window's title bar. On Windows the rail starts at the top of the window, so the blank row above the sidebar is gone. ([#328](https://github.com/elite-build/foreman/pull/328))
+- **Settings → Agents** shows the bundled Claude Code 2.1.354 as untested until Foreman's recorded tests are run on it. ([#329](https://github.com/elite-build/foreman/pull/329))
+- In the Claude model picker, a saved **Opus 5.5** choice with the 1M context may no longer show as selected, and **Opus 5.6** and **Sonnet 5.6** show their context size as unknown. Saved choices keep working. ([#329](https://github.com/elite-build/foreman/pull/329))
+
+### Development
+
+- The screenshot fixture has a chat paused at a usage limit, with screens `chat-paused` and `handoff-continue`. ([#330](https://github.com/elite-build/foreman/pull/330))
+
 ## 2.3.0 (2026-12-18)
 
 ### Before you update
