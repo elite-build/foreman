@@ -1583,6 +1583,26 @@ describe('what a station is told', () => {
     expect(builds[0].signal.aborted).toBe(false)
   })
 
+  it('keeps the reasons Tests failed for out of Build, which hears only its own, Verify and a send-back note', async () => {
+    let tests = 0
+    const builds: StationContext[] = []
+    const r = await rig({
+      stations: stations({
+        app: shapeOf('One'),
+        order: {
+          tests: async () => (tests++ === 0 ? { outcome: 'fail', reason: 'The tests did not compile.' } : { outcome: 'pass' }),
+          build: async (ctx) => (builds.push(ctx), { outcome: 'pass' })
+        }
+      })
+    })
+    const app = await start(r)
+    await approveApp(r, app.id)
+    await approveOrder(r, app.id, 1)
+    await waitFor(() => expect(orderPos(r, app.id, 1)?.status).toBe('done'))
+    expect(r.svc.events(app.id, r.svc.orders(app.id)[0].id).some((e) => e.kind === 'fail' && e.data.station === 'tests')).toBe(true)
+    expect(builds.map((c) => c.feedback)).toEqual([undefined])
+  })
+
   it('says it was recovered when Foreman stopped while the station ran', async () => {
     const first = await rig({ stations: stations({ app: shapeOf('One'), order: { build: hangs } }) })
     const app = await start(first)

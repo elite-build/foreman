@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { frozenSet, isFrozen } from '../src/shared/factoryPaths'
 import { API_PROFILE, BUILT_IN_PROFILES, ELECTRON_PROFILE, TARGET_CHOICES, WEB_PROFILE, profileFingerprintText, validateTargetProfile } from '../src/shared/factoryProfiles'
 
 const clone = (): Record<string, any> => JSON.parse(JSON.stringify(WEB_PROFILE))
@@ -103,6 +104,24 @@ describe('target profiles', () => {
     p.notVerified = []
     p.realInterface = { kind: 'electron', command: 'xvfb-run npx playwright test' }
     expect(problemsOf(p)).toEqual([])
+  })
+
+  it('freezes every config file the builder could use to change how checks or acceptance run, in each profile', () => {
+    const files = [
+      ...['next.config', 'electron.vite.config', 'vite.config', 'vitest.config', 'playwright.config', 'eslint.config'].flatMap((n) => ['js', 'mjs', 'cjs', 'ts'].map((x) => `${n}.${x}`)),
+      'tsconfig.json',
+      'tsconfig.build.json',
+      'e2e/home.spec.ts',
+      'e2e/deep/a/b.ts',
+      'acceptance/harness/playwright.config.ts',
+      'acceptance/harness/vitest.config.ts',
+      'acceptance/scenarios/S1.spec.ts'
+    ]
+    for (const profile of BUILT_IN_PROFILES) {
+      const frozen = frozenSet(profile)
+      for (const f of files) expect(isFrozen(f, frozen), `${profile.name}: ${f}`).toBe(true)
+      expect(isFrozen('src/app.ts', frozen)).toBe(false)
+    }
   })
 
   it('takes wildcard hosts', () => {

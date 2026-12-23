@@ -1270,9 +1270,12 @@ export class FactoryService {
   /** The last reason the line came back to `station`: a fail's reason, or a send-back's or a reopen's note. */
   private feedbackFor(appId: string, orderId: string | undefined, station: string): string | undefined {
     const events = this.db.factoryEvents(appId, { orderId: orderId ?? null })
+    // Build hears its own fails and Verify's, not Tests' (noise in its prompt); other stations hear every fail.
+    const hears = (from: unknown): boolean => station !== 'build' || from === 'build' || from === 'verify'
     for (let i = events.length - 1; i >= 0; i--) {
       const e = events[i]
       if (e.kind === 'pass' && e.data.station === station) return undefined
+      if (e.kind === 'fail' && !hears(e.data.station)) continue
       const text = e.kind === 'fail' ? e.data.reason : e.kind === 'send-back' || e.kind === 'reopen' ? e.data.note : undefined
       if (typeof text === 'string' && text) return text
     }

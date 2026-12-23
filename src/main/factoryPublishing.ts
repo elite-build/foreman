@@ -8,6 +8,7 @@ import { execFile } from 'node:child_process'
 import path from 'node:path'
 import type { FactoryApp } from '../shared/factory'
 import { isGithubLogin, isRefSafe, parseUpstream, publishPlanText, type PublishPlan } from '../shared/factoryPublish'
+import { linksIn } from '../shared/factoryVerify'
 import type { ForemanDb } from './db'
 import { sha256Hex } from './factory'
 import { hardenedGitEnv, hardenedGitOptions } from './factoryPublish'
@@ -241,9 +242,23 @@ export class FactoryPublishing {
     const clean = (s: string): string => secrets.reduce((acc, t) => acc.split(t).join('***'), s).trim()
     const env = { ...hardenedGitEnv(), ...ghEnv, GIT_TERMINAL_PROMPT: '0' }
 
+    // No link or submodule goes out, whatever the stations before let through (the same rule as Build's, Verify's and Pull
+    // request's). Checked here on the verified commit's diff against the work order's baseline (the whole tree when no order
+    // names it), before anything is mirrored or pushed.
+    const appGit = createAppGit(app.folder, this.deps.dataDir)
+    const baseline = this.db.factoryOrders(plan.appId).find((o) => o.verifiedCommit === plan.commit)?.baseline?.commit
+    let links: string[]
+    try {
+      const tree = await appGit.lsTree(plan.commit)
+      links = linksIn(tree, baseline ? await appGit.diffNames(baseline, plan.commit) : tree.map((e) => e.path))
+    } catch (e) {
+      throw new Error(`The verified commit could not be checked for links, so nothing was published: ${e instanceof Error ? e.message : String(e)}`)
+    }
+    if (links.length) throw new Error(`The verified commit holds a link or submodule (${links.slice(0, 5).join(', ')}), which can point outside any folder it is checked out into, so it is not published.`)
+
     // The commit goes into a bare repository Foreman made; nothing but objects comes out of the app folder.
     const mirror = path.join(this.deps.dataDir, 'factory', 'mirrors', `${plan.appId.replace(/[^a-z0-9]/gi, '').slice(0, 8) || 'app'}.git`)
-    await createAppGit(app.folder, this.deps.dataDir).mirrorCommit(plan.commit, mirror)
+    await appGit.mirrorCommit(plan.commit, mirror)
 
     // The kill switch, once more, right before anything leaves this computer.
     this.recheck(plan.appId)

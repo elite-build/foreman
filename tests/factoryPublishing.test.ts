@@ -204,6 +204,22 @@ describe('publish', () => {
     expect(r.calls.length).toBe(n)
   })
 
+  it('refuses a verified commit that holds a link before anything is mirrored or pushed', async () => {
+    const r = await rig()
+    r.on()
+    // A tracked link (git mode 120000), put in the index directly so the test needs no symlink permission.
+    await writeFile(path.join(r.base, 'target.txt'), '../../etc/passwd')
+    const blob = (await git(r.folder, ['hash-object', '-w', path.join(r.base, 'target.txt')])).stdout.trim()
+    await git(r.folder, ['update-index', '--add', '--cacheinfo', `120000,${blob},sneaky`])
+    await git(r.folder, [...identity, 'commit', '-q', '-m', 'Add a link'])
+    const linked = (await git(r.folder, ['rev-parse', 'HEAD'])).stdout.trim()
+    const { plan, hash } = r.planFor(linked)
+    await expect(r.publishing.publish(plan, hash)).rejects.toThrow(/link or submodule \(sneaky\)/)
+    expect(r.calls).toEqual([])
+    expect(await r.remoteRef()).toBe('')
+    expect(existsSync(path.join(r.dataDir, 'factory', 'mirrors'))).toBe(false)
+  })
+
   it('refuses when gh’s active account is another one, or none, and never falls back', async () => {
     const r = await rig({ active: 'someone-else' })
     r.on()

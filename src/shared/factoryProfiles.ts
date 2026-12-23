@@ -104,7 +104,7 @@ export const WEB_PROFILE: TargetProfile = {
     results: 'playwright-json'
   },
   // The configs that decide what the checks accept: loosening one is a way to pass without fixing anything.
-  frozen: ['eslint.config.mjs', 'vitest.config.ts', 'playwright.config.ts', 'tsconfig.json'],
+  frozen: ['next.config.*', 'electron.vite.config.*', 'vite.config.*', 'vitest.config.*', 'playwright.config.*', 'eslint.config.*', 'tsconfig*.json', 'e2e/**', 'acceptance/**'],
   notVerified: ['Production deploy'],
   outOfScope: ['Production deploy']
 }
@@ -138,7 +138,7 @@ export const ELECTRON_PROFILE: TargetProfile = {
     command: 'npx playwright test --config acceptance/harness/playwright.config.ts --reporter=json',
     results: 'playwright-json'
   },
-  frozen: ['eslint.config.mjs', 'vitest.config.ts', 'playwright.config.ts', 'tsconfig.json'],
+  frozen: ['next.config.*', 'electron.vite.config.*', 'vite.config.*', 'vitest.config.*', 'playwright.config.*', 'eslint.config.*', 'tsconfig*.json', 'e2e/**', 'acceptance/**'],
   notVerified: [
     'The Windows installer (NSIS or Squirrel)',
     'Code signing',
@@ -175,7 +175,7 @@ export const API_PROFILE: TargetProfile = {
     command: 'npx vitest run --config acceptance/harness/vitest.config.ts --reporter=json',
     results: 'vitest-json'
   },
-  frozen: ['eslint.config.mjs', 'vitest.config.ts', 'tsconfig.json', 'tsconfig.build.json'],
+  frozen: ['next.config.*', 'electron.vite.config.*', 'vite.config.*', 'vitest.config.*', 'playwright.config.*', 'eslint.config.*', 'tsconfig*.json', 'e2e/**', 'acceptance/**'],
   notVerified: ['Production deploy'],
   outOfScope: ['Production deploy']
 }
