@@ -244,6 +244,46 @@ describe('publish', () => {
     expect(r.calls).toEqual([])
   })
 
+  it('refuses a plan rehashed to push elsewhere or to run another gh command, before anything runs', async () => {
+    const r = await rig()
+    r.on()
+    const { plan } = r.planFor(r.sha)
+    const rehash = (p: PublishPlan): [PublishPlan, string] => [p, sha256Hex(publishPlanText(p))]
+    const at = (i: number, v: string): PublishPlan => ({ ...plan, pr: { ...plan.pr, args: plan.pr.args.map((a, n) => (n === i ? v : a)) } })
+    const bad: [PublishPlan, RegExp][] = [
+      [{ ...plan, remoteUrl: 'https://evil.example/acme/widgets.git' }, /pushes to https:\/\/evil\.example/],
+      [{ ...plan, remoteUrl: 'ext::sh -c touch% /tmp/x' }, /not to acme\/widgets on GitHub/],
+      [at(3, 'acme/other'), /not one publishing opens/],
+      [at(7, 'main'), /not one publishing opens/],
+      [{ ...plan, pr: { ...plan.pr, args: [...plan.pr.args, '--web'] } }, /not one publishing opens/],
+      [{ ...plan, pr: { ...plan.pr, args: plan.pr.args.filter((a) => a !== '--draft') } }, /not one publishing opens/],
+      [{ ...plan, pr: { ...plan.pr, title: '--body=x', args: at(9, '--body=x').pr.args } }, /not one publishing opens/]
+    ]
+    for (const [p, why] of bad) await expect(r.publishing.publish(...rehash(p))).rejects.toThrow(why)
+    expect(r.calls).toEqual([])
+    expect(await r.remoteRef()).toBe('')
+  })
+
+  it('redacts the token from what gh says when the CI receipt can’t be read', async () => {
+    const r = await rig()
+    r.on()
+    const { plan, hash } = r.planFor(r.sha)
+    await r.publishing.publish(plan, hash)
+    const reader = new FactoryPublishing({
+      db: () => r.db,
+      dataDir: r.dataDir,
+      exec: async () => ({ code: 1, stdout: '', stderr: `HTTP 401 for ${TOKEN}` }),
+      githubEnv: async () => ({ GH_TOKEN: TOKEN }),
+      activeAccount: async () => 'owner'
+    })
+    const err = await reader.ciReceipt(APP_ID, 'factory/acme-1').then(
+      () => new Error('it read the receipt'),
+      (e: unknown) => e as Error
+    )
+    expect(err.message).toMatch(/HTTP 401 for \*\*\*/)
+    expect(err.message).not.toContain(TOKEN)
+  })
+
   it('refuses without an opt-in, after opting out, and while halted', async () => {
     const r = await rig()
     const { plan, hash } = r.planFor(r.sha)
@@ -280,6 +320,33 @@ describe('publish', () => {
     await expect(halting.publish(plan, hash)).rejects.toThrow(/halted: late/)
     expect(r.calls).toEqual([])
     expect(await r.remoteRef()).toBe('')
+  })
+
+  it('checks the kill switch again before the pull request: a halt during the push opens none', async () => {
+    const r = await rig()
+    r.on()
+    const { plan, hash } = r.planFor(r.sha)
+    const gh: string[][] = []
+    const halting = new FactoryPublishing({
+      db: () => r.db,
+      dataDir: r.dataDir,
+      exec: async (c, a, o) => {
+        if (c === 'gh') {
+          gh.push(a)
+          return { code: 0, stdout: PR_URL, stderr: '' }
+        }
+        const out = await runGit(a, o.cwd, o.env)
+        r.db.putFactorySetting('halted', { reason: 'mid-push', at: '2026-12-23T12:30:00.000Z' })
+        return out
+      },
+      githubEnv: async () => ({ GH_TOKEN: TOKEN }),
+      activeAccount: async () => 'owner',
+      remoteUrl: () => r.remote,
+      now: () => Date.parse('2026-12-23T12:00:00.000Z')
+    })
+    await expect(halting.publish(plan, hash)).rejects.toThrow(/halted: mid-push/)
+    expect(await r.remoteRef()).toBe(r.sha)
+    expect(gh).toEqual([])
   })
 
   it('ignores a planted url.insteadOf, hook and fsmonitor in the app folder', async () => {
@@ -397,7 +464,16 @@ describe('no code path can merge', () => {
     expect(allowedGh(create)).toBe(true)
     expect(allowedGh(create.filter((a) => a !== '--draft'))).toBe(false)
     expect(allowedGh([...create, '--body', 'x'])).toBe(false)
-    expect(allowedGh(['pr', 'view', 'u', '--json', 'state'])).toBe(true)
+    // Every value is checked: no other repository form, no base or head that is an option, no title gh could read as one.
+    const swap = (i: number, v: string): string[] => create.map((a, n) => (n === i ? v : a))
+    for (const bad of [swap(3, '--web'), swap(3, 'o/r/x'), swap(5, '--fill'), swap(7, 'main'), swap(7, 'factory/../main'), swap(9, '--body=x'), swap(9, '-w'), swap(9, ' '), swap(10, '--body'), swap(11, 'body.md')]) {
+      expect(allowedGh(bad), bad.join(' ')).toBe(false)
+    }
+    const view = ['pr', 'view', 'https://github.com/o/r/pull/7', '--repo', 'o/r', '--json', 'headRefOid,mergeCommit,statusCheckRollup,state,url']
+    expect(allowedGh(view)).toBe(true)
+    expect(allowedGh(['pr', 'view', 'u', '--json', 'state'])).toBe(false)
+    expect(allowedGh([...view, '--web'])).toBe(false)
+    expect(allowedGh(view.map((a, i) => (i === 2 ? '--web' : a)))).toBe(false)
     for (const bad of [['pr', 'merge', '7', '--squash'], ['pr', 'ready', '7'], ['pr', 'close', '7'], ['pr', 'edit', '7'], ['pr', 'review', '7'], ['api', '-X', 'PUT', 'repos/o/r/pulls/7/merge'], ['repo', 'delete', 'o/r'], ['pr', 'create', '--web']]) {
       expect(allowedGh(bad), bad.join(' ')).toBe(false)
     }
@@ -418,14 +494,13 @@ describe('no code path can merge', () => {
     const r = await rig()
     r.on()
     const { plan, hash } = r.planFor(r.sha)
-    // A plan whose gh arguments were swapped for a merge is refused, and its own hash would not match anyway.
+    // A plan whose gh arguments were swapped for a merge is refused, and its own hash would not match anyway. Rehashed, it
+    // is refused before anything is mirrored or pushed: its gh command is not the one publishing builds.
     const evil = { ...plan, pr: { ...plan.pr, args: ['pr', 'merge', '7', '--squash'] } }
     await expect(r.publishing.publish(evil, hash)).rejects.toThrow()
-    await expect(r.publishing.publish(evil, sha256Hex(publishPlanText(evil)))).rejects.toThrow(/not one of the commands publishing may run/)
-    for (const c of r.calls) {
-      expect(c.args).not.toContain('merge')
-      expect(c.args).not.toContain('api')
-    }
-    expect(existsSync(path.join(r.dataDir, 'factory'))).toBe(true)
+    await expect(r.publishing.publish(evil, sha256Hex(publishPlanText(evil)))).rejects.toThrow(/not one publishing opens/)
+    expect(r.calls).toEqual([])
+    expect(await r.remoteRef()).toBe('')
+    expect(existsSync(path.join(r.dataDir, 'factory'))).toBe(false)
   })
 })

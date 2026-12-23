@@ -1,9 +1,12 @@
 // Publishing to the app's own GitHub repository (docs/research/software-factory-impl-2.md §4.7, decision 2026-12-23).
 // Foreman's host process publishes, never the container, and never merges. The owner opts in per app with a repository and a
 // gh account (`factory publishing on`); a push goes from a bare mirror Foreman owns in its data folder, carries exactly the
-// verified sha, goes only to a `factory/*` branch, and runs as the named gh account. The app folder's `.git` config and hooks
-// are never read: the mirror is made by AppGit.mirrorCommit, which reads objects only.
-// Only three kinds of command can run, and `run` refuses anything else: `git push`, `gh pr create` and `gh pr view`.
+// verified sha, goes only to a `factory/*` branch, and runs as the named gh account. Nothing in the app folder's `.git`
+// shapes the push: AppGit.mirrorCommit fetches only the commit's objects into the mirror, and the push runs from the mirror
+// with an empty hooks folder and no fsmonitor. (git still parses the folder's config while it reads those objects; the
+// hardened options outrank what it could set, and no hook runs for a read.)
+// Only three kinds of command can run, and `run` refuses anything else: `git push`, `gh pr create` and `gh pr view`, each
+// in exactly the shape publishing builds.
 import { execFile } from 'node:child_process'
 import path from 'node:path'
 import type { FactoryApp } from '../shared/factory'
@@ -69,11 +72,16 @@ export interface PublishingDeps {
 
 const BRANCH = /^factory\/[a-z0-9][a-z0-9-]*$/
 const PR_URL = /https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+/
+const PR_URL_ONLY = new RegExp(`^${PR_URL.source}$`)
+const VIEW_FIELDS = 'headRefOid,mergeCommit,statusCheckRollup,state,url'
 
-const flag = (args: readonly string[], name: string): string | undefined => {
-  const i = args.indexOf(name)
-  return i >= 0 ? args[i + 1] : undefined
+/** The `gh pr create` publishing runs, argument for argument: a draft, with the body on standard input. */
+export function prCreateArgs(pr: { repo: string; base: string; head: string; title: string }): string[] {
+  return ['pr', 'create', '--repo', pr.repo, '--base', pr.base, '--head', pr.head, '--title', pr.title, '--body-file', '-', '--draft']
 }
+
+/** The text with every token in it replaced by `***`, trimmed: what gh and git say can go into an error. */
+const redact = (text: string, secrets: readonly string[]): string => secrets.reduce((acc, t) => acc.split(t).join('***'), text).trim()
 
 /** The only git a publish may run: a push of one sha to one factory branch, with hooks off, `--no-verify` and a lease. */
 export function allowedPush(args: readonly string[]): boolean {
@@ -87,11 +95,20 @@ export function allowedPush(args: readonly string[]): boolean {
   const spec = /^([0-9a-f]{40}):refs\/heads\/(factory\/[a-z0-9][a-z0-9-]*)$/.exec(rest[4])
   return !!lease && !!spec && lease[1] === spec[2] && !rest[3].startsWith('-')
 }
-/** `gh pr create --draft` with the body on standard input, or `gh pr view`: no other gh command. */
+/**
+ * `gh pr create --draft` with the body on standard input, or `gh pr view --json` of one pull request: no other gh command,
+ * and only in the shape publishing builds. The repository, base and factory branch are checked, and the title can't start
+ * with a dash, so no value can be read as an option.
+ */
 export function allowedGh(args: readonly string[]): boolean {
   if (args[0] !== 'pr') return false
-  if (args[1] === 'create') return args.includes('--draft') && flag(args, '--body-file') === '-' && !args.includes('--body') && !args.includes('--web')
-  if (args[1] === 'view') return args.includes('--json') && !args.includes('--web')
+  if (args[1] === 'create') {
+    const [repo, base, head, title] = [args[3] ?? '', args[5] ?? '', args[7] ?? '', args[9] ?? '']
+    const shape = prCreateArgs({ repo, base, head, title })
+    if (args.length !== shape.length || args.some((a, i) => a !== shape[i])) return false
+    return !!parseUpstream(repo) && isRefSafe(base) && BRANCH.test(head) && isRefSafe(head) && base !== head && title.trim() !== '' && !title.startsWith('-')
+  }
+  if (args[1] === 'view') return args.length === 7 && PR_URL_ONLY.test(args[2]) && args[3] === '--repo' && !!parseUpstream(args[4]) && args[5] === '--json' && args[6] === VIEW_FIELDS
   return false
 }
 
@@ -232,6 +249,12 @@ export class FactoryPublishing {
     }
     if (!BRANCH.test(plan.branch) || !isRefSafe(plan.branch) || plan.pr.base === plan.branch || plan.pr.head !== plan.branch) throw new Error(`The branch ${plan.branch} must be under factory/ and isn't the base.`)
     if (!/^[0-9a-f]{40}$/.test(plan.commit) || plan.refspec !== `${plan.commit}:refs/heads/${plan.branch}`) throw new Error('The plan does not push exactly the verified commit to its branch.')
+    // The hash only says the plan is the one it was made as. What it runs is checked against the opt-in here, so no plan
+    // can push to another remote or hand gh another repository, branch or option.
+    if (plan.remoteUrl !== `https://github.com/${rec.repo}.git`) throw new Error(`The plan pushes to ${plan.remoteUrl}, not to ${rec.repo} on GitHub, so nothing was published.`)
+    if (plan.pr.repo !== plan.repo || !allowedGh(plan.pr.args) || plan.pr.args.join('\n') !== prCreateArgs(plan.pr).join('\n')) {
+      throw new Error('The plan’s pull request is not one publishing opens (a draft in the opted-in repository, from its factory branch, with a title that is not an option), so nothing was published.')
+    }
     const prior = this.published(plan.appId, plan.branch)
     if (prior?.url && prior.head === plan.commit) return { url: prior.url, head: prior.head }
     const app = this.db.factoryApps().find((a) => a.id === plan.appId)
@@ -239,7 +262,7 @@ export class FactoryPublishing {
 
     const ghEnv = await this.accountEnv(plan.account)
     const secrets = [ghEnv.GH_TOKEN, ghEnv.GITHUB_TOKEN].filter((t): t is string => !!t)
-    const clean = (s: string): string => secrets.reduce((acc, t) => acc.split(t).join('***'), s).trim()
+    const clean = (s: string): string => redact(s, secrets)
     const env = { ...hardenedGitEnv(), ...ghEnv, GIT_TERMINAL_PROMPT: '0' }
 
     // No link or submodule goes out, whatever the stations before let through (the same rule as Build's, Verify's and Pull
@@ -272,6 +295,9 @@ export class FactoryPublishing {
     this.db.putFactorySetting(publishedKey(plan.appId, plan.branch), record)
 
     if (prior?.url) return { url: prior.url, head: plan.commit }
+    // And again before the pull request: a halt during the push stops the rest.
+    this.recheck(plan.appId)
+    if (signal?.aborted) throw new Error(`The branch ${plan.branch} was pushed, but publishing was stopped before the draft pull request was opened. Publish again to open it.`)
     const made = await this.run('gh', plan.pr.args, { cwd: mirror, env, stdin: plan.pr.body, ...(signal ? { signal } : {}) })
     const url = PR_URL.exec(made.stdout)?.[0]
     if (made.code !== 0 || !url) {
@@ -286,10 +312,12 @@ export class FactoryPublishing {
     const rec = this.record(appId)
     const done = this.published(appId, branch)
     if (!rec || !done?.url) throw new Error('Nothing was published for this work order yet, so there is no pull request to read.')
-    const env = { ...hardenedGitEnv(), ...(await this.accountEnv(rec.account)) }
-    const args = ['pr', 'view', done.url, '--repo', rec.repo, '--json', 'headRefOid,mergeCommit,statusCheckRollup,state,url']
+    const ghEnv = await this.accountEnv(rec.account)
+    const secrets = [ghEnv.GH_TOKEN, ghEnv.GITHUB_TOKEN].filter((t): t is string => !!t)
+    const env = { ...hardenedGitEnv(), ...ghEnv }
+    const args = ['pr', 'view', done.url, '--repo', rec.repo, '--json', VIEW_FIELDS]
     const out = await this.run('gh', args, { cwd: this.deps.dataDir, env, ...(signal ? { signal } : {}) })
-    if (out.code !== 0) throw new Error(`gh could not read the pull request: ${out.stderr.trim() || `exit ${out.code}`}`)
+    if (out.code !== 0) throw new Error(`gh could not read the pull request: ${redact(out.stderr, secrets) || `exit ${out.code}`}`)
     let raw: { headRefOid?: unknown; mergeCommit?: { oid?: unknown } | null; statusCheckRollup?: unknown; state?: unknown; url?: unknown }
     try {
       raw = JSON.parse(out.stdout)

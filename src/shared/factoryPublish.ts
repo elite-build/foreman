@@ -164,6 +164,7 @@ export function publishBlockers(i: PublishInputs): string[] {
   if (!o.approvedPacket) out.push('The work order has no approved packet.')
 
   if (!o.title.trim()) out.push('The work order has no title, so the pull request would have none.')
+  else if (oneLine(o.title).startsWith('-')) out.push('The work order’s title starts with a dash, which gh would read as an option, so it can’t be the pull request’s title.')
   if (o.scenarios.length === 0) out.push('The work order has no scenarios to report on.')
   for (const s of o.scenarios) {
     const r = i.results.find((x) => x.id === s.id)

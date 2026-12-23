@@ -170,6 +170,12 @@ describe('publishBlockers', () => {
     expect(publishBlockers(withOrder({ station: 'review' })).join(' ')).toMatch(/before Pull request/)
   })
 
+  it('refuses a title gh would read as an option', () => {
+    expect(publishBlockers(withOrder({ title: '--body=pwned' })).join(' ')).toMatch(/starts with a dash/)
+    expect(publishBlockers(withOrder({ title: '  -w' })).join(' ')).toMatch(/starts with a dash/)
+    expect(publishBlockers(withOrder({ title: 'Fix a - b' }))).toEqual([])
+  })
+
   it('refuses without an approved packet', () => {
     expect(publishBlockers(withOrder({ approvedPacket: undefined })).join(' ')).toMatch(/no approved packet/)
   })
