@@ -214,6 +214,9 @@ describe('the acceptance judge', () => {
     expect(judgeResidual('web').join(' ')).toMatch(/Chromium/)
     expect(judgeResidual('electron').join(' ')).toMatch(/Chromium/)
     expect(judgeResidual('electron').join(' ')).toMatch(/main-process/)
+    // The DevTools endpoint the judge attaches to is served by the app's own container, so a verdict there can be forged: said, not hidden.
+    expect(judgeResidual('electron').join(' ')).toMatch(/DevTools connection the app itself serves/)
+    expect(judgeResidual('web').join(' ')).not.toMatch(/DevTools connection/)
     expect(judgeResidual('api')).toEqual([])
   })
 

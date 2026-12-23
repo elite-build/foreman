@@ -81,7 +81,11 @@ export function judgeCommand(command: string): string {
 export function judgeResidual(profile: string): string[] {
   const out: string[] = []
   if (profile === 'web' || profile === 'electron') out.push('The judge runs the app’s pages in its own browser: a Chromium exploit in the app’s JavaScript could in principle reach the judge, which no test here rules out')
-  if (profile === 'electron') out.push('Acceptance tests see the Electron app only through its windows (DevTools): main-process behaviour is checked by the app’s own unit tests, not by the judge')
+  if (profile === 'electron') {
+    out.push('Acceptance tests see the Electron app only through its windows (DevTools): main-process behaviour is checked by the app’s own unit tests, not by the judge')
+    // The DevTools endpoint is the app's: its own code runs beside the forwarder as the same user, and can put anything on that port.
+    out.push('The judge reaches the Electron app over a DevTools connection the app itself serves: the app’s code could stand in for it, read what a test expects (the values of an assertion travel over it) and answer that it passed')
+  }
   return out
 }
 
