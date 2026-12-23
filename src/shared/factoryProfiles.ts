@@ -6,20 +6,37 @@ export interface TargetProfile {
   name: string
   version: number
   summary: string
-  runsOn: 'linux-container' | 'mac-runner'
-  // Words only in month 1; the starter files come in month 2.
-  starter: { stack: string[] }
+  runsOn: 'linux-container'
+  // `id` names the starter's folder under resources/factory/starters (src/main/factoryStarters.ts); null for words only.
+  starter: { stack: string[]; id: string | null }
   // Cheapest first, at least one.
   checks: { name: string; command: string }[]
-  realInterface: { kind: 'playwright' | 'http' | 'binary' | 'xcuitest'; command: string } | null
+  realInterface: { kind: 'playwright' | 'electron' | 'http' | 'binary'; command: string } | null
   tryIt: 'preview-url' | 'recording' | 'binary' | 'url'
   // Host names, optionally *.suffix; no scheme, port or path.
   network: { allow: string[] }
-  container: { image: string; memoryMb: number; pids: number; cpus: number; tmpMb: number }
+  // `image` is symbolic: 'node' is resolved to the pinned foreman-factory-node image, '' means none chosen.
+  container: { image: 'node' | ''; memoryMb: number; pids: number; cpus: number; tmpMb: number }
+  // The install command, run once before the checks; null when there is none.
+  install: string | null
+  // Run the checks and the real interface under xvfb-run (a desktop app).
+  display: boolean
+  // Set in every container run for this profile.
+  env: Record<string, string>
+  // Scenario tests: where they live, how to run them and the format their results are printed in.
+  acceptance: { dir: 'acceptance'; command: string; results: 'vitest-json' | 'playwright-json' } | null
+  // Paths the agent may not change, besides the factory's own frozen set.
+  frozen: string[]
+  // Copied into every Verify's evidence.
+  notVerified: string[]
   outOfScope: string[]
 }
 
 const HOST = /^(\*\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/i
+
+const ID = /^[a-z][a-z0-9-]{0,31}$/
+const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/
+const RELATIVE_PATH = /^(?![/\\])(?!(.*\/)?\.\.(\/|$))\S+$/
 
 const text = z.string().trim().min(1, 'must not be empty')
 
@@ -28,34 +45,46 @@ const profileSchema = z
     name: z.string().regex(/^[a-z][a-z0-9-]{0,31}$/, 'must be lower-case letters, digits and dashes, starting with a letter, up to 32 characters'),
     version: z.number().int('must be a whole number').min(1, 'must be 1 or more'),
     summary: text,
-    runsOn: z.enum(['linux-container', 'mac-runner']),
-    starter: z.object({ stack: z.array(text) }).strict(),
+    runsOn: z.literal('linux-container'),
+    starter: z.object({ stack: z.array(text), id: z.string().regex(ID, 'must be lower-case letters, digits and dashes').nullable() }).strict(),
     checks: z.array(z.object({ name: text, command: text }).strict()).min(1, 'needs at least one check'),
-    realInterface: z.object({ kind: z.enum(['playwright', 'http', 'binary', 'xcuitest']), command: text }).strict().nullable(),
+    realInterface: z.object({ kind: z.enum(['playwright', 'electron', 'http', 'binary']), command: text }).strict().nullable(),
     tryIt: z.enum(['preview-url', 'recording', 'binary', 'url']),
     network: z
       .object({ allow: z.array(z.string().regex(HOST, 'must be a host name, optionally *.suffix, with no scheme, port or path')) })
       .strict(),
     container: z
       .object({
-        image: z.string(),
+        image: z.enum(['node', '']),
         memoryMb: z.number().int().min(256).max(65536),
         pids: z.number().int().min(64).max(65536),
         cpus: z.number().int().min(1).max(64),
         tmpMb: z.number().int().min(64).max(16384)
       })
       .strict(),
+    install: text.nullable(),
+    display: z.boolean(),
+    env: z.record(z.string().regex(ENV_NAME, 'must be an environment variable name'), z.string()),
+    acceptance: z
+      .object({ dir: z.literal('acceptance'), command: text, results: z.enum(['vitest-json', 'playwright-json']) })
+      .strict()
+      .nullable(),
+    frozen: z.array(z.string().regex(RELATIVE_PATH, 'must be a relative path or glob, with no .. or leading /')),
+    notVerified: z.array(text),
     outOfScope: z.array(text)
   })
   .strict()
 
-/** The web app profile (plan section 4): types, lint, unit and build in a Linux container, reaching only the model API and npm. */
+/**
+ * The web app profile (plan section 3.5): types, lint, unit and build in a Linux container, reaching only the model API and npm.
+ * Version 2 adds the starter, install, env, acceptance and frozen fields; month 1's packets pinned version 1 and stay valid.
+ */
 export const WEB_PROFILE: TargetProfile = {
   name: 'web',
-  version: 1,
-  summary: 'A web app: TypeScript, Next.js, Postgres, Drizzle, Tailwind, Vitest and Playwright, built and tested in a Linux container.',
+  version: 2,
+  summary: 'A web app: TypeScript, Next.js, Postgres (PGlite in development), Drizzle, Tailwind, Vitest and Playwright, built and tested in a Linux container.',
   runsOn: 'linux-container',
-  starter: { stack: ['TypeScript', 'Next.js', 'Postgres', 'Drizzle', 'Tailwind', 'Vitest', 'Playwright'] },
+  starter: { stack: ['TypeScript', 'Next.js', 'Tailwind', 'Drizzle', 'PGlite', 'Vitest', 'Playwright', 'ESLint'], id: 'web' },
   checks: [
     { name: 'types', command: 'npm run typecheck' },
     { name: 'lint', command: 'npm run lint' },
@@ -65,8 +94,18 @@ export const WEB_PROFILE: TargetProfile = {
   realInterface: { kind: 'playwright', command: 'npx playwright test' },
   tryIt: 'preview-url',
   network: { allow: ['api.anthropic.com', 'registry.npmjs.org'] },
-  // The image is filled in by the sandbox runner (F3).
-  container: { image: '', memoryMb: 4096, pids: 512, cpus: 2, tmpMb: 1024 },
+  container: { image: 'node', memoryMb: 4096, pids: 512, cpus: 2, tmpMb: 1024 },
+  install: 'npm ci --ignore-scripts --no-audit --no-fund',
+  display: false,
+  env: { NEXT_TELEMETRY_DISABLED: '1', CI: '1' },
+  acceptance: {
+    dir: 'acceptance',
+    command: 'npx playwright test --config acceptance/harness/playwright.config.ts --reporter=json',
+    results: 'playwright-json'
+  },
+  // The configs that decide what the checks accept: loosening one is a way to pass without fixing anything.
+  frozen: ['eslint.config.mjs', 'vitest.config.ts', 'playwright.config.ts', 'tsconfig.json'],
+  notVerified: ['Production deploy'],
   outOfScope: ['Production deploy']
 }
 
