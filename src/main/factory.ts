@@ -11,6 +11,8 @@ import {
   DEFAULT_APP_TURNS,
   DEFAULT_ORDER_TURNS,
   MAX_LIMIT_CENTS,
+  MAX_SCENARIO_TEXT,
+  MAX_TITLE,
   MAX_TURNS,
   ORDER_LINE,
   appPhase,
@@ -30,6 +32,7 @@ import {
   type Evidence,
   type FactoryApp,
   type FactoryEvent,
+  type FactoryQuestion,
   type FactoryOrder,
   type LineEvent,
   type OrderPacket,
@@ -91,6 +94,12 @@ export const MODEL_STATIONS: readonly string[] = ['shape', 'spec', 'tests', 'bui
 export const MODEL_NOT_READY = 'Save the factory’s Claude token: `claude setup-token`, then `foreman factory key set --stdin`'
 // What a blocking fail says would let the line move again, when the station gave no reason of its own.
 const DEFAULT_REOPEN_WHEN = 'A new candidate after a send-back note.'
+// The `factory_settings` key of the kill switch: `HALTED_SETTING` in factoryStations/kit.ts, which reads it for the stations.
+// Not imported from there: the kit pulls in the sandbox and the agent runner, and this file is theirs to import.
+const HALTED_KEY = 'halted'
+// The longest note, reason or condition a person gives a control, in characters.
+const MAX_NOTE = 4000
+const MAX_REVIEW_MINUTES = 10_080
 
 /** Why a line is held back before a station starts, and what holds it. */
 export interface FactoryHold {
@@ -218,6 +227,10 @@ interface Plan {
 }
 
 const hex = /^[0-9a-f]{12,64}$/
+const resumable = (status: string): boolean => status === 'paused' || status === 'blocked' || status === 'stopped'
+const going = (status: string): boolean => status === 'running' || status === 'waiting'
+/** The questions Shape asked that have no answer yet. */
+const openQuestions = (app: FactoryApp): FactoryQuestion[] => (app.shape?.questions ?? []).filter((q) => !app.answers?.[q.id])
 
 export class FactoryService {
   private queue: Promise<unknown> = Promise.resolve()
@@ -548,6 +561,9 @@ export class FactoryService {
       if (position.status !== 'waiting' || position.station !== 'approve') {
         throw new FactoryError('refused', `Nothing of ${ref} waits for approval: it is ${position.status} at ${position.station}.`)
       }
+      // D28: Shape's questions are answered at the approval, and the app isn't approved while one is open.
+      const open = order ? [] : openQuestions(app)
+      if (open.length) throw new FactoryError('refused', `Answer Shape’s questions first: \`foreman factory answer ${app.name} --accept-recommended\``, `Still open: ${open.map((q) => q.id).join(', ')}. \`foreman factory show ${app.name} --packet\` lists them.`)
       const now = order ? this.orderPacketOf(app, order) : this.appPacketOf(app, this.db.factoryOrders(app.id))
       const changed = () => new FactoryError('refused', `What you approved has changed: the packet is now ${now.hash.slice(0, 12)}. Run \`foreman factory show ${ref} --packet\` again.`)
       if (!position.packetHash || now.hash !== position.packetHash) throw changed()
@@ -579,6 +595,359 @@ export class FactoryService {
       })
       for (const o of orders) this.holds.delete(o.id)
       this.holds.delete(`app:${app.id}`)
+    })
+  }
+
+  // ---- controls (C1): answers, the kill switch, pause and resume, budgets, send-back, orders ----
+
+  /** Why the factory is halted, or null: the host's say, else the stored kill switch. */
+  halted(): string | null {
+    const hosts = this.host.halted?.() ?? null
+    if (hosts !== null) return hosts
+    const stored = this.db.factorySetting<{ reason?: string } | null>(HALTED_KEY)
+    // `null` is the cleared switch (the settings table has no delete); any stored object, even `{}`, is halted.
+    return stored === undefined || stored === null ? null : (stored.reason ?? '')
+  }
+
+  private liveApps(): FactoryApp[] {
+    return this.db.factoryApps().filter((a) => {
+      const phase = appPhase(a.position, this.db.factoryOrders(a.id))
+      return phase !== 'done' && phase !== 'stopped'
+    })
+  }
+
+  /**
+   * Answers to Shape's questions (D28), while the app waits at its approval. `acceptRecommended` answers every question that
+   * has no answer with Shape's recommendation; `answers` (question id to text) is yours and wins over it. One transaction
+   * writes the answers, records them and gives the waiting approval its new packet, so the hash `show --packet` printed
+   * before no longer approves anything.
+   */
+  async answer(appId: string, input: { acceptRecommended?: boolean; answers?: Record<string, string> }): Promise<{ answered: string[]; open: string[]; hash: string }> {
+    return this.serial(async () => {
+      this.requireOn()
+      const app = this.mustApp(appId)
+      if (app.position.status !== 'waiting' || app.position.station !== 'approve') {
+        throw new FactoryError('refused', `${app.name} isn’t waiting for your approval (it is ${app.position.status} at ${app.position.station}), so there is nothing to answer.`)
+      }
+      const questions = app.shape?.questions ?? []
+      const given = input.answers ?? {}
+      const unknown = Object.keys(given).filter((id) => !questions.some((q) => q.id === id))
+      if (unknown.length) {
+        throw new FactoryError('invalid', `Shape asked no question ${unknown.join(', ')}.`, questions.length ? `Its questions: ${questions.map((q) => q.id).join(', ')}.` : 'It asked none.')
+      }
+      if (!input.acceptRecommended && Object.keys(given).length === 0) throw new FactoryError('invalid', 'Give an answer: accept the recommended ones, or name a question and its answer.')
+      for (const [id, text] of Object.entries(given)) {
+        if (typeof text !== 'string' || !text.trim()) throw new FactoryError('invalid', `The answer to ${id} is empty.`)
+        if (text.length > MAX_SCENARIO_TEXT) throw new FactoryError('invalid', `The answer to ${id} is over ${MAX_SCENARIO_TEXT} characters.`)
+      }
+      const at = this.iso()
+      const changed: Record<string, { text: string; recommended: boolean }> = {}
+      for (const q of questions) {
+        const text = given[q.id]?.trim()
+        if (text !== undefined) changed[q.id] = { text, recommended: text === q.recommended }
+        else if (input.acceptRecommended && !app.answers?.[q.id]) changed[q.id] = { text: q.recommended, recommended: true }
+      }
+      const answers: NonNullable<FactoryApp['answers']> = { ...(app.answers ?? {}), ...Object.fromEntries(Object.entries(changed).map(([id, a]) => [id, { ...a, at }])) }
+      const hash = this.appPacketOf({ ...app, answers }, this.db.factoryOrders(app.id)).hash
+      this.tx(() => {
+        this.db.appendFactoryEvent({ appId: app.id, orderId: null, kind: 'answers', data: { answers: changed }, at })
+        this.apply(app.id, undefined, { kind: 'repacket', station: 'approve', packet: hash }, { patch: { answers } })
+      })
+      return { answered: Object.keys(changed), open: openQuestions({ ...app, answers }).map((q) => q.id), hash }
+    })
+  }
+
+  /**
+   * The kill switch (D34, §4.8): stored, so it outlives a restart, and read by every admission and station-start. Every
+   * running station is aborted; its line stays where it was and runs the station again (as recovered) after `unhalt`.
+   * Every live app records it, which disarms publishing. Halting twice is fine: the reason is replaced.
+   */
+  async halt(reason = ''): Promise<{ reason: string; aborted: number; apps: number }> {
+    return this.serial(async () => {
+      this.requireOn()
+      const text = reason.trim().slice(0, MAX_NOTE)
+      const at = this.iso()
+      const live = this.liveApps()
+      this.tx(() => {
+        this.db.putFactorySetting(HALTED_KEY, { reason: text, at })
+        for (const app of live) {
+          this.db.appendFactoryEvent({ appId: app.id, orderId: null, kind: 'halted', data: { reason: text }, at })
+          this.pending.add(app.id)
+        }
+      })
+      let aborted = 0
+      for (const controller of this.active.values()) {
+        controller.abort()
+        aborted++
+      }
+      return { reason: text, aborted, apps: live.length }
+    })
+  }
+
+  /** Lets the factory go on. Branches and records were kept; what waited at a gate looks again. False when it wasn't halted. */
+  async unhalt(): Promise<boolean> {
+    const was = await this.serial(async () => {
+      this.requireOn()
+      if (this.db.factorySetting(HALTED_KEY) == null) return false
+      const at = this.iso()
+      const live = this.liveApps()
+      this.tx(() => {
+        this.db.putFactorySetting(HALTED_KEY, null)
+        for (const app of live) {
+          this.db.appendFactoryEvent({ appId: app.id, orderId: null, kind: 'unhalted', data: {}, at })
+          this.pending.add(app.id)
+        }
+      })
+      return true
+    })
+    // Outside the queue: looking again schedules each line, which takes it.
+    this.recheck()
+    return was
+  }
+
+  /**
+   * Pauses an order, or an app: its line while that is going, else its current work order. A running station is aborted and
+   * runs again after `resume` (spend until then is still recorded).
+   */
+  async pause(target: { appId: string; orderId?: string }): Promise<{ orderId?: string }> {
+    return this.serial(async () => {
+      this.requireOn()
+      const app = this.mustApp(target.appId)
+      const orders = this.db.factoryOrders(app.id)
+      const current = currentOrder(orders)
+      let order: FactoryOrder | undefined
+      if (target.orderId !== undefined) order = this.mustOrder(app.id, target.orderId)
+      else if (!going(app.position.status)) {
+        if (app.position.status !== 'done' || !current || !going(current.position.status)) throw new FactoryError('refused', `Nothing of ${app.name} is going to pause: it is ${appPhase(app.position, orders)}.`)
+        order = current
+      }
+      const position = order ? order.position : app.position
+      if (position.status === 'running' && (order === undefined || current?.id === order.id)) this.active.get(app.id)?.abort()
+      this.apply(app.id, order?.id, { kind: 'pause', reason: 'Paused by you.' }, { data: { via: 'cli' } })
+      return { ...(order ? { orderId: order.id } : {}) }
+    })
+  }
+
+  /**
+   * Resumes what is paused, blocked or stopped (D37). An order: itself; a discarded one is taken back. An app: its line when
+   * that is resumable, and its current work order; when every unfinished work order was stopped (a whole-app stop), all of
+   * them. A blocked line starts its tries over. A line paused for the plan's usage limit stops waiting for the reset.
+   */
+  async resume(target: { appId: string; orderId?: string }): Promise<{ orderIds: string[]; line: boolean }> {
+    return this.serial(async () => {
+      this.requireOn()
+      const app = this.mustApp(target.appId)
+      const orders = this.db.factoryOrders(app.id)
+      let line = false
+      const picked: FactoryOrder[] = []
+      if (target.orderId !== undefined) picked.push(this.mustOrder(app.id, target.orderId))
+      else {
+        line = resumable(app.position.status)
+        const live = orders.filter((o) => !o.discarded && o.position.status !== 'done')
+        const current = currentOrder(orders)
+        if (live.length > 0 && live.every((o) => o.position.status === 'stopped')) picked.push(...live)
+        else if (current && resumable(current.position.status)) picked.push(current)
+        if (!line && picked.length === 0) throw new FactoryError('refused', `Nothing of ${app.name} is paused, blocked or stopped: it is ${appPhase(app.position, orders)}.`)
+      }
+      this.tx(() => {
+        if (line) {
+          this.cancelTimer(app.id, undefined)
+          this.resumeNow(app.id, undefined, 'cli')
+        }
+        for (const o of picked) {
+          this.cancelTimer(app.id, o.id)
+          this.resumeNow(app.id, o.id, 'cli', { reopenWhen: undefined, ...(o.discarded ? { discarded: undefined } : {}) }, o.discarded ? { undiscarded: true } : {})
+        }
+      })
+      this.schedule(app.id)
+      return { orderIds: picked.map((o) => o.id), line }
+    })
+  }
+
+  private cancelTimer(appId: string, orderId: string | undefined): void {
+    const key = `${appId}:${orderId ?? ''}`
+    this.timers.get(key)?.()
+    this.timers.delete(key)
+  }
+
+  /**
+   * Raises a budget (never lowers it): an app's or a work order's model calls, or an app's dollars (API mode). It does not
+   * resume a line that paused at the old limit; `resume` does. A packet waiting for approval carries the budget, so it is
+   * given its new hash and has to be read again.
+   */
+  async budget(target: { appId: string; orderId?: string }, input: { turns?: number; cents?: number }): Promise<{ unit: 'turns' | 'cents'; from: number; to: number }> {
+    return this.serial(async () => {
+      this.requireOn()
+      const app = this.mustApp(target.appId)
+      if ((input.turns === undefined) === (input.cents === undefined)) throw new FactoryError('invalid', 'Give a number of model calls (--turns) or dollars (--usd), not both.')
+      const order = target.orderId === undefined ? undefined : this.mustOrder(app.id, target.orderId)
+      const at = this.iso()
+      let unit: 'turns' | 'cents'
+      let from: number
+      let to: number
+      if (input.turns !== undefined) {
+        unit = 'turns'
+        to = input.turns
+        from = order ? (order.turnLimit ?? DEFAULT_ORDER_TURNS) : (app.turnLimit ?? DEFAULT_APP_TURNS)
+        if (!Number.isInteger(to) || to < 1 || to > MAX_TURNS) throw new FactoryError('invalid', `The turn limit must be a whole number between 1 and ${MAX_TURNS}.`)
+      } else {
+        unit = 'cents'
+        to = input.cents as number
+        if (order) throw new FactoryError('invalid', 'A work order has no dollar limit of its own: raise the app’s.')
+        from = app.limitCents
+        if (!Number.isInteger(to) || to < 1 || to > MAX_LIMIT_CENTS) throw new FactoryError('invalid', `The limit must be between ${usdText(1)} and ${usdText(MAX_LIMIT_CENTS)}.`)
+      }
+      if (to <= from) {
+        const now = unit === 'turns' ? `${from} model calls` : usdText(from)
+        throw new FactoryError('invalid', `The limit is already ${now}; a budget only goes up.`)
+      }
+      const orders = this.db.factoryOrders(app.id)
+      this.tx(() => {
+        this.db.appendFactoryEvent({ appId: app.id, orderId: order?.id ?? null, kind: 'budget-raised', data: { unit, from, to }, at })
+        if (order) {
+          const next: FactoryOrder = { ...order, turnLimit: to, turnsUsed: order.turnsUsed ?? 0, updatedAt: at }
+          this.db.putFactoryOrder(next)
+        } else {
+          const next: FactoryApp = { ...app, ...(unit === 'turns' ? { turnLimit: to, turnsUsed: app.turnsUsed ?? 0 } : { limitCents: to }), updatedAt: at }
+          this.db.putFactoryApp(next, '', appPhase(next.position, orders))
+        }
+        this.pending.add(app.id)
+        // A packet waiting for approval carries the budget.
+        const position = order ? order.position : app.position
+        const station = position.station
+        if (position.status === 'waiting' && station === 'approve') {
+          const fresh = this.mustApp(app.id)
+          const hash = order ? this.orderPacketOf(fresh, this.mustOrder(app.id, order.id)).hash : this.appPacketOf(fresh, orders).hash
+          this.apply(app.id, order?.id, { kind: 'repacket', station, packet: hash })
+        }
+      })
+      return { unit, from, to }
+    })
+  }
+
+  /**
+   * A person's send-back with a note. An app waiting at its approval goes back to Shape, a work order waiting at its approval
+   * back to Spec; a finished work order is reopened at Build. The note is what the station reads as its feedback.
+   */
+  async sendBack(target: { appId: string; orderId?: string }, note: string): Promise<{ to: string; reopened: boolean }> {
+    return this.serial(async () => {
+      this.requireOn()
+      const text = note.trim()
+      if (!text) throw new FactoryError('invalid', 'Give a note: what should change.')
+      if (text.length > MAX_NOTE) throw new FactoryError('invalid', `The note is over ${MAX_NOTE} characters.`)
+      const app = this.mustApp(target.appId)
+      const order = target.orderId === undefined ? undefined : this.mustOrder(app.id, target.orderId)
+      const ref = order ? `${app.name}/${order.seq}` : app.name
+      const position = order ? order.position : app.position
+      if (position.status === 'waiting' && position.station === 'approve') {
+        const to = (order ? ORDER_LINE : APP_LINE).sendBackTo.approve as string
+        this.apply(app.id, order?.id, { kind: 'send-back', station: 'approve', note: text }, { data: { via: 'cli' } })
+        this.schedule(app.id)
+        return { to, reopened: false }
+      }
+      if (order && position.status === 'done') {
+        // Whatever another work order is running now stops: the reopened one is the lowest and goes first.
+        const current = currentOrder(this.db.factoryOrders(app.id))
+        if (current && current.id !== order.id) this.active.get(app.id)?.abort()
+        this.apply(app.id, order.id, { kind: 'reopen', to: 'build', note: text }, { data: { via: 'cli' } })
+        this.schedule(app.id)
+        return { to: 'build', reopened: true }
+      }
+      throw new FactoryError('refused', order ? `${ref} neither waits for approval nor is done (it is ${position.status} at ${position.station}), so there is nothing to send back.` : `${ref} doesn’t wait for approval (it is ${position.status} at ${position.station}), so there is nothing to send back.`)
+    })
+  }
+
+  /**
+   * Adds a work order to an app whose line is done. The requirement becomes its provisional spec (one new scenario); the
+   * Spec station writes the real one, and you approve that.
+   */
+  async addOrder(appId: string, requirement: string): Promise<FactoryOrder> {
+    return this.serial(async () => {
+      this.requireOn()
+      const app = this.mustApp(appId)
+      const text = requirement.trim()
+      if (!text) throw new FactoryError('invalid', 'Give the requirement: what the new work order should build.')
+      if (text.length > MAX_SCENARIO_TEXT) throw new FactoryError('invalid', `The requirement is over ${MAX_SCENARIO_TEXT} characters.`)
+      const orders = this.db.factoryOrders(app.id)
+      if (app.position.status !== 'done') throw new FactoryError('refused', `${app.name} can take new work orders once Shape, your approval and Setup are done: it is ${appPhase(app.position, orders)}.`)
+      const oneLine = text.split(/\r?\n/)[0].replace(/\s+/g, ' ').trim()
+      const title = oneLine.length > MAX_TITLE ? `${oneLine.slice(0, MAX_TITLE - 1)}…` : oneLine
+      const at = this.iso()
+      const seq = orders.reduce((top, o) => Math.max(top, o.seq), 0) + 1
+      const turns = app.turnLimit !== undefined || this.mode() === 'subscription' ? { turnLimit: DEFAULT_ORDER_TURNS, turnsUsed: 0 } : {}
+      const order: FactoryOrder = {
+        id: randomUUID(),
+        appId: app.id,
+        seq,
+        spec: { title, scenarios: [{ id: 'S1', kind: 'new', text }] },
+        position: initialPosition(ORDER_LINE),
+        spentCents: 0,
+        ...turns,
+        createdAt: at,
+        updatedAt: at
+      }
+      this.tx(() => {
+        this.db.putFactoryOrder(order)
+        this.db.appendFactoryEvent({ appId: app.id, orderId: null, kind: 'orders-created', data: { seqs: [seq], added: true, requirement: text }, at })
+        this.db.putFactoryApp({ ...app, updatedAt: at }, '', appPhase(app.position, [...orders, order]))
+        this.pending.add(app.id)
+      })
+      this.schedule(app.id)
+      return order
+    })
+  }
+
+  /**
+   * Takes a work order off the line (D37): it no longer holds the others back, and `reopenWhen` records when it could be worth
+   * bringing back (lesson 8). A running station is aborted. `resume` takes it back.
+   */
+  async discard(target: { appId: string; orderId: string }, reopenWhen: string): Promise<void> {
+    await this.serial(async () => {
+      this.requireOn()
+      const text = reopenWhen.trim()
+      if (!text) throw new FactoryError('invalid', 'Say when it could be worth reopening: --reopen-when <text>.')
+      if (text.length > MAX_NOTE) throw new FactoryError('invalid', `The condition is over ${MAX_NOTE} characters.`)
+      const app = this.mustApp(target.appId)
+      const order = this.mustOrder(app.id, target.orderId)
+      const ref = `${app.name}/${order.seq}`
+      if (order.discarded) throw new FactoryError('refused', `${ref} was already discarded.`)
+      if (order.position.status === 'done') throw new FactoryError('refused', `${ref} is done; there is nothing to discard.`)
+      const orders = this.db.factoryOrders(app.id)
+      if (order.position.status === 'running' && currentOrder(orders)?.id === order.id) this.active.get(app.id)?.abort()
+      const at = this.iso()
+      this.tx(() => {
+        this.db.appendFactoryEvent({ appId: app.id, orderId: order.id, kind: 'discarded', data: { reopenWhen: text }, at })
+        if (LINE_ENDED.includes(order.position.status)) {
+          const next: FactoryOrder = { ...order, discarded: true, reopenWhen: text, updatedAt: at }
+          this.db.putFactoryOrder(next)
+          this.db.putFactoryApp({ ...app, updatedAt: at }, '', appPhase(app.position, orders.map((o) => (o.id === order.id ? next : o))))
+          this.pending.add(app.id)
+        } else {
+          this.apply(app.id, order.id, { kind: 'stop', reason: 'Discarded by you.' }, { patch: { discarded: true, reopenWhen: text } })
+        }
+      })
+      this.cancelTimer(app.id, order.id)
+      this.holds.delete(order.id)
+      this.schedule(app.id)
+    })
+  }
+
+  /** How long you spent on a work order's pull request, and whether you changed it (lesson 9). It moves nothing. */
+  async reviewNote(target: { appId: string; orderId: string }, input: { minutes: number; edited: boolean }): Promise<FactoryOrder> {
+    return this.serial(async () => {
+      this.requireOn()
+      const { minutes, edited } = input
+      if (!Number.isInteger(minutes) || minutes < 0 || minutes > MAX_REVIEW_MINUTES) throw new FactoryError('invalid', `The minutes must be a whole number from 0 to ${MAX_REVIEW_MINUTES}.`)
+      const app = this.mustApp(target.appId)
+      const order = this.mustOrder(app.id, target.orderId)
+      const at = this.iso()
+      const next: FactoryOrder = { ...order, review: { minutes, acceptedWithoutEdits: !edited }, updatedAt: at }
+      this.tx(() => {
+        this.db.appendFactoryEvent({ appId: app.id, orderId: order.id, kind: 'review-note', data: { minutes, edited }, at })
+        this.db.putFactoryOrder(next)
+        this.pending.add(app.id)
+      })
+      return next
     })
   }
 
@@ -786,10 +1155,13 @@ export class FactoryService {
     })
   }
 
-  /** `resume` the line, which re-enters its station; a person station is given its packet again straight away. */
-  private resumeNow(appId: string, orderId: string | undefined, via: string): void {
+  /**
+   * `resume` the line, which re-enters its station; a person station is given its packet again straight away. `patch` is
+   * what else the row changes with it (a discarded order is taken back), `data` what the event also records.
+   */
+  private resumeNow(appId: string, orderId: string | undefined, via: string, patch: Pick<Partial<FactoryOrder>, 'reopenWhen' | 'discarded'> = {}, data: Record<string, unknown> = {}): void {
     this.tx(() => {
-      this.apply(appId, orderId, { kind: 'resume' }, { data: { via }, patch: { pausedFor: undefined } })
+      this.apply(appId, orderId, { kind: 'resume' }, { data: { via, ...data }, patch: { pausedFor: undefined, ...patch } })
       const order = orderId === undefined ? undefined : this.db.factoryOrders(appId).find((o) => o.id === orderId)
       const position = order ? order.position : this.mustApp(appId).position
       const line = order ? ORDER_LINE : APP_LINE
@@ -880,7 +1252,7 @@ export class FactoryService {
     // A hook that throws (even synchronously) holds the line instead of ending its pump; an unreadable switch holds it too.
     const consult = <T>(hook: () => Promise<T> | T): Promise<T> => Promise.resolve().then(hook)
     const host = this.host
-    const halted = host.halted ? await consult(() => host.halted?.() ?? null).catch(why('the kill switch')) : null
+    const halted = await consult(() => this.halted()).catch(why('the kill switch'))
     if (halted !== null) return { gate: 'halted', reason: halted }
     if (BOX_STATIONS.includes(station) && host.sandboxReady) {
       const hold = await consult(() => host.sandboxReady?.() ?? null).catch(why('the doctor'))

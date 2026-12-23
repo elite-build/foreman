@@ -571,10 +571,10 @@ describe('factory new --turns', () => {
 
 describe('the command groups', () => {
   it('are in the registries and empty until their slices add commands: the core table and the whole one agree', () => {
-    // The records group is R1's (tests/cliFactoryRecords.test.ts owns its table).
-    for (const group of [FACTORY_CONTROL_COMMANDS, FACTORY_PUBLISHING_COMMANDS]) expect(group).toEqual([])
-    expect(FACTORY_COMMANDS).toEqual([...FACTORY_CORE_COMMANDS, ...FACTORY_RECORDS_COMMANDS])
-    for (const group of [FACTORY_CONTROL_METHODS, FACTORY_PUBLISHING_METHODS, factoryControlRunners, factoryPublishingRunners]) expect(group).toEqual({})
+    // The control and records groups have their own table tests (tests/cliFactoryControl.test.ts, cliFactoryRecords.test.ts).
+    expect(FACTORY_PUBLISHING_COMMANDS).toEqual([])
+    expect(FACTORY_COMMANDS).toEqual([...FACTORY_CORE_COMMANDS, ...FACTORY_CONTROL_COMMANDS, ...FACTORY_RECORDS_COMMANDS])
+    for (const group of [FACTORY_PUBLISHING_METHODS, factoryPublishingRunners]) expect(group).toEqual({})
     // Every core command has a runner and a method, so a group added later changes nothing about them.
     for (const c of FACTORY_CORE_COMMANDS) {
       expect(factoryRunners[commandName(c)], commandName(c)).toBeTypeOf('function')

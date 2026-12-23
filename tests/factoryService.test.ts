@@ -219,7 +219,7 @@ describe('FactoryService lines', () => {
     expect(waiting.position.packetHash).toBe(packet.hash)
     expect(packet.packet).toMatchObject({ target: 'web', orders: [{ seq: 1, title: 'First work order (stub)' }] })
     expect(waiting.target).toBe('web')
-    expect(waiting.profile).toMatchObject({ name: 'web', version: 1 })
+    expect(waiting.profile).toMatchObject({ name: 'web', version: 2 })
     expect(needsYou(waiting.name, waiting.position)).toContain('foreman factory approve acme --packet <hash>')
 
     await r.svc.approve({ appId: app.id }, packet.hash.slice(0, 12))
@@ -889,7 +889,7 @@ describe('the sweep at start', () => {
 
 // ---- G0: the contracts wave 1 builds against (docs/research/software-factory-impl-2.md §2) ----
 
-const APP_PACKET_HASH = '9e80260e7da6e72ded6d7cfdf50796880b702e11b01076a7057f43797ff7d92c'
+const APP_PACKET_HASH = '01fae5a0031c6b19bf5b2ca288ce460acce5f5e1e9ca5e8ef8ed2d2b08935328'
 const APP_DONE: LinePosition<AppStation> = { station: 'setup', status: 'done', tries: {} }
 const aborts = ({ signal }: StationContext) =>
   new Promise<never>((_, reject) => {
@@ -1464,7 +1464,9 @@ describe('what a station may write, and what its evidence may hold', () => {
     const { packet, hash } = r.svc.appPacket(app.id)
     expect(packet).toMatchObject({ files: shape.files, estimate: { turns: 150 } })
     expect(r.svc.app(app.id)?.position.packetHash).toBe(hash)
-    await r.svc.approve({ appId: app.id }, hash)
+    // Shape's question is answered at the approval (D28), which gives the waiting packet a new hash.
+    await r.svc.answer(app.id, { acceptRecommended: true })
+    await r.svc.approve({ appId: app.id }, r.svc.appPacket(app.id).hash)
     await waitFor(() => expect(r.svc.app(app.id)?.position.status).toBe('done'))
     expect(r.svc.app(app.id)?.setup).toEqual(setup)
     expect(r.svc.app(app.id)?.shape).toEqual(shape)

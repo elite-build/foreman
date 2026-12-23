@@ -10,7 +10,7 @@ The `foreman` command drives the running Foreman app from a terminal: start work
 foreman · drives the running Foreman app
 
 Work           run, wait, send, cancel, resume-at, checks, status, report, review, decide, ask,
-               new, approvals, approve, deny, stopped, factory (16 commands: foreman help factory)
+               new, approvals, approve, deny, stopped, factory (26 commands: foreman help factory)
 Workspaces     export, import, ws (22 commands: foreman help ws)
 Chats          tabs, tab new|set|close|reopen|fork, chat, queue, rewind, resume-now, mcp, slash,
                search
@@ -1071,6 +1071,326 @@ Exit codes:
 
 Plans pushing the work order's verified commit to the factory account's fork of --upstream, and the draft pull request that would follow. It reads the one commit object from the app folder with a git that runs no hook and reads no config from that folder, then prints: the exact git and gh arguments (the body goes to gh on standard input, with --body-file -), the title and body, and a last line "Plan: <hash>", the sha256 of the plan. It writes nothing and uses no network. The upstream is never read from the app folder: give it. The fork owner must not be the upstream's owner.
 Without --dry-run the command refuses: publishing is off in this version. Exit codes: 0 a plan with no blocker, 2 a missing option, 7 not a dry run or blockers (all listed), 8 no such work order. With --json: { dryRun, plan?, hash?, blockers, text }. Never from an agent turn.
+The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). In this version no agent runs: every station is a stub, and nothing leaves this computer.
+```
+
+### foreman factory answer
+
+```text
+Answer the questions Shape asked an app
+
+Usage:
+  foreman factory answer <app> (--accept-recommended | --file <answers.json>) [--set Q2=<text>]…
+
+Arguments:
+  <app>                      An app’s id (or its first four characters or more), its name or its folder (`foreman factory status` lists them)
+
+Options:
+      --accept-recommended   Answer every question that has no answer with Shape’s recommendation
+      --file <answers.json>  A JSON object of question id to answer text
+      --set <id=text>        Answer one question (repeatable); it wins over the other two (repeatable)
+
+Common options:
+      --json                 Print the result as JSON (FOREMAN_JSON=1 does the same)
+  -q, --quiet                Hide progress lines and notes
+  -y, --yes                  Answer yes to confirmations
+  -h, --help                 Show this command’s help
+
+Examples:
+  foreman factory answer acme --accept-recommended
+  foreman factory answer acme --accept-recommended --set Q2="Postgres, not SQLite"
+  foreman factory answer acme --file answers.json
+
+Exit codes:
+  2  No answer given, an answer is empty or a question id is unknown
+  7  The app isn’t waiting for approval
+  8  No such app
+  Every code: foreman help exit-codes
+
+Answers the questions Shape asked, while the app waits at its approval. --accept-recommended answers every question that has no answer with the recommendation shown next to it; --file takes a JSON object of question id to answer text ({ "Q1": "Yes, with a CSV export" }); each --set Q2=<text> answers one question, and wins over the other two. An unknown question id is refused and nothing is saved.
+Answering changes what the approval covers, so the packet gets a new hash: read it again with `foreman factory show <app> --packet` before approving. The app can't be approved while a question has no answer.
+The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). In this version no agent runs: every station is a stub, and nothing leaves this computer.
+```
+
+### foreman factory send-back
+
+```text
+Send an app or work order waiting for approval back, or reopen a done work order
+
+Usage:
+  foreman factory send-back <target> --note <text>
+
+Arguments:
+  <target>           An app, or one of its work orders as <app>/<n> (acme/2)
+
+Options:
+      --note <text>  What should change; the station reads it
+
+Common options:
+      --json         Print the result as JSON (FOREMAN_JSON=1 does the same)
+  -q, --quiet        Hide progress lines and notes
+  -y, --yes          Answer yes to confirmations
+  -h, --help         Show this command’s help
+
+Examples:
+  foreman factory send-back acme --note "The plan wants an admin page; none of the orders has one"
+  foreman factory send-back acme/2 --note "The empty state is missing"
+
+Exit codes:
+  2  No note
+  7  Nothing of the target waits for approval, and it isn’t a done work order
+  8  No such app or work order
+  Every code: foreman help exit-codes
+
+A person's way of saying "not like this". An app waiting at its approval goes back to Shape, and a work order waiting at its approval back to Spec; a work order that is done is reopened at Build. The note is what the station is told when it runs again. Any other state is refused: use `stop` or `pause` to hold work that is going.
+The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). In this version no agent runs: every station is a stub, and nothing leaves this computer.
+```
+
+### foreman factory pause
+
+```text
+Pause an app or a work order
+
+Usage:
+  foreman factory pause <target>
+
+Arguments:
+  <target>     An app, or one of its work orders as <app>/<n> (acme/2)
+
+Common options:
+      --json   Print the result as JSON (FOREMAN_JSON=1 does the same)
+  -q, --quiet  Hide progress lines and notes
+  -y, --yes    Answer yes to confirmations
+  -h, --help   Show this command’s help
+
+Examples:
+  foreman factory pause acme
+  foreman factory pause acme/2
+
+Exit codes:
+  7  Nothing of it is going
+  8  No such app or work order
+  Every code: foreman help exit-codes
+
+Pausing an app pauses its line while that is going, and otherwise its current work order; a station that is running is stopped and runs again after `resume`. What it spent until then is still counted. A line the Claude plan's usage limit paused resumes by itself when the limit resets, and needs `resume` only when the reset time isn't known.
+`resume` starts what is paused, blocked or stopped (a blocked line starts its tries over). On an app it resumes the app line and its current work order, or every work order after the whole app was stopped. A discarded work order is taken back.
+The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). In this version no agent runs: every station is a stub, and nothing leaves this computer.
+```
+
+### foreman factory resume
+
+```text
+Resume what is paused, blocked or stopped, or take a discarded work order back
+
+Usage:
+  foreman factory resume <target>
+
+Arguments:
+  <target>     An app, or one of its work orders as <app>/<n> (acme/2)
+
+Common options:
+      --json   Print the result as JSON (FOREMAN_JSON=1 does the same)
+  -q, --quiet  Hide progress lines and notes
+  -y, --yes    Answer yes to confirmations
+  -h, --help   Show this command’s help
+
+Examples:
+  foreman factory resume acme
+  foreman factory resume acme/2
+
+Exit codes:
+  7  Nothing of it is paused, blocked or stopped
+  8  No such app or work order
+  Every code: foreman help exit-codes
+
+Pausing an app pauses its line while that is going, and otherwise its current work order; a station that is running is stopped and runs again after `resume`. What it spent until then is still counted. A line the Claude plan's usage limit paused resumes by itself when the limit resets, and needs `resume` only when the reset time isn't known.
+`resume` starts what is paused, blocked or stopped (a blocked line starts its tries over). On an app it resumes the app line and its current work order, or every work order after the whole app was stopped. A discarded work order is taken back.
+The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). In this version no agent runs: every station is a stub, and nothing leaves this computer.
+```
+
+### foreman factory budget
+
+```text
+Raise an app’s or a work order’s budget
+
+Usage:
+  foreman factory budget <target> (--turns <n> | --usd <n>)
+
+Arguments:
+  <target>         An app, or one of its work orders as <app>/<n> (acme/2)
+
+Options:
+      --turns <n>  The new limit in model calls (subscription mode)
+      --usd <n>    The new limit in dollars, for an app (API-key mode)
+
+Common options:
+      --json       Print the result as JSON (FOREMAN_JSON=1 does the same)
+  -q, --quiet      Hide progress lines and notes
+  -y, --yes        Answer yes to confirmations
+  -h, --help       Show this command’s help
+
+Examples:
+  foreman factory budget acme --turns 3000
+  foreman factory budget acme/2 --turns 600
+  foreman factory budget acme --usd 80
+
+Exit codes:
+  2  Not a number, not above the current limit, both or neither of --turns and --usd
+  8  No such app or work order
+  Every code: foreman help exit-codes
+
+A budget only goes up. --turns is the limit in model calls (an app's, or one work order's); --usd is an app's limit in dollars when the factory uses an API key. A line that paused at the old limit stays paused: run `foreman factory resume` once you have raised it. If the target waits for approval, its packet carries the budget and gets a new hash, so read it again with `foreman factory show <target> --packet`.
+The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). In this version no agent runs: every station is a stub, and nothing leaves this computer.
+```
+
+### foreman factory discard
+
+```text
+Take a work order off the line so the others go on
+
+Usage:
+  foreman factory discard <order> --reopen-when <text>
+
+Arguments:
+  <order>                   A work order as <app>/<n> (acme/2; `foreman factory status <app>` lists them)
+
+Options:
+      --reopen-when <text>  What would make it worth doing again
+
+Common options:
+      --json                Print the result as JSON (FOREMAN_JSON=1 does the same)
+  -q, --quiet               Hide progress lines and notes
+  -y, --yes                 Answer yes to confirmations
+  -h, --help                Show this command’s help
+
+Examples:
+  foreman factory discard acme/3 --reopen-when "When the payments provider is chosen"
+
+Exit codes:
+  2  No --reopen-when, or the target isn’t a work order
+  7  Already discarded, or done
+  8  No such work order
+  Every code: foreman help exit-codes
+
+A discarded work order no longer holds the line: the ones after it go on. A plain `stop` still holds it. --reopen-when records, in your words, what would make it worth doing again. `foreman factory resume <order>` takes it back. A work order that is done can't be discarded.
+The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). In this version no agent runs: every station is a stub, and nothing leaves this computer.
+```
+
+### foreman factory order add
+
+```text
+Add a work order to an app from a requirement
+
+Usage:
+  foreman factory order add <app> "<requirement>"
+
+Arguments:
+  <app>             An app’s id (or its first four characters or more), its name or its folder (`foreman factory status` lists them)
+  <requirement...>  What the work order should build, in your words
+
+Common options:
+      --json        Print the result as JSON (FOREMAN_JSON=1 does the same)
+  -q, --quiet       Hide progress lines and notes
+  -y, --yes         Answer yes to confirmations
+  -h, --help        Show this command’s help
+
+Examples:
+  foreman factory order add acme "Let a signed-in user export their data as CSV"
+
+Exit codes:
+  2  No requirement, or it is too long
+  7  The app’s line isn’t done yet, the factory is off, or an agent called it without the repository’s opt-in
+  8  No such app
+  Every code: foreman help exit-codes
+
+Adds a work order to an app whose line is done (Shape, your approval and Setup have finished). The requirement is its provisional spec, one new scenario; the Spec station writes the real one, and you approve that before anything is built. Needs the repository's “Let agents start workspaces and queue messages” from an agent turn.
+The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). In this version no agent runs: every station is a stub, and nothing leaves this computer.
+```
+
+### foreman factory halt
+
+```text
+Stop the whole factory now: the kill switch
+
+Usage:
+  foreman factory halt [--reason <text>]
+
+Options:
+      --reason <text>  Why, for the record and for what waits on it
+
+Common options:
+      --json           Print the result as JSON (FOREMAN_JSON=1 does the same)
+  -q, --quiet          Hide progress lines and notes
+  -y, --yes            Answer yes to confirmations
+  -h, --help           Show this command’s help
+
+Examples:
+  foreman factory halt --reason "Checking the bill"
+
+Exit codes:
+  7  The factory is off
+  Every code: foreman help exit-codes
+
+The kill switch. Every running station is stopped now, nothing new starts (at any station, on any app), and publishing is switched off for every app: `unhalt` doesn't switch it back on. Records and branches are kept, and what was running runs its station again after `unhalt`. It is kept across restarts of Foreman. Anyone may halt, an agent too; only you may `unhalt`.
+The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). In this version no agent runs: every station is a stub, and nothing leaves this computer.
+```
+
+### foreman factory unhalt
+
+```text
+Let the factory go on after a halt
+
+Usage:
+  foreman factory unhalt
+
+Common options:
+      --json   Print the result as JSON (FOREMAN_JSON=1 does the same)
+  -q, --quiet  Hide progress lines and notes
+  -y, --yes    Answer yes to confirmations
+  -h, --help   Show this command’s help
+
+Examples:
+  foreman factory unhalt
+
+Exit codes:
+  7  The factory is off
+  Every code: foreman help exit-codes
+
+What waited goes on; publishing stays off until you switch it on for each app. The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). In this version no agent runs: every station is a stub, and nothing leaves this computer.
+```
+
+### foreman factory review-note
+
+```text
+Record the time you spent reviewing a work order’s pull request
+
+Usage:
+  foreman factory review-note <order> --minutes <n> (--edited | --no-edits)
+
+Arguments:
+  <order>            A work order as <app>/<n> (acme/2; `foreman factory status <app>` lists them)
+
+Options:
+      --minutes <n>  Whole minutes you spent on it
+      --edited       You changed the pull request before accepting it
+      --no-edits     You accepted it as it was
+
+Common options:
+      --json         Print the result as JSON (FOREMAN_JSON=1 does the same)
+  -q, --quiet        Hide progress lines and notes
+  -y, --yes          Answer yes to confirmations
+  -h, --help         Show this command’s help
+
+Examples:
+  foreman factory review-note acme/1 --minutes 12 --no-edits
+  foreman factory review-note acme/2 --minutes 45 --edited
+
+Exit codes:
+  2  No minutes, not a whole number, or neither or both of --edited and --no-edits
+  8  No such work order
+  Every code: foreman help exit-codes
+
+Records how many minutes you spent on a work order's pull request and whether you changed it, which the scorecard reads. Give --edited or --no-edits.
 The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). In this version no agent runs: every station is a stub, and nothing leaves this computer.
 ```
 
