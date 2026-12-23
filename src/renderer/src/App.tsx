@@ -17,6 +17,7 @@ import { usePanelSize, useWindowWidth } from './components/resize'
 import { SettingsView } from './components/settings/SettingsView'
 import { AutomationsView } from './components/automations/AutomationsView'
 import { AssistantView } from './components/assistant/AssistantView'
+import { FactoryView } from './components/factory/FactoryView'
 import { PhoneSetupDialog } from './components/phone/PhoneSetupDialog'
 import { RemoteBanner } from './components/computers/RemoteBanner'
 import { BrowserBanner } from './components/computers/BrowserBanner'
@@ -81,6 +82,7 @@ import {
   toggleWorkspaceFocus,
   toggleAssistant,
   toggleZen,
+  refreshFactory,
   useStore
 } from './store'
 
@@ -185,6 +187,9 @@ export function App() {
   const memoryView = useStore((s) => (s.memoryView && s.snapshot?.organizations?.some((o) => o.id === s.memoryView) ? s.memoryView : null))
   // An organization's employees views (docs/ai-employees.md §10), on the same terms.
   const employeesView = useStore((s) => (s.employeesView && s.snapshot?.organizations?.some((o) => o.id === s.employeesView!.orgId) ? s.employeesView : null))
+  // The software factory's page, only while Flows is on.
+  const factoryView = useStore((s) => Boolean(s.factoryView && s.snapshot?.settings.flows))
+  const flowsOn = useStore((s) => Boolean(s.snapshot?.settings.flows))
   const phoneSetupOpen = useStore((s) => s.phoneSetupOpen)
   const reportProblemOpen = useStore((s) => s.reportProblemOpen)
   const leftPanelOpen = useStore((s) => s.leftPanelOpen)
@@ -220,11 +225,15 @@ export function App() {
   useEffect(() => {
     if (tourPending) startTour()
   }, [tourPending])
+  // The factory's overview is asked for when Flows turns on or off, and again whenever main says an app changed.
+  useEffect(() => {
+    void refreshFactory()
+  }, [flowsOn])
 
   if (!snapshot) return null
   // An archived workspace is shown read-only (#13) only while it's the selected one.
   const liveOpened = opened.filter((id) => snapshot.workspaces.some((w) => w.id === id && (w.state !== 'archived' || id === selectedId)))
-  const covered = Boolean(settingsPage) || automations || assistantOpen || Boolean(memoryView) || Boolean(employeesView)
+  const covered = Boolean(settingsPage) || automations || assistantOpen || Boolean(memoryView) || Boolean(employeesView) || factoryView
   const selected = snapshot.workspaces.find((w) => w.id === selectedId)
   // Tiles: a workspace opened full size, or an archived one being read, takes the whole area as in Three panes.
   const fullView = tiled && selected && (selected.state === 'archived' || tileZoom === selected.id) ? selected.id : null
@@ -269,6 +278,7 @@ export function App() {
         {assistantOpen && !settingsPage && !automations && <AssistantView />}
         {memoryView && !settingsPage && !automations && !assistantOpen && <MemoryView key={memoryView} organizationId={memoryView} />}
         {employeesView && !settingsPage && !automations && !assistantOpen && !memoryView && <EmployeesView key={`${employeesView.orgId}:${employeesView.page}`} route={employeesView} />}
+        {factoryView && !settingsPage && !automations && !assistantOpen && !memoryView && !employeesView && <FactoryView />}
         {showHome && <Home />}
       </main>
       {editor && <StatusBar workspaceId={onScreen?.id ?? null} />}

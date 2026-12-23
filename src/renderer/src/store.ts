@@ -1,6 +1,7 @@
 import type { BrowserState } from '../../shared/browser'
 import type { BrowserLinkInfo } from '../../shared/browserLink'
 import type { Attachment } from '../../shared/types'
+import type { FactoryOverview } from '../../shared/factoryView'
 // Renderer state: the main process pushes snapshots and events, components
 // read slices through useStore.
 import { useMemo, useSyncExternalStore } from 'react'
@@ -68,7 +69,7 @@ const workspaceFocusOf = (raw: unknown): Record<string, WorkspaceFocus> =>
 /** An archive running in the background, for the sidebar row and the header: the step main last started, or stopped on a failure. */
 
 /** The sidebar's modes (Sidebar.tsx). Work shows All or a picked repository; Team and Channels are an organization's. */
-export type SidebarMode = 'work' | 'team' | 'channels'
+export type SidebarMode = 'work' | 'team' | 'channels' | 'factory'
 
 export interface SpacePick {
   mode: SidebarMode
@@ -86,7 +87,7 @@ function loadSpacePicks(): Record<string, SpacePick> {
   for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
     if (!v || typeof v !== 'object') continue
     const rec = v as Record<string, unknown>
-    const mode: SidebarMode = rec.mode === 'team' || rec.mode === 'channels' ? rec.mode : 'work'
+    const mode: SidebarMode = rec.mode === 'team' || rec.mode === 'channels' || rec.mode === 'factory' ? rec.mode : 'work'
     const repo = typeof rec.repo === 'string' ? rec.repo : null
     out[k] = { mode, repo }
   }
@@ -286,6 +287,10 @@ interface State {
   // The employees pages opened before this one since the view opened (most recent last): the header's Back goes to the
   // last, and is named after it ("Back to Channels"). Empty when the view was opened from outside it.
   employeesBack: EmployeesRoute[]
+  // The software factory's page (docs/research/software-factory-impl-2.md §5.2), with the app and work order picked in its list; covers the workspace area the same way.
+  factoryView: FactoryRoute | null
+  // What the factory has, read only; null while Flows is off or before the first answer.
+  factory: FactoryOverview | null
   // The thread shown (null: a new conversation).
   assistantThreadId: string | null
   // Whether it can run, and its threads (null until first asked).
@@ -403,6 +408,8 @@ let state: State = {
   memoryView: null,
   employeesView: null,
   employeesBack: [],
+  factoryView: null,
+  factory: null,
   assistantThreadId: null,
   assistant: null,
   assistantItems: {},
@@ -758,7 +765,7 @@ function tNow() {
  * never sends, approves, runs or restores anything. Archived opens read-only (#13); missing goes Home and says so.
  */
 export function applyLinkRoute(route: LinkRoute): void {
-  setState({ overlay: null, settingsPage: null, automations: null, assistantOpen: false, memoryView: null, employeesView: null })
+  setState({ overlay: null, settingsPage: null, automations: null, assistantOpen: false, memoryView: null, employeesView: null, factoryView: null })
   if (route.kind === 'home') selectWorkspace(null)
   else if (route.kind === 'archived') openArchivedChats(route.workspaceId, route.sessionId)
   else {
@@ -998,6 +1005,9 @@ function handleEvent(event: MainEvent): void {
       setState({ assistantItems: { ...state.assistantItems, [event.threadId]: upsert(items, event.item) }, assistant, ...(unread ? { assistantUnread: true } : {}) })
       return
     }
+    case 'factory-changed':
+      void refreshFactory()
+      return
     case 'assistant-threads':
       assistantThreadsSeen++
       if (state.assistant) setState({ assistant: { ...state.assistant, threads: event.threads } })
@@ -1301,7 +1311,7 @@ export function selectWorkspace(id: string | null): void {
   savePref('selectedWorkspaceId', id)
   // Tiles: opening another workspace (or Home) leaves the one opened full size.
   const tileZoom = id === state.tileZoom ? state.tileZoom : null
-  setState({ selectedWorkspaceId: id, unread, unreadSessions, settingsPage: null, automations: null, assistantOpen: false, memoryView: null, employeesView: null, tileZoom })
+  setState({ selectedWorkspaceId: id, unread, unreadSessions, settingsPage: null, automations: null, assistantOpen: false, memoryView: null, employeesView: null, factoryView: null, tileZoom })
 }
 
 function updateSidebarView(patch: Partial<SidebarView>): void {
@@ -1815,12 +1825,12 @@ export async function runChecks(workspaceId: string, approve = false): Promise<v
 }
 
 export function openSettingsPage(page: SettingsPage | null): void {
-  setState(page ? { settingsPage: page, automations: null, assistantOpen: false, memoryView: null, employeesView: null } : { settingsPage: null, assistantReturn: false })
+  setState(page ? { settingsPage: page, automations: null, assistantOpen: false, memoryView: null, employeesView: null, factoryView: null } : { settingsPage: null, assistantReturn: false })
 }
 
 /** The Automations page; `selected` is "t:<template id>" or "s:<schedule id>". `scrollTo` (G4 O9): Edit commands… lands on Commands. */
 export function openAutomations(selected: string | null = null, scrollTo?: 'commands'): void {
-  setState({ automations: scrollTo ? { selected: null, scrollTo } : { selected }, settingsPage: null, overlay: null, assistantOpen: false, memoryView: null, employeesView: null })
+  setState({ automations: scrollTo ? { selected: null, scrollTo } : { selected }, settingsPage: null, overlay: null, assistantOpen: false, memoryView: null, employeesView: null, factoryView: null })
 }
 
 export function closeAutomations(): void {
@@ -1829,11 +1839,54 @@ export function closeAutomations(): void {
 
 /** An organization's Memory view (docs/ai-employees.md §10): its memory repository's files, history and search. */
 export function openMemory(organizationId: string): void {
-  setState({ memoryView: organizationId, employeesView: null, settingsPage: null, automations: null, assistantOpen: false, overlay: null })
+  setState({ memoryView: organizationId, employeesView: null, factoryView: null, settingsPage: null, automations: null, assistantOpen: false, overlay: null })
 }
 
 export function closeMemory(): void {
   setState({ memoryView: null })
+}
+
+/** The factory page: the app and work order picked in the sidebar's list, if any (the page shows all apps either way). */
+export interface FactoryRoute {
+  appId: string | null
+  orderId?: string
+}
+
+/** Opens the factory page (docs/research/software-factory-impl-2.md §5.2), read only. */
+export function openFactory(route: FactoryRoute = { appId: null }): void {
+  setState({ factoryView: route, memoryView: null, employeesView: null, settingsPage: null, automations: null, assistantOpen: false, overlay: null })
+}
+
+export function closeFactory(): void {
+  setState({ factoryView: null })
+}
+
+let factoryAsked = false
+let factoryAskedAgain = false
+
+/** Asks main for the factory's overview again (nothing while Flows is off); asks coalesce while one is out. */
+export async function refreshFactory(): Promise<void> {
+  if (!state.snapshot?.settings.flows) {
+    if (state.factory) setState({ factory: null })
+    return
+  }
+  if (factoryAsked) {
+    factoryAskedAgain = true
+    return
+  }
+  factoryAsked = true
+  try {
+    const overview = await api.factoryOverview()
+    if (state.snapshot?.settings.flows) setState({ factory: overview.enabled ? overview : null })
+  } catch {
+    // The rail keeps what it had; the next change asks again.
+  } finally {
+    factoryAsked = false
+    if (factoryAskedAgain) {
+      factoryAskedAgain = false
+      void refreshFactory()
+    }
+  }
 }
 
 /** A page of the employees views without how it was opened (editing, a mention), for Back. */
@@ -1858,7 +1911,7 @@ export function openEmployees(route: EmployeesRoute): void {
         : last && samePlace(last, route)
           ? state.employeesBack.slice(0, -1)
           : [...state.employeesBack, employeesPlace(was)].slice(-20)
-  setState({ employeesView: route, employeesBack, memoryView: null, settingsPage: null, automations: null, assistantOpen: false, overlay: null })
+  setState({ employeesView: route, employeesBack, memoryView: null, factoryView: null, settingsPage: null, automations: null, assistantOpen: false, overlay: null })
 }
 
 /** The header's Back: the employees page opened before this one. */
@@ -1886,7 +1939,7 @@ export async function loadAssistant(refresh = false): Promise<void> {
 }
 
 export function openAssistant(): void {
-  setState({ assistantOpen: true, assistantUnread: false, assistantReturn: false, settingsPage: null, automations: null, overlay: null, memoryView: null, employeesView: null })
+  setState({ assistantOpen: true, assistantUnread: false, assistantReturn: false, settingsPage: null, automations: null, overlay: null, memoryView: null, employeesView: null, factoryView: null })
   void loadAssistant()
   if (state.assistantThreadId) void loadAssistantThread(state.assistantThreadId)
 }
@@ -2009,12 +2062,12 @@ export interface FlowDraftOpen {
 
 /** Open the flow studio on a draft that isn't saved yet: a new flow, a copy of a read-only one, or one drafted from a workspace. */
 export function openFlowDraft(draft: FlowDraftOpen): void {
-  setState({ automations: { selected: 'f:new', flowDraft: { ...draft, opened: Date.now() } }, settingsPage: null, overlay: null, assistantOpen: false, memoryView: null, employeesView: null })
+  setState({ automations: { selected: 'f:new', flowDraft: { ...draft, opened: Date.now() } }, settingsPage: null, overlay: null, assistantOpen: false, memoryView: null, employeesView: null, factoryView: null })
 }
 
 /** Open a saved personal flow in the flow studio with its name selected to type over (Rename on its card). */
 export function openFlowRename(flowId: string): void {
-  setState({ automations: { selected: `f:${flowId}`, renameFlow: true }, settingsPage: null, overlay: null, assistantOpen: false, memoryView: null, employeesView: null })
+  setState({ automations: { selected: `f:${flowId}`, renameFlow: true }, settingsPage: null, overlay: null, assistantOpen: false, memoryView: null, employeesView: null, factoryView: null })
 }
 
 /** Where the Run a flow page starts: the repository and base branch it was opened for (New workspace's, or none). */
@@ -2025,7 +2078,7 @@ export interface FlowRunOpen {
 
 /** Open the Run a flow page on a flow (or on none: the page offers the repository's flows). */
 export function openFlowRun(flowId: string | null, at: FlowRunOpen = {}): void {
-  setState({ automations: { selected: `r:${flowId ?? ''}`, flowRun: at }, settingsPage: null, overlay: null, assistantOpen: false, memoryView: null, employeesView: null })
+  setState({ automations: { selected: `r:${flowId ?? ''}`, flowRun: at }, settingsPage: null, overlay: null, assistantOpen: false, memoryView: null, employeesView: null, factoryView: null })
 }
 
 export function openReportProblem(open: boolean, about?: string): void {

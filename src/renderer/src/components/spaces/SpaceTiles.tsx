@@ -1,6 +1,6 @@
 // The space shown on the sidebar's rail, its switcher and its repositories (docs/ai-employees.md §3, §10;
 // docs/decisions.md, 2026-12-21).
-import { ChevronsUpDown, FolderGit2, Hash, Layers, Plus, Settings2, User, Users } from 'lucide-react'
+import { ChevronsUpDown, Factory, FolderGit2, Hash, Layers, Plus, Settings2, User, Users } from 'lucide-react'
 import { useRef, useState, type ReactNode } from 'react'
 import { currentSpace, type Organization } from '../../../../shared/organizations'
 import { formatDate } from '../../../../shared/i18n/time'
@@ -125,7 +125,9 @@ export function SpaceTiles({
   const [menu, setMenu] = useState<{ org: Organization; x: number; y: number } | null>(null)
   const [moreOpen, setMoreOpen] = useState(false)
 
-  const hasOrgModes = modes.includes('team') || modes.includes('channels')
+  // What waits on the person in the software factory (null while Flows is off).
+  const factoryWaits = useStore((s) => s.factory?.needsYou ?? 0)
+  const hasOrgModes = modes.some((m) => m !== 'work')
   const visibleRepos = railNames || moreOpen || spaceRepos.length <= TILE_LIMIT ? spaceRepos : spaceRepos.slice(0, TILE_LIMIT)
   const hiddenCount = spaceRepos.length - visibleRepos.length
 
@@ -268,6 +270,41 @@ export function SpaceTiles({
                     {channelWaits > 0 && (
                       <span className="rail-badge" aria-hidden>
                         {channelWaits > 9 ? '9+' : channelWaits}
+                      </span>
+                    )}
+                  </RailTile>
+                ))}
+              {modes.includes('factory') &&
+                (railNames ? (
+                  <CardButton
+                    className="rail-name-row"
+                    selected={mode === 'factory'}
+                    aria-current={mode === 'factory' ? 'page' : undefined}
+                    aria-label={factoryWaits > 0 ? t('sidebar.rail.needYou', { label: t('sidebar.mode.factory'), count: factoryWaits }) : undefined}
+                    onClick={() => onPickMode('factory')}
+                  >
+                    <span className="rail-row-icon">
+                      <Factory size={15} aria-hidden />
+                    </span>
+                    <span className="rail-row-text">
+                      <span className="rail-row-name">{t('sidebar.mode.factory')}</span>
+                      {factoryWaits > 0 && <span className="rail-row-sub warn">{t('sidebar.rail.needsCount', { count: factoryWaits })}</span>}
+                    </span>
+                  </CardButton>
+                ) : (
+                  <RailTile
+                    name={t('sidebar.mode.factory')}
+                    small
+                    on={mode === 'factory'}
+                    selected={mode === 'factory'}
+                    aria-current={mode === 'factory' ? 'page' : undefined}
+                    aria-label={factoryWaits > 0 ? t('sidebar.rail.needYou', { label: t('sidebar.mode.factory'), count: factoryWaits }) : t('sidebar.mode.factory')}
+                    onClick={() => onPickMode('factory')}
+                  >
+                    <Factory size={16} aria-hidden />
+                    {factoryWaits > 0 && (
+                      <span className="rail-badge" aria-hidden>
+                        {factoryWaits > 9 ? '9+' : factoryWaits}
                       </span>
                     )}
                   </RailTile>

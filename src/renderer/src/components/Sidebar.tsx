@@ -76,6 +76,7 @@ import { SidebarSection } from './SidebarSection'
 import { SpaceTiles, type RepoRailStat } from './spaces/SpaceTiles'
 import { TeamList } from './employees/TeamSection'
 import { ChannelList } from './employees/ProjectsSection'
+import { FactoryList } from './factory/FactoryList'
 import { SIDEBAR_MODE_LABEL, shownMode, sidebarModes, workView } from '../sidebarModes'
 import { currentSpace, snapshotInSpace, spacesOn } from '../../../shared/organizations'
 import { QuickSettingsButton } from './settings/QuickTiles'
@@ -1039,6 +1040,7 @@ export function Sidebar({ resize, side = 'left', views, list = true, railNames =
               {mode === 'work' && (view.groupBy === 'state' ? byState() : view.groupBy === 'label' ? byLabel() : byRepository())}
               {mode === 'team' && <TeamList />}
               {mode === 'channels' && <ChannelList />}
+              {mode === 'factory' && <FactoryList />}
             </div>
             <UpdateNotice />
             <SttChip />

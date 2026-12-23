@@ -1,0 +1,72 @@
+// What the window's Factory mode shows (docs/research/software-factory-impl-2.md §5.2): a read-only projection of the
+// factory's stored records. It carries the CLI's own rows plus the command a person would run next, and only the
+// *count* of withheld variations (their text never leaves main). Pure, so main, the renderer and the tests share it.
+import type { FactoryAppRow, FactoryOrderRow } from './cli/factory'
+import type { FactoryScenario } from './factory'
+
+export interface FactoryOrderView extends FactoryOrderRow {
+  // The work order was discarded: it no longer holds the line, and it asks nothing of anyone.
+  discarded: boolean
+  // How many variations Verify keeps back from the builder. Never their text.
+  withheld: number
+  // The command to run next when the order needs you (to copy; nothing here runs it).
+  command?: string
+}
+
+export interface FactoryAppView {
+  app: FactoryAppRow
+  orders: FactoryOrderView[]
+  // The command to run next when the app line itself needs you.
+  command?: string
+}
+
+/** What `factoryOverview` answers: every app with its work orders; empty while Flows is off. */
+export interface FactoryOverview {
+  enabled: boolean
+  apps: FactoryAppView[]
+  // Apps and work orders that wait on a person (a discarded order never does).
+  needsYou: number
+}
+
+export interface FactoryOrderDetail {
+  order: FactoryOrderView
+  // The scenarios as the order's spec states them, not the withheld variations.
+  scenarios: FactoryScenario[]
+}
+
+/** What `factoryDetail` answers: one app, and one of its work orders when asked; nulls while Flows is off or when it is gone. */
+export interface FactoryDetail {
+  enabled: boolean
+  app: FactoryAppView | null
+  detail: FactoryOrderDetail | null
+}
+
+export const EMPTY_FACTORY_OVERVIEW: FactoryOverview = { enabled: false, apps: [], needsYou: 0 }
+export const EMPTY_FACTORY_DETAIL: FactoryDetail = { enabled: false, app: null, detail: null }
+
+/** A word as the shell takes it as one argument. */
+export function shellWord(word: string): string {
+  return /^[\w./:@%+=-]+$/.test(word) ? word : `"${word.replace(/(["\\$`])/g, '\\$1')}"`
+}
+
+/**
+ * The first command to run for something that waits on a person: read the packet when it waits for approval, resume a
+ * paused line, and otherwise look at its status. Undefined when it asks nothing.
+ */
+export function nextCommand(ref: string, row: { status: string; needsYou?: string }): string | undefined {
+  if (!row.needsYou) return undefined
+  const word = shellWord(ref)
+  if (row.status === 'waiting') return `foreman factory show ${word} --packet`
+  if (row.status === 'paused') return `foreman factory resume ${word}`
+  return `foreman factory status ${word}`
+}
+
+/** How many things wait on a person in these apps. */
+export function countNeedsYou(apps: readonly FactoryAppView[]): number {
+  let n = 0
+  for (const a of apps) {
+    if (a.app.needsYou) n++
+    for (const o of a.orders) if (o.needsYou && !o.discarded) n++
+  }
+  return n
+}

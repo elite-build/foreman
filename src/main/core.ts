@@ -141,6 +141,7 @@ import { EmployeeWorkService, type EmployeeLaunchPlan } from './employeeWork'
 import { isRunGoing, type EmployeeTask } from '../shared/employeeWork'
 import { ProjectService } from './projects'
 import { FactoryService, MODEL_NOT_READY } from './factory'
+import { factoryDetail, factoryOverview } from './factoryView'
 import { FactoryEgress, FactoryKeyStore } from './factoryEgress'
 import { FactorySandbox } from './factorySandbox'
 import { makeStations } from './factoryStations'
@@ -1114,6 +1115,10 @@ export class Core {
       halted: () => stationKit.halted(),
       modelReady: () => (this.factoryKey.get() ? null : MODEL_NOT_READY),
       budgetMode: () => this.factoryKey.get()?.mode ?? 'api'
+    })
+    // The window's Factory mode asks again when an app's records change (only while Flows is on).
+    this.factory.onChange((appId) => {
+      if (store.state.settings.flows) host.broadcast({ type: 'factory-changed', appId })
     })
     this.projects = new ProjectService({
       state: () => store.state,
@@ -4401,6 +4406,8 @@ export class Core {
     listPersonas: async (repoId) => this.listPersonas(repoId),
     savePersonalPersona: async (input) => this.savePersonalPersona(input),
     deletePersonalPersona: async (id) => this.deletePersonalPersona(id),
+    factoryOverview: async () => factoryOverview(this.factory, Boolean(this.store.state.settings.flows)),
+    factoryDetail: async (input) => factoryDetail(this.factory, Boolean(this.store.state.settings.flows), input),
     flowRunPreview: async (input) => this.flowRunPreview(input),
     startFlowRun: async (input) => this.startFlowRun(input),
     stopFlowRun: async (runId) => {

@@ -1,0 +1,115 @@
+/* ---- the Factory page (docs/research/software-factory-impl-2.md §5.2): layout only; the controls are ui/ components ---- */
+
+/* It covers the main area like Settings and the Memory view; what is under it is hidden while it shows. */
+.factory-view {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.factory-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 0 12px 0 20px;
+  border-bottom: 1px solid var(--border);
+}
+.app.main-first.platform-darwin .factory-head {
+  padding-left: 84px;
+}
+.factory-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  white-space: nowrap;
+}
+.factory-head-end {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+.factory-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 20px;
+  max-width: 960px;
+}
+.factory-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.factory-heading {
+  margin: 0;
+}
+.factory-asks,
+.factory-apps,
+.factory-order-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.factory-ask-text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 8px 10px;
+}
+.factory-ask-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.factory-app {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+}
+.factory-app-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+.factory-app-name {
+  margin: 0;
+}
+.factory-app-folder {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.factory-order {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) auto minmax(80px, 160px);
+  align-items: center;
+  gap: 8px;
+}
+.factory-order-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The sidebar's list: a work order sits under its app, a step in. */
+.factory-orders {
+  padding-left: 16px;
+}
+@media (max-width: 900px) {
+  .factory-order {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+}
