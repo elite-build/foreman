@@ -129,13 +129,18 @@ async function rig(opts: RigOptions = {}): Promise<Rig> {
       run: async (r: BoxRun): Promise<BoxResult> => {
         boxRuns.push(r)
         const ok: BoxResult = { code: 0, stdout: '', stderr: '', timedOut: false, aborted: false }
-        // The install and the build: the variations are not in the copy yet, so nothing they run can see one
-        if (!r.command[2].startsWith(profile.acceptance!.command)) {
-          for (const s of scenarios) expect(existsSync(path.join(r.folder!, `acceptance/orders/1/${s.id}.v1.test.ts`))).toBe(false)
+        // The variations are never in the app's copy, not even for the acceptance run: nothing the app runs can see one
+        for (const s of scenarios) expect(existsSync(path.join(r.folder!, `acceptance/orders/1/${s.id}.v1.test.ts`))).toBe(false)
+        if (!r.judge) {
+          expect(r.judge).toBeUndefined()
           return ok
         }
-        const all = await walk(r.folder!, 'acceptance/orders/1')
-        scratchFiles.push(Object.fromEntries(await Promise.all(all.map(async (f) => [f, await readFile(path.join(r.folder!, f), 'utf8')] as const))))
+        // The acceptance run: the tests are in the judge's own folder, in another container, never in the app's
+        expect(r.judge).toBeDefined()
+        expect(r.judge!.folder).not.toBe(r.folder)
+        expect(r.proxy).toBe('none')
+        const all = await walk(r.judge!.folder, 'acceptance/orders/1')
+        scratchFiles.push(Object.fromEntries(await Promise.all(all.map(async (f) => [f, await readFile(path.join(r.judge!.folder, f), 'utf8')] as const))))
         const tests = Object.fromEntries(all.filter((f) => /\.test\.ts$/.test(f)).map((f) => [path.join(r.folder!, f), behaviour(path.basename(f))]))
         // A red baseline exits non-zero
         return { ...ok, code: 1, stdout: `${vitestJson(tests)}\n` }

@@ -1,8 +1,9 @@
 // The shared parts of the verifier's tests (tests/factoryVerifier.test.ts, tests/factoryLine.e2e.test.ts): the fixture app, a fake
 // box that runs the candidate's real code with harness.cjs, and a few git and file helpers. Nothing here touches production code.
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import os from 'node:os'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -90,6 +91,44 @@ export interface BoxCall {
   tree: string
   // How many times this command has run on a scratch copy with this tree hash, counting from 0.
   n: number
+  // A judged run (docs/research/software-factory-impl-2.md D39): the files of the judge's own folder, which the app's folder never held.
+  judge?: { files: string[]; texts: Record<string, string>; folder: string }
+  // What the app printed while the judged run ran: kept apart from the verdict, which is the box's stdout alone.
+  appLog?: string
+}
+
+/** Every file below a folder, relative, forward slashes. */
+function filesBelow(dir: string, rel = ''): string[] {
+  const out: string[] = []
+  for (const e of readdirSync(path.join(dir, rel), { withFileTypes: true })) {
+    const r = rel ? `${rel}/${e.name}` : e.name
+    if (e.isDirectory()) out.push(...filesBelow(dir, r))
+    else out.push(r)
+  }
+  return out.sort()
+}
+
+/**
+ * What the real judge is, as far as a fake can be: the tests run in a child process on the app's files laid beside the judge's own
+ * (never the app's acceptance folder), the verdict comes only from the child's fd 3, and whatever the app prints is kept apart as its
+ * log. A fake can't separate the app's code from the runner inside one process; the containers do that (the Docker integration
+ * tests). What it does hold the stations to is the contract: the judge's folder holds Foreman's acceptance files and nothing the app
+ * ran in.
+ */
+function judgedRun(app: string, judge: string, files: (merged: string) => string[]): { json: unknown; appLog: string } {
+  const bad = filesBelow(judge).filter((f) => !f.startsWith('acceptance/'))
+  if (bad.length || path.resolve(judge) === path.resolve(app)) throw new Error(`The judge's folder holds something that is not Foreman's acceptance files: ${bad.slice(0, 3).join(', ') || 'it is the app folder'}`)
+  const merged = mkdtempSync(path.join(os.tmpdir(), 'factory-judged-'))
+  try {
+    cpSync(app, merged, { recursive: true, filter: (s) => path.relative(app, s).replace(/\\/g, '/') !== 'acceptance' })
+    cpSync(judge, merged, { recursive: true })
+    const script = 'const r=require(process.argv[1]).runAcceptance(process.argv[2],JSON.parse(process.argv[3]));require("fs").writeSync(3,JSON.stringify(r))'
+    const run = spawnSync(process.execPath, ['-e', script, path.join(FIXTURE, 'harness.cjs'), merged, JSON.stringify(files(merged))], { stdio: ['ignore', 'pipe', 'pipe', 'pipe'], encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+    const out = (run.output as unknown as (string | null)[])[3] ?? ''
+    return { json: out ? JSON.parse(out) : undefined, appLog: `${run.stdout}${run.stderr}` }
+  } finally {
+    rmSync(merged, { recursive: true, force: true })
+  }
 }
 
 /**
@@ -108,25 +147,34 @@ export function createFakeBox(opts: BoxOptions = {}): { box: StationKit['box']; 
       const key = `${tree}:${cmd.startsWith('ACCEPT') ? 'ACCEPT' : cmd}`
       const n = counts.get(key) ?? 0
       counts.set(key, n + 1)
-      calls.push({ station: r.station, command: cmd, folder, tree, n })
+      const call: BoxCall = { station: r.station, command: cmd, folder, tree, n, ...(r.judge ? { judge: { files: filesBelow(r.judge.folder), texts: Object.fromEntries(filesBelow(r.judge.folder).map((f) => [f, readFileSync(path.join(r.judge!.folder, f), 'utf8')])), folder: r.judge.folder } } : {}) }
+      calls.push(call)
       const done = (code: number, stdout = ''): BoxResult => ({ code, stdout, stderr: '', timedOut: false, aborted: false })
       if (cmd === 'INSTALL') return done(0)
       if (cmd.startsWith('CHECK-')) return done((opts.check?.(cmd, { n, tree, folder }) ?? true) ? 0 : 1, 'check output')
       if (!cmd.startsWith('ACCEPT')) return done(0)
       const targets = [...cmd.matchAll(/'([^']*)'/g)].map((m) => m[1])
-      const files: string[] = []
-      for (const t of targets) {
-        if (t.endsWith('/')) {
-          let names: string[] = []
-          try {
-            names = readdirSync(path.join(folder, t)).filter((x) => x.endsWith('.test.ts')).sort()
-          } catch {
-            names = []
-          }
-          files.push(...names.map((x) => `${t}${x}`))
-        } else if (statSafe(path.join(folder, t))) files.push(t)
+      const filesIn = (root: string): string[] => {
+        const files: string[] = []
+        for (const t of targets) {
+          if (t.endsWith('/')) {
+            let names: string[] = []
+            try {
+              names = readdirSync(path.join(root, t)).filter((x) => x.endsWith('.test.ts')).sort()
+            } catch {
+              names = []
+            }
+            files.push(...names.map((x) => `${t}${x}`))
+          } else if (statSafe(path.join(root, t))) files.push(t)
+        }
+        return files
       }
-      const json = harness.runAcceptance(folder, files)
+      if (r.judge) {
+        const j = judgedRun(folder, r.judge.folder, filesIn)
+        call.appLog = j.appLog
+        return { ...done(0, opts.results ? opts.results(j.json, { n, tree, folder }) : JSON.stringify(j.json)), appLog: j.appLog }
+      }
+      const json = harness.runAcceptance(folder, filesIn(folder))
       return done(0, opts.results ? opts.results(json, { n, tree, folder }) : JSON.stringify(json))
     }
   }

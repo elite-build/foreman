@@ -14,6 +14,7 @@ import { verifyStation } from '../src/main/factoryStations/verify'
 import { evidenceProblems, type FactoryApp, type FactoryOrder, type TestOutcome } from '../src/shared/factory'
 import { matchGlob } from '../src/shared/factoryPaths'
 import { WEB_PROFILE, type TargetProfile } from '../src/shared/factoryProfiles'
+import { judgeResidual } from '../src/main/factoryJudge'
 import { scenarioResults, type ParsedTest, type ScenarioResult } from '../src/shared/factoryResults'
 import {
   askedSize,
@@ -376,23 +377,26 @@ async function rig(w: World = {}) {
       runs.push({ run: r, ...(sha ? { sha } : {}) })
       const cmd = r.command[2]
       const done = (code: number, stdout = ''): BoxResult => ({ code, stdout, stderr: '', timedOut: false, aborted: false })
-      // The withheld files are in the scratch folder only for the acceptance runs: the install and the checks (the app's own
-      // unit tests and build) never see them, so they can neither print them into a log nor rewrite them.
+      // The withheld files are never in the app's scratch folder, not even for the acceptance runs: they are in the judge's own
+      // folder (another container), so the app, the install and the checks can neither print them into a log nor rewrite them.
       const held = existsSync(path.join(r.folder!, 'acceptance/orders/1/S1.v1.test.ts'))
-      if (cmd === 'INSTALL') {
-        expect(held).toBe(false)
-        return done((w.install?.(sha!) ?? true) ? 0 : 1, '')
-      }
+      expect(held).toBe(false)
+      if (cmd === 'INSTALL') return done((w.install?.(sha!) ?? true) ? 0 : 1, '')
       if (cmd.startsWith('CHECK-')) {
-        expect(held).toBe(false)
+        expect(r.judge).toBeUndefined()
         await w.afterCheck?.(r.folder!)
         return done((w.check?.({ sha: sha!, command: cmd, n: next(`${sha}:${cmd}`) }) ?? true) ? 0 : 1, 'check output')
       }
       if (cmd.startsWith('ACCEPT')) {
-        // The withheld files are in the scratch folder, with their text, when the box runs.
+        // The tests, with their text, are in the judge's folder; the folder holds nothing else of the app's.
+        const judge = r.judge
+        expect(judge).toBeDefined()
+        expect(r.proxy).toBe('none')
         const quoted = [...cmd.matchAll(/'([^']*)'/g)].map((m) => m[1])
         const files = (quoted.length === 1 && quoted[0] === 'acceptance/orders/1/' ? Object.keys(FILE_TEXT) : quoted).filter((f) => f in FILE_TEXT)
-        expect(await readFile(path.join(r.folder!, 'acceptance/orders/1/S1.v1.test.ts'), 'utf8')).toContain(SECRET)
+        expect(await readFile(path.join(judge!.folder, 'acceptance/orders/1/S1.v1.test.ts'), 'utf8')).toContain(SECRET)
+        expect(existsSync(path.join(judge!.folder, 'package.json'))).toBe(false)
+        expect(existsSync(path.join(judge!.folder, 'src'))).toBe(false)
         const n = next(`${sha}:acc`)
         const status = w.acceptance?.({ sha: sha!, n, files }) ?? {}
         const exit = { ...done(0), ...w.acceptanceExit?.({ sha: sha!, n }) }
@@ -453,7 +457,7 @@ describe('Verify station: a pass', () => {
     ])
     expect(ev(res)?.checks?.map((c) => [c.name, c.outcome])).toEqual([['types', 'passed'], ['unit', 'passed']])
     expect(ev(res)?.frozen).toEqual({ ok: true, violations: [] })
-    expect(ev(res)?.notVerified).toEqual(['Production deploy', 'Windows installer'])
+    expect(ev(res)?.notVerified).toEqual([...profile.notVerified, ...judgeResidual(profile.name)])
     expect(ev(res)?.howToTry).toContain(C.slice(0, 12))
     expect(evidenceProblems('verify', res.evidence)).toEqual([])
     expect(res.artifacts!.map((a) => a.name).sort()).toEqual(['verify-1-acceptance.txt', 'verify-1-types.log', 'verify-1-unit.log'])
@@ -489,7 +493,9 @@ describe('Verify station: a pass', () => {
     const res = await r.run()
     expect(res.outcome).toBe('pass')
     expect(ev(res)?.checks?.map((c) => c.name)).toEqual(['types', 'unit', 'interface'])
-    expect(r.runs.filter((x) => !x.run.command[2].startsWith('INSTALL')).every((x) => x.run.display === true)).toBe(true)
+    const live = r.runs.filter((x) => !x.run.command[2].startsWith('INSTALL'))
+    // the checks run under a display themselves; the acceptance run's app does, in its own container
+    expect(live.every((x) => (x.run.judge ? x.run.judge.app.display : x.run.display) === true)).toBe(true)
   })
 })
 
@@ -520,7 +526,7 @@ describe('Verify station: pins', () => {
   })
   it('holds when Spec, Tests or Build recorded nothing', async () => {
     const r = await rig({ order: { baseline: undefined } })
-    expect(await r.run()).toMatchObject({ outcome: 'hold', evidence: { notVerified: ['Production deploy', 'Windows installer'] } })
+    expect(await r.run()).toMatchObject({ outcome: 'hold', evidence: { notVerified: [...profile.notVerified, ...judgeResidual(profile.name)] } })
   })
 })
 
@@ -546,7 +552,7 @@ describe('Verify station: frozen paths', () => {
     expect(res.reason).toMatch(/blocks publication/)
     expect(ev(res)?.frozen?.ok).toBe(false)
     expect(ev(res)?.frozen?.violations.join(' ')).toContain(listed)
-    expect(ev(res)?.notVerified).toEqual(['Production deploy', 'Windows installer'])
+    expect(ev(res)?.notVerified).toEqual([...profile.notVerified, ...judgeResidual(profile.name)])
     expect(r.runs).toEqual([])
   })
   it('fails on a deleted acceptance file, and a path in another case', async () => {

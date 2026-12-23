@@ -61,6 +61,25 @@ describe('the factory image’s Dockerfile (D23)', () => {
     expect(FACTORY_DOCKERFILE).toContain('electron@${ELECTRON_VERSION}')
   })
 
+  it('installs the acceptance judge’s runner and assertion library in the image, at exact versions, apart from any candidate', () => {
+    const a = dockerfileArgs()
+    expect(a.VITEST_VERSION).toMatch(/^\d+\.\d+\.\d+$/)
+    // A user the app can't be: its uid is 1000 or more (the seal's floor) and not the app's own default.
+    expect(Number(a.JUDGE_UID)).toBeGreaterThanOrEqual(1000)
+    expect(Number(a.JUDGE_UID)).not.toBe(1000)
+    const install = instructions().find((l) => /\/opt\/factory-judge/.test(l) && /npm install/.test(l)) as string
+    expect(install).toBeDefined()
+    expect(install).toContain('@playwright/test@${PLAYWRIGHT_VERSION}')
+    expect(install).toContain('vitest@${VITEST_VERSION}')
+    expect(install).toMatch(/useradd --uid \${JUDGE_UID}[^&]*factory-judge/)
+    // Owned by root, and `/node_modules` leads a test file under /work to it.
+    expect(install).toMatch(/chown -R root:root \/opt\/factory-judge/)
+    expect(install).toContain('ln -s /opt/factory-judge/node_modules /node_modules')
+    // The build proves the versions it installed, and the final check runs both binaries.
+    expect(install).toMatch(/= "\${VITEST_VERSION}"/)
+    expect(instructions().find((l) => /^RUN node --version/.test(l))).toMatch(/\/opt\/factory-judge\/node_modules\/\.bin\/playwright --version.*\/opt\/factory-judge\/node_modules\/\.bin\/vitest --version/)
+  })
+
   it('matches the starters’ lockfiles, once there are starters', () => {
     const dir = path.join(root, 'resources', 'factory', 'starters')
     const starters = existsSync(dir) ? readdirSync(dir).filter((n) => existsSync(path.join(dir, n, 'package-lock.json'))) : []
@@ -68,7 +87,7 @@ describe('the factory image’s Dockerfile (D23)', () => {
     for (const id of starters) {
       const lock = JSON.parse(readFileSync(path.join(dir, id, 'package-lock.json'), 'utf8')) as { packages?: Record<string, { version?: string }> }
       const version = (pkg: string): string | undefined => lock.packages?.[`node_modules/${pkg}`]?.version
-      for (const [pkg, arg] of [['@playwright/test', 'PLAYWRIGHT_VERSION'], ['playwright', 'PLAYWRIGHT_VERSION'], ['electron', 'ELECTRON_VERSION']] as const) {
+      for (const [pkg, arg] of [['@playwright/test', 'PLAYWRIGHT_VERSION'], ['playwright', 'PLAYWRIGHT_VERSION'], ['electron', 'ELECTRON_VERSION'], ['vitest', 'VITEST_VERSION']] as const) {
         if (version(pkg) !== undefined) expect(version(pkg), `${id}: ${pkg}`).toBe(a[arg])
       }
     }

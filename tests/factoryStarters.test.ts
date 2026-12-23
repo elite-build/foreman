@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { dockerfileArgs } from '../src/main/factoryImage'
+import { FORWARDER, JUDGE_UID, hasJudge, judgeCommand, judgeHarness, judgeResidual, judgeRun, judgeUser } from '../src/main/factoryJudge'
 import { starterFiles, starterIds } from '../src/main/factoryStarters'
 import { API_PROFILE, BUILT_IN_PROFILES, ELECTRON_PROFILE, WEB_PROFILE } from '../src/shared/factoryProfiles'
 
@@ -150,5 +151,85 @@ describe('the api starter', () => {
     for (const p of ['acceptance/harness/server.ts', 'acceptance/harness/vitest.config.ts', 'e2e/smoke.test.ts', 'e2e/vitest.config.ts', 'tsconfig.build.json']) expect(files.has(p), p).toBe(true)
     expect(json('api', 'package.json').scripts.e2e).toContain('e2e/vitest.config.ts')
     expect(json('api', 'package.json').scripts.build).toContain('tsconfig.build.json')
+  })
+})
+
+// The acceptance judge (D37): the harness Foreman runs the scenario tests with is its own, apart from the starter's.
+describe.each([
+  ['web', WEB_PROFILE],
+  ['electron', ELECTRON_PROFILE],
+  ['api', API_PROFILE]
+] as const)('the %s acceptance judge', (id, profile) => {
+  const files = new Map(judgeHarness(id).map((f) => [f.path, f.text]))
+  const config = /--config (\S+)/.exec(profile.acceptance?.command ?? '')?.[1] as string
+
+  it('has the config the profile’s acceptance command names, below acceptance/harness/', () => {
+    expect(hasJudge(id)).toBe(true)
+    expect(config).toMatch(/^acceptance\/harness\//)
+    expect(files.has(config)).toBe(true)
+    for (const p of files.keys()) expect(p.startsWith('acceptance/harness/'), p).toBe(true)
+  })
+
+  it('runs the image’s runner by absolute path, and the profile’s command still names it', () => {
+    const cmd = judgeCommand(profile.acceptance?.command ?? '')
+    expect(cmd.startsWith('/opt/factory-judge/node_modules/.bin/')).toBe(true)
+    expect(cmd.slice(cmd.indexOf(' '))).toBe((profile.acceptance?.command ?? '').slice((profile.acceptance?.command ?? '').indexOf('npx ') + 'npx '.length + (cmd.includes('playwright') ? 'playwright'.length : 'vitest'.length)))
+    expect(cmd).not.toMatch(/\bnpx\b/)
+  })
+
+  it('starts nothing and launches no app: the app is another container, reached by address', () => {
+    for (const [name, text] of files) {
+      expect(text, name).not.toMatch(/webServer|_electron|electron\.launch|child_process|spawn\(|execFile/)
+      expect(text, name).not.toMatch(/process\.stdout\.write|console\.log/)
+      // Nothing is written below /work, which is read-only: output goes to /tmp.
+      for (const m of text.matchAll(/(?:outputDir|cacheDir):\s*'([^']*)'/g)) expect(m[1], name).toMatch(/^\/tmp\//)
+    }
+    // Every file the judge writes lists nothing of the candidate's: no import from the app's own tree or its packages beyond the runner.
+    for (const [name, text] of files) for (const m of text.matchAll(/from '([^']+)'/g)) expect(m[1], name).toMatch(/^(@playwright\/test|vitest\/config|node:[a-z/]+|\.\/[a-z]+)$/)
+  })
+
+  it('says how the judge reaches the app: BASE_URL, or the address and DevTools port for Electron', () => {
+    const run = judgeRun(id, '/judge', profile.display)
+    if (id === 'electron') {
+      expect(Object.keys(run.env).sort()).toEqual(['FACTORY_APP_CDP_PORT', 'FACTORY_APP_HOST'])
+      expect(run.app.command).toContain('--remote-debugging-port=9222')
+      expect(run.app.display).toBe(true)
+    } else {
+      expect(run.env.BASE_URL).toMatch(/^http:\/\/\{host\}:\d+$/)
+      expect(run.app.display).toBe(false)
+    }
+    // The app listens on loopback and the forwarder puts it on the address the judge reaches.
+    expect(run.app.command).toContain('"$FACTORY_FORWARD"')
+    expect(run.app.env.FACTORY_FORWARD).toBe(FORWARDER)
+    expect(FORWARDER).not.toMatch(/[\r\n]/)
+  })
+})
+
+describe('the acceptance judge', () => {
+  it('has one for every built-in profile, and says what it does not cover', () => {
+    for (const p of BUILT_IN_PROFILES) expect(hasJudge(p.name), p.name).toBe(true)
+    expect(judgeResidual('web').join(' ')).toMatch(/Chromium/)
+    expect(judgeResidual('electron').join(' ')).toMatch(/Chromium/)
+    expect(judgeResidual('electron').join(' ')).toMatch(/main-process/)
+    expect(judgeResidual('api')).toEqual([])
+  })
+
+  it('refuses a profile it has no harness for, and runs any other acceptance command as it is', () => {
+    expect(() => judgeHarness('nope')).toThrow(/no acceptance judge/)
+    expect(() => judgeRun('nope', '/judge', false)).toThrow(/no acceptance judge/)
+    expect(judgeCommand('ACCEPT')).toBe('ACCEPT')
+  })
+
+  it('keeps the judge uid the image names, and never the app’s', () => {
+    expect(JUDGE_UID).toBe(Number(dockerfileArgs().JUDGE_UID))
+    expect(judgeUser('1000:1000')).toBe(`${JUDGE_UID}:${JUDGE_UID}`)
+    expect(() => judgeUser(`${JUDGE_UID}:100`)).toThrow()
+  })
+
+  it('leaves the starters’ own harness for the app’s e2e checks, untouched by the judge', () => {
+    for (const [id, p] of [['web', WEB_PROFILE], ['electron', ELECTRON_PROFILE], ['api', API_PROFILE]] as const) {
+      const config = /--config (\S+)/.exec(p.acceptance?.command ?? '')?.[1] as string
+      expect(byPath(id).has(config), `${id}: ${config}`).toBe(true)
+    }
   })
 })

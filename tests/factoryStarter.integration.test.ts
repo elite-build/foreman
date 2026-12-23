@@ -14,6 +14,8 @@ import { ensureEgressNetwork, launchProxy, readFactoryProxyBundle } from '../src
 import { ensureFactoryImage } from '../src/main/factoryImage'
 import { WORK_PROXY_ENV, ensureInternalNetwork, hostUser, realAppFolder, workOrderRunArgs } from '../src/main/factorySandbox'
 import { starterFiles } from '../src/main/factoryStarters'
+import { parseResults } from '../src/shared/factoryResults'
+import { JUDGE_IT_PREFIX, judge, judgedKit } from './fixtures/factory-judge-run'
 import { WEB_PROFILE } from '../src/shared/factoryProfiles'
 import { tempDir } from './helpers'
 
@@ -40,10 +42,11 @@ describe.skipIf(skip)('the web starter in the sealed factory box', () => {
   const appId = `it-starter-${nonce}`
   const internal = `${NAME_PREFIX}-${nonce}`
   const egress = `${internal}-out`
+  const scratches: string[] = []
 
   afterAll(() => {
-    for (const name of docker(['ps', '-a', '--filter', `name=${NAME_PREFIX}`, '--format', '{{.Names}}']).split(/\r?\n/).filter(Boolean)) docker(['rm', '-f', name])
-    for (const name of [egress, internal]) {
+    for (const prefix of [NAME_PREFIX, JUDGE_IT_PREFIX]) for (const name of docker(['ps', '-a', '--filter', `name=${prefix}`, '--format', '{{.Names}}']).split(/\r?\n/).filter(Boolean)) docker(['rm', '-f', name])
+    for (const name of [egress, internal, ...docker(['network', 'ls', '--filter', `name=${JUDGE_IT_PREFIX}`, '--format', '{{.Name}}']).split(/\r?\n/).filter(Boolean)]) {
       try {
         docker(['network', 'rm', name])
       } catch {
@@ -86,8 +89,18 @@ describe.skipIf(skip)('the web starter in the sealed factory box', () => {
         const out = await dockerCli.run(args)
         expect(out.code, `${step.name}:\n${(out.stdout.toString('utf8') + out.stderr).slice(-4000)}`).toBe(0)
       }
+      // The acceptance sample, run the way Verify runs it: the built app in its own container (as the app user), Playwright's browser in the
+      // judge's (another user, the image's runner, a read-only folder of Foreman's files), meeting over the app's internal network.
+      const sample = starterFiles('web').find((f) => f.path === 'acceptance/sample.test.ts')
+      expect(sample).toBeDefined()
+      const res = await judge(judgedKit(image, scratches), WEB_PROFILE, folder, [{ path: 'acceptance/sample.test.ts', text: sample!.text }], ['acceptance/sample.test.ts'], nonce)
+      const parsed = parseResults(res.stdout, WEB_PROFILE.acceptance!.results)
+      process.stderr.write(`web judge: exit ${res.code}, ${parsed.tests.map((x) => `${x.outcome} ${x.name}`).join('; ') || res.stdout.slice(-600)}\n`)
+      expect(res.code, `${res.stdout.slice(-1500)}\n${res.stderr}\napp: ${res.appLog}`).toBe(0)
+      expect(parsed.tests.map((x) => [x.name, x.outcome])).toEqual([['S0: the home page names the app', 'passed']])
     } finally {
       await rm(folder, { recursive: true, force: true }).catch(() => undefined)
+      for (const s of scratches) await rm(s, { recursive: true, force: true }).catch(() => undefined)
     }
   }, 30 * 60_000)
 })

@@ -11,9 +11,9 @@ import path from 'node:path'
 import type { FactoryOrder } from '../../shared/factory'
 import { frozenSet, normalizePath, outOfScope } from '../../shared/factoryPaths'
 import { parseResults, redBaselineProblems, scenarioOf, scenarioResults, type ParsedResults } from '../../shared/factoryResults'
-import { RESULTS_BYTES, acceptanceCommand, acceptanceOrderDir, looksWithheld, orderTarget, ownResults, withheldTestPath } from '../../shared/factoryVerify'
+import { RESULTS_BYTES, acceptanceOrderDir, looksWithheld, orderTarget, ownResults, withheldTestPath } from '../../shared/factoryVerify'
 import { type StationContext, type StationResult, type StationRunner } from '../factory'
-import { writeInside } from './fsSafe'
+import { runAcceptance } from './acceptance'
 import { scriptsHash } from './pins'
 import { buildPrompt, PERSONAS, STATION_LIMITS, type DataBlock } from './prompts'
 import { changedSince } from './scope'
@@ -85,6 +85,7 @@ function promptOf(kit: StationKit, ctx: StationContext, order: FactoryOrder, com
     `For each scenario also write ${MIN_VARIATIONS} or 3 variations in ${withheldDir(seq)}/S<k>.v<j>.test.ts (j = 1, 2, ...): the same behaviour with different values, so a hard-coded answer fails. They are held back from the developer.`,
     `A scenario marked "new" describes behaviour that does not exist yet: its tests must fail by an assertion, never by an error (no missing imports, no syntax errors, no timeouts). A scenario marked "keep" describes behaviour that already works: its tests must pass now.`,
     `Follow the existing harness in the acceptance folder. The tests run with: ${command}`,
+    `When Foreman judges them, the tests run in a container of their own with the test runner of the image, and the app runs in another: a test reaches the app only through what the harness gives it (the baseURL or BASE_URL, or the app's window), never by importing the app's source or its packages. Import only the runner's own library (@playwright/test or vitest) and Node's built-in modules.`,
     `Write only under ${ordersDir(seq)}/. Do not edit any other file.`
   ].join('\n')
   return buildPrompt({ task, data })
@@ -241,22 +242,21 @@ export const testsStation = (kit: StationKit): StationRunner => {
         if (built.aborted) return fail('The test run was stopped.')
         if (built.timedOut || built.code !== 0) return fail(`The baseline does not build, so its tests can't run: ${tail(`${built.stderr}\n${built.stdout}`)}`)
       }
+      // The judge's tests, from the files the writer left (read as plain files) and the blob store: never written into the app's copy,
+      // which the baseline's own code runs in, so nothing in it can read them or change what runs them.
+      const judged: { path: string; text: string }[] = []
       try {
-        for (const f of visible) await writeInside(sc.dir, `${dir}/${f}`, await readPlain(path.join(app.folder, dir, f)))
+        for (const f of visible) judged.push({ path: `${dir}/${f}`, text: await readPlain(path.join(app.folder, dir, f)) })
       } catch (e) {
         await git.cleanPaths([`${dir}/**`])
-        return fail(`A visible test could not be copied for the baseline run: ${e instanceof Error ? e.message : String(e)}.`)
+        return fail(`A visible test could not be read for the baseline run: ${e instanceof Error ? e.message : String(e)}.`)
       }
       for (const w of withheld) {
         const text = kit.blobs.get(w.blob)
         if (text === undefined) return fail('A withheld variation could not be stored.')
-        try {
-          await writeInside(sc.dir, withheldTestPath(seq, w.id), text)
-        } catch (e) {
-          return fail(`A withheld variation could not be placed: ${e instanceof Error ? e.message : String(e)}.`)
-        }
+        judged.push({ path: withheldTestPath(seq, w.id), text })
       }
-      const run = await kit.box.run({ ...base, command: ['sh', '-c', acceptanceCommand(acceptance.command, [orderTarget(seq)])], proxy: 'none', timeoutMs: RUN_MS, maxOutputBytes: RESULTS_BYTES })
+      const run = await runAcceptance(kit, { app, order, station: 'tests', profile, appFolder: sc.dir, tests: judged, targets: [orderTarget(seq)], timeoutMs: RUN_MS, signal: ctx.signal, maxOutputBytes: RESULTS_BYTES })
       if (run.aborted) return fail('The test run was stopped.')
       if (run.timedOut) return fail('The tests did not finish on the baseline in time.')
       // A red baseline exits non-zero, so the exit code says nothing: the results file does.

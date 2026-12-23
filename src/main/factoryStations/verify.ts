@@ -11,7 +11,7 @@ import { parseResults, scenarioResults, type ParsedResults } from '../../shared/
 import {
   RERUNS,
   RESULTS_BYTES,
-  acceptanceCommand,
+  looksWithheld,
   acceptancePath,
   orderTarget,
   ownResults,
@@ -29,6 +29,8 @@ import {
   type ScenarioFacts
 } from '../../shared/factoryVerify'
 import type { StationResult, StationRunner } from '../factory'
+import { judgeResidual } from '../factoryJudge'
+import { runAcceptance } from './acceptance'
 import { UnsafePath, checkInside, filesInside, removeInside, writeInside } from './fsSafe'
 import type { BoxResult, StationKit } from './kit'
 import { scriptsHash } from './pins'
@@ -50,7 +52,7 @@ export const verifyStation =
   async (ctx) => {
     const { app, order } = ctx
     const profile = kit.profile(app)
-    const notVerified = [...profile.notVerified]
+    const notVerified = [...profile.notVerified, ...judgeResidual(profile.name)]
     const evidence = { notVerified }
     if (!order) return { outcome: 'fail', reason: 'Verify needs a work order.', evidence }
     const baseline = order.baseline
@@ -120,9 +122,9 @@ export const verifyStation =
         }
       }
 
-      // A copy of a commit, made runnable the way Setup and Tests make theirs. The withheld variations are not in it yet: they go
-      // in just before its first acceptance run (`placeWithheld`), so the install, the checks and their logs never see them, and
-      // no check (the app's own unit tests and build) can rewrite them before they run.
+      // A copy of a commit, made runnable the way Setup and Tests make theirs. It is the app and nothing else: the acceptance tests
+      // and the withheld variations never enter it. They go to the judge, in a folder of Foreman's own and a container of its own
+      // (`judged`), so nothing the app or its checks run can read them, rewrite them or change what runs them.
       const prepare = async (sha: string, label: string): Promise<{ dir: string; failed?: BoxResult }> => {
         const s = await kit.scratch(app.id, `verify-${order.seq}-${label}`)
         folders.push(s)
@@ -134,13 +136,6 @@ export const verifyStation =
           if (green(r) !== 'passed') return { dir: s.dir, failed: r }
         }
         return { dir: s.dir }
-      }
-      const placed = new Set<string>()
-      const placeWithheld = async (dir: string): Promise<void> => {
-        if (placed.has(dir)) return
-        // Written without following a link: a candidate that holds one where the tests go can't aim the write elsewhere.
-        for (const w of withheld) await writeInside(dir, w.file, w.text ?? '')
-        placed.add(dir)
       }
       const exec = (dir: string, command: string, proxy: 'packages' | 'none', timeoutMs: number, display = false, maxOutputBytes?: number): Promise<BoxResult> =>
         kit.box.run({
@@ -199,8 +194,9 @@ export const verifyStation =
         if (stop) return stop
       }
 
-      // The checks ran the app's own code in this copy (its unit tests, its build, its interface), which could have rewritten what
-      // runs the acceptance tests. So before they run: the frozen files (the harness, the configs), package.json and its lockfile
+      // The judge no longer runs from this copy (it has its own folder, container and user), but the app under test does, and the
+      // checks ran the app's own code in it (its unit tests, its build, its interface), which could have rewritten the files that
+      // start it and the packages it loads. So before the app starts: the frozen files (the harness, the configs), package.json and its lockfile
       // go back to the candidate's, a file under acceptance/ the candidate doesn't have goes, an .npmrc it doesn't have goes (npm's
       // node-options would load code into the runner), and the packages are installed afresh (npm ci starts from an empty
       // node_modules). The build's output, the app under test, stays.
@@ -222,15 +218,27 @@ export const verifyStation =
         if (stop) return stop
       }
 
-      // Acceptance: this order's folder only, the visible tests and the withheld variations beside them, on the copy the checks
-      // built.
+      // Acceptance: this order's folder only. The visible tests come from the baseline commit's git objects (frozen, so the
+      // candidate's are the same) and the variations from the blob store, never from a folder the app ran in. The judge runs them in
+      // a container of its own against the copy the checks built, which runs as the app in another.
+      const orderDir = orderTarget(order.seq)
+      const tests: { path: string; text: string }[] = []
+      for (const f of await git.lsTree(baseline.commit, [`${orderDir}**`])) {
+        const rel = f.path.slice(orderDir.length)
+        // The marker, the withheld folder and anything named like a variation are Tests' own, not visible tests.
+        if (rel.split('/').some((s) => s.startsWith('.')) || looksWithheld(rel)) continue
+        const text = await git.readAt(baseline.commit, f.path)
+        if (text !== undefined) tests.push({ path: f.path, text })
+      }
+      for (const w of withheld) tests.push({ path: w.file, text: w.text ?? '' })
+      const judged = (dir: string, targets: readonly string[]): Promise<BoxResult> =>
+        runAcceptance(kit, { app, order, station: 'verify', profile, appFolder: dir, tests, targets, timeoutMs: ACCEPTANCE_MS, signal: ctx.signal, maxOutputBytes: RESULTS_BYTES })
       const scenarios: ScenarioFacts[] = order.spec.scenarios.map((s) => ({
         id: s.id,
         kind: s.kind,
         text: s.text,
         expectedVariations: baseline.withheld.filter((w) => w.scenario === s.id).length
       }))
-      const orderDir = orderTarget(order.seq)
       let parsed: ParsedResults | undefined
       // How the first acceptance run on the candidate ended. Its results are printed by a process the app's own code runs beside,
       // so "every test passed" from a run that crashed, timed out or exited non-zero is never taken for a pass.
@@ -240,8 +248,7 @@ export const verifyStation =
       const ownParsed = (p: ParsedResults): ParsedResults => ownResults(p, order.seq)
       const roll = (p: ParsedResults | undefined) => new Map(scenarioResults(p?.ok ? p : { tests: [] }, expected).map((r) => [r.id, r]))
       if (acc) {
-        await placeWithheld(cand.dir)
-        const r = await exec(cand.dir, acceptanceCommand(acc.command, [orderDir]), 'none', ACCEPTANCE_MS, profile.display, RESULTS_BYTES)
+        const r = await judged(cand.dir, [orderDir])
         acceptanceRun = r
         parsed = ownParsed(parseResults(r.stdout, acc.results))
         const stop = stopped()
@@ -255,7 +262,7 @@ export const verifyStation =
       if (acc && red.length) {
         const target = rerunTarget(red, withheld, orderDir, parsed)
         const rerun = async (dir: string, which: ScenarioFacts[]): Promise<Map<string, TestOutcome>> => {
-          const r = await exec(dir, acceptanceCommand(acc.command, target), 'none', ACCEPTANCE_MS, profile.display, RESULTS_BYTES)
+          const r = await judged(dir, target)
           const byId = roll(ownParsed(parseResults(r.stdout, acc.results)))
           return new Map(which.map((s) => [s.id, scenarioOutcome(byId.get(s.id), s.expectedVariations)]))
         }
@@ -274,7 +281,6 @@ export const verifyStation =
           // would read as pre-existing.
           const step = b.failed ? undefined : buildStep(profile)
           const ready = !b.failed && (!step || green(await exec(b.dir, step.command, 'none', CHECK_MS, profile.display)) === 'passed')
-          if (ready) await placeWithheld(b.dir)
           for (let i = 0; i < RERUNS; i++) {
             if (!ready) for (const s of keepRed) s.reruns!.base.push('failed')
             else {

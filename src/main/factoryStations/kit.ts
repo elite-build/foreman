@@ -38,6 +38,17 @@ export interface BoxRun {
   timeoutMs: number
   signal: AbortSignal
   maxOutputBytes?: number
+  // An acceptance run, judged apart from the app: `folder` is the app, started in its own container by `judge.app`, and `command`
+  // is the judge's, in a container of its own as another user (src/main/factoryJudge.ts). Its stdout is the verdict.
+  judge?: BoxJudge
+}
+export interface BoxJudge {
+  // Foreman's folder, mounted read-only as the judge's /work: the tests and the harness, built from git objects and the blob store.
+  folder: string
+  // The app: a shell line run in its container from `folder` of the BoxRun, and the port the judge reaches it on.
+  app: { command: string; port: number; display: boolean; env: Record<string, string> }
+  // The judge's environment; `{host}` in a value is the app container's name.
+  env: Record<string, string>
 }
 export interface BoxResult {
   code: number | null
@@ -45,6 +56,8 @@ export interface BoxResult {
   stderr: string
   timedOut: boolean
   aborted: boolean
+  // A judged run: the app's own output, for a person to read. Never a verdict.
+  appLog?: string
 }
 /** One agent run (Claude Code headless, through the proxy) in the box. */
 export interface AgentRun {

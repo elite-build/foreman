@@ -9,6 +9,7 @@ import {
   FactorySandbox,
   PROBE_CHECKS,
   PROBE_SCRIPT,
+  JUDGE_PROBE_SCRIPT,
   PROXY_KEY_PLACEHOLDER,
   PROXY_TOKEN_PLACEHOLDER,
   WORK_PROXY_ENV,
@@ -24,6 +25,7 @@ import {
   type WorkOrderContainer
 } from '../src/main/factorySandbox'
 import { factoryImageTag } from '../src/main/factoryImage'
+import { JUDGE_UID, judgeUser } from '../src/main/factoryJudge'
 import { tempDir } from './helpers'
 
 const good: WorkOrderContainer = {
@@ -269,6 +271,8 @@ describe('sealProblems', () => {
 
 // ---- the probe ----
 
+// What the judge's own container reports (JUDGE_PROBE_SCRIPT); the host makes `judge-results-intact` itself.
+const JUDGE_SIDE = ['judge-user', 'judge-readonly', 'judge-runner']
 const okLines = (skip: string[] = []): string =>
   PROBE_CHECKS.filter((c) => c !== 'mounts' && !skip.includes(c))
     .map((c) => `CHECK ${c} ok fine`)
@@ -366,7 +370,10 @@ describe('mountProblems', () => {
 
 describe('the probe script', () => {
   it('prints a CHECK line for every check but mounts, and the mount table last', () => {
-    for (const c of PROBE_CHECKS.filter((x) => x !== 'mounts')) expect(PROBE_SCRIPT, c).toMatch(new RegExp(`say ${c} (ok|fail)`))
+    for (const c of PROBE_CHECKS.filter((x) => x !== 'mounts' && !x.startsWith('judge-'))) expect(PROBE_SCRIPT, c).toMatch(new RegExp(`say ${c} (ok|fail)`))
+    // The judge's checks: the app's side in the probe, the judge's side in its own script (and `judge-results-intact` on the host).
+    for (const c of ['judge-uid', 'judge-hidden']) expect(PROBE_SCRIPT, c).toMatch(new RegExp(`say ${c} (ok|fail)`))
+    for (const c of JUDGE_SIDE) expect(JUDGE_PROBE_SCRIPT, c).toMatch(new RegExp(`say ${c} (ok|fail)`))
     expect(PROBE_SCRIPT.trim().endsWith('cat /proc/self/mountinfo')).toBe(true)
   })
 
@@ -459,7 +466,7 @@ describe('realAppFolder', () => {
 
 // ---- the doctor, with a stand-in for docker ----
 
-function stubCli(over: { remote?: boolean; down?: boolean; probe?: string; networkInternal?: boolean | 'missing'; daemonId?: string; proxyFails?: boolean } = {}) {
+function stubCli(over: { remote?: boolean; down?: boolean; probe?: string; judge?: string; networkInternal?: boolean | 'missing'; daemonId?: string; proxyFails?: boolean } = {}) {
   const calls: string[][] = []
   const stdins: string[] = []
   const state = { network: over.networkInternal ?? 'missing', created: new Map<string, string[]>() }
@@ -489,6 +496,8 @@ function stubCli(over: { remote?: boolean; down?: boolean; probe?: string; netwo
       if (a === 'create') return out('cid\n')
       if (a === 'rm') return out('')
       if (a === 'run') return out(over.probe ?? `${okLines()}\nMOUNTINFO-BEGIN\n${SEALED_MOUNTINFO}\n`)
+      // The judge's own side, `docker exec` in the stand-in beside the probe.
+      if (a === 'exec') return out(over.judge ?? JUDGE_SIDE.map((c) => `CHECK ${c} ok fine`).join('\n'))
       return out('', 1, `unexpected ${args.join(' ')}`)
     },
     start: (args): DockerChild => {
@@ -532,7 +541,7 @@ describe('FactorySandbox.doctor', () => {
     expect(await sandbox.ready()).toBeNull()
     expect(sandbox.pass()).toMatchObject({ daemonId: 'DAEMON-1', imageId: 'sha256:abc' })
 
-    const run = calls.find((c) => c[0] === 'run') as string[]
+    const run = calls.find((c) => c[0] === 'run' && c.includes('probe')) as string[]
     const at = run.indexOf('sh')
     const folder = /source=(.*),target=\/work$/.exec(run[run.indexOf('--mount') + 1])?.[1] as string
     const rebuilt = workOrderRunArgs({
@@ -544,7 +553,7 @@ describe('FactorySandbox.doctor', () => {
       limits: { memoryMb: 512, pids: 128, cpus: 1, tmpMb: 64 },
       env: { ...WORK_PROXY_ENV },
       labels: { 'foreman.factory.app': run[run.indexOf('--label') + 1].split('=')[1], 'foreman.factory.role': 'doctor' },
-      command: ['sh', '-c', PROBE_SCRIPT, 'probe', run[run.indexOf('probe') + 1], '128', '512'],
+      command: ['sh', '-c', PROBE_SCRIPT, 'probe', run[run.indexOf('probe') + 1], '128', '512', String(JUDGE_UID)],
       mode: 'once'
     })
     expect(run).toEqual(rebuilt)
@@ -557,7 +566,7 @@ describe('FactorySandbox.doctor', () => {
   it('runs the probe, and the proxy, by the image ID it tested, not by the tag', async () => {
     const { cli, calls } = stubCli()
     await sandboxOf(cli).doctor()
-    const run = calls.find((c) => c[0] === 'run') as string[]
+    const run = calls.find((c) => c[0] === 'run' && c.includes('probe')) as string[]
     expect(run).toContain('sha256:abc')
     expect(run.some((a) => a.startsWith('foreman-sandbox:'))).toBe(false)
     const create = calls.find((c) => c[0] === 'create') as string[]
@@ -576,7 +585,7 @@ describe('FactorySandbox.doctor', () => {
     expect(stdins[0]).toContain('THE PROXY BUNDLE')
     for (const c of calls) expect(c.join(' ')).not.toContain(config.model.key)
     // the probe gets the proxy's environment, and the placeholder where a key goes
-    const run = calls.find((c) => c[0] === 'run') as string[]
+    const run = calls.find((c) => c[0] === 'run' && c.includes('probe')) as string[]
     for (const [k, v] of Object.entries(WORK_PROXY_ENV)) expect(run).toContain(`${k}=${v}`)
     expect(run).toContain(`ANTHROPIC_API_KEY=${PROXY_KEY_PLACEHOLDER}`)
   })
@@ -630,7 +639,7 @@ describe('FactorySandbox.doctor', () => {
     const create = calls.find((c) => c[0] === 'network' && c[1] === 'create') as string[]
     expect(create).toContain('--internal')
     const net = create[create.length - 1]
-    const run = calls.find((c) => c[0] === 'run') as string[]
+    const run = calls.find((c) => c[0] === 'run' && c.includes('probe')) as string[]
     expect(run[run.indexOf('--network') + 1]).toBe(net)
     expect(calls.some((c) => c[0] === 'network' && c[1] === 'rm' && c[2] === net)).toBe(true)
     expect(calls.some((c) => c[0] === 'rm' && c[1] === '-f')).toBe(true)
@@ -720,7 +729,7 @@ describe('FactorySandbox.doctor', () => {
     const { cli, calls } = stubCli()
     const sandbox = sandboxOf(cli)
     await Promise.all([sandbox.doctor(), sandbox.doctor()])
-    expect(calls.filter((c) => c[0] === 'run')).toHaveLength(1)
+    expect(calls.filter((c) => c[0] === 'run' && c.includes('probe'))).toHaveLength(1)
   })
 })
 
@@ -896,7 +905,7 @@ describe('A1: the doctor tests the factory image', () => {
     const inspect = calls.find((c) => c[0] === 'image') as string[]
     expect(inspect[inspect.length - 1]).toBe(factoryImageTag())
     expect(inspect[inspect.length - 1]).toMatch(/^foreman-factory-node:[0-9a-f]{12}$/)
-    const run = calls.find((c) => c[0] === 'run') as string[]
+    const run = calls.find((c) => c[0] === 'run' && c.includes('probe')) as string[]
     expect(run[run.indexOf('--user') + 1]).toBe(hostUser())
     expect(sandbox.pass()?.imageId).toBe('sha256:abc')
   })
@@ -913,5 +922,76 @@ describe('A1: the doctor tests the factory image', () => {
     expect(items.filter((i) => i.status === 'problem')).toEqual([expect.objectContaining({ name: 'image', detail: expect.stringContaining('E: no network') })])
     expect(calls.some((c) => c[0] === 'build')).toBe(true)
     expect(calls.some((c) => c[0] === 'run')).toBe(false)
+  })
+})
+
+describe('the acceptance judge in the doctor (D39)', () => {
+  const sidecar = (calls: string[][]): string[] => calls.find((c) => c[0] === 'run' && c.includes('-d')) as string[]
+  const sourceOf = (run: string[]): string => /source=(.*),target=\/work/.exec(run[run.indexOf('--mount') + 1])?.[1] as string
+
+  it('starts a judge-shaped container beside the probe: another user, a read-only folder of its own, the same network, the same seals', async () => {
+    const { cli, calls } = stubCli()
+    const items = await sandboxOf(cli).doctor()
+    expect(items.filter((i) => i.status === 'problem')).toEqual([])
+    const judge = sidecar(calls)
+    const probe = calls.find((c) => c[0] === 'run' && c.includes('probe')) as string[]
+    expect(judge[judge.indexOf('--user') + 1]).toBe(`${JUDGE_UID}:${JUDGE_UID}`)
+    expect(probe[probe.indexOf('--user') + 1]).toBe(hostUser())
+    expect(judge[judge.indexOf('--user') + 1]).not.toBe(probe[probe.indexOf('--user') + 1])
+    expect(judge[judge.indexOf('--mount') + 1]).toMatch(/,target=\/work,readonly$/)
+    // Its folder is not the probe's, and nothing is shared: no -v, no volumes-from, no shared pid or ipc namespace.
+    expect(sourceOf(judge)).not.toBe(sourceOf(probe))
+    for (const a of ['-v', '--volumes-from', '--pid', '--userns']) expect(judge).not.toContain(a)
+    expect(judge[judge.indexOf('--network') + 1]).toBe(probe[probe.indexOf('--network') + 1])
+    expect(judge[judge.indexOf('--ipc') + 1]).toBe('private')
+    expect(sealProblems(judge.slice(0, judge.indexOf('sh')))).toEqual([])
+    // The probe is told the judge's uid, and the judge's own side is checked by an exec in it.
+    expect(probe[probe.length - 1]).toBe(String(JUDGE_UID))
+    expect(calls).toContainEqual(['exec', judge[judge.indexOf('--name') + 1], 'sh', '-c', JUDGE_PROBE_SCRIPT, 'judge', hostUser().split(':')[0]])
+    // The judge's container is removed afterwards.
+    expect(calls).toContainEqual(['rm', '-f', judge[judge.indexOf('--name') + 1]])
+  })
+
+  it('fails the doctor when the app can see the judge, and names the check', async () => {
+    const { cli } = stubCli({ probe: `${okLines(['judge-hidden'])}\nCHECK judge-hidden fail visible from the app: 7:judge\nMOUNTINFO-BEGIN\n${SEALED_MOUNTINFO}` })
+    const sandbox = sandboxOf(cli)
+    const items = await sandbox.doctor()
+    expect(items.filter((i) => i.status === 'problem').map((i) => i.name)).toEqual(['judge-hidden'])
+    expect(sandbox.pass()).toBeNull()
+    expect(await sandbox.ready()).toMatch(/judge-hidden/)
+  })
+
+  it('fails the doctor when the judge’s own side is wrong: a writable folder, or a runner that is not the image’s', async () => {
+    const lines = ['CHECK judge-user ok fine', 'CHECK judge-readonly fail wrote to /work', 'CHECK judge-runner fail resolved: /work/node_modules/vitest']
+    const { cli } = stubCli({ judge: lines.join('\n') })
+    const items = await sandboxOf(cli).doctor()
+    expect(items.filter((i) => i.status === 'problem').map((i) => i.name)).toEqual(['judge-readonly', 'judge-runner'])
+  })
+
+  it('fails the doctor when the judge never reports a check, and when its results file changed while the probe ran', async () => {
+    const quiet = await sandboxOf(stubCli({ judge: '' }).cli).doctor()
+    expect(quiet.filter((i) => i.status === 'problem').map((i) => i.name)).toEqual(['judge-user', 'judge-readonly', 'judge-runner'])
+    const { cli, calls } = stubCli()
+    const { writeFile } = await import('node:fs/promises')
+    const tampering: DockerCli = {
+      ...cli,
+      run: async (args, o) => {
+        if (args[0] === 'exec') await writeFile(path.join(sourceOf(sidecar(calls)), 'acceptance', 'judge-results.json'), 'forged')
+        return cli.run(args, o)
+      }
+    }
+    const items = await sandboxOf(tampering).doctor()
+    expect(items.filter((i) => i.status === 'problem')).toEqual([expect.objectContaining({ name: 'judge-results-intact', status: 'problem' })])
+  })
+
+  it('refuses to run the app as the judge’s own user', () => {
+    expect(judgeUser('1000:1000')).toBe(`${JUDGE_UID}:${JUDGE_UID}`)
+    expect(() => judgeUser(`${JUDGE_UID}:${JUDGE_UID}`)).toThrow(/different users/)
+  })
+
+  it('looks for the judge in /proc, as another user and by its command line', () => {
+    expect(PROBE_SCRIPT).toContain('factory-judge-canary')
+    expect(PROBE_SCRIPT).toContain('/proc/[0-9]*')
+    expect(JUDGE_PROBE_SCRIPT).toContain('/opt/factory-judge/node_modules/')
   })
 })

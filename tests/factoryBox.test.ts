@@ -36,6 +36,7 @@ function rig(over: { mode?: 'subscription' | 'api'; pass?: boolean; stopFails?: 
       events.push(`run ${args[0]}`)
       const out = (s: string, code = 0) => ({ code, stdout: Buffer.from(s), stderr: '' })
       if (args[0] === 'network' && args[1] === 'inspect') return out('true\n')
+      if (args[0] === 'logs') return out('the app says hi\n')
       return out('')
     },
     start(args): DockerChild {
@@ -295,5 +296,122 @@ describe('the box runner', () => {
     expect(res.stdout.endsWith('THE END')).toBe(true)
     expect(res.stdout.length).toBeLessThan(150)
     expect(res.stderr).toBe('oops')
+  })
+})
+
+describe('the box runner: an acceptance run, judged apart from the app (D39)', () => {
+  const judged = async (over: Partial<BoxRun> = {}): Promise<BoxRun> => {
+    const judgeFolder = await tempDir('factory-box-judge-')
+    return boxRun({
+      station: 'verify',
+      command: ['sh', '-c', '/opt/factory-judge/node_modules/.bin/vitest run'],
+      proxy: 'none',
+      judge: { folder: judgeFolder, app: { command: 'node server.js', port: 3200, display: false, env: { FACTORY_FORWARD: 'js' } }, env: { BASE_URL: 'http://{host}:3200' } },
+      ...over
+    })
+  }
+  const appRun = (r: Rig): string[] => r.calls.find((c) => c[0] === 'run' && c.includes('-d')) as string[]
+  const mountSource = (a: string[]): string => /source=(.*),target=\/work/.exec(flag(a, '--mount')[0])?.[1] as string
+
+  it('starts the app detached as the app user and runs the judge once as another user, on a read-only folder of its own', async () => {
+    const r = rig()
+    const run = await judged()
+    const p = createBox(r.deps).run(run)
+    await started(r)
+    r.finish(0, '{"success":true}')
+    const res = await p
+    expect(res).toMatchObject({ code: 0, stdout: '{"success":true}', appLog: 'the app says hi\n', timedOut: false, aborted: false })
+
+    const app = appRun(r)
+    const judge = r.runs[0]
+    // Two containers, one network, no proxy.
+    expect(r.egress.start).not.toHaveBeenCalled()
+    expect(flag(app, '--network')).toEqual(flag(judge, '--network'))
+    expect(app).toContain('-d')
+    expect(judge.slice(0, 3)).toEqual(['run', '--rm', '-i'])
+    // Different users, both from 1000 up.
+    const uids = [flag(app, '--user')[0], flag(judge, '--user')[0]].map((u) => Number(u.split(':')[0]))
+    expect(uids[0]).not.toBe(uids[1])
+    expect(Math.min(...uids)).toBeGreaterThanOrEqual(1000)
+    // The app's folder is writable and the app's; the judge's is another folder, read-only, and the app never mounts it.
+    expect(mountSource(app)).not.toBe(mountSource(judge))
+    expect(flag(app, '--mount')[0]).not.toMatch(/readonly/)
+    expect(flag(judge, '--mount')[0]).toMatch(/,target=\/work,readonly$/)
+    // Every seal holds for both; neither shares a namespace or a volume with the other.
+    for (const a of [app, judge]) {
+      expect(sealProblems(a.slice(0, a.indexOf(IMAGE_ID) + 1))).toEqual([])
+      for (const f of ['--pid', '--volumes-from', '-v', '--ipc=host']) expect(a).not.toContain(f)
+      expect(flag(a, '--ipc')).toEqual(['private'])
+    }
+    // The app container is named for the judge to reach it, and told how to start; the judge gets the address, not the app's start.
+    const appName = flag(app, '--name')[0]
+    expect(appName).toMatch(/-app$/)
+    expect(flag(judge, '--name')[0]).toBe(appName.replace(/-app$/, ''))
+    expect(app.slice(app.indexOf(IMAGE_ID))).toEqual([IMAGE_ID, 'sh', '-c', 'node server.js'])
+    expect(envOf(app).FACTORY_FORWARD).toBe('js')
+    expect(envOf(judge).BASE_URL).toBe(`http://${appName}:3200`)
+    expect(envOf(judge).FACTORY_FORWARD).toBeUndefined()
+    expect(judge.slice(judge.indexOf(IMAGE_ID))).toEqual([IMAGE_ID, 'sh', '-c', '/opt/factory-judge/node_modules/.bin/vitest run'])
+    // Both containers are removed afterwards.
+    expect(r.calls).toContainEqual(['rm', '-f', appName])
+    expect(r.calls).toContainEqual(['rm', '-f', flag(judge, '--name')[0]])
+  })
+
+  it('runs the app under a display when its profile has one, and the judge never under one', async () => {
+    const r = rig()
+    const run = await judged()
+    run.judge!.app.display = true
+    const p = createBox(r.deps).run(run)
+    await started(r)
+    r.finish(0)
+    await p
+    expect(appRun(r).slice(appRun(r).indexOf(IMAGE_ID))).toEqual([IMAGE_ID, 'xvfb-run', '-a', 'sh', '-c', 'node server.js'])
+    expect(r.runs[0]).not.toContain('xvfb-run')
+  })
+
+  it('takes the verdict from the judge’s output alone: the app’s own output is only its log', async () => {
+    const r = rig()
+    const p = createBox(r.deps).run(await judged())
+    await started(r)
+    // A forged document printed by the app lands in `docker logs` of the app’s container, never in the judge’s stdout.
+    r.finish(1, 'judge says red')
+    const res = await p
+    expect(res.stdout).toBe('judge says red')
+    expect(res.appLog).toBe('the app says hi\n')
+    expect(res.code).toBe(1)
+  })
+
+  it('kills both containers on a timeout or an abort, and removes both', async () => {
+    for (const how of ['timeout', 'abort'] as const) {
+      const r = rig()
+      const controller = new AbortController()
+      const run = await judged({ timeoutMs: how === 'timeout' ? 20 : 60_000, signal: controller.signal })
+      const p = createBox(r.deps).run(run)
+      await started(r)
+      if (how === 'abort') controller.abort()
+      const res = await p
+      expect(res).toMatchObject(how === 'timeout' ? { code: null, timedOut: true } : { code: null, aborted: true })
+      const killed = r.calls.filter((c) => c[0] === 'kill').map((c) => c[1])
+      expect(killed).toHaveLength(2)
+      expect(killed.some((n) => n.endsWith('-app'))).toBe(true)
+      expect(r.calls.filter((c) => c[0] === 'rm' && c[1] === '-f')).toHaveLength(2)
+    }
+  })
+
+  it('refuses a judged run that reaches outside, and a judge folder that is the app’s own', async () => {
+    const r = rig()
+    await expect(createBox(r.deps).run(await judged({ proxy: 'packages' }))).rejects.toThrow(/proxy must be none/)
+    expect(r.runs).toEqual([])
+    const same = await judged()
+    same.folder = same.judge!.folder
+    await expect(createBox(r.deps).run(same)).rejects.toThrow(/different folders/)
+    expect(r.runs).toEqual([])
+  })
+
+  it('a container that won’t start is an error, with both removed', async () => {
+    const r = rig()
+    const failing: DockerCli = { ...r.deps.cli, run: async (args, o) => (args[0] === 'run' ? { code: 125, stdout: Buffer.from(''), stderr: 'no such image' } : r.deps.cli.run(args, o)) }
+    await expect(createBox({ ...r.deps, cli: failing }).run(await judged())).rejects.toThrow(/start the app’s container: no such image/)
+    expect(r.runs).toEqual([])
   })
 })

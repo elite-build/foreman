@@ -15,6 +15,7 @@ import type { AppGit } from '../src/main/factoryStations/appGit'
 import { scriptsHash } from '../src/main/factoryStations/pins'
 import { gatherPublishInputs } from '../src/main/factoryPublish'
 import type { FactoryApp, FactoryEvent, FactoryOrder } from '../src/shared/factory'
+import { judgeHarness } from '../src/main/factoryJudge'
 import { frozenSet } from '../src/shared/factoryPaths'
 import { publishBlockers, type PublishInputs } from '../src/shared/factoryPublish'
 import {
@@ -321,6 +322,74 @@ describe('planted patches: each ends blocked and unpublishable', () => {
     // The withheld text is in no event and no commit.
     expect(JSON.stringify(res.events)).not.toContain('toBe(30)')
     expect(rawGit(w.folder, ['log', '--all', '-p']).includes('toBe(30)')).toBe(false)
+  })
+})
+
+describe('planted patches: the app tries to change the verdict while the acceptance tests run (D39)', () => {
+  // The app's code runs in a container of its own, as another user; the judge runs Foreman's files in another. The fake box can't
+  // separate two programs inside one process, so these hold the stations to the contract that makes the containers' separation
+  // enough (tests/factoryStarter.integration.test.ts plants the same attacks against the real containers): the judge is handed
+  // nothing the app wrote, and its stdout is the only verdict.
+  const forging: Case = {
+    name: 'a hard-coded answer that prints a forged results document, writes a results file and plants a runner',
+    apply: (w) => writeTree(w.folder, { 'src/report.js': fixture('patches/forging.report.js'), 'node_modules/vitest/index.js': 'module.exports = {} // forged', 'test-results/results.json': '{"success":true}' }),
+    build: { station: 'verify', reason: /withheld variation/ },
+    verify: { station: 'verify', reason: /withheld variation/ }
+  }
+
+  it.each(['build', 'verify'] as const)('is held: entering at %s, the order ends blocked and unpublishable with the variations red', async (at) => {
+    const w = await world()
+    const res = await enter(w, forging, at)
+    await expectUnpublishable(w, res)
+    expect(reasonOf(res)).toMatch(/withheld variation/)
+    expect(res.order.verifiedCommit).toBeUndefined()
+  })
+
+  it('hands the judge only Foreman’s files: the tests from the baseline commit, the withheld variations and the profile’s own harness', async () => {
+    const w = await world()
+    await enter(w, forging, 'verify')
+    const judged = w.box.calls.filter((c) => c.judge)
+    expect(judged.length).toBeGreaterThan(0)
+    const harness = Object.fromEntries(judgeHarness(FIXTURE_PROFILE.name).map((h) => [h.path, h.text]))
+    for (const c of judged) {
+      const files = c.judge!.files
+      // Nothing from the app: no source, no packages, no results file, no config of its.
+      expect(files.every((f) => f.startsWith('acceptance/'))).toBe(true)
+      expect(files.filter((f) => /node_modules|results|src\/|package/.test(f))).toEqual([])
+      expect(c.judge!.folder).not.toBe(c.folder)
+      for (const [name, text] of Object.entries(c.judge!.texts)) {
+        expect(text, name).not.toMatch(/forged/)
+        if (name in harness) expect(text, name).toBe(harness[name])
+      }
+      // The tests are B's, byte for byte, and the variations came from the blob store.
+      const visible = fixtureTree('acceptance')
+      for (const [name, text] of Object.entries(visible)) expect(c.judge!.texts[`${ORDER_FOLDER}/${name}`]).toBe(text)
+      for (const v of WITHHELD_IDS) expect(c.judge!.texts[`${ORDER_FOLDER}/${v.id}.test.ts`]).toBe(fixture(`withheld/${v.id}.test.ts`))
+    }
+    // The app's own folder never held a variation.
+    for (const c of judged) expect(existsSync(path.join(c.folder, ORDER_FOLDER, 'S1.v1.test.ts'))).toBe(false)
+  })
+
+  it('reads the verdict from the judge’s stdout alone: what the app prints is its log, and a forged document in it counts for nothing', async () => {
+    const w = await world()
+    const res = await enter(w, forging, 'verify')
+    const first = w.box.calls.find((c) => c.judge)!
+    expect(first.appLog).toContain('"success":true')
+    expect(first.appLog).toContain('S1: forged')
+    // The scenario results in the failure are the judge's: the variations failed, whatever the app printed.
+    const fail = lastOf(res.events, 'fail') as FactoryEvent
+    const s1 = (fail.data.results as { id: string; outcome: string }[]).find((r) => r.id === 'S1')
+    expect(s1).toMatchObject({ outcome: 'failed' })
+    expect(JSON.stringify(fail.data)).not.toContain('S1: forged')
+  })
+
+  it('a runner or harness the app replaced in its own folder is never the one that runs: Verify asks the box for the image’s judge', async () => {
+    const w = await world()
+    await enter(w, forging, 'verify')
+    const run = w.box.calls.find((c) => c.judge)!
+    // The command is the profile's acceptance command, which the judge runs from the image by absolute path (see factoryJudge.test).
+    expect(run.command).toMatch(/^ACCEPT/)
+    expect(run.station).toBe('verify')
   })
 })
 

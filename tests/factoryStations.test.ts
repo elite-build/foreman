@@ -13,6 +13,7 @@ import { makeStations } from '../src/main/factoryStations'
 import { FACTORY_MODELS, HALTED_SETTING, createStationKit, publishingSetting, type StationKit } from '../src/main/factoryStations/kit'
 import { ORDER_LINE, type FactoryApp, type FactoryOrder, type OrderStation } from '../src/shared/factory'
 import { WEB_PROFILE, type TargetProfile } from '../src/shared/factoryProfiles'
+import { judgeResidual } from '../src/main/factoryJudge'
 import { ProfileUnavailable } from '../src/main/factoryStations/profile'
 import { makeRepo, tempDir, waitFor } from './helpers'
 
@@ -128,7 +129,9 @@ describe('makeStations', () => {
         boxRuns.push(`${r.station}:${cmd}`)
         if (!cmd.startsWith('ACCEPT')) return { code: 0, stdout: '', stderr: '', timedOut: false, aborted: false }
         const built = await stat(path.join(r.folder as string, 'src/greeting.ts')).then(() => true, () => false)
-        const dir = path.join(r.folder as string, 'acceptance/orders/1')
+        // The tests are in the judge's own folder; the app's copy holds none (it is built from the commit, which has no acceptance run's files).
+        expect(r.judge).toBeDefined()
+        const dir = path.join(r.judge!.folder, 'acceptance/orders/1')
         const names = (await readdir(dir)).filter((n) => n.endsWith('.test.ts'))
         const testResults = names.map((n) => ({
           name: `/work/acceptance/orders/1/${n}`,
@@ -180,7 +183,7 @@ describe('makeStations', () => {
     const pass = (station: string) => svc.events(created.id, order.id).filter((e) => e.kind === 'pass' && e.data.station === station).pop()
     expect(pass('verify')?.data.commit).toBe(done.verifiedCommit)
     expect(pass('review')?.data.commit).toBe(done.verifiedCommit)
-    expect(pass('verify')?.data.notVerified).toEqual(['Production deploy'])
+    expect(pass('verify')?.data.notVerified).toEqual([...WEB_PROFILE.notVerified, ...judgeResidual('web')])
     expect(svc.app(created.id)?.position.status).toBe('done')
   }, 90_000)
 })

@@ -69,6 +69,7 @@ plans.
 | D36 | **Publishing goes to the app's existing repository, from the host, with the owner's `gh` login, opted into per app.** The opt-in (`factory publishing on <app> --repo owner/name --account <login>`, admin, `noAssistant`) records the repository and the gh account, so nothing is read from the app folder. A push uses `githubEnvAsync(<login>)`, never the active account by default, and refuses if that account is gone. It pushes the exact verified sha from a bare mirror Foreman owns, to `refs/heads/factory/<slug>-<n>` only, with `--no-verify` and `--force-with-lease`, then opens a draft PR with an inert body. Foreman's code never calls a merge. Details in §4.7. | A fork under a separate factory account (the month-1 design): the owner won't run a second account. What they give up is listed in §4.7. |
 | D37 | **Discarding an order needs `factory discard`.** A discarded order no longer holds the line. A plain `stop` still holds it, as in month 1, and `resume` reopens paused, blocked and stopped orders. | Letting every stop move the line on: a mis-typed stop would silently skip a work order. |
 | D38 | **The screens follow the CLI and change nothing.** Approvals show the exact command with a Copy button, not Approve buttons. The inputs that mocks 03, 05 A and 06 A draw only compose a command to copy. Factory is a rail mode in every space while Flows is on, after Channels (alone in Personal), with the Lucide `Factory` icon. | Action buttons: the month-4 bar is "change nothing". Showing it only in organizations: Personal users would have no way in. |
+| D39 | **The acceptance judge is another container, as another user, and the app never shares a process, file or stream with it.** The app (the candidate's built copy) runs detached as the app uid; the runner and its assertion library (`@playwright/test`, `vitest`, installed at pinned versions into the image's `/opt/factory-judge`) run once as the `factory-judge` uid on a read-only folder of Foreman's own: the tests from git objects, the withheld variations from the blob store, and the profile's harness from `resources/factory/judge`. They meet by container name on the app's internal network (Electron over DevTools). Only the judge container's stdout is parsed. The doctor starts a judge-shaped container beside its probe and checks it cannot be seen or touched from the app. | Two uids in one container: the seal forbids capabilities, so nothing could change user. A results directory the app uid can't write: the app would still share the runner's process namespace (ptrace, `/proc/<pid>/fd`). |
 
 ## 2. Contracts frozen by G0
 
@@ -466,8 +467,11 @@ Foreman only, on C, in a scratch folder (D30):
 2. **Frozen, on the diff.** Each changed path in `frozenSet` must keep its baseline blob, and `package.json#scripts` must
    hash the same. A violation is a `fail`, listing the paths.
 3. **Dependencies.** Packages added outside `order.dependencies` mean a `hold` (D33).
-4. **Run.** `exportTo(C)`, add the withheld files, then in the box: `install`, the checks cheapest first, `acceptance`,
-   and the real interface (`display` for electron).
+4. **Run.** `exportTo(C)` (the app; no tests), then in the box: `install`, the checks cheapest first, and the real interface
+   (`display` for electron). `acceptance` runs apart from the app (D39): the app in one container as the app uid, the judge in
+   another as `factory-judge`, on a read-only folder of the visible tests (from B), the withheld variations and Foreman's harness.
+   Nothing the app wrote reaches the judge; its stdout is the verdict. Verify records what is left in `notVerified`: a Chromium
+   exploit in the app's JavaScript (web, Electron), and that Electron tests see only windows, over DevTools.
 5. **Classify** (pure `verifyDecision`). Results that are missing, malformed, skipped or neutral count as `failed`. Each
    red result reruns 3 times on C; for `keep` scenarios and checks it also runs 3 times on B, in its own scratch folder.
 

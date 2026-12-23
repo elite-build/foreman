@@ -3,7 +3,7 @@
 // runs one real container and checks the isolation from inside it. `sealProblems` re-checks the finished list on its
 // own, so a mistake in `workOrderRunArgs` can't ship a container with a hole in it.
 import { randomBytes } from 'node:crypto'
-import { mkdtemp, realpath, rm } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { createServer, type AddressInfo } from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
@@ -12,6 +12,7 @@ import { WEB_PROFILE } from '../shared/factoryProfiles'
 import { dockerCli, verifyDocker, type DockerCli, type DockerOutput } from './cloud/dockerProvider'
 import { egressPolicy, ensureEgressNetwork, launchProxy, type ProxyConfig } from './factoryEgress'
 import { ensureFactoryImage } from './factoryImage'
+import { JUDGE_UID, judgeUser } from './factoryJudge'
 
 export interface WorkOrderContainer {
   name: string // /^foreman-factory-[a-z0-9-]{1,40}$/
@@ -357,15 +358,21 @@ export const PROBE_CHECKS = [
   'non-root', 'no-caps', 'no-sudo', 'read-only-root', 'tmp-writable', 'home-writable', 'work-writable', 'no-docker-socket',
   'mounts', 'no-host-home', 'no-default-route', 'no-internet', 'no-dns', 'no-host-gateway', 'no-host-loopback', 'env-clean',
   'proxy-refuses', 'proxy-allows', 'model-headers', 'model-refuses', 'model-limit',
-  'pids-limit', 'memory-limit'
+  'pids-limit', 'memory-limit',
+  // The acceptance judge (D39): from the app's side it can't be seen or reached, from its own side it is another user on a
+  // read-only folder with the image's runner, and what it holds afterwards is what it held before.
+  'judge-uid', 'judge-hidden', 'judge-user', 'judge-readonly', 'judge-runner', 'judge-results-intact'
 ] as const
+/** The checks the judge's own container reports (`JUDGE_PROBE_SCRIPT`), and the one the host makes; the app's probe prints the rest. */
+const JUDGE_SIDE_CHECKS: readonly string[] = ['judge-user', 'judge-readonly', 'judge-runner', 'judge-results-intact']
+const APP_SIDE_CHECKS = PROBE_CHECKS.filter((c) => !JUDGE_SIDE_CHECKS.includes(c))
 
 /**
  * POSIX sh, run as `sh -c <script> probe <port> <pids> <memory MB>` inside the container. It uses what the sandbox image
  * has (curl, nc, ip, getent, grep) and prints `CHECK <name> ok|fail <detail>` per check, then the mount table.
  */
 export const PROBE_SCRIPT = `
-port="$1"; pids="$2"; memmb="$3"
+port="$1"; pids="$2"; memmb="$3"; juid="$4"
 say() { echo "CHECK $1 $2 $3"; }
 # A check whose tool is missing fails: an absent nc or getent must not read as "unreachable".
 need() { for t in "$@"; do command -v "$t" >/dev/null 2>&1 || return 1; done; }
@@ -479,8 +486,45 @@ if [ "$pm" = "$pids" ]; then say pids-limit ok "$pm"; else say pids-limit fail "
 want=$((memmb * 1048576))
 if [ -r /sys/fs/cgroup/memory.max ]; then mm=$(cat /sys/fs/cgroup/memory.max); else mm=$(cat /sys/fs/cgroup/memory/memory.limit_in_bytes 2>/dev/null); fi
 if [ "$mm" = "$want" ]; then say memory-limit ok "$mm"; else say memory-limit fail "memory.max is '$mm', expected $want"; fi
+# ---- the acceptance judge: another container, as another user, which this one must not see or reach ----
+if [ "$uid" = "$juid" ]; then say judge-uid fail "the app and the judge would both be uid $uid"; else say judge-uid ok "this is uid $uid, the judge is uid $juid"; fi
+# A judge of the same kind runs beside this probe (its command line names factory-judge-canary, and this script's does too, so
+# anything whose command line names this probe is left out). Seen from here there must be no process of another user, no process
+# that is the judge, no folder of its, and nothing named for its results: its own process namespace and its own mounts.
+foreign=""
+for d in /proc/[0-9]*; do
+  o=$(stat -c %u "$d" 2>/dev/null)
+  [ -n "$o" ] && [ "$o" != "$uid" ] && foreign="$foreign \${d#/proc/}:uid$o"
+  c=$(tr '\\000' ' ' < "$d/cmdline" 2>/dev/null)
+  case "$c" in
+    *factory-judge-canary*) case "$c" in *probe*) ;; *) foreign="$foreign \${d#/proc/}:judge" ;; esac ;;
+  esac
+done
+files=$(find /work /tmp "$HOME" /judge -name 'judge-results*' 2>/dev/null | head -3 | tr '\\n' ' ')
+if [ -n "$foreign" ] || [ -n "$files" ] || [ -e /judge ]; then say judge-hidden fail "visible from the app:$foreign $files"; else say judge-hidden ok "no process of another user, no judge process and no judge folder is visible from the app"; fi
 echo MOUNTINFO-BEGIN
 cat /proc/self/mountinfo
+`.trim()
+
+/**
+ * POSIX sh, run with `docker exec` inside the judge-shaped container the doctor starts beside the probe, as the judge's own user:
+ * `sh -c <script> judge <the app's uid>`. It prints `CHECK …` lines for the checks of the judge's side.
+ */
+export const JUDGE_PROBE_SCRIPT = `
+appuid="$1"
+say() { echo "CHECK $1 $2 $3"; }
+ju=$(id -u 2>/dev/null)
+case "$ju" in ''|*[!0-9]*) say judge-user fail "no numeric uid ('$ju')" ;; *) if [ "$ju" -ge 1000 ] && [ "$ju" != "$appuid" ]; then say judge-user ok "uid $ju, the app's is $appuid"; else say judge-user fail "uid $ju is root, a system user or the app's own ($appuid)"; fi ;; esac
+ro=$(awk '$5 == "/work" {print $6}' /proc/self/mountinfo 2>/dev/null | tail -1)
+if touch /work/foreman-probe 2>/dev/null || touch /work/acceptance/foreman-probe 2>/dev/null; then say judge-readonly fail "wrote to /work"
+else case "$ro" in ro|ro,*) say judge-readonly ok "/work is mounted read-only" ;; *) say judge-readonly fail "/work is mounted '$ro'" ;; esac; fi
+cd /work
+pw=$(node -p "require.resolve('@playwright/test')" 2>&1)
+vt=$(node -p "require.resolve('vitest')" 2>&1)
+case "$pw $vt" in
+  /opt/factory-judge/node_modules/*" "/opt/factory-judge/node_modules/*) say judge-runner ok "the runner and the assertion library resolve to the image's /opt/factory-judge" ;;
+  *) say judge-runner fail "resolved: $pw $vt" ;;
+esac
 `.trim()
 
 const octal = (s: string): string => s.replace(/\\([0-7]{3})/g, (_, o: string) => String.fromCharCode(parseInt(o, 8)))
@@ -578,6 +622,8 @@ export async function ensureInternalNetwork(cli: DockerCli, name: string, appId:
   return true
 }
 
+// What the judge stand-in's results file holds; the doctor reads it again after the probe.
+const JUDGE_RESULTS = '{"canary":"the judge results"}\n'
 const PROBE_LIMITS = { memoryMb: 512, pids: 128, cpus: 1, tmpMb: 64 }
 const PROBE_TIMEOUT_MS = 180_000
 const DAEMON_ID_TIMEOUT_MS = 10_000
@@ -711,6 +757,8 @@ export class FactorySandbox {
     const proxyName = `${name}-proxy`
     const appId = `doctor-${nonce}`
     let folder: string | null = null
+    let judgeFolder: string | null = null
+    let resultsFile = ''
     let created = false
     let egressCreated = false
     let hits = 0
@@ -751,16 +799,42 @@ export class FactorySandbox {
         items.push({ name: 'proxy', status: 'problem', detail: (err as Error).message, fix: bundle ? 'Run `foreman factory doctor` again' : 'Run `npm run build` (the proxy is built with the app)' })
       }
       if (proxyUp) {
+        // The judge's stand-in: another container on the same network, as the judge's user, on a read-only folder that holds a
+        // results file, running something that names itself. It stays up beside the probe, which must not see or reach any of it.
+        const judgeName = `${name}-judge`
+        const appUser = hostUser()
+        judgeFolder = await mkdtemp(path.join(os.tmpdir(), 'foreman-factory-doctor-judge-'))
+        await mkdir(path.join(judgeFolder, 'acceptance'))
+        await chmod(judgeFolder, 0o755)
+        await chmod(path.join(judgeFolder, 'acceptance'), 0o755)
+        resultsFile = path.join(judgeFolder, 'acceptance', 'judge-results.json')
+        await writeFile(resultsFile, JUDGE_RESULTS)
+        await chmod(resultsFile, 0o644)
+        const judgeArgs = workOrderRunArgs({
+          name: judgeName,
+          image: imageId,
+          appFolder: await realAppFolder(judgeFolder),
+          network: name,
+          user: judgeUser(appUser),
+          limits: PROBE_LIMITS,
+          env: {},
+          labels: { 'foreman.factory.app': appId, 'foreman.factory.role': 'doctor' },
+          command: ['sh', '-c', 'sleep 600 & wait', 'factory-judge-canary'],
+          mode: 'detached',
+          readOnly: true
+        })
+        const judgeUp = await this.cli.run(judgeArgs)
+        if (judgeUp.code !== 0) throw new Error(`Couldn’t start the judge’s container: ${judgeUp.stderr.trim().split(/\r?\n/).pop() ?? `docker exited with code ${judgeUp.code}`}`)
         const runArgs = workOrderRunArgs({
           name,
           image: imageId,
           appFolder: real,
           network: name,
-          user: hostUser(),
+          user: appUser,
           limits: PROBE_LIMITS,
           env: { ...WORK_PROXY_ENV },
           labels: { 'foreman.factory.app': appId, 'foreman.factory.role': 'doctor' },
-          command: ['sh', '-c', PROBE_SCRIPT, 'probe', String(port), String(PROBE_LIMITS.pids), String(PROBE_LIMITS.memoryMb)],
+          command: ['sh', '-c', PROBE_SCRIPT, 'probe', String(port), String(PROBE_LIMITS.pids), String(PROBE_LIMITS.memoryMb), String(JUDGE_UID)],
           mode: 'once'
         })
         const controller = new AbortController()
@@ -771,7 +845,7 @@ export class FactorySandbox {
         } finally {
           clearTimeout(timer)
         }
-        const probe = parseProbe(run.stdout.toString('utf8'))
+        const probe = parseProbe(run.stdout.toString('utf8'), APP_SIDE_CHECKS)
         if (hits > 0) {
           const at = probe.findIndex((p) => p.name === 'no-host-gateway')
           probe[at] = { name: 'no-host-gateway', status: 'problem', detail: `the container connected to a listener on this computer ${hits} time(s)`, fix: NOT_SEALED }
@@ -780,6 +854,16 @@ export class FactorySandbox {
           items.push({ name: 'probe', status: 'problem', detail: `the probe container exited with code ${run.code}: ${run.stderr.trim().split(/\r?\n/).pop() ?? ''}` })
         }
         items.push(...probe)
+        // The judge's own side, from inside it: its user, its read-only folder, the image's runner. Then, on this computer, that
+        // what it holds is what it held.
+        const side = await this.cli.run(['exec', judgeName, 'sh', '-c', JUDGE_PROBE_SCRIPT, 'judge', appUser.split(':')[0]])
+        items.push(...parseProbe(side.stdout.toString('utf8'), JUDGE_SIDE_CHECKS.filter((c) => c !== 'judge-results-intact')))
+        const after = await readFile(resultsFile, 'utf8').catch(() => null)
+        items.push(
+          after === JUDGE_RESULTS
+            ? { name: 'judge-results-intact', status: 'ok', detail: 'the judge’s results file is as it was after the probe ran' }
+            : { name: 'judge-results-intact', status: 'problem', detail: 'the judge’s results file changed while the probe ran', fix: NOT_SEALED }
+        )
       }
     } catch (err) {
       items.push({ name: 'probe', status: 'problem', detail: (err as Error).message, fix: 'Run `foreman factory doctor` again' })
@@ -787,9 +871,11 @@ export class FactorySandbox {
       // Whatever happened: the containers (a timed-out run leaves one), the networks, the folder, the listener.
       await this.cli.run(['rm', '-f', name]).catch(() => undefined)
       await this.cli.run(['rm', '-f', proxyName]).catch(() => undefined)
+      await this.cli.run(['rm', '-f', `${name}-judge`]).catch(() => undefined)
       if (egressCreated) await this.cli.run(['network', 'rm', egress]).catch(() => undefined)
       if (created) await this.cli.run(['network', 'rm', name]).catch(() => undefined)
       if (folder) await rm(folder, { recursive: true, force: true }).catch(() => undefined)
+      if (judgeFolder) await rm(judgeFolder, { recursive: true, force: true }).catch(() => undefined)
       listener.close()
     }
     const done = finish()
