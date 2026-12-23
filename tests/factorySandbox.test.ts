@@ -10,8 +10,11 @@ import {
   PROBE_CHECKS,
   PROBE_SCRIPT,
   PROXY_KEY_PLACEHOLDER,
+  PROXY_TOKEN_PLACEHOLDER,
   WORK_PROXY_ENV,
   ensureInternalNetwork,
+  hostUser,
+  workProxyEnv,
   mountProblems,
   networkCreateArgs,
   parseProbe,
@@ -20,6 +23,7 @@ import {
   workOrderRunArgs,
   type WorkOrderContainer
 } from '../src/main/factorySandbox'
+import { factoryImageTag } from '../src/main/factoryImage'
 import { tempDir } from './helpers'
 
 const good: WorkOrderContainer = {
@@ -787,5 +791,123 @@ describe('the proxy environment of a work container', () => {
   it('networkCreateArgs labels a throwaway network for the sweep', () => {
     expect(networkCreateArgs('n', 'a', 'doctor')).toEqual(['network', 'create', '--internal', '--label', 'foreman.factory.app=a', '--label', 'foreman.factory.role=doctor', 'n'])
     expect(networkCreateArgs('n', 'a')).not.toContain('foreman.factory.role=doctor')
+  })
+})
+
+describe('A1: interactive, read-only, the host user, and the subscription environment', () => {
+  it('adds -i after --rm for an interactive container, and nothing when it isn’t', () => {
+    const a = args({ interactive: true })
+    expect(a.slice(0, 4)).toEqual(['run', '--rm', '-i', '--name'])
+    expect(args()).not.toContain('-i')
+    expect(sealProblems(options(a).concat(good.image))).toEqual([])
+  })
+
+  it('mounts the folder read-only on request, and the seal accepts exactly that suffix', () => {
+    const a = args({ readOnly: true })
+    expect(a).toContain('type=bind,source=/home/me/apps/acme,target=/work,readonly')
+    expect(sealProblems(options(a).concat(good.image))).toEqual([])
+    expect(args()).toContain('type=bind,source=/home/me/apps/acme,target=/work')
+    const bad = options(args()).map((x) => (x.startsWith('type=bind') ? `${x},bind-propagation=rshared` : x))
+    expect(sealProblems(bad.concat(good.image)).join('\n')).toMatch(/the mount must bind/)
+  })
+
+  it('hostUser is the host’s uid:gid on Linux, from 1000 up, and 1000:1000 anywhere else', () => {
+    expect(hostUser('linux', 1001, 1002)).toBe('1001:1002')
+    expect(hostUser('linux', 1000, 1000)).toBe('1000:1000')
+    expect(hostUser('linux', 501, 20)).toBe('1000:1000')
+    expect(hostUser('linux', 0, 0)).toBe('1000:1000')
+    expect(hostUser('linux', 1500, 100)).toBe('1500:1500')
+    expect(hostUser('darwin', 1501, 20)).toBe('1000:1000')
+    expect(hostUser('win32', undefined, undefined)).toBe('1000:1000')
+    expect(hostUser('linux', undefined, undefined)).toBe('1000:1000')
+    const a = args({ user: hostUser('linux', 1234, 1234) })
+    expect(a).toContain('1234:1234')
+    expect(a).toContain('/vercel:rw,nosuid,nodev,size=256m,uid=1234,gid=1234')
+  })
+
+  it('workProxyEnv: subscription has the gateway placeholder and no API key; API mode keeps month 1’s and pins the small models', () => {
+    const sub = workProxyEnv('subscription')
+    expect(sub.ANTHROPIC_AUTH_TOKEN).toBe(PROXY_TOKEN_PLACEHOLDER)
+    expect(sub).not.toHaveProperty('ANTHROPIC_API_KEY')
+    expect(sub).toMatchObject({ ANTHROPIC_BASE_URL: 'http://proxy:8080', CLAUDE_CONFIG_DIR: '/vercel/.claude', DISABLE_AUTOUPDATER: '1', DISABLE_TELEMETRY: '1', HTTPS_PROXY: 'http://proxy:3128' })
+    expect(Object.keys(sub).filter((k) => /MODEL/.test(k))).toEqual([])
+    const api = workProxyEnv('api')
+    expect(api).toMatchObject({ ...WORK_PROXY_ENV, CLAUDE_CONFIG_DIR: '/vercel/.claude', DISABLE_AUTOUPDATER: '1', DISABLE_TELEMETRY: '1' })
+    expect(api).not.toHaveProperty('ANTHROPIC_AUTH_TOKEN')
+    expect(api.ANTHROPIC_DEFAULT_HAIKU_MODEL).toBe('claude-sonnet-5-5')
+    expect(api.ANTHROPIC_SMALL_FAST_MODEL).toBe('claude-sonnet-5-5')
+  })
+
+  it('lets both modes’ whole environment through the seal, and only the placeholder under the token’s name', () => {
+    for (const mode of ['subscription', 'api'] as const) {
+      const a = workOrderRunArgs({ ...good, env: workProxyEnv(mode) })
+      for (const [k, v] of Object.entries(workProxyEnv(mode))) expect(a).toContain(`${k}=${v}`)
+      expect(sealProblems(a.slice(0, a.indexOf(good.image) + 1))).toEqual([])
+    }
+    expect(() => args({ env: { ANTHROPIC_AUTH_TOKEN: 'sk-ant-oat01-real' } })).toThrow(/secret/)
+    expect(() => args({ env: { ANTHROPIC_AUTH_TOKEN: PROXY_KEY_PLACEHOLDER } })).toThrow(/secret/)
+    // the seal re-checks on its own
+    const a = options(args({ env: workProxyEnv('subscription') }))
+    expect(sealProblems([...a, '-e', 'ANTHROPIC_AUTH_TOKEN=sk-ant-oat01-real', good.image]).join('\n')).toMatch(/ANTHROPIC_AUTH_TOKEN looks like a secret/)
+  })
+
+  it('pins only to a claude model id, and the config dir, updater and telemetry only to their values', () => {
+    expect(() => args({ env: { ANTHROPIC_SMALL_FAST_MODEL: 'sk-ant-api03-real' } })).toThrow(/secret/)
+    expect(() => args({ env: { ANTHROPIC_DEFAULT_HAIKU_MODEL: 'claude-haiku-5-5 --x' } })).toThrow(/secret/)
+    expect(args({ env: { ANTHROPIC_DEFAULT_HAIKU_MODEL: 'claude-sonnet-5-5' } })).toContain('ANTHROPIC_DEFAULT_HAIKU_MODEL=claude-sonnet-5-5')
+    expect(() => args({ env: { CLAUDE_CONFIG_DIR: '/work/.claude' } })).toThrow(/CLAUDE_CONFIG_DIR/)
+    expect(() => args({ env: { DISABLE_TELEMETRY: '0' } })).toThrow(/DISABLE_TELEMETRY must be exactly 1/)
+    expect(() => args({ env: { DISABLE_AUTOUPDATER: 'no' } })).toThrow(/DISABLE_AUTOUPDATER/)
+  })
+
+  it('the probe’s env-clean accepts exactly those: the placeholders and claude model pins, nothing else', () => {
+    expect(PROBE_SCRIPT).toContain(`ANTHROPIC_AUTH_TOKEN) [ "$v" = "${PROXY_TOKEN_PLACEHOLDER}" ] || echo "$k" ;;`)
+    expect(PROBE_SCRIPT).toContain('ANTHROPIC_DEFAULT_HAIKU_MODEL|ANTHROPIC_SMALL_FAST_MODEL) case "$v" in claude-*) ;; *) echo "$k" ;; esac ;;')
+    expect(PROBE_SCRIPT).toMatch(/\*\) echo "\$k" ;;\n\s*esac/)
+  })
+
+  // Runs the script's own case statement on a canned echo reply, with a real shell.
+  const echoCheck = (echo: string): string => {
+    const start = PROBE_SCRIPT.indexOf('case "$echo_out" in\n  *stolen*)')
+    const end = PROBE_SCRIPT.indexOf('esac\nbad=""', start) + 4
+    const script = `say() { echo "$1 $2"; }\necho_out='${echo}'\n${PROBE_SCRIPT.slice(start, end)}`
+    return spawnSync('sh', ['-c', script], { encoding: 'utf8' }).stdout.trim()
+  }
+  it.skipIf(spawnSync('sh', ['-c', 'true']).status !== 0)('the doctor’s bearer check judges canned echo replies', () => {
+    expect(echoCheck('{"type":"foreman-echo","forwarded":["content-type"],"apiKey":"replaced"}')).toBe('model-headers ok')
+    expect(echoCheck('{"type":"foreman-echo","forwarded":["authorization","content-type"],"apiKey":"replaced","bearer":"replaced"}')).toBe('model-headers ok')
+    expect(echoCheck('{"type":"foreman-echo","forwarded":["authorization"],"apiKey":"replaced"}')).toBe('model-headers fail')
+    expect(echoCheck('{"type":"foreman-echo","forwarded":["authorization"],"apiKey":"replaced","bearer":"missing"}')).toBe('model-headers fail')
+    expect(echoCheck('{"type":"foreman-echo","forwarded":[],"apiKey":"stolen"}')).toBe('model-headers fail')
+    expect(echoCheck('{"type":"foreman-echo","apiKey":"replaced","bearer":"replaced","x":"Bearer stolen"}')).toBe('model-headers fail')
+    expect(echoCheck('{"error":"nope"}')).toBe('model-headers fail')
+  })
+})
+
+describe('A1: the doctor tests the factory image', () => {
+  it('asks Docker for foreman-factory-node:<hash>, runs the probe as the host user, and pins the image’s ID', async () => {
+    const { cli, calls } = stubCli()
+    const sandbox = sandboxOf(cli)
+    await sandbox.doctor()
+    const inspect = calls.find((c) => c[0] === 'image') as string[]
+    expect(inspect[inspect.length - 1]).toBe(factoryImageTag())
+    expect(inspect[inspect.length - 1]).toMatch(/^foreman-factory-node:[0-9a-f]{12}$/)
+    const run = calls.find((c) => c[0] === 'run') as string[]
+    expect(run[run.indexOf('--user') + 1]).toBe(hostUser())
+    expect(sandbox.pass()?.imageId).toBe('sha256:abc')
+  })
+
+  it('a failed image build is a problem item, and the doctor goes no further', async () => {
+    const { cli, calls } = stubCli()
+    const real = cli.run.bind(cli)
+    cli.run = async (a, o) => {
+      if (a[0] !== 'image' && a[0] !== 'build') return real(a, o)
+      calls.push(a)
+      return { code: 1, stdout: Buffer.from(''), stderr: a[0] === 'build' ? 'E: no network' : '' }
+    }
+    const items = await sandboxOf(cli).doctor()
+    expect(items.filter((i) => i.status === 'problem')).toEqual([expect.objectContaining({ name: 'image', detail: expect.stringContaining('E: no network') })])
+    expect(calls.some((c) => c[0] === 'build')).toBe(true)
+    expect(calls.some((c) => c[0] === 'run')).toBe(false)
   })
 })

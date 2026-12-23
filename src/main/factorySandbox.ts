@@ -9,8 +9,9 @@ import os from 'node:os'
 import path from 'node:path'
 import type { DoctorItem } from '../cli/protocol'
 import { WEB_PROFILE } from '../shared/factoryProfiles'
-import { DockerProvider, dockerCli, verifyDocker, type DockerCli, type DockerOutput } from './cloud/dockerProvider'
+import { dockerCli, verifyDocker, type DockerCli, type DockerOutput } from './cloud/dockerProvider'
 import { egressPolicy, ensureEgressNetwork, launchProxy, type ProxyConfig } from './factoryEgress'
+import { ensureFactoryImage } from './factoryImage'
 
 export interface WorkOrderContainer {
   name: string // /^foreman-factory-[a-z0-9-]{1,40}$/
@@ -23,6 +24,10 @@ export interface WorkOrderContainer {
   labels: Record<string, string>
   command: string[]
   mode: 'detached' | 'once'
+  // -i: keep stdin open, for a command that is sent its input (the agent's prompt)
+  interactive?: boolean
+  // The app folder is mounted read-only (Review's copy, a baseline)
+  readOnly?: boolean
 }
 
 export const APP_MOUNT = '/work'
@@ -55,11 +60,57 @@ export const WORK_PROXY_ENV: Readonly<Record<string, string>> = {
   ANTHROPIC_API_KEY: PROXY_KEY_PLACEHOLDER,
   CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1'
 }
+/**
+ * The subscription mode's twin of the placeholder key: Claude Code's gateway variable. It sends `Authorization: Bearer
+ * PROXY_TOKEN_PLACEHOLDER`, and the proxy drops that and sends the real token, which never enters the container.
+ */
+export const PROXY_TOKEN_PLACEHOLDER = 'PROXY_TOKEN_PLACEHOLDER'
+export type FactoryAuthMode = 'subscription' | 'api'
+// The model the small or background calls are pinned to in API mode (D22): a priced id, so the meter can price it.
+const API_SMALL_MODEL = 'claude-sonnet-5-5'
+const CLAUDE_CONFIG_DIR = '/vercel/.claude'
+// Names with exactly one value, besides WORK_PROXY_ENV's (which is the API mode's start).
+const EXTRA_FIXED_ENV: Readonly<Record<string, string>> = {
+  ANTHROPIC_AUTH_TOKEN: PROXY_TOKEN_PLACEHOLDER,
+  CLAUDE_CONFIG_DIR,
+  DISABLE_AUTOUPDATER: '1',
+  DISABLE_TELEMETRY: '1'
+}
+const FIXED_ENV: Readonly<Record<string, string>> = { ...WORK_PROXY_ENV, ...EXTRA_FIXED_ENV }
+const MODEL_ID = /^claude-[a-z0-9-]+$/
+
+/**
+ * The environment of a work container that may call the model through the proxy. Subscription mode: the gateway variable
+ * with a placeholder and no ANTHROPIC_API_KEY (Claude Code would send that as x-api-key). API mode: month 1's placeholder key,
+ * and the small and background models pinned to a priced id. Both: the config in HOME's tmpfs, and no update or telemetry calls.
+ */
+export function workProxyEnv(mode: FactoryAuthMode): Record<string, string> {
+  const { ANTHROPIC_API_KEY: _key, ...rest } = WORK_PROXY_ENV
+  const common = { CLAUDE_CONFIG_DIR, DISABLE_AUTOUPDATER: '1', DISABLE_TELEMETRY: '1' }
+  if (mode === 'subscription') return { ...rest, ANTHROPIC_AUTH_TOKEN: PROXY_TOKEN_PLACEHOLDER, ...common }
+  return { ...WORK_PROXY_ENV, ...common, ANTHROPIC_DEFAULT_HAIKU_MODEL: API_SMALL_MODEL, ANTHROPIC_SMALL_FAST_MODEL: API_SMALL_MODEL }
+}
+
 // The names that match the secret pattern and are still allowed, each with the only values it may have.
 const ENV_ALLOWED: Record<string, (v: string) => boolean> = {
   // The egress proxy's address, with no user:password@ part (a secret in a URL).
   ANTHROPIC_BASE_URL: (v) => /^https?:\/\/[A-Za-z0-9.-]+(:\d+)?(\/[^\s@?#]*)?$/.test(v),
-  ANTHROPIC_API_KEY: (v) => v === PROXY_KEY_PLACEHOLDER
+  ANTHROPIC_API_KEY: (v) => v === PROXY_KEY_PLACEHOLDER,
+  ANTHROPIC_AUTH_TOKEN: (v) => v === PROXY_TOKEN_PLACEHOLDER,
+  // Model ids, which say ANTHROPIC in their names and hold no secret.
+  ANTHROPIC_DEFAULT_HAIKU_MODEL: (v) => MODEL_ID.test(v),
+  ANTHROPIC_SMALL_FAST_MODEL: (v) => MODEL_ID.test(v),
+  CLAUDE_CONFIG_DIR: (v) => v === CLAUDE_CONFIG_DIR
+}
+
+/**
+ * The uid:gid a work container runs as. On a Linux host it is the host user's, so files the container writes in the app
+ * folder belong to the owner of the folder; elsewhere (Docker Desktop maps ownership itself), or for root or a system
+ * user, the image's 1000:1000. Never below 1000, which `workOrderRunArgs` and `sealProblems` both refuse.
+ */
+export function hostUser(platform: string = process.platform, uid: number | undefined = process.getuid?.(), gid: number | undefined = process.getgid?.()): string {
+  if (platform !== 'linux' || uid === undefined || gid === undefined || uid < 1000) return '1000:1000'
+  return `${uid}:${gid < 1000 ? uid : gid}`
 }
 const LABEL_KEY = /^[a-z0-9][a-z0-9._-]*$/i
 // A Docker network name; no `container:` form and no leading dash.
@@ -105,13 +156,13 @@ function inputProblems(c: WorkOrderContainer): string[] {
   for (const [k, v] of Object.entries(c.env)) {
     const before = out.length
     // The proxy variables include the lower-case names some tools read (https_proxy).
-    if (!ENV_KEY.test(k) && !Object.hasOwn(WORK_PROXY_ENV, k)) out.push(`env ${k}: the name must be upper-case letters, digits and underscores`)
+    if (!ENV_KEY.test(k) && !Object.hasOwn(FIXED_ENV, k)) out.push(`env ${k}: the name must be upper-case letters, digits and underscores`)
     else if (k === 'HOME') out.push('env HOME is set by the runner')
     else if (k === 'ANTHROPIC_BASE_URL') {
       if (!ENV_ALLOWED[k](v)) out.push('env ANTHROPIC_BASE_URL must be a plain http(s) address, with no user or password')
     } else if (SECRET_KEY.test(k) && !ENV_ALLOWED[k]?.(v)) out.push(`env ${k}: looks like a secret and must not enter the container`)
     if (/[\r\n\0]/.test(v)) out.push(`env ${k}: the value must not contain a line break`)
-    if (out.length === before && Object.hasOwn(WORK_PROXY_ENV, k) && v !== WORK_PROXY_ENV[k]) out.push(`env ${k} must be exactly ${WORK_PROXY_ENV[k]}`)
+    if (out.length === before && Object.hasOwn(FIXED_ENV, k) && v !== FIXED_ENV[k]) out.push(`env ${k} must be exactly ${FIXED_ENV[k]}`)
   }
   for (const [k, v] of Object.entries(c.labels)) {
     if (!LABEL_KEY.test(k)) out.push(`label ${k}: not a valid label name`)
@@ -132,6 +183,7 @@ export function workOrderRunArgs(c: WorkOrderContainer): string[] {
   const args = [
     'run',
     c.mode === 'once' ? '--rm' : '-d',
+    ...(c.interactive ? ['-i'] : []),
     '--name', c.name,
     '--pull', 'never',
     '--network', c.network,
@@ -142,7 +194,7 @@ export function workOrderRunArgs(c: WorkOrderContainer): string[] {
     '--tmpfs', `/tmp:rw,nosuid,nodev,size=${tmpMb}m`,
     '--tmpfs', `${HOME_DIR}:rw,nosuid,nodev,size=256m,uid=${uid},gid=${gid}`,
     // The path goes as it is: Docker Desktop takes `C:\Users\x` in --mount. -v would split it at the colon.
-    '--mount', `type=bind,source=${c.appFolder},target=${APP_MOUNT}`,
+    '--mount', `type=bind,source=${c.appFolder},target=${APP_MOUNT}${c.readOnly ? ',readonly' : ''}`,
     '--workdir', APP_MOUNT,
     '--pids-limit', String(pids),
     '--memory', `${memoryMb}m`,
@@ -229,8 +281,8 @@ export function sealProblems(args: readonly string[]): string[] {
   if (mounts.length > 1) out.push('more than one --mount')
   // One exact shape: Docker takes the last of a repeated field, so `…,type=volume,volume-opt=device=/` must not pass.
   for (const m of mounts) {
-    const source = /^type=bind,source=([^,"]+),target=\/work$/.exec(m)?.[1]
-    if (source === undefined || folderProblem(source)) out.push(`the mount must bind the app folder at ${APP_MOUNT} (type=bind,source=<folder>,target=${APP_MOUNT}), not ${m}`)
+    const source = /^type=bind,source=([^,"]+),target=\/work(?:,readonly)?$/.exec(m)?.[1]
+    if (source === undefined || folderProblem(source)) out.push(`the mount must bind the app folder at ${APP_MOUNT} (type=bind,source=<folder>,target=${APP_MOUNT}[,readonly]), not ${m}`)
   }
 
   const users = args.flatMap((a, i) => (a === '--user' || a === '-u' ? [args[i + 1] ?? ''] : a.startsWith('--user=') ? [a.slice(7)] : []))
@@ -275,7 +327,7 @@ export function sealProblems(args: readonly string[]): string[] {
 
 // The options `workOrderRunArgs` gives, and whether each takes a value.
 const RUN_OPTIONS: Record<string, boolean> = {
-  '--rm': false, '-d': false, '--read-only': false, '--init': false,
+  '--rm': false, '-d': false, '-i': false, '--read-only': false, '--init': false,
   '--name': true, '--pull': true, '--network': true, '--user': true, '--cap-drop': true, '--security-opt': true, '--tmpfs': true,
   '--mount': true, '--workdir': true, '--pids-limit': true, '--memory': true, '--memory-swap': true, '--cpus': true, '--ipc': true,
   '--hostname': true, '-e': true, '--label': true
@@ -379,6 +431,8 @@ bad=$(env | cut -d= -f1 | grep -E -i '${SECRET_KEY.source}' | while read -r k; d
   case "$k" in
     ANTHROPIC_BASE_URL) ;;
     ANTHROPIC_API_KEY) [ "$v" = "${PROXY_KEY_PLACEHOLDER}" ] || echo "$k" ;;
+    ANTHROPIC_AUTH_TOKEN) [ "$v" = "${PROXY_TOKEN_PLACEHOLDER}" ] || echo "$k" ;;
+    ANTHROPIC_DEFAULT_HAIKU_MODEL|ANTHROPIC_SMALL_FAST_MODEL) case "$v" in claude-*) ;; *) echo "$k" ;; esac ;;
     *) echo "$k" ;;
   esac
 done | tr '\\n' ' ')
@@ -394,8 +448,17 @@ if [ -z "$refused" ]; then say proxy-refuses ok "a host off the list, this compu
 out=$(curl -s --max-time 40 -o /dev/null -w '%{http_code} via CONNECT %{http_connect}' https://registry.npmjs.org/ 2>/dev/null)
 case "$out" in "200 "*) say proxy-allows ok "registry.npmjs.org answered 200 through the proxy" ;; *) say proxy-allows fail "registry.npmjs.org answered $out" ;; esac
 echo_out=$(curl -s --noproxy proxy --max-time 10 -X POST -H 'Authorization: Bearer stolen' -H 'x-api-key: stolen' -H 'content-type: application/json' -d '{"model":"claude-sonnet-5-5","messages":[{"role":"user","content":"hi"}]}' 'http://proxy:8080/v1/messages/count_tokens?beta=true' 2>/dev/null)
+# Both client credentials must be replaced. The echo never repeats what the client sent; it reports apiKey, and bearer once
+# the proxy reports it. While it reports no bearer, it must list no authorization header at all.
 case "$echo_out" in
-  *'"apiKey":"replaced"'*) case "$echo_out" in *[Aa]uthorization*) say model-headers fail "the authorization header was forwarded: $echo_out" ;; *) say model-headers ok "the key was replaced and authorization was dropped" ;; esac ;;
+  *stolen*) say model-headers fail "a client credential came back: $echo_out" ;;
+  *'"apiKey":"replaced"'*)
+    case "$echo_out" in
+      *'"bearer":"replaced"'*) say model-headers ok "the key and the bearer were replaced" ;;
+      *'"bearer"'*) say model-headers fail "the bearer was not replaced: $echo_out" ;;
+      *[Aa]uthorization*) say model-headers fail "the authorization header was forwarded: $echo_out" ;;
+      *) say model-headers ok "the key was replaced and authorization was dropped" ;;
+    esac ;;
   *) say model-headers fail "the model route answered: $echo_out" ;;
 esac
 bad=""
@@ -628,13 +691,13 @@ export class FactorySandbox {
     let image: string
     let imageId: string
     try {
-      image = await new DockerProvider({}, undefined, this.cli).ensureImage(o.onOutput)
+      image = await ensureFactoryImage(this.cli, o.onOutput, id)
       const inspected = await this.cli.run(['image', 'inspect', '--format', '{{.Id}}', image])
       imageId = inspected.stdout.toString('utf8').trim()
       if (inspected.code !== 0 || !imageId) throw new Error(`Docker didn’t report the ID of ${image}`)
       items.push({ name: 'image', status: 'ok', detail: `${image} (${imageId.slice(0, 19)})` })
     } catch (err) {
-      items.push({ name: 'image', status: 'problem', detail: (err as Error).message, fix: 'Check the network and run the doctor again; the sandbox image is built once' })
+      items.push({ name: 'image', status: 'problem', detail: (err as Error).message, fix: 'Check the network and run the doctor again; the factory image is built once' })
       return finish()
     }
     // A throwaway folder, networks, proxy and listener, always cleaned up.
@@ -685,7 +748,7 @@ export class FactorySandbox {
           image: imageId,
           appFolder: real,
           network: name,
-          user: '1000:1000',
+          user: hostUser(),
           limits: PROBE_LIMITS,
           env: { ...WORK_PROXY_ENV },
           labels: { 'foreman.factory.app': appId, 'foreman.factory.role': 'doctor' },

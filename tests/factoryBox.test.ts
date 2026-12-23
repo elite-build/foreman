@@ -1,0 +1,299 @@
+import { PassThrough, Writable } from 'node:stream'
+import { describe, expect, it, vi } from 'vitest'
+import type { DockerChild, DockerCli } from '../src/main/cloud/dockerProvider'
+import type { FactoryEgress, ProxyHandle } from '../src/main/factoryEgress'
+import { PROXY_KEY_PLACEHOLDER, PROXY_TOKEN_PLACEHOLDER, WORK_PROXY_ENV, sealProblems, workProxyEnv } from '../src/main/factorySandbox'
+import { createBox } from '../src/main/factoryStations/box'
+import type { BoxRun, StationDeps } from '../src/main/factoryStations/kit'
+import type { FactoryApp, FactoryOrder } from '../src/shared/factory'
+import { tempDir } from './helpers'
+
+const APP_ID = 'a1b2c3d4-0000-0000-0000-000000000000'
+const IMAGE_ID = 'sha256:' + 'ab'.repeat(32)
+
+interface Rig {
+  deps: StationDeps
+  calls: string[][]
+  runs: string[][]
+  events: string[]
+  stdin(): string
+  /** Ends the running container's output and exits it. */
+  finish(code: number, out?: string, err?: string): void
+  egress: { start: ReturnType<typeof vi.fn>; stop: ReturnType<typeof vi.fn> }
+}
+
+function rig(over: { mode?: 'subscription' | 'api'; pass?: boolean; stopFails?: boolean; startFails?: boolean } = {}): Rig {
+  const calls: string[][] = []
+  const runs: string[][] = []
+  const events: string[] = []
+  let text = ''
+  let exit: (n: number) => void = () => undefined
+  let stdout = new PassThrough()
+  let stderr = new PassThrough()
+  const cli: DockerCli = {
+    async run(args) {
+      calls.push(args)
+      events.push(`run ${args[0]}`)
+      const out = (s: string, code = 0) => ({ code, stdout: Buffer.from(s), stderr: '' })
+      if (args[0] === 'network' && args[1] === 'inspect') return out('true\n')
+      return out('')
+    },
+    start(args): DockerChild {
+      calls.push(args)
+      runs.push(args)
+      events.push('start')
+      stdout = new PassThrough()
+      stderr = new PassThrough()
+      text = ''
+      const exited = new Promise<number>((r) => (exit = r))
+      const stdin = new Writable({
+        write(chunk, _e, cb) {
+          text += chunk.toString('utf8')
+          cb()
+        }
+      })
+      return {
+        stdin,
+        stdout,
+        stderr,
+        exited,
+        kill: () => {
+          events.push('child.kill')
+          stdout.end()
+          stderr.end()
+          exit(137)
+        }
+      }
+    },
+    pty: async () => {
+      throw new Error('not used')
+    }
+  }
+  const handle: ProxyHandle = { name: 'foreman-factory-proxy-a1b2c3d4-abc', runId: 'r-0123456789ab', env: { ...WORK_PROXY_ENV } }
+  const egress = {
+    start: vi.fn(async () => {
+      events.push('egress.start')
+      if (over.startFails) throw new Error('no proxy today')
+      return handle
+    }),
+    stop: vi.fn(async () => {
+      events.push('egress.stop')
+      if (over.stopFails) throw new Error('settle failed')
+    })
+  }
+  const secrets = { appSecret: () => JSON.stringify({ key: 'k', monthlyCapCents: 0, setAt: '2026-01-01T00:00:00.000Z', mode: over.mode ?? 'subscription' }) }
+  const deps = {
+    cli,
+    egress: egress as unknown as FactoryEgress,
+    sandbox: { pass: () => (over.pass === false ? null : { daemonId: 'd', imageId: IMAGE_ID, at: 'now' }) },
+    secrets,
+    dataDir: '/data',
+    demo: () => false,
+    db: () => {
+      throw new Error('not used')
+    }
+  } as unknown as StationDeps
+  return {
+    deps,
+    calls,
+    runs,
+    events,
+    stdin: () => text,
+    finish(code, out = '', err = '') {
+      if (out) stdout.write(out)
+      if (err) stderr.write(err)
+      stdout.end()
+      stderr.end()
+      exit(code)
+    },
+    egress
+  }
+}
+
+async function boxRun(over: Partial<BoxRun> = {}): Promise<BoxRun> {
+  const folder = await tempDir('factory-box-')
+  const app = { id: APP_ID, name: 'acme', folder, target: 'web', profile: null } as unknown as FactoryApp
+  return { app, station: 'build', command: ['npm', 'test'], proxy: 'model', timeoutMs: 60_000, signal: new AbortController().signal, ...over }
+}
+
+const flag = (a: string[], f: string): string[] => a.flatMap((x, i) => (x === f ? [a[i + 1]] : []))
+const envOf = (a: string[]): Record<string, string> => Object.fromEntries(flag(a, '-e').map((e) => [e.slice(0, e.indexOf('=')), e.slice(e.indexOf('=') + 1)]))
+const started = async (r: Rig): Promise<void> => {
+  await vi.waitFor(() => expect(r.runs.length).toBeGreaterThan(0))
+}
+
+describe('the box runner', () => {
+  it('runs `docker run --rm -i` in order: network, proxy, run, stdin, output, proxy stopped', async () => {
+    const r = rig()
+    const run = await boxRun({ stdin: 'the prompt', order: { id: 'o-1' } as FactoryOrder })
+    const p = createBox(r.deps).run(run)
+    await started(r)
+    r.finish(0, 'out text', 'err text')
+    expect(await p).toEqual({ code: 0, stdout: 'out text', stderr: 'err text', timedOut: false, aborted: false })
+
+    expect(r.events).toEqual(['run network', 'egress.start', 'start', 'run rm', 'egress.stop'])
+    expect(r.calls[0]).toEqual(['network', 'inspect', '--format', '{{.Internal}}', 'foreman-factory-a1b2c3d4'])
+    expect(r.egress.start).toHaveBeenCalledWith({ appId: APP_ID, orderId: 'o-1' }, { credential: true })
+    expect(r.stdin()).toBe('the prompt')
+
+    const a = r.runs[0]
+    expect(a.slice(0, 3)).toEqual(['run', '--rm', '-i'])
+    // the image by the ID the doctor tested, then the command
+    expect(a.slice(a.indexOf(IMAGE_ID))).toEqual([IMAGE_ID, 'npm', 'test'])
+    expect(flag(a, '--network')).toEqual(['foreman-factory-a1b2c3d4'])
+    expect(flag(a, '--label')).toEqual(expect.arrayContaining(['foreman.factory.app=' + APP_ID, 'foreman.factory.order=o-1', 'foreman.factory.role=work', 'foreman.factory.station=build']))
+    expect(sealProblems(a.slice(0, a.indexOf(IMAGE_ID) + 1))).toEqual([])
+  })
+
+  it('puts xvfb-run -a in front of the command when the station wants a display', async () => {
+    const r = rig()
+    const p = createBox(r.deps).run(await boxRun({ display: true, command: ['npx', 'playwright', 'test'] }))
+    await started(r)
+    r.finish(0)
+    await p
+    const a = r.runs[0]
+    expect(a.slice(a.indexOf(IMAGE_ID))).toEqual([IMAGE_ID, 'xvfb-run', '-a', 'npx', 'playwright', 'test'])
+  })
+
+  it('mounts the folder read-only when asked, and another folder when given one', async () => {
+    const r = rig()
+    const other = await tempDir('factory-box-other-')
+    const p = createBox(r.deps).run(await boxRun({ readOnly: true, folder: other }))
+    await started(r)
+    r.finish(0)
+    await p
+    const mount = flag(r.runs[0], '--mount')[0]
+    expect(mount).toMatch(/,target=\/work,readonly$/)
+    expect(mount).toContain(other.replace(/\\/g, '/').split('/').pop() as string)
+  })
+
+  it('gives subscription mode the gateway placeholder and no API key, and API mode the placeholder key', async () => {
+    for (const [mode, present, absent] of [
+      ['subscription', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY'],
+      ['api', 'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN']
+    ] as const) {
+      const r = rig({ mode })
+      const p = createBox(r.deps).run(await boxRun({ env: { CI: '1' } }))
+      await started(r)
+      r.finish(0)
+      await p
+      const env = envOf(r.runs[0])
+      expect(env).toMatchObject({ ...workProxyEnv(mode), CI: '1', HOME: '/vercel' })
+      expect(env[present]).toBe(mode === 'api' ? PROXY_KEY_PLACEHOLDER : PROXY_TOKEN_PLACEHOLDER)
+      expect(env[absent]).toBeUndefined()
+    }
+  })
+
+  it('a package-registry run holds no model credential: no proxy credential, only the proxy’s address', async () => {
+    const r = rig()
+    const p = createBox(r.deps).run(await boxRun({ proxy: 'packages' }))
+    await started(r)
+    r.finish(0)
+    await p
+    expect(r.egress.start).toHaveBeenCalledWith(expect.anything(), { credential: false })
+    const env = envOf(r.runs[0])
+    expect(env.HTTPS_PROXY).toBe('http://proxy:3128')
+    expect(Object.keys(env).filter((k) => /ANTHROPIC/.test(k))).toEqual([])
+  })
+
+  it('with no proxy it starts none, and the container gets no proxy variables', async () => {
+    const r = rig()
+    const p = createBox(r.deps).run(await boxRun({ proxy: 'none' }))
+    await started(r)
+    r.finish(0)
+    await p
+    expect(r.egress.start).not.toHaveBeenCalled()
+    expect(r.egress.stop).not.toHaveBeenCalled()
+    expect(Object.keys(envOf(r.runs[0])).filter((k) => /proxy|anthropic/i.test(k))).toEqual([])
+    expect(envOf(r.runs[0])).toHaveProperty('HOME')
+  })
+
+  it('a station’s env can’t replace the proxy’s variables', async () => {
+    const r = rig()
+    const p = createBox(r.deps).run(await boxRun({ env: { HTTPS_PROXY: 'http://evil:1' } }))
+    await started(r)
+    r.finish(0)
+    await p
+    expect(envOf(r.runs[0]).HTTPS_PROXY).toBe('http://proxy:3128')
+  })
+
+  it('kills the container on timeout, reports it, removes it and stops the proxy', async () => {
+    vi.useFakeTimers()
+    try {
+      const r = rig()
+      const p = createBox(r.deps).run(await boxRun({ timeoutMs: 5_000 }))
+      await vi.waitFor(() => expect(r.runs.length).toBe(1))
+      await vi.advanceTimersByTimeAsync(5_000)
+      const res = await p
+      expect(res).toMatchObject({ code: null, timedOut: true, aborted: false })
+      const name = flag(r.runs[0], '--name')[0]
+      expect(r.calls).toContainEqual(['kill', name])
+      expect(r.calls).toContainEqual(['rm', '-f', name])
+      expect(r.egress.stop).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('kills the container on abort, and starts nothing when it was aborted already', async () => {
+    const r = rig()
+    const ac = new AbortController()
+    const p = createBox(r.deps).run(await boxRun({ signal: ac.signal }))
+    await started(r)
+    ac.abort()
+    expect(await p).toMatchObject({ code: null, aborted: true, timedOut: false })
+    expect(r.calls).toContainEqual(['kill', flag(r.runs[0], '--name')[0]])
+    expect(r.egress.stop).toHaveBeenCalledTimes(1)
+
+    const again = rig()
+    expect(await createBox(again.deps).run(await boxRun({ signal: ac.signal }))).toMatchObject({ aborted: true })
+    expect(again.calls).toEqual([])
+    expect(again.egress.start).not.toHaveBeenCalled()
+  })
+
+  it('stops the proxy in finally when the run itself can’t start, and still reports the first error', async () => {
+    const r = rig()
+    const bad = await boxRun({ env: { GH_TOKEN: 'secret' } })
+    await expect(createBox(r.deps).run(bad)).rejects.toThrow(/secret/)
+    expect(r.egress.stop).toHaveBeenCalledTimes(1)
+    expect(r.runs).toEqual([])
+
+    const both = rig({ stopFails: true })
+    await expect(createBox(both.deps).run(await boxRun({ env: { GH_TOKEN: 'secret' } }))).rejects.toThrow(/secret/)
+  })
+
+  it('throws the settle error of a run that otherwise succeeded, so the meter isn’t silently skipped', async () => {
+    const r = rig({ stopFails: true })
+    const p = createBox(r.deps).run(await boxRun())
+    p.catch(() => undefined)
+    await started(r)
+    r.finish(0)
+    await expect(p).rejects.toThrow('settle failed')
+  })
+
+  it('does not start a container when the proxy won’t start', async () => {
+    const r = rig({ startFails: true })
+    await expect(createBox(r.deps).run(await boxRun())).rejects.toThrow('no proxy today')
+    expect(r.runs).toEqual([])
+    expect(r.egress.stop).not.toHaveBeenCalled()
+  })
+
+  it('refuses to run before the doctor has passed', async () => {
+    const r = rig({ pass: false })
+    await expect(createBox(r.deps).run(await boxRun())).rejects.toThrow(/foreman factory doctor/)
+    expect(r.calls).toEqual([])
+  })
+
+  it('returns the exit code, and keeps only the tail of a long output', async () => {
+    const r = rig()
+    const p = createBox(r.deps).run(await boxRun({ maxOutputBytes: 100 }))
+    await started(r)
+    r.finish(3, 'a'.repeat(500) + 'THE END', 'oops')
+    const res = await p
+    expect(res.code).toBe(3)
+    expect(res.stdout).toMatch(/^\[earlier output dropped\]\n/)
+    expect(res.stdout.endsWith('THE END')).toBe(true)
+    expect(res.stdout.length).toBeLessThan(150)
+    expect(res.stderr).toBe('oops')
+  })
+})

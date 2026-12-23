@@ -16,7 +16,8 @@ import { dockerBinary, dockerCli } from '../src/main/cloud/dockerProvider'
 import { ForemanDb } from '../src/main/db'
 import { FactoryService, STUB_STATIONS } from '../src/main/factory'
 import { FactoryEgress, ensureEgressNetwork, launchProxy, parseLedgerLine, readFactoryProxyBundle, type EgressRun, type LedgerLine } from '../src/main/factoryEgress'
-import { FactorySandbox, PROBE_CHECKS, WORK_PROXY_ENV, ensureInternalNetwork, realAppFolder, workOrderRunArgs } from '../src/main/factorySandbox'
+import { FACTORY_CLAUDE_CODE_VERSION } from '../src/main/factoryImage'
+import { FactorySandbox, PROBE_CHECKS, WORK_PROXY_ENV, ensureInternalNetwork, hostUser, realAppFolder, workOrderRunArgs, workProxyEnv } from '../src/main/factorySandbox'
 import type { ProxyConfig } from '../src/main/factoryProxy/proxy'
 import { waitFor } from './helpers'
 
@@ -430,6 +431,59 @@ echo "AGAIN $(curl -s --noproxy proxy --max-time 20 -o /dev/null -w '%{http_code
       }
       for (const s of saw) expect(s).toMatchObject({ keys: [], bearers: [`Bearer ${FAKE_TOKEN}`] })
       expect(JSON.stringify(saw)).not.toContain('foreman-factory-proxy-placeholder')
+    } finally {
+      await w.cleanup()
+    }
+  }, 10 * 60_000)
+
+  it('the factory image (D23): uid 1000, no sudo, no gh, Node 24, the bundled Claude Code, xvfb, Chromium and the Electron cache; -i passes stdin and a read-only mount refuses writes', async () => {
+    const w = await world('image')
+    try {
+      const suffix = w.internal.slice('foreman-factory-it'.length)
+      let n = 0
+      const real = await realAppFolder(await mkdtemp(path.join(os.tmpdir(), 'foreman-factory-it-img-')))
+      const run = async (command: string, o: { readOnly?: boolean; input?: string; env?: Record<string, string> } = {}): Promise<string> => {
+        const args = workOrderRunArgs({
+          name: `foreman-factory-it-work${suffix}-${++n}`,
+          image: w.imageId,
+          appFolder: real,
+          network: w.internal,
+          user: hostUser(),
+          limits: { memoryMb: 2048, pids: 512, cpus: 2, tmpMb: 512 },
+          env: o.env ?? {},
+          labels: { 'foreman.factory.app': w.appId },
+          command: ['sh', '-c', command],
+          mode: 'once',
+          interactive: true,
+          ...(o.readOnly ? { readOnly: true } : {})
+        })
+        const r = await dockerCli.run(args, { input: o.input ?? '' })
+        return `${r.stdout.toString('utf8')}${r.stderr}`
+      }
+      try {
+        const facts = await run(
+          `echo "UID $(id -u)"; command -v sudo >/dev/null || echo NOSUDO; command -v gh >/dev/null || echo NOGH; echo "NODE $(node -p process.versions.node)"; echo "CLAUDE $(claude --version)"; xvfb-run -a sh -c 'echo "DISPLAY $DISPLAY"'; find /opt/electron-cache -name 'electron-v*.zip' | sed 's/^/ELECTRON /'; NODE_PATH=$(npm root -g) node -e "require('playwright').chromium.launch({args:['--no-sandbox']}).then((b)=>{console.log('CHROMIUM '+b.version());return b.close()})"`
+        )
+        process.stderr.write(`${facts}\n`)
+        expect(facts).toMatch(new RegExp(`UID ${hostUser().split(':')[0]}\\b`))
+        expect(facts).toContain('NOSUDO')
+        expect(facts).toContain('NOGH')
+        expect(facts).toMatch(/NODE 24\./)
+        expect(facts).toContain(`CLAUDE ${FACTORY_CLAUDE_CODE_VERSION}`)
+        expect(facts).toMatch(/DISPLAY :\d+/)
+        expect(facts).toMatch(/ELECTRON \S+/)
+        expect(facts).toMatch(/CHROMIUM \d+\./)
+        expect(await run('cat', { input: 'sent on stdin' })).toBe('sent on stdin')
+        expect(await run('touch /work/x && echo WROTE || echo REFUSED', { readOnly: true })).toMatch(/REFUSED/)
+        expect(await run('touch /work/x && echo WROTE || echo REFUSED')).toMatch(/WROTE/)
+        // Both modes' environments pass the probe's env-clean rule from inside the container.
+        for (const mode of ['subscription', 'api'] as const) {
+          const out = await run(`env | grep -E -i 'TOKEN|KEY|ANTHROPIC' | sort`, { env: workProxyEnv(mode) })
+          expect(out).toContain(mode === 'subscription' ? 'ANTHROPIC_AUTH_TOKEN=PROXY_TOKEN_PLACEHOLDER' : 'ANTHROPIC_API_KEY=foreman-factory-proxy-placeholder')
+        }
+      } finally {
+        await rm(real, { recursive: true, force: true })
+      }
     } finally {
       await w.cleanup()
     }
