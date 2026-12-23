@@ -846,6 +846,52 @@ K2 and X1 both touch `tests/factoryStarter.integration.test.ts`. X1 creates it w
 
 The critical path is G0 → A1/A2/A3/M1 → O2/O4 → O7. The screens run last, as the owner asked.
 
+### G0 notes (what the implementation of G0 chose where §2 was silent or didn't fit the code)
+
+1. **`FactoryEgressHost.budgetMicros` is now `budget`**, returning `{ turns?, micros?, month? }`. Subscription mode returns `turns`
+   only; API mode returns `micros` (what was `app`) and `month`. `tests/factoryEgress.test.ts`, `demoFactory.test.ts` and the
+   opt-in integration test got the one-word rename. The decision itself is `FactoryService.egressBudget(run, key)`, which
+   `core.ts` calls, so "a subscription key with no cap still gets turns" is testable without Electron.
+2. **`ProxyConfig.auth` and `budgetTurns` are optional**, not required: absent means `'api'`, so month 1's configs and tests are
+   unchanged. The egress sets them only when the budget has `turns`, and then sends `budgetMicros: 0`. `LedgerLine`
+   `commit.tokens` is `tokens?: Usage` (the same shape as `usage`, kept in every mode; in subscription mode `micros` is 0).
+   `EchoReply` is exported as the echo's `{ apiKey, bearer }` shape; the proxy's behaviour is untouched. `parseLedgerLine` does
+   not yet parse `usage-limit` lines: that is M1's, with the proxy that writes them.
+3. **`FactoryKeyData.mode?`** (`'subscription' | 'api'`, absent = API) is the only change to the key store; M1 fills it and
+   relaxes `monthlyCapCents` for subscription keys. `FactoryHost.budgetMode()` reads it (`core.ts` passes the key's).
+4. **`FactoryApp` also has `pausedFor`, `turnLimit` and `turnsUsed`**, not only the order: the app line's stations (Shape, Setup) can
+   hit the usage limit too, and an app has its own turn budget. `needsYou` takes the app's `pausedFor` as a fourth argument.
+5. **Timers are injectable**: `FactoryHost.timer(run, ms) => cancel` (default `setTimeout`, unref'd), so tests fire the resume
+   themselves. `FactoryService.close()` cancels them; `start()` re-arms them from the rows.
+6. **Gates hold at admission as well as at each station-start**, and are recorded per line (`holdOfOrder`, `holdOfApp`, `FactoryHold =
+   { gate: 'halted' | 'sandbox' | 'model', reason }`); `holdAsk` words each for `needsYou`. `sandboxHold()` stays, for the sandbox gate
+   alone. `BOX_STATIONS` does not include `pull-request`, so (as §2.4 says) month 1's sandbox hold at the pull request is gone.
+   In the real app the stubs on the app line are now held until the doctor has passed and a Claude token is saved.
+7. **`evidenceProblems` is strict at every level** (an unknown key inside a result is a problem, not only an unknown top-level key),
+   and the allowed keys are: Setup, Tests, Build `checks`; Verify `results, checks, frozen, dependencies, howToTry, notVerified`;
+   Review `findings`; Pull request `ciReceipt`; no other station any. A pass with a problem becomes a `fail`; a `fail` or `hold`
+   keeps its reason and drops evidence it can't use, saying so. The demo's seed (`demoFactory.ts`) had month-1 evidence (no
+   `variations`, severity `minor`) and was changed to the schema; `DEMO_VERSION` is 6.
+8. **A blocking `fail` stores `reopenWhen`** as one default, "A new candidate after a send-back note." (`fail` has no field of its
+   own for it in §2.4). A `hold` stores the station's. `StationResult` keeps `spentCents?` on `pass` and `fail` (month 1's way of
+   charging a stub; several tests and the demo use it).
+9. **`StationContext.attempt`** is the tries counted under the station's `failTo` target, plus one (Verify's attempt is Build's);
+   `feedback` is the reason of the last `fail`, `send-back` or `reopen` since the station last passed.
+10. **`createStationKit` needs `src/main/factoryStarters.ts`**, so G0 adds it as a stub (`starterFiles(id)` throws "not built yet");
+    K1 replaces it whole. The kit's settings keys are `halted` (`{ reason }`) and `publishing:<appId>` (`{ repo, account, armed }`),
+    exported as `HALTED_SETTING` and `publishingSetting`; C1 and P2 write them.
+11. **The CLI split needs one more file**: `src/shared/cliCommandsFactoryKit.ts` holds `FACTORY_OFF_NOTE`, `STDIN_SECRET`, `APP_REF` and
+    `TARGET_REF`, because the group files and `cliCommandsFactory.ts` would otherwise import each other. Group files export
+    `FACTORY_{CONTROL,RECORDS,PUBLISHING}_{COMMANDS,METHODS}` and `factory{Control,Records,Publishing}Runners`. The methods are merged
+    in `src/main/cli/methods.ts` (not in `cli/factory.ts`, which the group files import from), and the runners in
+    `src/cli/commands/factory.ts`. `FACTORY_METHODS` in `cli/factory.ts` stays month 1's table.
+12. **`appRow` and `orderRow` take the service's holds** (`appRow(app, orders, ref, holds)`, `orderRow(order, ref, hold?)`) instead of a
+    doctor reason. `factory key set` now calls `recheck()`, so what waited for a credential looks again.
+13. **`FactoryNewParams.turns`, `FactoryAppRow.turnLimit/turnsUsed` and `FactoryOrderRow.turnLimit/turnsUsed`** were added to
+    `src/shared/cli/factory.ts` (a hot file) for `--turns` and the rows; nothing else there changed.
+14. **`resume` is internal in G0** (`resumeNow`, used by the usage-limit timer); the public `resume`, `pause`, `discard` and the rest
+    are C1's, built on it. `discarded` is read by `currentOrder`, `appPhase` and the pump, and G0's tests set it through the db.
+
 ## 8. Risks
 
 1. **Subscription use goes through a proxy.** Claude Code itself makes the calls, with the owner's `setup-token` token,

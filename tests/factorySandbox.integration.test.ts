@@ -283,9 +283,9 @@ echo "NPM $(curl -s --max-time 30 -o /dev/null -w '%{http_code}' https://registr
         image: () => w.imageId,
         bundle: () => bundle,
         modelKey: () => FAKE_KEY,
-        budgetMicros: () => {
+        budget: () => {
           asked.push(chargedSoFar())
-          return { app: 5_000_000 - chargedSoFar(), month: 10_000_000 }
+          return { micros: 5_000_000 - chargedSoFar(), month: 10_000_000 }
         },
         record: (_run, lines) => void recorded.push(...lines)
       })

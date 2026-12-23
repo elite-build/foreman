@@ -11,11 +11,14 @@ import { io } from '../src/cli/commands/input'
 import { renderCommandHelp } from '../src/cli/help'
 import { ERROR_EXIT } from '../src/cli/protocol'
 import { parseCommandArgs } from '../src/cli/registry'
-import { FACTORY_METHODS, FACTORY_OFF } from '../src/main/cli/factory'
+import { FACTORY_METHODS, FACTORY_OFF, appRefOf, appRow, findTarget, orderRow, wrap } from '../src/main/cli/factory'
+import { FACTORY_CONTROL_METHODS } from '../src/main/cli/factoryControl'
+import { FACTORY_PUBLISHING_METHODS } from '../src/main/cli/factoryPublishing'
+import { FACTORY_RECORDS_METHODS } from '../src/main/cli/factoryRecords'
 import type { CliContext } from '../src/main/cli/methods'
 import { CliCodedError, tierCheck, type CliHost } from '../src/main/cliServer'
 import { ForemanDb } from '../src/main/db'
-import { FactoryService, STUB_STATIONS, type StationEvidence, type StationRunners } from '../src/main/factory'
+import { FactoryService, STUB_STATIONS, type FactoryHost, type StationEvidence, type StationRunners } from '../src/main/factory'
 import { defaultSettings } from '../src/main/store'
 import type { DoctorItem } from '../src/cli/protocol'
 import type { FactorySandbox } from '../src/main/factorySandbox'
@@ -24,7 +27,13 @@ import type { FactoryDoctorResult, FactoryPublishResult, FactoryKeyResult, Facto
 import { COMMANDS, commandName, findCommand } from '../src/shared/cliCommands'
 import { git } from '../src/main/git'
 import { publishPlanText, type PublishPlan } from '../src/shared/factoryPublish'
-import { FACTORY_COMMANDS } from '../src/shared/cliCommandsFactory'
+import { FACTORY_COMMANDS, FACTORY_CORE_COMMANDS } from '../src/shared/cliCommandsFactory'
+import { FACTORY_CONTROL_COMMANDS } from '../src/shared/cliCommandsFactoryControl'
+import { FACTORY_PUBLISHING_COMMANDS } from '../src/shared/cliCommandsFactoryPublishing'
+import { FACTORY_RECORDS_COMMANDS } from '../src/shared/cliCommandsFactoryRecords'
+import { factoryControlRunners } from '../src/cli/commands/factoryControl'
+import { factoryPublishingRunners } from '../src/cli/commands/factoryPublishing'
+import { factoryRecordsRunners } from '../src/cli/commands/factoryRecords'
 import { CLI_DEDICATED_TOOLS } from '../src/shared/foremanCli'
 import type { Session, Workspace } from '../src/shared/types'
 import { stubHost } from './cliHost'
@@ -45,11 +54,11 @@ const ctxOf = (token?: string, extra: Partial<CliContext> = {}): CliContext => (
   ...extra
 })
 
-async function rig(over: { flows?: boolean; stations?: StationRunners; noFactory?: boolean; noKeyStore?: boolean; sandbox?: Pick<FactorySandbox, 'doctor' | 'ready'> } = {}) {
+async function rig(over: { flows?: boolean; stations?: StationRunners; noFactory?: boolean; noKeyStore?: boolean; sandbox?: Pick<FactorySandbox, 'doctor' | 'ready'>; host?: Partial<FactoryHost> } = {}) {
   const base = await tempDir('foreman-cli-factory-')
   const db = new ForemanDb(path.join(base, 'foreman.db'))
   dbs.push(db)
-  const factory = new FactoryService({ db: () => db, enabled: () => over.flows !== false, ...(over.stations ? { stations: over.stations } : {}), ...(over.sandbox ? { sandboxReady: () => over.sandbox!.ready() } : {}) })
+  const factory = new FactoryService({ db: () => db, enabled: () => over.flows !== false, ...(over.stations ? { stations: over.stations } : {}), ...(over.sandbox ? { sandboxReady: () => over.sandbox!.ready() } : {}), ...over.host })
   const settings = { ...defaultSettings(), flows: over.flows !== false }
   const vault = new Map<string, string>()
   const factoryKey = new FactoryKeyStore({ appSecret: (n) => vault.get(n), setAppSecret: (n, v) => void (v === null ? vault.delete(n) : vault.set(n, v)) })
@@ -74,7 +83,7 @@ const hangs = (): StationRunners => ({ ...STUB_STATIONS, app: { ...STUB_STATIONS
 
 describe('the factory command table', () => {
   it('declares new, status, show, wait, approve and stop in the work group, each with help and examples that parse', () => {
-    expect(FACTORY_COMMANDS.map(commandName)).toEqual(['factory new', 'factory status', 'factory show', 'factory wait', 'factory approve', 'factory stop', 'factory doctor', 'factory key set', 'factory key status', 'factory key clear', 'factory publish'])
+    expect(FACTORY_CORE_COMMANDS.map(commandName)).toEqual(['factory new', 'factory status', 'factory show', 'factory wait', 'factory approve', 'factory stop', 'factory doctor', 'factory key set', 'factory key status', 'factory key clear', 'factory publish'])
     for (const spec of FACTORY_COMMANDS) {
       const name = commandName(spec)
       expect(COMMANDS, name).toContain(spec)
@@ -441,37 +450,136 @@ describe('factory doctor', () => {
     expect(await failure(none.call('factory-doctor'))).toMatchObject({ code: 'not-supported' })
   })
 
-  it('holds a work order until it passes: status says to run the doctor, and a pass lets it start', async () => {
+  it('holds an app until it passes: status says to run the doctor, and a pass lets it start', async () => {
     const sandbox = fakeSandbox(OK_ITEMS)
     const r = await rig({ sandbox })
     const made = await r.create()
     const status = () => r.call<FactoryStatusResult>('factory-status', { app: 'acme' })
-    await waitFor(async () => expect((await status()).app?.status).toBe('waiting'))
-    await r.call<FactoryApproveResult>('factory-approve', { target: 'acme', packet: r.factory.appPacket(made.id).hash.slice(0, 12) })
-    await waitFor(async () => expect((await status()).orders?.[0]?.needsYou).toContain('Run `foreman factory doctor`: the doctor has not passed.'))
+    // The app line is gated too: Shape does not start, and the app says what to do.
+    await waitFor(async () => expect((await status()).app?.needsYou).toContain('Run `foreman factory doctor`: the doctor has not passed.'))
     const held = await status()
-    expect(held.orders?.[0]).toMatchObject({ status: 'queued', station: 'spec' })
-    expect(held.app?.needsYou).toContain('foreman factory doctor')
+    expect(held.app).toMatchObject({ status: 'running', station: 'shape' })
+    const listed = await r.call<FactoryStatusResult>('factory-status', {})
+    expect(listed.apps?.[0].needsYou).toContain('foreman factory doctor')
     // wait --until needs-you stops here, with the instruction.
     const waited = await r.call<FactoryWaitResult>('factory-wait', { app: 'acme', timeoutSec: 5 })
     expect(waited.outcome).toBe('needs-you')
     expect(waited.text).toContain('foreman factory doctor')
 
     await r.call('factory-doctor')
+    await waitFor(async () => expect((await status()).app?.status).toBe('waiting'))
+    await r.call<FactoryApproveResult>('factory-approve', { target: 'acme', packet: r.factory.appPacket(made.id).hash.slice(0, 12) })
     await waitFor(async () => expect((await status()).orders?.[0]).toMatchObject({ station: 'approve', status: 'waiting' }))
   })
 
-  it('keeps the work order held, with the reasons, after a failing doctor', async () => {
+  it('keeps the app held, with the reasons, after a failing doctor', async () => {
     const r = await rig({ sandbox: fakeSandbox(BAD_ITEMS) })
     const made = await r.create()
     const status = () => r.call<FactoryStatusResult>('factory-status', { app: 'acme' })
-    await waitFor(async () => expect((await status()).app?.status).toBe('waiting'))
-    await r.call('factory-approve', { target: 'acme', packet: r.factory.appPacket(made.id).hash.slice(0, 12) })
+    await waitFor(async () => expect((await status()).app?.needsYou).toContain('foreman factory doctor'))
     await r.call('factory-doctor')
     await r.factory.idle(made.id)
     const after = await status()
-    expect(after.orders?.[0]).toMatchObject({ status: 'queued', station: 'spec' })
-    expect(after.orders?.[0].needsYou).toContain('foreman factory doctor')
+    expect(after.app).toMatchObject({ status: 'running', station: 'shape' })
+    expect(after.app?.needsYou).toContain('foreman factory doctor')
+  })
+})
+
+describe('the other gates, said as what to do', () => {
+  it('a halted factory says so and how to let it go on; a missing credential says how to save one', async () => {
+    let halted: string | null = 'maintenance'
+    let model: string | null = null
+    const r = await rig({ host: { halted: () => halted, modelReady: () => model } })
+    const made = await r.create()
+    const status = () => r.call<FactoryStatusResult>('factory-status', { app: 'acme' })
+    await waitFor(async () => expect((await status()).app?.needsYou).toBe('The factory is halted: maintenance. Run `foreman factory unhalt` to let it go on.'))
+    halted = null
+    model = 'Save the factory’s Claude token: `claude setup-token`, then `foreman factory key set --stdin`'
+    r.factory.recheck()
+    await waitFor(async () => expect((await status()).app?.needsYou).toBe(model))
+    expect((await status()).app).toMatchObject({ status: 'running', station: 'shape' })
+    model = null
+    r.factory.recheck()
+    await waitFor(async () => expect((await status()).app?.status).toBe('waiting'))
+    await r.factory.idle(made.id)
+  })
+
+  it('saving a key looks again at what waited for a credential', async () => {
+    const r = await rig({ host: { modelReady: () => (r.vault.size ? null : 'Save the key.') } })
+    const made = await r.create()
+    await waitFor(async () => expect((await r.call<FactoryStatusResult>('factory-status', { app: 'acme' })).app?.needsYou).toBe('Save the key.'))
+    await r.call('factory-key-set', { key: `sk-ant-api03-${'a'.repeat(30)}`, capUsd: 50 })
+    await waitFor(async () => expect((await r.call<FactoryStatusResult>('factory-status', { app: 'acme' })).app?.status).toBe('waiting'))
+    expect(r.factory.app(made.id)?.position.station).toBe('approve')
+  })
+})
+
+describe('the shared helpers the group files use', () => {
+  it('exports findTarget, appRow, orderRow, appRefOf and wrap, and a held app line shows in appRow', async () => {
+    const r = await rig({ host: { halted: () => 'maintenance' } })
+    const made = await r.create()
+    await waitFor(() => expect(r.factory.holdOfApp(made.id)).toBeDefined())
+    const app = r.factory.app(made.id)!
+    expect(findTarget(r.factory, 'acme').app.id).toBe(app.id)
+    expect(appRefOf(app, r.factory.apps())).toBe('acme')
+    const row = appRow(app, r.factory.orders(app.id), 'acme', r.factory)
+    expect(row.needsYou).toBe('The factory is halted: maintenance. Run `foreman factory unhalt` to let it go on.')
+    expect(row).toMatchObject({ phase: 'shape', status: 'running' })
+    expect(await wrap(async () => 1)).toBe(1)
+    await expect(wrap(async () => r.factory.approve({ appId: 'gone' }, 'abcdef123456'))).rejects.toMatchObject({ code: 'not-found' })
+    // A work order's row takes the hold that keeps it queued.
+    const order = { id: 'o', appId: app.id, seq: 1, spec: { title: 'T', scenarios: [] }, position: { station: 'spec', status: 'queued', tries: {} }, spentCents: 0, createdAt: '', updatedAt: '' } as never
+    expect(orderRow(order, 'acme', { gate: 'halted', reason: '' }).needsYou).toBe('The factory is halted. Run `foreman factory unhalt` to let it go on.')
+    expect(orderRow(order, 'acme').needsYou).toBeUndefined()
+  })
+
+  it('shows turns on the rows of an app that counts them', async () => {
+    const r = await rig({ host: { budgetMode: () => 'subscription' } })
+    const made = await r.create()
+    await waitFor(async () => expect((await r.call<FactoryStatusResult>('factory-status', { app: 'acme' })).app?.status).toBe('waiting'))
+    const shown = await r.call<FactoryStatusResult>('factory-status', { app: 'acme' })
+    expect(shown.app).toMatchObject({ turnLimit: 1500, turnsUsed: 0 })
+    expect(shown.orders?.[0]).toMatchObject({ turnLimit: 300, turnsUsed: 0 })
+    expect(shown.text.split('\n')[0]).toContain('0 of 1500 model calls')
+    expect(made.app.turnLimit).toBe(1500)
+  })
+})
+
+describe('factory new --turns', () => {
+  it('sends the turn limit, and the app keeps it', async () => {
+    const r = await rig({ host: { budgetMode: () => 'subscription' } })
+    const made = await r.call<FactoryNewResult>('factory-new', { folder: path.join(r.base, 'acme'), plan: r.plan, turns: 40 })
+    expect(made.app).toMatchObject({ turnLimit: 40, turnsUsed: 0 })
+    expect(r.factory.app(made.id)?.turnLimit).toBe(40)
+    const bad = await failure(r.call('factory-new', { folder: path.join(r.base, 'two'), plan: r.plan, turns: 0 }))
+    expect(bad.code).toBe('invalid')
+  })
+
+  it('the command takes --turns, checks it, and sends it as a number', async () => {
+    const base = await tempDir('foreman-cli-factory-cwd-')
+    await writeFile(path.join(base, 'plan.md'), 'plan')
+    const r = await runLine(['factory', 'new', 'acme', '--plan', 'plan.md', '--turns', '120'], { 'factory-new': { text: 'Started' } }, base)
+    await r.done
+    expect(r.sent[0][1]).toMatchObject({ turns: 120 })
+    for (const bad of ['0', '1.5', 'many']) {
+      const { err, sent } = await usageFailure(['factory', 'new', 'acme', '--plan', 'plan.md', '--turns', bad], base)
+      expect(err.exitCode, bad).toBe(2)
+      expect(err.message).toContain('--turns')
+      expect(sent).toEqual([])
+    }
+    expect(findCommand(['factory', 'new'], COMMANDS)).toMatchObject({ spec: { options: { turns: { type: 'string' } } } })
+  })
+})
+
+describe('the command groups', () => {
+  it('are in the registries and empty until their slices add commands: the core table and the whole one agree', () => {
+    for (const group of [FACTORY_CONTROL_COMMANDS, FACTORY_RECORDS_COMMANDS, FACTORY_PUBLISHING_COMMANDS]) expect(group).toEqual([])
+    expect(FACTORY_COMMANDS).toEqual(FACTORY_CORE_COMMANDS)
+    for (const group of [FACTORY_CONTROL_METHODS, FACTORY_RECORDS_METHODS, FACTORY_PUBLISHING_METHODS, factoryControlRunners, factoryRecordsRunners, factoryPublishingRunners]) expect(group).toEqual({})
+    // Every core command has a runner and a method, so a group added later changes nothing about them.
+    for (const c of FACTORY_CORE_COMMANDS) {
+      expect(factoryRunners[commandName(c)], commandName(c)).toBeTypeOf('function')
+    }
   })
 })
 
@@ -663,7 +771,7 @@ describe('factory publish (a dry run)', () => {
             outcome: 'pass',
             commit,
             evidence: {
-              results: (ctx.order?.spec.scenarios ?? []).map((s) => ({ id: s.id, outcome: 'passed' as const, commit })),
+              results: (ctx.order?.spec.scenarios ?? []).map((s) => ({ id: s.id, outcome: 'passed' as const, commit, variations: { total: 1, passed: 1 } })),
               howToTry: 'npm install, then npm start, then open http://localhost:3000',
               notVerified: ['Load behaviour above 100 users']
             }
@@ -805,28 +913,36 @@ describe('factory publish (a dry run)', () => {
     expect(b.blockers.join('\n')).toContain(`The verified commit ${other.slice(0, 12)} isn't in the app folder.`)
   })
 
-  it('stores only the station’s own evidence fields, so evidence can’t stand in for the event’s station, packet or commit', async () => {
+  it('stores only the station’s own evidence fields, and fails a station whose evidence could stand in for the event’s station, packet or commit', async () => {
     let sha = ''
     const other = 'f'.repeat(40)
+    let bad = true
     const stations: StationRunners = {
       ...STUB_STATIONS,
       order: {
         ...STUB_STATIONS.order,
-        // A runner's evidence is checked at run time, whatever its type says.
-        verify: async (ctx) => ({
-          outcome: 'pass',
-          commit: sha,
-          evidence: {
-            station: 'review',
-            packet: 'p'.repeat(64),
-            commit: other,
-            findings: [{ severity: 'high', text: 'Verify does not record findings' }],
-            results: [...(ctx.order?.spec.scenarios ?? []).map((s) => ({ id: s.id, outcome: 'passed', commit: sha })), { id: 'S9', outcome: 'maybe', commit: sha }, 'junk'],
-            howToTry: 'npm start',
-            notVerified: ['Load', 42]
-          } as unknown as StationEvidence
-        }),
-        review: async () => ({ outcome: 'pass', commit: sha, evidence: { station: 'verify', howToTry: 'not from Review', findings: [{ severity: 'low', text: 'ok' }, { text: 'no severity' }] } as unknown as StationEvidence })
+        // A runner's evidence is checked at run time, whatever its type says: the first Verify gives evidence it may not,
+        // the second gives its own.
+        verify: async (ctx) => {
+          if (bad) {
+            bad = false
+            return {
+              outcome: 'pass',
+              commit: sha,
+              evidence: { station: 'review', packet: 'p'.repeat(64), commit: other, findings: [{ severity: 'high', text: 'Verify does not record findings' }], howToTry: 'npm start' } as unknown as StationEvidence
+            }
+          }
+          return {
+            outcome: 'pass',
+            commit: sha,
+            evidence: {
+              results: (ctx.order?.spec.scenarios ?? []).map((s) => ({ id: s.id, outcome: 'passed' as const, commit: sha, variations: { total: 1, passed: 1 } })),
+              howToTry: 'npm start',
+              notVerified: ['Load']
+            }
+          }
+        },
+        review: async () => ({ outcome: 'pass', commit: sha, evidence: { findings: [{ severity: 'low', text: 'ok' }] } })
       }
     }
     const r = await rig({ stations })
@@ -836,9 +952,13 @@ describe('factory publish (a dry run)', () => {
     await finishLine(r)
     const app = r.factory.apps()[0]
     const order = r.factory.orders(app.id)[0]
-    const passes = r.factory.events(app.id, order.id).filter((e) => e.kind === 'pass')
+    const events = r.factory.events(app.id, order.id)
+    const passes = events.filter((e) => e.kind === 'pass')
     const verify = passes.filter((e) => e.data.station === 'verify')
     const review = passes.filter((e) => e.data.station === 'review')
+    // The bad evidence failed Verify once (nothing of it was stored), and the second run passed.
+    const fail = events.find((e) => e.kind === 'fail')
+    expect(fail?.data.reason).toMatch(/verify station gave evidence that can’t be used.*“station”.*“packet”.*“commit”.*“findings”/)
     expect(verify).toHaveLength(1)
     expect(review).toHaveLength(1)
     expect(Object.keys(verify[0].data).sort()).toEqual(['commit', 'howToTry', 'notVerified', 'results', 'station'])

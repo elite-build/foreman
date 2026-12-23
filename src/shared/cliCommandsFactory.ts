@@ -1,18 +1,17 @@
 // `foreman factory …` (docs/research/software-factory-impl.md §3.5): the experimental software factory, CLI only, behind the
 // Flows switch. Its own file, not inside AUTOMATION_COMMANDS, whose set a test pins.
 import { TARGET_CHOICES } from './factoryProfiles'
-import type { ArgSpec, CommandSpec, OptionSpec } from './cliCommands'
-
-const FACTORY_OFF_NOTE =
-  'The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). In this version no agent runs: every station is a stub, and nothing leaves this computer.'
-const STDIN_SECRET: OptionSpec = { type: 'boolean', help: 'Read the value from standard input (one trailing newline is dropped); it is never echoed' }
-const APP_REF: ArgSpec = { name: 'app', required: true, help: 'An app’s id (or its first four characters or more), its name or its folder (`foreman factory status` lists them)' }
-const TARGET_REF: ArgSpec = { name: 'target', required: true, help: 'An app, or one of its work orders as <app>/<n> (acme/2)' }
+import type { CommandSpec } from './cliCommands'
+import { FACTORY_CONTROL_COMMANDS } from './cliCommandsFactoryControl'
+import { FACTORY_PUBLISHING_COMMANDS } from './cliCommandsFactoryPublishing'
+import { FACTORY_RECORDS_COMMANDS } from './cliCommandsFactoryRecords'
+import { APP_REF, FACTORY_OFF_NOTE, STDIN_SECRET, TARGET_REF } from './cliCommandsFactoryKit'
 
 const NEW_DETAILS = `The folder must be missing (its parent must exist), empty, or hold only the plan; anything else is refused and nothing
 is written. The plan is read as data, never as instructions, and never changed: the factory keeps a copy of it with its
 sha256. The app goes Shape, your approval, Setup, then each work order goes through the seven stations (Spec, your
 approval, Tests, Build, Verify, Review, Pull request). With --json the id is at the top level, for jq: id=$(foreman factory new ./acme --plan plan.md --json | jq -r .id)
+--turns is the app's budget in model calls when the factory uses a Claude subscription (each work order gets 300 of them); --limit is the budget in dollars when it uses an API key.
 From an agent turn this needs the repository's “Let agents start workspaces and queue messages”.
 ${FACTORY_OFF_NOTE}`
 
@@ -36,17 +35,19 @@ const PUBLISH_DETAILS = `Plans pushing the work order's verified commit to the f
 Without --dry-run the command refuses: publishing is off in this version. Exit codes: 0 a plan with no blocker, 2 a missing option, 7 not a dry run or blockers (all listed), 8 no such work order. With --json: { dryRun, plan?, hash?, blockers, text }. Never from an agent turn.
 ${FACTORY_OFF_NOTE}`
 
-export const FACTORY_COMMANDS: CommandSpec[] = [
+/** Month 1's commands; the table test (tests/cliFactory.test.ts) pins these. Each later group has its own file and test. */
+export const FACTORY_CORE_COMMANDS: CommandSpec[] = [
   {
     path: ['factory', 'new'],
     group: 'work',
     summary: 'Start a software factory app in a folder from a plan',
-    usage: 'foreman factory new <folder> --plan <file> [--target web|auto] [--limit <usd>] [--line default]',
+    usage: 'foreman factory new <folder> --plan <file> [--target web|auto] [--limit <usd>] [--turns <n>] [--line default]',
     args: [{ name: 'folder', required: true, help: 'The app’s folder: missing, empty, or holding only the plan' }],
     options: {
       plan: { type: 'string', value: '<file>', help: 'The plan, a text file; it is read as data and never changed' },
       target: { type: 'string', value: '<target>', choices: TARGET_CHOICES, help: 'What kind of app to build', default: 'web' },
-      limit: { type: 'string', value: '<usd>', help: 'Spending limit for the whole app, in US dollars', default: '25' },
+      limit: { type: 'string', value: '<usd>', help: 'Spending limit for the whole app, in US dollars (API-key mode)', default: '25' },
+      turns: { type: 'string', value: '<n>', help: 'Limit for the whole app, in model calls (subscription mode; the default is 1500)' },
       line: { type: 'string', value: '<name>', choices: ['default'], help: 'The line of stations each work order follows', default: 'default' }
     },
     examples: ['foreman factory new ./acme --plan acme-plan.md --limit 60', 'foreman factory new ./acme --plan plan.md --json'],
@@ -211,3 +212,5 @@ ${FACTORY_OFF_NOTE}`,
     noAssistant: 'publishing is yours to run'
   }
 ]
+
+export const FACTORY_COMMANDS: CommandSpec[] = [...FACTORY_CORE_COMMANDS, ...FACTORY_CONTROL_COMMANDS, ...FACTORY_RECORDS_COMMANDS, ...FACTORY_PUBLISHING_COMMANDS]

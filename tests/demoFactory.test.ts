@@ -176,7 +176,7 @@ describe('the demo factory part', () => {
     expect(sandbox.pass()?.daemonId).toBe('demo')
     expect(await sandbox.ready()).toBeNull()
 
-    const egress = new FactoryEgress({ cli, image: () => 'demo', bundle: () => null, modelKey: () => null, budgetMicros: () => ({ app: 0, month: 0 }), record: () => undefined, demo: () => true })
+    const egress = new FactoryEgress({ cli, image: () => 'demo', bundle: () => null, modelKey: () => null, budget: () => ({ micros: 0, month: 0 }), record: () => undefined, demo: () => true })
     await egress.sweep()
     await expect(egress.start({ appId: 'a', orderId: null, station: 'build' } as never)).rejects.toThrow(/never starts/)
     expect(cli.run).not.toHaveBeenCalled()

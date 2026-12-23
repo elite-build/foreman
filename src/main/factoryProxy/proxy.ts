@@ -25,6 +25,19 @@ export interface ProxyConfig {
   model: { upstream: 'https://api.anthropic.com' | 'echo' | string; key: string | null; allowPrivateUpstream: boolean }
   // what this run may spend, integer >= 0
   budgetMicros: number
+  // 'subscription': the credential is a Claude subscription token sent as a bearer, and the budget is `budgetTurns` model
+  // calls (D19, D20). Absent or 'api': an API key and `budgetMicros`, month 1's. The behaviour of 'subscription' is M1's.
+  auth?: 'subscription' | 'api'
+  // integer >= 0; read only when `auth` is 'subscription'
+  budgetTurns?: number
+}
+
+/** What the echo upstream reports it did with the client's credentials (tests): `bearer` is for subscription mode. */
+export interface EchoReply {
+  type: 'foreman-echo'
+  forwarded: string[]
+  apiKey: 'replaced' | 'missing'
+  bearer?: 'replaced' | 'missing'
 }
 
 export interface ProxyIo {
@@ -47,8 +60,12 @@ export interface Usage {
 export type LedgerLine =
   | { t: 'ready'; run: string; ports: { connect: number; model: number } }
   | { t: 'reserve'; run: string; n: number; model: string; micros: number }
-  | { t: 'commit'; run: string; n: number; model: string; micros: number; usage: Usage; status: number; complete: boolean }
+  // `tokens` is what the call used, kept for the records in every mode (in subscription mode `micros` is 0 and the call
+  // counts as one turn).
+  | { t: 'commit'; run: string; n: number; model: string; micros: number; usage: Usage; status: number; complete: boolean; tokens?: Usage }
   | { t: 'limit'; run: string; spentMicros: number; budgetMicros: number }
+  // The upstream said the plan's usage limit is reached (D21); the reset time is known when its headers gave one (ISO).
+  | { t: 'usage-limit'; run: string; resetsAt?: string }
   // `n` counts how often this target was refused so far; a line is written at 1, 2, 4, 8 … so a flood can't push the
   // lines that matter out of Docker's rotating log.
   | { t: 'refused'; run: string; kind: 'connect' | 'model'; what: string; why: string; n?: number }

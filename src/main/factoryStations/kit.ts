@@ -1,0 +1,137 @@
+// What every station is given (docs/research/software-factory-impl-2.md §2.4): the box a command runs in, the agent runner,
+// git, the blob store, the target's profile and starter, scratch folders, the app's publishing opt-in, the publisher, the
+// kill switch and the clock. Frozen by G0: a station slice replaces its own file and never edits this one; the pieces
+// behind it (box.ts, agent.ts, appGit.ts, publisher.ts, ../factoryStarters.ts) are replaced whole by their slices.
+import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import path from 'node:path'
+import type { FactoryApp, FactoryOrder } from '../../shared/factory'
+import { BUILT_IN_PROFILES, WEB_PROFILE, type TargetProfile } from '../../shared/factoryProfiles'
+import type { PublishPlan } from '../../shared/factoryPublish'
+import type { DockerCli } from '../cloud/dockerProvider'
+import type { ForemanDb } from '../db'
+import type { FactoryEgress } from '../factoryEgress'
+import type { FactorySandbox } from '../factorySandbox'
+import { starterFiles } from '../factoryStarters'
+import type { SecretStore } from '../secrets'
+import { createAgent } from './agent'
+import { createAppGit, type AppGit } from './appGit'
+import { createBox } from './box'
+import { createPublisher } from './publisher'
+
+export type { AppGit } from './appGit'
+
+/** One command in the sealed work container. `proxy` says which egress the container gets: the model's, the package registry's or none. */
+export interface BoxRun {
+  app: FactoryApp
+  order?: FactoryOrder
+  station: string
+  // The folder mounted as /work; the app's own when absent.
+  folder?: string
+  readOnly?: boolean
+  command: string[]
+  stdin?: string
+  env?: Record<string, string>
+  // xvfb-run (the electron profile)
+  display?: boolean
+  proxy: 'model' | 'packages' | 'none'
+  timeoutMs: number
+  signal: AbortSignal
+  maxOutputBytes?: number
+}
+export interface BoxResult {
+  code: number | null
+  stdout: string
+  stderr: string
+  timedOut: boolean
+  aborted: boolean
+}
+/** One agent run (Claude Code headless, through the proxy) in the box. */
+export interface AgentRun {
+  station: string
+  persona: string
+  prompt: string
+  tools: 'write' | 'read' | 'shell'
+  model: string
+  maxTurns: number
+  box: Omit<BoxRun, 'command' | 'stdin' | 'proxy'>
+}
+export interface AgentResult {
+  stop: 'done' | 'max-turns' | 'timeout' | 'aborted' | 'usage-limit' | 'error'
+  finalText: string
+  turns: number
+  resetsAt?: string
+  error?: string
+}
+export interface Publisher {
+  publish(plan: PublishPlan, hash: string, signal: AbortSignal): Promise<{ url: string; head: string } | { dryRun: true }>
+}
+
+export interface StationKit {
+  box: { run(r: BoxRun): Promise<BoxResult> }
+  agent: { run(a: AgentRun): Promise<AgentResult> }
+  git(folder: string): AppGit
+  blobs: { put(text: string): string; get(sha: string): string | undefined }
+  profile(app: FactoryApp): TargetProfile
+  starter(id: string): { path: string; text: string }[]
+  scratch(appId: string, label: string): Promise<{ dir: string; dispose(): Promise<void> }>
+  // The app's publishing opt-in (`factory publishing on`): the repository and the gh account, and whether it is armed.
+  publishing(appId: string): { repo?: string; account?: string; armed: boolean }
+  publisher: Publisher
+  // Why the factory is halted (the kill switch), or null.
+  halted(): string | null
+  planText(appId: string): string
+  now(): number
+}
+
+export interface StationDeps {
+  db(): ForemanDb
+  cli: DockerCli
+  sandbox: FactorySandbox
+  egress: FactoryEgress
+  secrets: SecretStore
+  dataDir: string
+  demo(): boolean
+}
+
+// D22: pinned models. Priced ids, so API mode can meter them (every one is a key of the proxy's PRICES).
+export const FACTORY_MODELS: Record<'shape' | 'spec' | 'tests' | 'build' | 'review', string> = {
+  shape: 'claude-opus-5-5',
+  spec: 'claude-sonnet-5-5',
+  tests: 'claude-sonnet-5-5',
+  build: 'claude-sonnet-5-5',
+  review: 'claude-opus-5-5'
+}
+
+// `factory_settings` keys (§2.5): the kill switch, and an app's publishing opt-in.
+export const HALTED_SETTING = 'halted'
+export const publishingSetting = (appId: string): string => `publishing:${appId}`
+
+export function createStationKit(deps: StationDeps): StationKit {
+  const box = createBox(deps)
+  return {
+    box,
+    agent: createAgent(deps, box),
+    git: (folder) => createAppGit(folder),
+    blobs: { put: (text) => deps.db().putFactoryBlob(text), get: (sha) => deps.db().factoryBlob(sha) },
+    profile: (app) => BUILT_IN_PROFILES.find((p) => p.name === (app.profile?.name ?? app.target)) ?? WEB_PROFILE,
+    starter: (id) => starterFiles(id),
+    // Foreman's own scratch folders, under its data folder and never inside an app's (D30).
+    async scratch(appId, label) {
+      const root = path.join(deps.dataDir, 'factory-scratch')
+      await mkdir(root, { recursive: true })
+      const dir = await mkdtemp(path.join(root, `${appId.replace(/[^a-z0-9]/gi, '').slice(0, 8) || 'app'}-${label.replace(/[^a-z0-9-]/gi, '-').slice(0, 24)}-`))
+      return { dir, dispose: () => rm(dir, { recursive: true, force: true }) }
+    },
+    publishing(appId) {
+      const s = deps.db().factorySetting<{ repo?: string; account?: string; armed?: boolean }>(publishingSetting(appId))
+      return { ...(s?.repo ? { repo: s.repo } : {}), ...(s?.account ? { account: s.account } : {}), armed: s?.armed === true }
+    },
+    publisher: createPublisher(deps),
+    halted() {
+      const s = deps.db().factorySetting<{ reason?: string }>(HALTED_SETTING)
+      return s === undefined ? null : (s.reason ?? '')
+    },
+    planText: (appId) => deps.db().factoryPlanText(appId) ?? '',
+    now: () => Date.now()
+  }
+}

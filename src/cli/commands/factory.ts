@@ -2,16 +2,19 @@
 // these send the words and print what comes back. Paths are made absolute here, against where the command was run.
 import { stat } from 'node:fs/promises'
 import path from 'node:path'
-import { parseLimitUsd } from '../../shared/factory'
+import { parseLimitUsd, parseTurns } from '../../shared/factory'
 import { TARGET_CHOICES } from '../../shared/factoryProfiles'
 import { FACTORY_WAIT_EXIT, type FactoryDoctorResult, type FactoryKeyResult, type FactoryPublishResult, type FactoryWaitResult } from '../../shared/cli/factory'
 import { CliError, usageError } from '../client'
 import type { Run } from '../command'
 import { noMoreWords, printText, str, wholeOption } from './automationKit'
+import { factoryControlRunners } from './factoryControl'
+import { factoryPublishingRunners } from './factoryPublishing'
+import { factoryRecordsRunners } from './factoryRecords'
 import { readSecret } from './input'
 
 const newApp: Run = async (ctx) => {
-  noMoreWords(ctx, 1, 'foreman factory new <folder> --plan <file> [--target web|auto] [--limit <usd>] [--line default]')
+  noMoreWords(ctx, 1, 'foreman factory new <folder> --plan <file> [--target web|auto] [--limit <usd>] [--turns <n>] [--line default]')
   const [folder] = ctx.args
   if (!folder) throw usageError('Name the app’s folder: foreman factory new <folder> --plan <file>')
   const plan = str(ctx.opts.plan)
@@ -35,6 +38,13 @@ const newApp: Run = async (ctx) => {
     if ('problem' in parsed) throw usageError(`--limit: ${parsed.problem}`)
     limitUsd = parsed.cents / 100
   }
+  const turns = str(ctx.opts.turns)
+  let turnLimit: number | undefined
+  if (turns !== undefined) {
+    const parsed = parseTurns(turns)
+    if ('problem' in parsed) throw usageError(`--turns: ${parsed.problem}`)
+    turnLimit = parsed.turns
+  }
   printText(
     ctx,
     await ctx.send<{ text: string }>('factory-new', {
@@ -42,6 +52,7 @@ const newApp: Run = async (ctx) => {
       plan: planPath,
       ...(target ? { target } : {}),
       ...(limitUsd !== undefined ? { limitUsd } : {}),
+      ...(turnLimit !== undefined ? { turns: turnLimit } : {}),
       ...(line ? { line } : {})
     })
   )
@@ -131,7 +142,7 @@ const keyClear: Run = async (ctx) => {
   printText(ctx, await ctx.send<FactoryKeyResult>('factory-key-clear', {}))
 }
 
-export const factoryRunners: Record<string, Run> = {
+const factoryCoreRunners: Record<string, Run> = {
   'factory new': newApp,
   'factory status': status,
   'factory show': show,
@@ -144,3 +155,5 @@ export const factoryRunners: Record<string, Run> = {
   'factory key clear': keyClear,
   'factory publish': publish
 }
+
+export const factoryRunners: Record<string, Run> = { ...factoryCoreRunners, ...factoryControlRunners, ...factoryRecordsRunners, ...factoryPublishingRunners }

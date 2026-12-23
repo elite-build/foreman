@@ -3,7 +3,8 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { HardenedGit, allowedGitArgs, hardenedGitEnv, hardenedGitOptions, parseDiffTreeNames, type GitRunner } from '../src/main/factoryPublish'
+import { HardenedGit, allowedGitArgs, gatherPublishInputs, hardenedGitEnv, hardenedGitOptions, parseDiffTreeNames, type GitRunner } from '../src/main/factoryPublish'
+import type { Evidence, FactoryApp, FactoryEvent, FactoryOrder } from '../src/shared/factory'
 import { git } from '../src/main/git'
 import { makeRepo, commit, tempDir } from './helpers'
 
@@ -127,5 +128,29 @@ describe('diff-tree -z output', () => {
     expect(parseDiffTreeNames(`${sha}\n\0a.txt\0`, sha)).toEqual(['a.txt'])
     expect(parseDiffTreeNames('a.txt\0b.txt\0', sha)).toEqual(['a.txt', 'b.txt'])
     expect(parseDiffTreeNames('', sha)).toEqual([])
+  })
+})
+
+describe('the evidence the stations record (shared/factory.ts Evidence)', () => {
+  it('is read back for the plan: scenario results with their variations and sizes, and findings with their files', async () => {
+    const sha = 'a'.repeat(40)
+    const verify: Evidence = {
+      results: [{ id: 'S1', outcome: 'partly', commit: sha, variations: { total: 3, passed: 3 }, size: { asked: '50,000 rows', tested: '10,000 rows' }, detail: '10,000 of 50,000 rows' }],
+      howToTry: 'npm start',
+      notVerified: ['The Windows installer']
+    }
+    const review: Evidence = { findings: [{ severity: 'high', file: 'src/a.ts', line: 3, text: 'Reads the whole file.' }] }
+    const at = '2026-12-23T10:00:00.000Z'
+    const events: FactoryEvent[] = [
+      { seq: 1, appId: 'a', orderId: 'o', kind: 'pass', data: { station: 'verify', commit: sha, ...verify }, at },
+      { seq: 2, appId: 'a', orderId: 'o', kind: 'pass', data: { station: 'review', commit: sha, ...review }, at }
+    ]
+    const app = { id: 'a', name: 'acme', folder: '/nowhere', line: { name: 'default', version: 1 }, profile: null } as unknown as FactoryApp
+    const order = { id: 'o', seq: 1, spec: { title: 'T', scenarios: [] }, position: { station: 'pull-request', status: 'running', tries: {} }, spentCents: 0 } as unknown as FactoryOrder
+    const inputs = await gatherPublishInputs(app, order, events, { base: 'main' })
+    expect(inputs.results).toEqual([{ id: 'S1', outcome: 'partly', commit: sha, detail: '10,000 of 50,000 rows' }])
+    expect(inputs.unresolvedFindings).toEqual([{ severity: 'high', text: 'Reads the whole file.' }])
+    expect(inputs.notVerified).toEqual(['The Windows installer'])
+    expect(inputs.howToTry).toBe('npm start')
   })
 })

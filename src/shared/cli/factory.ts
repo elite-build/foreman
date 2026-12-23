@@ -14,6 +14,8 @@ export interface FactoryOrderRow {
   status: LineStatus
   tries: Partial<Record<OrderStation, number>>
   spentUsd: number
+  turnLimit?: number
+  turnsUsed?: number
   scenarios: { new: number; keep: number }
   packetHash?: string
   reason?: string
@@ -30,6 +32,9 @@ export interface FactoryAppRow {
   profile: { name: string; version: number } | null
   limitUsd: number
   spentUsd: number
+  // Subscription mode's budget, in model calls (absent on an app that counts none)
+  turnLimit?: number
+  turnsUsed?: number
   plan: { path: string; sha256: string }
   orders: { total: number; done: number }
   // The current order's ref
@@ -44,6 +49,8 @@ export interface FactoryNewParams {
   plan: string
   target?: string
   limitUsd?: number
+  // Subscription mode's budget, in model calls
+  turns?: number
   line?: string
 }
 export interface FactoryNewResult {

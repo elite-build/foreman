@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { factoryBranch, parseUpstream, publishBlockers, publishPlan, publishPlanText, type PublishInputs } from '../src/shared/factoryPublish'
+import type { ScenarioCheck } from '../src/shared/factory'
+import { factoryBranch, parseUpstream, publishBlockers, publishPlan, publishPlanText, type PublishInputs, type ScenarioResult } from '../src/shared/factoryPublish'
 
 const SHA = 'a'.repeat(40)
 const OTHER = 'b'.repeat(40)
@@ -266,5 +267,13 @@ describe('helpers', () => {
   it('parseUpstream accepts owner/name only', () => {
     expect(parseUpstream('acme/shop.js')).toEqual({ owner: 'acme', repo: 'shop.js' })
     for (const bad of ['acme', 'a/b/c', '-a/b', 'acme/..', 'acme/shop.git', 'acme/sh op', '']) expect(parseUpstream(bad)).toBeUndefined()
+  })
+})
+
+describe('the evidence type', () => {
+  it('a scenario check Verify records is a scenario result the plan reads, and the plan names a partly verified one', () => {
+    const check: ScenarioCheck = { id: 'S1', outcome: 'partly', commit: 'a'.repeat(40), variations: { total: 2, passed: 2 }, size: { asked: '50,000 rows', tested: '10,000 rows' }, detail: '10,000 of 50,000 rows' }
+    const result: ScenarioResult = check
+    expect(result).toMatchObject({ id: 'S1', outcome: 'partly', detail: '10,000 of 50,000 rows' })
   })
 })

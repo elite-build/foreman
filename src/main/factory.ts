@@ -8,10 +8,14 @@ import path from 'node:path'
 import {
   APP_LINE,
   DEFAULT_APP_LIMIT_CENTS,
+  DEFAULT_APP_TURNS,
+  DEFAULT_ORDER_TURNS,
   MAX_LIMIT_CENTS,
+  MAX_TURNS,
   ORDER_LINE,
   appPhase,
   currentOrder,
+  evidenceProblems,
   initialPosition,
   limitReached,
   lineStep,
@@ -22,65 +26,107 @@ import {
   LINE_KINDS,
   type AppPacket,
   type AppStation,
+  type BudgetMode,
+  type Evidence,
   type FactoryApp,
   type FactoryEvent,
   type FactoryOrder,
   type LineEvent,
   type OrderPacket,
   type OrderSpec,
-  type OrderStation
+  type OrderStation,
+  type PausedFor
 } from '../shared/factory'
+import { RESUME_BUFFER_MS } from '../shared/usageLimit'
 import { BUILT_IN_PROFILES, TARGET_CHOICES, WEB_PROFILE, profileFingerprintText } from '../shared/factoryProfiles'
 import type { ForemanDb } from './db'
-import type { EgressRun } from './factoryEgress'
+import type { EgressBudget, EgressRun } from './factoryEgress'
 import type { LedgerLine } from './factoryProxy/proxy'
 
 export interface StationContext {
   app: FactoryApp
   order?: FactoryOrder
   signal: AbortSignal
+  // 1 for the first run of the station, then one more for each try the line has counted for it (a failure under
+  // `failTo`'s target counts there); a send-back or a reopen starts the count over with the line's own `tries`.
+  attempt: number
+  // True when Foreman stopped while this station ran last: it starts again and no try was counted.
+  recovered: boolean
+  // The last reason the line came back here: a fail reason, a send-back note or a reopen note.
+  feedback?: string
 }
 export type StationResult =
-  // `orders` and `target` are for Shape only.
-  | { outcome: 'pass'; spentCents?: number; note?: string; orders?: OrderSpec[]; target?: string; commit?: string; evidence?: StationEvidence }
-  | { outcome: 'fail'; reason: string; spentCents?: number }
-/** What Verify and Review record in their pass event for F5's publish plan: read back by main/factoryPublish.ts. */
-export interface StationEvidence {
-  // Verify: one per scenario, against the commit.
-  results?: { id: string; outcome: 'passed' | 'partly' | 'failed'; commit: string; detail?: string }[]
-  howToTry?: string
-  notVerified?: string[]
-  // Review: what is still open.
-  findings?: { severity: string; text: string }[]
+  // `orders` and `target` are for Shape's month-1 stub; `app`, `order` and `spec` are written only by the stations
+  // STATION_WRITES names, and are dropped from any other.
+  | {
+      outcome: 'pass'
+      // Month 1's way of charging a stub; real model use is counted only by the proxy's meter (D11).
+      spentCents?: number
+      note?: string
+      evidence?: Evidence
+      commit?: string
+      orders?: OrderSpec[]
+      target?: string
+      app?: Pick<FactoryApp, 'shape' | 'setup'>
+      order?: Pick<FactoryOrder, 'files' | 'dependencies' | 'packetCommit' | 'baseline' | 'candidateCommit' | 'publish'>
+      spec?: OrderSpec
+      artifacts?: { name: string; text: string }[]
+    }
+  | { outcome: 'fail'; reason: string; spentCents?: number; evidence?: Evidence }
+  // Not a failure: no try is counted. The line is blocked until a person reopens it (`reopenWhen` says when to).
+  | { outcome: 'hold'; reason: string; reopenWhen: string; evidence?: Evidence }
+  // D21: the plan's usage limit is reached. The line pauses, no try is counted, and it resumes by itself after `resetsAt`.
+  | { outcome: 'usage-limit'; resetsAt?: string }
+/** The old name of `Evidence` (shared/factory.ts), kept for the demo's seed and older tests. */
+export type StationEvidence = Evidence
+
+/** The keys a station's pass may write onto its app or work order (`StationResult.app` and `.order`); any other is dropped. */
+export const STATION_WRITES: { app: Readonly<Record<string, readonly string[]>>; order: Readonly<Record<string, readonly string[]>> } = {
+  app: { shape: ['shape'], setup: ['setup'] },
+  order: { spec: ['files', 'dependencies', 'packetCommit'], tests: ['baseline'], build: ['candidateCommit'], 'pull-request': ['publish'] }
+}
+// The stations that need the sealed sandbox (on the app line too), and those that call the model (D16, §2.4).
+export const BOX_STATIONS: readonly string[] = ['shape', 'setup', 'spec', 'tests', 'build', 'verify', 'review']
+export const MODEL_STATIONS: readonly string[] = ['shape', 'spec', 'tests', 'build', 'review']
+export const MODEL_NOT_READY = 'Save the factory’s Claude token: `claude setup-token`, then `foreman factory key set --stdin`'
+// What a blocking fail says would let the line move again, when the station gave no reason of its own.
+const DEFAULT_REOPEN_WHEN = 'A new candidate after a send-back note.'
+
+/** Why a line is held back before a station starts, and what holds it. */
+export interface FactoryHold {
+  gate: 'halted' | 'sandbox' | 'model'
+  reason: string
+}
+/** What a person must do about a hold, in one sentence. */
+export function holdAsk(h: FactoryHold): string {
+  if (h.gate === 'sandbox') return `Run \`foreman factory doctor\`: ${h.reason}.`
+  if (h.gate === 'halted') return `The factory is halted${h.reason ? `: ${h.reason}` : ''}. Run \`foreman factory unhalt\` to let it go on.`
+  return h.reason
 }
 
-const isText = (v: unknown): v is string => typeof v === 'string'
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
-const OUTCOMES: readonly string[] = ['passed', 'partly', 'failed']
+const timeOf = (iso: string): string => `${iso.slice(11, 16)} UTC`
+/** Why a line is paused for the plan's usage limit. */
+export function usageLimitReason(resetsAt?: string): string {
+  return resetsAt
+    ? `The Claude plan’s usage limit was reached; it resumes after the limit resets at ${timeOf(resetsAt)}.`
+    : 'The Claude plan’s usage limit was reached, and when it resets isn’t known.'
+}
+const validIso = (v: unknown): string | undefined => (typeof v === 'string' && Number.isFinite(Date.parse(v)) ? new Date(v).toISOString() : undefined)
 
-/**
- * Only the fields of the station's own evidence, each checked, as fresh values: Verify's results, how to try it and what
- * it did not check; Review's findings. Anything else a runner returns is dropped, so no key can stand in for the event's
- * `station`, `packet` or `commit` (the publish plan selects pass events by `station`).
- */
-function evidenceOf(station: string, raw: unknown): StationEvidence | undefined {
-  if (!isRecord(raw)) return undefined
-  const out: StationEvidence = {}
-  if (station === 'verify') {
-    if (Array.isArray(raw.results)) {
-      out.results = raw.results
-        .filter(isRecord)
-        .filter((r) => isText(r.id) && isText(r.commit) && isText(r.outcome) && OUTCOMES.includes(r.outcome))
-        .map((r) => ({ id: r.id as string, outcome: r.outcome as 'passed' | 'partly' | 'failed', commit: r.commit as string, ...(isText(r.detail) ? { detail: r.detail } : {}) }))
-    }
-    if (isText(raw.howToTry)) out.howToTry = raw.howToTry
-    if (Array.isArray(raw.notVerified)) out.notVerified = raw.notVerified.filter(isText)
-  } else if (station === 'review') {
-    if (Array.isArray(raw.findings)) {
-      out.findings = raw.findings.filter(isRecord).filter((f) => isText(f.severity) && isText(f.text)).map((f) => ({ severity: f.severity as string, text: f.text as string }))
-    }
-  }
-  return Object.keys(out).length ? out : undefined
+const unrefTimer = (run: () => void, ms: number): (() => void) => {
+  const t = setTimeout(run, ms)
+  t.unref?.()
+  return () => clearTimeout(t)
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+
+/** The evidence as a fresh copy when it is valid, else its problems (shared/factory.ts `evidenceProblems`). */
+function evidenceOf(station: string, raw: unknown): { evidence?: Evidence; problems: string[] } {
+  const problems = evidenceProblems(station, raw)
+  if (problems.length || raw === undefined) return { problems }
+  const evidence = JSON.parse(JSON.stringify(raw)) as Evidence
+  return { problems, ...(Object.keys(evidence).length ? { evidence } : {}) }
 }
 export type StationRunner = (ctx: StationContext) => Promise<StationResult>
 export interface StationRunners {
@@ -129,6 +175,14 @@ export interface FactoryHost {
   sweep?: () => Promise<void>
   // True in the dev demo (npm run dev demo): the line stays where the seed left it, and no station runs.
   frozen?: () => boolean
+  // The kill switch: why the factory is halted, or null. Gates every admission and every station-start (D34).
+  halted?: () => string | null
+  // null when the factory holds a model credential; otherwise what to do about it. Gates the MODEL_STATIONS.
+  modelReady?: () => Promise<string | null> | string | null
+  // Starts a timer and returns what cancels it. Default: setTimeout, which doesn't keep the process alive. Tests inject.
+  timer?: (run: () => void, ms: number) => () => void
+  // What the stored model credential makes the budget: model calls ('subscription') or dollars ('api', the default).
+  budgetMode?: () => BudgetMode
 }
 
 export const sha256Hex = (data: string | Buffer): string => createHash('sha256').update(data).digest('hex')
@@ -158,6 +212,9 @@ interface Plan {
   orderId?: string
   station: string
   controller: AbortController
+  recovered: boolean
+  attempt: number
+  feedback?: string
 }
 
 const hex = /^[0-9a-f]{12,64}$/
@@ -172,10 +229,12 @@ export class FactoryService {
   private readonly stations: StationRunners
   private txDepth = 0
   private readonly pending = new Set<string>()
-  // Why the next work order is held back (the doctor hasn't passed), as the last look found it.
+  // Why the sandbox is not ready (the doctor hasn't passed), as the last look found it.
   private held: string | null = null
-  // The orders that are running but held at a station-start for the same reason.
-  private readonly heldOrders = new Set<string>()
+  // The lines held at an admission or a station-start by a gate, by work order id or `app:<id>`.
+  private readonly holds = new Map<string, FactoryHold>()
+  // The timers that resume a line paused for the plan's usage limit, by `<appId>:<orderId>`.
+  private readonly timers = new Map<string, () => void>()
 
   constructor(private readonly host: FactoryHost) {
     this.stations = host.stations ?? STUB_STATIONS
@@ -240,9 +299,19 @@ export class FactoryService {
 
   private recover(): void {
     for (const app of this.db.factoryApps()) {
-      const phase = appPhase(app.position, this.db.factoryOrders(app.id))
+      const orders = this.db.factoryOrders(app.id)
+      const phase = appPhase(app.position, orders)
       if (phase !== 'done' && phase !== 'stopped') this.schedule(app.id)
+      // A line paused for the usage limit resumes at its reset time, also after a restart (D21).
+      if (app.position.status === 'paused' && app.pausedFor?.resetsAt) this.arm(app.id, undefined, app.pausedFor.resetsAt)
+      for (const o of orders) if (o.position.status === 'paused' && o.pausedFor?.resetsAt) this.arm(app.id, o.id, o.pausedFor.resetsAt)
     }
+  }
+
+  /** Stops every timer (a closing Foreman, tests). A paused line is re-armed from its row by the next start(). */
+  close(): void {
+    for (const cancel of this.timers.values()) cancel()
+    this.timers.clear()
   }
 
   apps(): FactoryApp[] {
@@ -271,6 +340,11 @@ export class FactoryService {
       profile: app.profile ? { name: app.profile.name, version: app.profile.version } : null,
       line: app.line,
       limitCents: app.limitCents,
+      // Left out when absent, so a month-1 packet hashes as before (D29).
+      ...(app.turnLimit !== undefined ? { turnLimit: app.turnLimit } : {}),
+      ...(app.shape ? { files: app.shape.files } : {}),
+      ...(app.answers ? { answers: Object.fromEntries(Object.entries(app.answers).map(([id, a]) => [id, { text: a.text, recommended: a.recommended }])) } : {}),
+      ...(app.shape?.estimate ? { estimate: app.shape.estimate } : {}),
       orders: orders.map((o) => ({ seq: o.seq, title: o.spec.title, scenarios: o.spec.scenarios }))
     }
     const text = packetText(packet)
@@ -285,7 +359,11 @@ export class FactoryService {
       title: order.spec.title,
       scenarios: order.spec.scenarios,
       profile: app.profile ? { name: app.profile.name, version: app.profile.version } : null,
-      line: app.line
+      line: app.line,
+      ...(order.turnLimit !== undefined ? { turnLimit: order.turnLimit } : {}),
+      ...(order.files ? { files: order.files } : {}),
+      ...(order.dependencies ? { dependencies: order.dependencies } : {}),
+      ...(order.packetCommit ? { packetCommit: order.packetCommit } : {})
     }
     const text = packetText(packet)
     return { packet, text, hash: sha256Hex(text) }
@@ -325,7 +403,7 @@ export class FactoryService {
     appId: string,
     orderId: string | undefined,
     event: LineEvent<string>,
-    options: { spentCents?: number; data?: Record<string, unknown>; patch?: Partial<FactoryOrder> } = {}
+    options: { spentCents?: number; data?: Record<string, unknown>; patch?: Partial<FactoryOrder> & Partial<FactoryApp>; blocked?: { data?: Record<string, unknown>; patch?: Partial<FactoryOrder> } } = {}
   ): void {
     const app = this.mustApp(appId)
     const orders = this.db.factoryOrders(appId)
@@ -338,16 +416,18 @@ export class FactoryService {
     const at = this.iso()
     const spent = options.spentCents ?? 0
     const { kind, ...rest } = event
+    // What a line that ends up blocked also records (the reopening condition).
+    const blocked = stepped.position.status === 'blocked' ? options.blocked : undefined
     this.tx(() => {
-      this.db.appendFactoryEvent({ appId, orderId: orderId ?? null, kind, data: { ...rest, ...(spent ? { spentCents: spent } : {}), ...options.data }, at })
+      this.db.appendFactoryEvent({ appId, orderId: orderId ?? null, kind, data: { ...rest, ...(spent ? { spentCents: spent } : {}), ...options.data, ...blocked?.data }, at })
       let nextApp: FactoryApp = { ...app, spentCents: app.spentCents + spent, updatedAt: at }
       let nextOrders = orders
       if (order) {
-        const nextOrder: FactoryOrder = { ...order, ...options.patch, position: stepped.position as FactoryOrder['position'], spentCents: order.spentCents + spent, updatedAt: at }
+        const nextOrder: FactoryOrder = { ...order, ...options.patch, ...blocked?.patch, position: stepped.position as FactoryOrder['position'], spentCents: order.spentCents + spent, updatedAt: at }
         this.db.putFactoryOrder(nextOrder)
         nextOrders = orders.map((o) => (o.id === order.id ? nextOrder : o))
       } else {
-        nextApp = { ...nextApp, position: stepped.position as FactoryApp['position'] }
+        nextApp = { ...nextApp, ...(options.patch as Partial<FactoryApp>), position: stepped.position as FactoryApp['position'] }
       }
       this.db.putFactoryApp(nextApp, '', appPhase(nextApp.position, nextOrders))
       this.pending.add(appId)
@@ -356,7 +436,7 @@ export class FactoryService {
 
   // ---- create ----
 
-  async create(input: { folder: string; plan: string; target?: string; limitCents?: number; line?: string }): Promise<FactoryApp> {
+  async create(input: { folder: string; plan: string; target?: string; limitCents?: number; turnLimit?: number; line?: string }): Promise<FactoryApp> {
     return this.serial(async () => {
       this.requireOn()
       const invalid = (m: string) => new FactoryError('invalid', m)
@@ -375,6 +455,11 @@ export class FactoryService {
       if (!Number.isInteger(limitCents) || limitCents < 1 || limitCents > MAX_LIMIT_CENTS) {
         throw invalid(`The limit must be between ${usdText(1)} and ${usdText(MAX_LIMIT_CENTS)}.`)
       }
+      // Subscription mode counts model calls: the app gets a turn limit, the default unless one is given.
+      if (input.turnLimit !== undefined && (!Number.isInteger(input.turnLimit) || input.turnLimit < 1 || input.turnLimit > MAX_TURNS)) {
+        throw invalid(`The turn limit must be between 1 and ${MAX_TURNS}.`)
+      }
+      const turnLimit = input.turnLimit ?? (this.mode() === 'subscription' ? DEFAULT_APP_TURNS : undefined)
       // (c) the plan, opened read-only
       let planStat
       try {
@@ -434,13 +519,14 @@ export class FactoryService {
         line: { name: ORDER_LINE.name, version: ORDER_LINE.version },
         limitCents,
         spentCents: 0,
+        ...(turnLimit !== undefined ? { turnLimit, turnsUsed: 0 } : {}),
         position: initialPosition(APP_LINE),
         createdAt: at,
         updatedAt: at
       }
       this.tx(() => {
         this.db.putFactoryApp(app, key, appPhase(app.position, []), planText)
-        this.db.appendFactoryEvent({ appId: app.id, orderId: null, kind: 'app-created', data: { folder, plan: app.plan, target, limitCents }, at })
+        this.db.appendFactoryEvent({ appId: app.id, orderId: null, kind: 'app-created', data: { folder, plan: app.plan, target, limitCents, ...(turnLimit !== undefined ? { turnLimit } : {}) }, at })
         this.pending.add(app.id)
         this.apply(app.id, undefined, { kind: 'start' })
       })
@@ -481,7 +567,7 @@ export class FactoryService {
         if (LINE_ENDED.includes(order.position.status)) throw new FactoryError('refused', `${app.name}/${order.seq} has ended: it is ${order.position.status}.`)
         if (currentOrder(orders)?.id === order.id) this.active.get(app.id)?.abort()
         this.apply(app.id, order.id, { kind: 'stop' })
-        this.heldOrders.delete(order.id)
+        this.holds.delete(order.id)
         return
       }
       const phase = appPhase(app.position, orders)
@@ -491,7 +577,8 @@ export class FactoryService {
         if (!LINE_ENDED.includes(app.position.status)) this.apply(app.id, undefined, { kind: 'stop' })
         for (const o of orders) if (!LINE_ENDED.includes(o.position.status)) this.apply(app.id, o.id, { kind: 'stop' })
       })
-      for (const o of orders) this.heldOrders.delete(o.id)
+      for (const o of orders) this.holds.delete(o.id)
+      this.holds.delete(`app:${app.id}`)
     })
   }
 
@@ -510,11 +597,64 @@ export class FactoryService {
     return app ? Math.max(0, (app.limitCents - app.spentCents) * 10_000) : 0
   }
 
+  /** Subscription mode's twin of `appLeftMicros`: the model calls left to an app (a month-1 app has the default limit). */
+  appLeftTurns(appId: string): number {
+    const app = this.db.factoryApp(appId)
+    return app ? Math.max(0, (app.turnLimit ?? DEFAULT_APP_TURNS) - (app.turnsUsed ?? 0)) : 0
+  }
+
+  orderLeftTurns(appId: string, orderId: string): number {
+    const order = this.db.factoryOrders(appId).find((o) => o.id === orderId)
+    return order ? Math.max(0, (order.turnLimit ?? DEFAULT_ORDER_TURNS) - (order.turnsUsed ?? 0)) : 0
+  }
+
   /**
-   * Records what a proxy's ledger says (commits, a limit, the proxy's end), under the queue. A commit is recorded once
-   * per (run, n) whenever it arrives, and whatever state the line is in: a stopped or crashed station still pays. When the
-   * limit is reached, the running or waiting line is paused and its station aborted. It moves nothing through `lineStep`
-   * except that pause.
+   * What the egress proxy may be given for a run (D20). Subscription mode: turns, the least of the work order's and the
+   * app's, and no monthly term (a key with no cap still gets a budget). API mode: micro-dollars, the app's limit, and the
+   * month's cap less this month's spend (no key, or no cap: a month of 0).
+   */
+  egressBudget(run: EgressRun, key: { mode: BudgetMode; monthlyCapCents?: number } | null): EgressBudget {
+    if (key?.mode === 'subscription') {
+      const app = this.appLeftTurns(run.appId)
+      return { turns: run.orderId === null ? app : Math.min(app, this.orderLeftTurns(run.appId, run.orderId)) }
+    }
+    const cap = key?.monthlyCapCents
+    return { micros: this.appLeftMicros(run.appId), month: cap === undefined ? 0 : Math.max(0, cap * 10_000 - this.spentThisMonthMicros()) }
+  }
+
+  private mode(): BudgetMode {
+    return this.host.budgetMode?.() ?? 'api'
+  }
+
+  private nowMs(): number {
+    return this.host.now?.() ?? Date.now()
+  }
+
+  /** Whether a row's model calls are counted: always in subscription mode, and wherever a turn limit was set. */
+  private counts(row: { turnLimit?: number }): boolean {
+    return this.mode() === 'subscription' || row.turnLimit !== undefined
+  }
+
+  /** Why the line may not go on spending, or null. The app's budget covers its work orders' use; a work order has its own turns. */
+  private budgetReason(app: FactoryApp, order?: FactoryOrder): string | null {
+    if (this.mode() === 'subscription') {
+      const a = { turnLimit: app.turnLimit ?? DEFAULT_APP_TURNS, turnsUsed: app.turnsUsed ?? 0 }
+      if (limitReached(a, 'subscription')) return `The app’s limit of ${a.turnLimit} model calls was reached (${a.turnsUsed} used).`
+      if (order) {
+        const o = { turnLimit: order.turnLimit ?? DEFAULT_ORDER_TURNS, turnsUsed: order.turnsUsed ?? 0 }
+        if (limitReached(o, 'subscription')) return `The work order’s limit of ${o.turnLimit} model calls was reached (${o.turnsUsed} used).`
+      }
+      return null
+    }
+    return limitReached(app) ? `The spending limit of ${usdText(app.limitCents)} was reached (${usdText(app.spentCents)} spent).` : null
+  }
+
+  /**
+   * Records what a proxy's ledger says (commits, a limit, the plan's usage limit, the proxy's end), under the queue. A
+   * commit is recorded once per (run, n) whenever it arrives, and whatever state the line is in: a stopped or crashed
+   * station still pays; each counts one turn, and its tokens are kept. When a limit is reached, the running or waiting
+   * line is paused and its station aborted; the plan's usage limit pauses it with the reset time (D21). It moves nothing
+   * through `lineStep` except that pause.
    */
   recordSpend(run: EgressRun, lines: LedgerLine[]): Promise<void> {
     return this.serial(async () => this.recordSpendNow(run, lines))
@@ -530,12 +670,14 @@ export class FactoryService {
     }
     const cents = (micros: number): number => Math.ceil(micros / 10_000)
     let limit = false
+    let usageLimit: { resetsAt?: string } | undefined
     const at = this.iso()
     this.tx(() => {
       let app = first
       let order = run.orderId === null ? undefined : this.db.factoryOrders(first.id).find((o) => o.id === run.orderId)
       for (const line of lines) {
         if (line.t === 'limit') limit = true
+        else if (line.t === 'usage-limit') usageLimit = { resetsAt: validIso(line.resetsAt) }
         else if (line.t === 'ended') {
           if (seen.has(`ended:${line.run}`)) continue
           seen.add(`ended:${line.run}`)
@@ -549,14 +691,26 @@ export class FactoryService {
             appId: app.id,
             orderId: order?.id ?? null,
             kind: 'spend',
-            data: { run: line.run, n: line.n, model: line.model, micros, usage: line.usage, complete: line.complete },
+            data: { run: line.run, n: line.n, model: line.model, micros, usage: line.usage, ...(line.tokens ? { tokens: line.tokens } : {}), complete: line.complete },
             at
           })
           const before = app.meteredMicros ?? 0
-          app = { ...app, meteredMicros: before + micros, spentCents: app.spentCents + cents(before + micros) - cents(before), updatedAt: at }
+          app = {
+            ...app,
+            meteredMicros: before + micros,
+            spentCents: app.spentCents + cents(before + micros) - cents(before),
+            ...(this.counts(app) ? { turnsUsed: (app.turnsUsed ?? 0) + 1 } : {}),
+            updatedAt: at
+          }
           if (order) {
             const o = order.meteredMicros ?? 0
-            order = { ...order, meteredMicros: o + micros, spentCents: order.spentCents + cents(o + micros) - cents(o), updatedAt: at }
+            order = {
+              ...order,
+              meteredMicros: o + micros,
+              spentCents: order.spentCents + cents(o + micros) - cents(o),
+              ...(this.counts(order) ? { turnsUsed: (order.turnsUsed ?? 0) + 1 } : {}),
+              updatedAt: at
+            }
           }
         }
       }
@@ -565,17 +719,77 @@ export class FactoryService {
       if (order) this.db.putFactoryOrder(order)
       this.pending.add(app.id)
     })
-    // The limit: the proxy said so, or the rows now say so. Only a line that is going is paused.
+    // The limits: the plan's, the proxy said so, or the rows now say so. Only a line that is going is paused.
     const app = this.mustApp(run.appId)
     const target = run.orderId === null ? undefined : this.db.factoryOrders(app.id).find((o) => o.id === run.orderId)
     const position = target ? target.position : app.position
-    if ((limit || limitReached(app)) && (position.status === 'running' || position.status === 'waiting')) {
+    if (position.status !== 'running' && position.status !== 'waiting') return
+    if (usageLimit) {
       this.active.get(app.id)?.abort()
-      const reason = limitReached(app)
-        ? `The spending limit of ${usdText(app.limitCents)} was reached (${usdText(app.spentCents)} spent).`
-        : `The run used up the budget its proxy was given (${usdText(app.spentCents)} of ${usdText(app.limitCents)} spent).`
-      this.apply(app.id, target?.id, { kind: 'limit', reason })
+      this.pauseForUsageLimit(app.id, target?.id, usageLimit.resetsAt)
+      return
     }
+    const reason = this.budgetReason(app, target)
+    if (limit || reason) {
+      this.active.get(app.id)?.abort()
+      const used =
+        this.mode() === 'subscription'
+          ? `${target?.turnsUsed ?? app.turnsUsed ?? 0} of ${target?.turnLimit ?? app.turnLimit ?? 0} model calls used`
+          : `${usdText(app.spentCents)} of ${usdText(app.limitCents)} spent`
+      this.apply(app.id, target?.id, { kind: 'limit', reason: reason ?? `The run used up the budget its proxy was given (${used}).` })
+    }
+  }
+
+  // ---- the plan's usage limit (D21): a pause that ends by itself ----
+
+  /** Pauses the line (an order, or the app line) with no try counted, and arms its resume at the reset time when it is known. */
+  private pauseForUsageLimit(appId: string, orderId: string | undefined, resetsAt?: string): void {
+    const reset = validIso(resetsAt)
+    const pausedFor: PausedFor = { usageLimit: true, ...(reset ? { resetsAt: reset } : {}) }
+    this.apply(appId, orderId, { kind: 'pause', reason: usageLimitReason(reset) }, { patch: { pausedFor }, data: { usageLimit: true, ...(reset ? { resetsAt: reset } : {}) } })
+    if (reset) this.arm(appId, orderId, reset)
+  }
+
+  /** One timer per paused line; it fires at the reset plus the buffer chats use (`RESUME_BUFFER_MS`). */
+  private arm(appId: string, orderId: string | undefined, resetsAt: string): void {
+    const key = `${appId}:${orderId ?? ''}`
+    this.timers.get(key)?.()
+    // setTimeout can't wait longer than this; the timer looks again when it fires early.
+    const delay = Math.min(Math.max(0, Date.parse(resetsAt) + RESUME_BUFFER_MS - this.nowMs()), 2_147_483_647)
+    const fire = () => {
+      this.timers.delete(key)
+      void this.resumeAfterLimit(appId, orderId).catch((err: unknown) => console.error('Factory:', err))
+    }
+    this.timers.set(key, (this.host.timer ?? unrefTimer)(fire, delay))
+  }
+
+  private resumeAfterLimit(appId: string, orderId: string | undefined): Promise<void> {
+    return this.serial(async () => {
+      if (!this.host.enabled()) return
+      const app = this.db.factoryApp(appId)
+      if (!app) return
+      const order = orderId === undefined ? undefined : this.db.factoryOrders(appId).find((o) => o.id === orderId)
+      const resetsAt = (order ?? app).pausedFor?.resetsAt
+      if ((order ? order.position : app.position).status !== 'paused' || !resetsAt) return
+      if (this.nowMs() < Date.parse(resetsAt) + RESUME_BUFFER_MS) return this.arm(appId, orderId, resetsAt)
+      this.resumeNow(appId, orderId, 'usage-limit')
+      this.schedule(appId)
+    })
+  }
+
+  /** `resume` the line, which re-enters its station; a person station is given its packet again straight away. */
+  private resumeNow(appId: string, orderId: string | undefined, via: string): void {
+    this.tx(() => {
+      this.apply(appId, orderId, { kind: 'resume' }, { data: { via }, patch: { pausedFor: undefined } })
+      const order = orderId === undefined ? undefined : this.db.factoryOrders(appId).find((o) => o.id === orderId)
+      const position = order ? order.position : this.mustApp(appId).position
+      const line = order ? ORDER_LINE : APP_LINE
+      if (position.status === 'waiting' && (line.who as Record<string, string>)[position.station] === 'person') {
+        const app = this.mustApp(appId)
+        const hash = order ? this.orderPacketOf(app, order).hash : this.appPacketOf(app, this.db.factoryOrders(appId)).hash
+        this.apply(appId, orderId, { kind: 'repacket', station: position.station, packet: hash })
+      }
+    })
   }
 
   // ---- the pump: one app's line, a station at a time ----
@@ -596,20 +810,30 @@ export class FactoryService {
     this.pumps.set(appId, run)
   }
 
-  /** Why work orders are held back until `foreman factory doctor` passes, or null. As of the last time a work order was about to start. */
+  /** Why the sandbox isn't ready (until `foreman factory doctor` passes), or null. As of the last time a station was about to start. */
   sandboxHold(): string | null {
     return this.held
   }
 
-  /** True when this order is running but waits at a station-start for the doctor (`sandboxHold()` says why). */
-  heldOrder(orderId: string): boolean {
-    return this.heldOrders.has(orderId)
+  /** What holds a work order back at its admission or a station-start, or undefined. */
+  holdOfOrder(orderId: string): FactoryHold | undefined {
+    return this.holds.get(orderId)
   }
 
-  /** The doctor has run: look again at every app that isn't over, so a held work order starts (or says why it still can't). */
+  /** What holds the app line back, or undefined. */
+  holdOfApp(appId: string): FactoryHold | undefined {
+    return this.holds.get(`app:${appId}`)
+  }
+
+  /** True when this order is running but waits at a station-start for a gate (`holdOfOrder` says which). */
+  heldOrder(orderId: string): boolean {
+    return this.holds.has(orderId)
+  }
+
+  /** A gate has changed (the doctor ran, a key was saved, the factory was unhalted): look again at every app that isn't over. */
   recheck(): void {
     this.held = null
-    this.heldOrders.clear()
+    this.holds.clear()
     for (const app of this.db.factoryApps()) {
       const phase = appPhase(app.position, this.db.factoryOrders(app.id))
       if (phase !== 'done' && phase !== 'stopped') this.schedule(app.id)
@@ -641,6 +865,35 @@ export class FactoryService {
     }
   }
 
+  /** The first gate that holds `station` back, or null. Halted first, then the sandbox, then the model credential. */
+  private async gate(station: string): Promise<FactoryHold | null> {
+    const halted = this.host.halted?.() ?? null
+    if (halted !== null) return { gate: 'halted', reason: halted }
+    const why = (what: string) => (err: unknown) => `${what} couldn’t be consulted: ${err instanceof Error ? err.message : String(err)}`
+    if (BOX_STATIONS.includes(station) && this.host.sandboxReady) {
+      const hold = await this.host.sandboxReady().catch(why('the doctor'))
+      this.held = hold
+      if (hold !== null) return { gate: 'sandbox', reason: hold }
+    }
+    if (MODEL_STATIONS.includes(station) && this.host.modelReady) {
+      const hold = await Promise.resolve(this.host.modelReady()).catch(why('the model credential'))
+      if (hold !== null) return { gate: 'model', reason: hold }
+    }
+    return null
+  }
+
+  /** The last reason the line came back to `station`: a fail's reason, or a send-back's or a reopen's note. */
+  private feedbackFor(appId: string, orderId: string | undefined, station: string): string | undefined {
+    const events = this.db.factoryEvents(appId, { orderId: orderId ?? null })
+    for (let i = events.length - 1; i >= 0; i--) {
+      const e = events[i]
+      if (e.kind === 'pass' && e.data.station === station) return undefined
+      const text = e.kind === 'fail' ? e.data.reason : e.kind === 'send-back' || e.kind === 'reopen' ? e.data.note : undefined
+      if (typeof text === 'string' && text) return text
+    }
+    return undefined
+  }
+
   /** Decides the next step under the queue: a change with no runner ('again'), a station to run, or the end of the loop. */
   private async prepare(appId: string): Promise<Plan | 'again' | 'end'> {
     const app = this.db.factoryApp(appId)
@@ -649,41 +902,46 @@ export class FactoryService {
     const order = app.position.status === 'done' ? currentOrder(orders) : undefined
     if (app.position.status === 'done' && !order) return 'end'
     const position = order ? order.position : app.position
+    const key = order ? order.id : `app:${appId}`
+    const line = order ? ORDER_LINE : APP_LINE
     if (position.status === 'queued') {
-      // A precondition of the service, not a rule of the line: a work order only starts once the sandbox is proven sealed.
-      // The order stays queued; the app line (stubs, no container) is unaffected.
-      if (order && this.host.sandboxReady) {
-        const hold = await this.host.sandboxReady().catch((err: unknown) => `the doctor couldn’t be consulted: ${err instanceof Error ? err.message : String(err)}`)
-        this.held = hold
-        if (hold !== null) return 'end'
+      // A precondition of the service, not a rule of the line: a line is admitted only once nothing holds it back. It stays
+      // queued until then.
+      const hold = await this.gate(line.stations[0])
+      if (hold) {
+        this.holds.set(key, hold)
+        return 'end'
       }
+      this.holds.delete(key)
       this.apply(appId, order?.id, { kind: 'start' })
       return 'again'
     }
     if (position.status !== 'running') return 'end'
-    // Before the station: spend. The app's limit covers its orders' spend too.
-    if (limitReached(app)) {
-      this.apply(appId, order?.id, { kind: 'limit', reason: `The spending limit of ${usdText(app.limitCents)} was reached (${usdText(app.spentCents)} spent).` })
+    // Before the station: spend. The app's budget covers its orders' use too.
+    const over = this.budgetReason(app, order)
+    if (over) {
+      this.apply(appId, order?.id, { kind: 'limit', reason: over })
       return 'end'
     }
     const station = position.station
-    // The same gate at every station of an order, not only the first: the sandbox may have changed since it started.
-    if (order && this.host.sandboxReady) {
-      const hold = await this.host.sandboxReady().catch((err: unknown) => `the doctor couldn’t be consulted: ${err instanceof Error ? err.message : String(err)}`)
-      this.held = hold
-      if (hold !== null) {
-        this.heldOrders.add(order.id)
-        return 'end'
-      }
-      this.heldOrders.delete(order.id)
+    // The same gates at every station, not only the first: the sandbox, the credential or the switch may have changed since.
+    const hold = await this.gate(station)
+    if (hold) {
+      this.holds.set(key, hold)
+      return 'end'
     }
+    this.holds.delete(key)
     // A station-start with nothing after it: Foreman stopped while it ran. It starts again; no try is counted.
     const last = this.db.factoryEvents(appId, { orderId: order?.id ?? null }).filter((e) => LINE_KINDS.has(e.kind)).at(-1)
-    if (last?.kind === 'station-start') this.apply(appId, order?.id, { kind: 'recovered', station })
+    const recovered = last?.kind === 'station-start'
+    const feedback = this.feedbackFor(appId, order?.id, station)
+    if (recovered) this.apply(appId, order?.id, { kind: 'recovered', station })
     this.apply(appId, order?.id, { kind: 'station-start', station })
     const controller = new AbortController()
     this.active.set(appId, controller)
-    return { appId, orderId: order?.id, station, controller }
+    const target = (line.failTo as Record<string, string | undefined>)[station] ?? station
+    const attempt = ((position.tries as Record<string, number | undefined>)[target] ?? 0) + 1
+    return { appId, orderId: order?.id, station, controller, recovered, attempt, ...(feedback ? { feedback } : {}) }
   }
 
   private async runStation(plan: Plan): Promise<StationResult> {
@@ -694,7 +952,7 @@ export class FactoryService {
       ? this.stations.order[plan.station as Exclude<OrderStation, 'approve'>]
       : this.stations.app[plan.station as 'shape' | 'setup']
     try {
-      return await runner({ app, order, signal: plan.controller.signal })
+      return await runner({ app, order, signal: plan.controller.signal, attempt: plan.attempt, recovered: plan.recovered, ...(plan.feedback ? { feedback: plan.feedback } : {}) })
     } catch (err) {
       return { outcome: 'fail', reason: `The station failed: ${err instanceof Error ? err.message : String(err)}` }
     }
@@ -709,24 +967,54 @@ export class FactoryService {
     const order = plan.orderId === undefined ? undefined : orders.find((o) => o.id === plan.orderId)
     const position = order ? order.position : app.position
     if (plan.controller.signal.aborted || position.status !== 'running' || position.station !== plan.station) return
-    const raw = result.spentCents
-    const spentCents = typeof raw === 'number' && Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 0
     const station = plan.station
-    const fail = (reason: string) => this.apply(plan.appId, plan.orderId, { kind: 'fail', station, reason }, { spentCents })
-    if (result.outcome === 'fail') return fail(result.reason)
+    // D21: the plan's usage limit. A pause, not a failure: no try is counted.
+    if (result.outcome === 'usage-limit') return this.pauseForUsageLimit(plan.appId, plan.orderId, result.resetsAt)
+    const raw = result.outcome === 'pass' || result.outcome === 'fail' ? result.spentCents : undefined
+    const spentCents = typeof raw === 'number' && Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 0
+    // What a fail or a hold keeps of a blocked line: when it could move again (lesson 8).
+    const reopen = (reopenWhen: string) => ({ data: { reopenWhen }, patch: { reopenWhen } })
+    // Evidence is checked whatever its type says; a fail or a hold keeps its reason and drops evidence it can't use.
+    const checked = evidenceOf(station, result.evidence)
+    const fail = (reason: string, evidence?: Evidence) =>
+      this.apply(plan.appId, plan.orderId, { kind: 'fail', station, reason }, { spentCents, ...(evidence ? { data: { ...evidence } } : {}), blocked: reopen(DEFAULT_REOPEN_WHEN) })
+    if (result.outcome === 'fail') {
+      return fail(checked.problems.length ? `${result.reason} (Its evidence was dropped: ${checked.problems.join(' ')})` : result.reason, checked.evidence)
+    }
+    if (result.outcome === 'hold') {
+      const data = { ...(checked.evidence ?? {}), reopenWhen: result.reopenWhen }
+      return this.apply(plan.appId, plan.orderId, { kind: 'hold', station, reason: result.reason }, { data, patch: { reopenWhen: result.reopenWhen } })
+    }
+    if (checked.problems.length) return fail(`The ${station} station gave evidence that can’t be used. ${checked.problems.join(' ')}`)
     const shaping = !order && station === 'shape'
     if (shaping && orders.length === 0) {
       const specs = result.orders ?? []
       const problems = specs.length === 0 ? ['Shape gave no work orders.'] : specs.flatMap((s, i) => orderSpecProblems(s).map((p) => `Work order ${i + 1}: ${p}`))
       if (problems.length) return fail(`The Shape station gave work orders that can’t be used. ${problems.join(' ')}`)
     }
+    // Only Spec writes a spec, and it must be one a person can approve.
+    const spec = order && station === 'spec' ? result.spec : undefined
+    if (spec) {
+      const problems = orderSpecProblems(spec)
+      if (problems.length) return fail(`The Spec station gave a spec that can’t be used. ${problems.join(' ')}`)
+    }
     // Verify's and Review's commit: kept only as a full commit id, on the order and in the pass event.
     const commit = order && (station === 'verify' || station === 'review') && /^[0-9a-f]{40}$/.test(result.commit ?? '') ? result.commit : undefined
-    const evidence = order ? evidenceOf(station, result.evidence) : undefined
+    const evidence = checked.evidence
+    // Each key the station may write (STATION_WRITES); a key from another station is dropped.
+    const writes = this.writesOf(order ? 'order' : 'app', station, order ? result.order : result.app)
     // A pass into a person station: what the station wrote comes first, then the packet is built from the rows just
     // written, so the hash it is approved by is the hash of what is shown.
     this.tx(() => {
       if (shaping) this.shapeWrites(app, orders, result)
+      if (order) {
+        const now = this.db.factoryOrders(plan.appId).find((o) => o.id === order.id) as FactoryOrder
+        this.db.putFactoryOrder({ ...now, ...writes, ...(spec ? { spec } : {}) })
+      } else if (Object.keys(writes).length) {
+        const now = this.mustApp(plan.appId)
+        this.db.putFactoryApp({ ...now, ...writes }, '', appPhase(now.position, this.db.factoryOrders(plan.appId)))
+      }
+      this.recordArtifacts(plan.appId, plan.orderId, result.artifacts)
       const packet = this.packetForNext(plan.appId, plan.orderId, station)
       this.apply(plan.appId, plan.orderId, { kind: 'pass', station, ...(packet ? { packet } : {}) }, {
           spentCents,
@@ -737,6 +1025,23 @@ export class FactoryService {
     })
   }
 
+  /** The station's own keys of what it asked to write onto its app or order; any other key is dropped. */
+  private writesOf(on: 'app' | 'order', station: string, raw: object | undefined): Record<string, unknown> {
+    if (!raw) return {}
+    const allowed = STATION_WRITES[on][station] ?? []
+    return Object.fromEntries(Object.entries(raw).filter(([k, v]) => allowed.includes(k) && v !== undefined))
+  }
+
+  /** Each artifact's text into the blob table, and an `artifact` event with its name, hash and size. */
+  private recordArtifacts(appId: string, orderId: string | undefined, artifacts: { name: string; text: string }[] | undefined): void {
+    const at = this.iso()
+    for (const a of artifacts ?? []) {
+      if (!isRecord(a) || typeof a.name !== 'string' || !a.name.trim() || typeof a.text !== 'string') continue
+      const sha256 = this.db.putFactoryBlob(a.text)
+      this.db.appendFactoryEvent({ appId, orderId: orderId ?? null, kind: 'artifact', data: { name: a.name, sha256, bytes: Buffer.byteLength(a.text, 'utf8') }, at })
+    }
+  }
+
   /** The Shape stub's side effects: its orders (only while the app has none), then the target and its pinned profile. */
   private shapeWrites(app: FactoryApp, existing: FactoryOrder[], result: Extract<StationResult, { outcome: 'pass' }>): void {
     const at = this.iso()
@@ -745,7 +1050,9 @@ export class FactoryService {
       for (const spec of result.orders ?? []) {
         const seq = seqs.length + 1
         seqs.push(seq)
-        this.db.putFactoryOrder({ id: randomUUID(), appId: app.id, seq, spec, position: initialPosition(ORDER_LINE), spentCents: 0, createdAt: at, updatedAt: at })
+        // A work order gets its own turn limit wherever the app counts turns (D20).
+        const turns = app.turnLimit !== undefined || this.mode() === 'subscription' ? { turnLimit: DEFAULT_ORDER_TURNS, turnsUsed: 0 } : {}
+        this.db.putFactoryOrder({ id: randomUUID(), appId: app.id, seq, spec, position: initialPosition(ORDER_LINE), spentCents: 0, ...turns, createdAt: at, updatedAt: at })
       }
       this.db.appendFactoryEvent({ appId: app.id, orderId: null, kind: 'orders-created', data: { seqs }, at })
     }

@@ -140,9 +140,11 @@ import { EmployeeService } from './employees'
 import { EmployeeWorkService, type EmployeeLaunchPlan } from './employeeWork'
 import { isRunGoing, type EmployeeTask } from '../shared/employeeWork'
 import { ProjectService } from './projects'
-import { FactoryService } from './factory'
+import { FactoryService, MODEL_NOT_READY } from './factory'
 import { FactoryEgress, FactoryKeyStore } from './factoryEgress'
 import { FactorySandbox } from './factorySandbox'
+import { makeStations } from './factoryStations'
+import { createStationKit } from './factoryStations/kit'
 import { dockerCli } from './cloud/dockerProvider'
 import { EmployeeTriggerService } from './employeeTriggers'
 import { EmployeeEventService } from './employeeEvents'
@@ -1091,21 +1093,27 @@ export class Core {
       image: () => this.factorySandbox.pass()?.imageId ?? null,
       bundle: () => this.factoryProxyBundle(),
       modelKey: () => this.factoryKey.get()?.key ?? null,
-      // What the run may still spend: the app's limit, and the monthly cap less this month's metered spend (none: no key, no budget).
-      budgetMicros: (run) => {
-        const cap = this.factoryKey.get()?.monthlyCapCents
-        return { app: this.factory.appLeftMicros(run.appId), month: cap === undefined ? 0 : Math.max(0, cap * 10_000 - this.factory.spentThisMonthMicros()) }
+      // What the run may still spend. Subscription mode: model calls, the least of the work order's and the app's, with no
+      // monthly term. API mode: the app's limit, and the monthly cap less this month's metered spend (no key: no budget).
+      budget: (run) => {
+        const key = this.factoryKey.get()
+        return this.factory.egressBudget(run, key ? { mode: key.mode ?? 'api', monthlyCapCents: key.monthlyCapCents } : null)
       },
       record: (run, lines) => this.factory.recordSpend(run, lines),
       demo: () => this.demoMode
     })
+    const stationKit = createStationKit({ db: () => store.db, cli: dockerCli, sandbox: this.factorySandbox, egress: this.factoryEgress, secrets, dataDir: store.dir, demo: () => this.demoMode })
     this.factory = new FactoryService({
       db: () => store.db,
       enabled: () => store.state.settings.flows,
       now: () => Date.now(),
       sandboxReady: () => this.factorySandbox.ready(),
       sweep: () => this.factoryEgress.sweep(),
-      frozen: () => this.demoMode
+      frozen: () => this.demoMode,
+      stations: makeStations(stationKit),
+      halted: () => stationKit.halted(),
+      modelReady: () => (this.factoryKey.get() ? null : MODEL_NOT_READY),
+      budgetMode: () => this.factoryKey.get()?.mode ?? 'api'
     })
     this.projects = new ProjectService({
       state: () => store.state,

@@ -266,17 +266,17 @@ export function undo(list, undo, now = Date.now()) {
 /** The evidence Verify recorded for the first order: five scenarios, one only partly checked. */
 const verifyEvidence = (commit: string): StationEvidence => ({
   results: [
-    { id: 'S1', outcome: 'passed', commit, detail: 'Exported sales-by-region; the file is named sales-by-region-2026-12-20.csv.' },
-    { id: 'S2', outcome: 'passed', commit, detail: 'The header row matches the on-screen columns in order, on three reports.' },
-    { id: 'S3', outcome: 'partly', commit, detail: 'Checked with 10,000 of the 50,000 rows the scenario asks for: it took 1.4 s and the page stayed responsive. The full size was not tried.' },
-    { id: 'S4', outcome: 'passed', commit, detail: 'Cells with a comma, a quote and a line break read back as single cells.' },
-    { id: 'S5', outcome: 'passed', commit, detail: 'The on-screen table renders the same as before the change.' }
+    { id: 'S1', outcome: 'passed', commit, variations: { total: 1, passed: 1 }, detail: 'Exported sales-by-region; the file is named sales-by-region-2026-12-20.csv.' },
+    { id: 'S2', outcome: 'passed', commit, variations: { total: 1, passed: 1 }, detail: 'The header row matches the on-screen columns in order, on three reports.' },
+    { id: 'S3', outcome: 'partly', commit, variations: { total: 1, passed: 1 }, size: { asked: '50,000 rows', tested: '10,000 rows' }, detail: 'Checked with 10,000 of the 50,000 rows the scenario asks for: it took 1.4 s and the page stayed responsive. The full size was not tried.' },
+    { id: 'S4', outcome: 'passed', commit, variations: { total: 1, passed: 1 }, detail: 'Cells with a comma, a quote and a line break read back as single cells.' },
+    { id: 'S5', outcome: 'passed', commit, variations: { total: 1, passed: 1 }, detail: 'The on-screen table renders the same as before the change.' }
   ],
   howToTry: 'Run `npm start`, open http://localhost:3000, open the sales-by-region report and choose Export CSV. Open the downloaded file in a spreadsheet.',
   notVerified: ['Exports above 10,000 rows (S3 was checked at 10,000, not 50,000).', 'Opening the file in Excel or Numbers: it was read back with a CSV parser only.']
 })
 const reviewEvidence: StationEvidence = {
-  findings: [{ severity: 'minor', text: 'The export builds the whole file in memory before sending it; streaming it would handle very large reports with less memory.' }]
+  findings: [{ severity: 'low', text: 'The export builds the whole file in memory before sending it; streaming it would handle very large reports with less memory.' }]
 }
 
 const ACME_FILES = (spec: string): Record<string, string> => ({

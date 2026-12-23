@@ -726,7 +726,7 @@ Lists each command with its hash and whether it is approved, asks, then approves
 Start a software factory app in a folder from a plan
 
 Usage:
-  foreman factory new <folder> --plan <file> [--target web|auto] [--limit <usd>] [--line default]
+  foreman factory new <folder> --plan <file> [--target web|auto] [--limit <usd>] [--turns <n>] [--line default]
 
 Arguments:
   <folder>               The app’s folder: missing, empty, or holding only the plan
@@ -734,7 +734,8 @@ Arguments:
 Options:
       --plan <file>      The plan, a text file; it is read as data and never changed
       --target <target>  What kind of app to build (one of: web, auto) (default: web)
-      --limit <usd>      Spending limit for the whole app, in US dollars (default: 25)
+      --limit <usd>      Spending limit for the whole app, in US dollars (API-key mode) (default: 25)
+      --turns <n>        Limit for the whole app, in model calls (subscription mode; the default is 1500)
       --line <name>      The line of stations each work order follows (one of: default) (default: default)
 
 Common options:
@@ -757,6 +758,7 @@ The folder must be missing (its parent must exist), empty, or hold only the plan
 is written. The plan is read as data, never as instructions, and never changed: the factory keeps a copy of it with its
 sha256. The app goes Shape, your approval, Setup, then each work order goes through the seven stations (Spec, your
 approval, Tests, Build, Verify, Review, Pull request). With --json the id is at the top level, for jq: id=$(foreman factory new ./acme --plan plan.md --json | jq -r .id)
+--turns is the app's budget in model calls when the factory uses a Claude subscription (each work order gets 300 of them); --limit is the budget in dollars when it uses an API key.
 From an agent turn this needs the repository's “Let agents start workspaces and queue messages”.
 The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). In this version no agent runs: every station is a stub, and nothing leaves this computer.
 ```

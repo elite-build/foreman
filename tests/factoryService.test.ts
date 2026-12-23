@@ -4,7 +4,7 @@ import { mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ForemanDb, SCHEMA_VERSION } from '../src/main/db'
-import { FactoryService, STUB_STATIONS, sha256Hex, type StationRunners } from '../src/main/factory'
+import { BOX_STATIONS, FactoryService, MODEL_STATIONS, STUB_STATIONS, holdAsk, sha256Hex, type FactoryHost, type StationContext, type StationResult, type StationRunners } from '../src/main/factory'
 import {
   APP_LINE,
   ORDER_LINE,
@@ -13,7 +13,9 @@ import {
   LINE_KINDS,
   foldLine,
   needsYou,
+  type AppStation,
   type FactoryEvent,
+  type LinePosition,
   type LineEvent,
   type OrderSpec
 } from '../src/shared/factory'
@@ -45,12 +47,24 @@ const shapeOf = (...titles: string[]): Partial<StationRunners['app']> => ({
 })
 const hangs = () => new Promise<never>(() => undefined)
 
-async function rig(over: { file?: string; base?: string; stations?: StationRunners; enabled?: () => boolean; sandboxReady?: () => Promise<string | null>; sweep?: () => Promise<void>; now?: () => number } = {}) {
+// `sandboxReady` here gates the work orders only (the older tests' question): it answers "ready" until the app line is done.
+// `host` is the raw FactoryHost, for the gates on the app line too.
+async function rig(over: { file?: string; base?: string; stations?: StationRunners; enabled?: () => boolean; sandboxReady?: () => Promise<string | null>; sweep?: () => Promise<void>; now?: () => number; host?: Partial<FactoryHost> } = {}) {
   const base = over.base ?? (await tempDir('foreman-factory-'))
   const file = over.file ?? path.join(base, 'foreman.db')
   const db = new ForemanDb(file)
   opened.push(db)
-  const svc = new FactoryService({ db: () => db, enabled: over.enabled ?? (() => true), ...(over.stations ? { stations: over.stations } : {}), ...(over.sandboxReady ? { sandboxReady: over.sandboxReady } : {}), ...(over.sweep ? { sweep: over.sweep } : {}), ...(over.now ? { now: over.now } : {}) })
+  const appDone = () => db.factoryApps().some((a) => a.position.status === 'done')
+  const ordersOnly = over.sandboxReady
+  const svc = new FactoryService({
+    db: () => db,
+    enabled: over.enabled ?? (() => true),
+    ...(over.stations ? { stations: over.stations } : {}),
+    ...(ordersOnly ? { sandboxReady: async () => (appDone() ? ordersOnly() : null) } : {}),
+    ...(over.sweep ? { sweep: over.sweep } : {}),
+    ...(over.now ? { now: over.now } : {}),
+    ...over.host
+  })
   const plan = path.join(base, 'plan.md')
   try {
     await stat(plan)
@@ -500,14 +514,14 @@ describe('the factory’s tables', () => {
   it('has its tables and triggers on a new database, and gets them on one from before', async () => {
     const r = await rig()
     const names = (db: ForemanDb, type: string) => (db.db.prepare('SELECT name FROM sqlite_master WHERE type = ? AND name LIKE \'factory_%\' ORDER BY name').all(type) as { name: string }[]).map((n) => n.name)
-    expect(names(r.db, 'table')).toEqual(['factory_apps', 'factory_events', 'factory_orders'])
+    expect(names(r.db, 'table')).toEqual(['factory_apps', 'factory_blobs', 'factory_events', 'factory_orders', 'factory_settings'])
     expect(names(r.db, 'trigger')).toEqual(['factory_events_no_delete', 'factory_events_no_update'])
-    r.db.db.exec('DROP TRIGGER factory_events_no_update; DROP TRIGGER factory_events_no_delete; DROP TABLE factory_events; DROP TABLE factory_orders; DROP TABLE factory_apps;')
-    r.db.db.exec(`PRAGMA user_version = ${SCHEMA_VERSION - 1}`)
+    r.db.db.exec('DROP TRIGGER factory_events_no_update; DROP TRIGGER factory_events_no_delete; DROP TABLE factory_events; DROP TABLE factory_orders; DROP TABLE factory_apps; DROP TABLE factory_settings; DROP TABLE factory_blobs;')
+    r.db.db.exec(`PRAGMA user_version = ${SCHEMA_VERSION - 2}`)
     r.db.close()
     const upgraded = new ForemanDb(r.file)
     opened.push(upgraded)
-    expect(names(upgraded, 'table')).toEqual(['factory_apps', 'factory_events', 'factory_orders'])
+    expect(names(upgraded, 'table')).toEqual(['factory_apps', 'factory_blobs', 'factory_events', 'factory_orders', 'factory_settings'])
     expect(names(upgraded, 'trigger')).toHaveLength(2)
     expect((upgraded.db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version).toBe(SCHEMA_VERSION)
   })
@@ -565,11 +579,18 @@ describe('the sandbox gate', () => {
     expect(orderPos(r, app.id, 1)?.status).toBe('queued')
   })
 
-  it('does not hold the app line, which runs no container', async () => {
-    const r = await rig({ sandboxReady: async () => 'not ready' })
+  it('holds the app line too, at its station-start, until the doctor has passed', async () => {
+    let hold: string | null = 'not ready'
+    const r = await rig({ host: { sandboxReady: async () => hold } })
     const app = await start(r)
+    await waitFor(() => expect(r.svc.holdOfApp(app.id)).toEqual({ gate: 'sandbox', reason: 'not ready' }))
+    await r.svc.idle(app.id)
+    expect(kinds(r.svc.events(app.id, null))).toEqual(['app-created', 'start'])
+    expect(r.svc.app(app.id)?.position).toMatchObject({ station: 'shape', status: 'running' })
+    hold = null
+    r.svc.recheck()
     await waitFor(() => atApprove(r.svc.app(app.id)?.position))
-    expect(r.svc.app(app.id)?.position.status).toBe('waiting')
+    expect(r.svc.holdOfApp(app.id)).toBeUndefined()
   })
 
   it('goes through lineStep: the order moves only by recorded events, never a direct write', async () => {
@@ -811,11 +832,19 @@ describe('the gate at every station-start', () => {
     expect(kinds(second.svc.events(app.id, order.id)).filter((k) => k === 'recovered')).toHaveLength(1)
   })
 
-  it('never holds the app line, which runs no container', async () => {
-    const r = await rig({ sandboxReady: async () => 'not ready' })
+  it('gates Setup as well as Shape on the app line', async () => {
+    let hold: string | null = null
+    const r = await rig({ host: { sandboxReady: async () => hold } })
     const app = await start(r)
     await waitFor(() => atApprove(r.svc.app(app.id)?.position))
-    await approveApp(r, app.id)
+    hold = 'the sandbox went away'
+    await r.svc.approve({ appId: app.id }, r.svc.appPacket(app.id).hash)
+    await waitFor(() => expect(r.svc.holdOfApp(app.id)?.gate).toBe('sandbox'))
+    await r.svc.idle(app.id)
+    expect(r.svc.app(app.id)?.position).toMatchObject({ station: 'setup', status: 'running' })
+    expect(r.svc.events(app.id, null).filter((e) => e.kind === 'station-start' && e.data.station === 'setup')).toHaveLength(0)
+    hold = null
+    r.svc.recheck()
     await waitFor(() => expect(r.svc.app(app.id)?.position.status).toBe('done'))
   })
 })
@@ -855,5 +884,633 @@ describe('the sweep at start', () => {
     await second.svc.start()
     await waitFor(() => expect(second.svc.events(app.id, null).some((e) => e.kind === 'recovered')).toBe(true))
     expect(log).toHaveBeenCalledWith('Factory:', expect.objectContaining({ message: 'docker is down' }))
+  })
+})
+
+// ---- G0: the contracts wave 1 builds against (docs/research/software-factory-impl-2.md §2) ----
+
+const APP_PACKET_HASH = '9e80260e7da6e72ded6d7cfdf50796880b702e11b01076a7057f43797ff7d92c'
+const APP_DONE: LinePosition<AppStation> = { station: 'setup', status: 'done', tries: {} }
+const aborts = ({ signal }: StationContext) =>
+  new Promise<never>((_, reject) => {
+    signal.addEventListener('abort', () => reject(new Error('aborted')))
+  })
+/** A timer the test fires itself: what was asked for, and whether it was cancelled. */
+function fakeTimers() {
+  const timers: { run: () => void; ms: number; cancelled: boolean }[] = []
+  return {
+    timers,
+    timer: (run: () => void, ms: number) => {
+      const t = { run, ms, cancelled: false }
+      timers.push(t)
+      return () => void (t.cancelled = true)
+    }
+  }
+}
+
+describe('the gates (halted, sandbox, model)', () => {
+  it('names the stations each gate covers', () => {
+    expect(BOX_STATIONS).toEqual(['shape', 'setup', 'spec', 'tests', 'build', 'verify', 'review'])
+    expect(MODEL_STATIONS).toEqual(['shape', 'spec', 'tests', 'build', 'review'])
+  })
+
+  it('a halted factory starts no station, on either line, and says why; it goes on when it is let go', async () => {
+    let halted: string | null = 'maintenance'
+    const r = await rig({ host: { halted: () => halted } })
+    const app = await start(r)
+    await waitFor(() => expect(r.svc.holdOfApp(app.id)).toEqual({ gate: 'halted', reason: 'maintenance' }))
+    await r.svc.idle(app.id)
+    expect(kinds(r.svc.events(app.id, null))).toEqual(['app-created', 'start'])
+    halted = null
+    r.svc.recheck()
+    await approveApp(r, app.id)
+    await waitFor(() => atApprove(orderPos(r, app.id, 1)))
+    // Halted again between two stations of the work order: its next station-start waits.
+    halted = 'stop everything'
+    await approveOrder(r, app.id, 1)
+    const order = r.svc.orders(app.id)[0]
+    await waitFor(() => expect(r.svc.holdOfOrder(order.id)).toEqual({ gate: 'halted', reason: 'stop everything' }))
+    await r.svc.idle(app.id)
+    expect(r.svc.orders(app.id)[0].position).toMatchObject({ station: 'tests', status: 'running' })
+    expect(r.svc.events(app.id, order.id).filter((e) => e.kind === 'station-start' && e.data.station === 'tests')).toHaveLength(0)
+    halted = null
+    r.svc.recheck()
+    await waitFor(() => expect(r.svc.orders(app.id)[0].position.status).toBe('done'))
+  })
+
+  it('holds the stations that call the model until a credential is saved, and no others', async () => {
+    const SAVE = 'Save the factory’s Claude token: `claude setup-token`, then `foreman factory key set --stdin`'
+    let ready: string | null = SAVE
+    const r = await rig({ host: { modelReady: async () => ready } })
+    const app = await start(r)
+    // Shape calls the model.
+    await waitFor(() => expect(r.svc.holdOfApp(app.id)).toEqual({ gate: 'model', reason: SAVE }))
+    await r.svc.idle(app.id)
+    expect(kinds(r.svc.events(app.id, null))).toEqual(['app-created', 'start'])
+    ready = null
+    r.svc.recheck()
+    await waitFor(() => atApprove(r.svc.app(app.id)?.position))
+    // Setup does not: with the credential gone again it still runs, and the work order waits at its admission (Spec calls the model).
+    ready = SAVE
+    await r.svc.approve({ appId: app.id }, r.svc.appPacket(app.id).hash)
+    await waitFor(() => expect(r.svc.app(app.id)?.position.status).toBe('done'))
+    const order = r.svc.orders(app.id)[0]
+    await waitFor(() => expect(r.svc.holdOfOrder(order.id)?.gate).toBe('model'))
+    await r.svc.idle(app.id)
+    expect(r.svc.orders(app.id)[0].position.status).toBe('queued')
+    expect(r.svc.events(app.id, order.id)).toEqual([])
+    ready = null
+    r.svc.recheck()
+    await waitFor(() => atApprove(orderPos(r, app.id, 1)))
+    // Verify does not call the model either, so only Tests and Build wait for it.
+    ready = SAVE
+    await approveOrder(r, app.id, 1)
+    await waitFor(() => expect(r.svc.holdOfOrder(order.id)?.gate).toBe('model'))
+    expect(r.svc.orders(app.id)[0].position).toMatchObject({ station: 'tests', status: 'running' })
+  })
+
+  it('states the gate in words a person can act on', () => {
+    expect(holdAsk({ gate: 'sandbox', reason: 'the doctor has not run' })).toBe('Run `foreman factory doctor`: the doctor has not run.')
+    expect(holdAsk({ gate: 'halted', reason: 'maintenance' })).toBe('The factory is halted: maintenance. Run `foreman factory unhalt` to let it go on.')
+    expect(holdAsk({ gate: 'halted', reason: '' })).toBe('The factory is halted. Run `foreman factory unhalt` to let it go on.')
+    expect(holdAsk({ gate: 'model', reason: 'Save the factory’s Claude token' })).toBe('Save the factory’s Claude token')
+  })
+})
+
+describe('hold, and the condition for reopening', () => {
+  it('a hold outcome blocks the order with no try counted, and keeps when it could move again', async () => {
+    const r = await rig({
+      stations: stations({ app: shapeOf('One'), order: { build: async () => ({ outcome: 'hold', reason: 'It needs the Electron 41 image.', reopenWhen: 'The image holds Electron 41.' }) } })
+    })
+    const app = await start(r)
+    await approveApp(r, app.id)
+    await approveOrder(r, app.id, 1)
+    await waitFor(() => expect(orderPos(r, app.id, 1)?.status).toBe('blocked'))
+    const order = r.svc.orders(app.id)[0]
+    expect(order.position).toEqual({ station: 'build', status: 'blocked', tries: {}, reason: 'It needs the Electron 41 image.' })
+    expect(order.reopenWhen).toBe('The image holds Electron 41.')
+    const events = r.svc.events(app.id, order.id)
+    expect(kinds(events)).not.toContain('fail')
+    expect(events.at(-1)).toMatchObject({ kind: 'hold', data: { station: 'build', reason: 'It needs the Electron 41 image.', reopenWhen: 'The image holds Electron 41.' } })
+    expect(needsYou('acme', APP_DONE, order)).toBe('Work order 1 is blocked at build. It needs the Electron 41 image.')
+    expect(foldLine(ORDER_LINE, lineEvents(events) as never)).toEqual(order.position)
+  })
+
+  it('a fail that blocks the line stores the default condition; one that does not stores none', async () => {
+    const r = await rig({ stations: stations({ app: shapeOf('One'), order: { verify: async () => ({ outcome: 'fail', reason: 'red' }) } }) })
+    const app = await start(r)
+    await approveApp(r, app.id)
+    await approveOrder(r, app.id, 1)
+    await waitFor(() => expect(orderPos(r, app.id, 1)?.status).toBe('blocked'))
+    const order = r.svc.orders(app.id)[0]
+    expect(order.reopenWhen).toBe('A new candidate after a send-back note.')
+    const fails = r.svc.events(app.id, order.id).filter((e) => e.kind === 'fail')
+    expect(fails).toHaveLength(3)
+    expect(fails.map((e) => e.data.reopenWhen)).toEqual([undefined, undefined, 'A new candidate after a send-back note.'])
+  })
+})
+
+describe('discarded orders', () => {
+  it('a discarded order no longer holds the line: the next one runs', async () => {
+    const r = await rig({ stations: stations({ app: shapeOf('One', 'Two') }) })
+    const app = await start(r)
+    await approveApp(r, app.id)
+    await waitFor(() => atApprove(orderPos(r, app.id, 1)))
+    const first = r.svc.orders(app.id)[0]
+    r.db.putFactoryOrder({ ...first, discarded: true, reopenWhen: 'When the plan changes.' })
+    expect(currentOrder(r.svc.orders(app.id))?.seq).toBe(2)
+    r.svc.recheck()
+    await waitFor(() => atApprove(orderPos(r, app.id, 2)))
+    expect(orderPos(r, app.id, 1)).toMatchObject({ status: 'waiting' })
+    // Finishing the rest finishes the app: the discarded order does not keep it building.
+    await approveOrder(r, app.id, 2)
+    await waitFor(() => expect(orderPos(r, app.id, 2)?.status).toBe('done'))
+    expect(appPhase(r.svc.app(app.id)!.position, r.svc.orders(app.id))).toBe('done')
+  })
+})
+
+describe('the plan’s usage limit pauses a line and the timer resumes it (D21)', () => {
+  const RESET = '2026-12-23T14:05:00.000Z'
+  const BUFFER = 60_000
+
+  /** An order at Build that answers its first run with `first`, then passes. */
+  async function limited(first: StationResult | (() => StationResult), over: { file?: string; base?: string; now: () => number; timers: ReturnType<typeof fakeTimers> }) {
+    const ctxs: StationContext[] = []
+    let n = 0
+    const r = await rig({
+      ...(over.file ? { file: over.file, base: over.base } : {}),
+      now: over.now,
+      host: { timer: over.timers.timer },
+      stations: stations({
+        app: shapeOf('One'),
+        order: {
+          build: async (ctx) => {
+            ctxs.push(ctx)
+            return n++ === 0 ? (typeof first === 'function' ? first() : first) : { outcome: 'pass' }
+          }
+        }
+      })
+    })
+    return { r, ctxs }
+  }
+  const toBuild = async (r: Rig) => {
+    const app = await start(r)
+    await approveApp(r, app.id)
+    await approveOrder(r, app.id, 1)
+    return app
+  }
+
+  it('pauses with no try, arms a timer for the reset plus the buffer, and resumes by itself when it fires', async () => {
+    let now = Date.parse('2026-12-23T13:00:00.000Z')
+    const t = fakeTimers()
+    const { r, ctxs } = await limited({ outcome: 'usage-limit', resetsAt: RESET }, { now: () => now, timers: t })
+    const app = await toBuild(r)
+    await waitFor(() => expect(orderPos(r, app.id, 1)?.status).toBe('paused'))
+    const order = r.svc.orders(app.id)[0]
+    expect(order.position).toMatchObject({ station: 'build', status: 'paused', tries: {} })
+    expect(order.position.reason).toBe('The Claude plan’s usage limit was reached; it resumes after the limit resets at 14:05 UTC.')
+    expect(order.pausedFor).toEqual({ usageLimit: true, resetsAt: RESET })
+    expect(t.timers.map((x) => x.ms)).toEqual([Date.parse(RESET) + BUFFER - now])
+    // It needs nobody, and the pause is its own kind of event.
+    expect(needsYou('acme', APP_DONE, order)).toBeUndefined()
+    expect(r.svc.events(app.id, order.id).at(-1)).toMatchObject({ kind: 'pause', data: { usageLimit: true, resetsAt: RESET } })
+
+    now = Date.parse(RESET) + BUFFER
+    t.timers[0].run()
+    await waitFor(() => expect(orderPos(r, app.id, 1)?.status).toBe('done'))
+    const events = r.svc.events(app.id, order.id)
+    expect(kinds(events)).not.toContain('fail')
+    expect(events.find((e) => e.kind === 'resume')?.data).toMatchObject({ via: 'usage-limit' })
+    expect(events.filter((e) => e.kind === 'station-start' && e.data.station === 'build')).toHaveLength(2)
+    expect(r.svc.orders(app.id)[0]).toMatchObject({ position: { tries: {} } })
+    expect(r.svc.orders(app.id)[0].pausedFor).toBeUndefined()
+    // The second run was a fresh first attempt, not a recovery.
+    expect(ctxs.map((c) => [c.attempt, c.recovered])).toEqual([[1, false], [1, false]])
+    expect(foldLine(ORDER_LINE, lineEvents(events) as never)).toEqual(r.svc.orders(app.id)[0].position)
+  })
+
+  it('a timer that fires early looks again instead of resuming', async () => {
+    let now = Date.parse('2026-12-23T13:00:00.000Z')
+    const t = fakeTimers()
+    const { r } = await limited({ outcome: 'usage-limit', resetsAt: RESET }, { now: () => now, timers: t })
+    const app = await toBuild(r)
+    await waitFor(() => expect(orderPos(r, app.id, 1)?.status).toBe('paused'))
+    now = Date.parse(RESET)
+    t.timers[0].run()
+    await waitFor(() => expect(t.timers).toHaveLength(2))
+    expect(t.timers[1].ms).toBe(BUFFER)
+    expect(orderPos(r, app.id, 1)?.status).toBe('paused')
+  })
+
+  it('an unknown reset time is never retried blindly: it stays paused, arms nothing and asks for `factory resume`', async () => {
+    const now = Date.parse('2026-12-23T13:00:00.000Z')
+    const t = fakeTimers()
+    for (const resetsAt of [undefined, 'soon']) {
+      const { r } = await limited({ outcome: 'usage-limit', ...(resetsAt ? { resetsAt } : {}) }, { now: () => now, timers: t })
+      const app = await toBuild(r)
+      await waitFor(() => expect(orderPos(r, app.id, 1)?.status).toBe('paused'))
+      const order = r.svc.orders(app.id)[0]
+      expect(order.pausedFor).toEqual({ usageLimit: true })
+      expect(order.position.reason).toBe('The Claude plan’s usage limit was reached, and when it resets isn’t known.')
+      expect(needsYou('acme', APP_DONE, order)).toMatch(/is paused\. The plan’s usage limit was reached and when it resets isn’t known: run `foreman factory resume acme\/1`/)
+      r.svc.recheck()
+      await r.svc.idle(app.id)
+      expect(orderPos(r, app.id, 1)?.status).toBe('paused')
+    }
+    expect(t.timers).toEqual([])
+  })
+
+  it('re-arms from the stored row after a restart, and the order goes on from there', async () => {
+    let now = Date.parse('2026-12-23T13:00:00.000Z')
+    const t1 = fakeTimers()
+    const first = await limited({ outcome: 'usage-limit', resetsAt: RESET }, { now: () => now, timers: t1 })
+    const app = await toBuild(first.r)
+    await waitFor(() => expect(orderPos(first.r, app.id, 1)?.status).toBe('paused'))
+    first.r.db.close()
+
+    now = Date.parse('2026-12-23T13:30:00.000Z')
+    const t2 = fakeTimers()
+    const second = await limited({ outcome: 'pass' }, { file: first.r.file, base: first.r.base, now: () => now, timers: t2 })
+    await second.r.svc.start()
+    expect(t2.timers.map((x) => x.ms)).toEqual([Date.parse(RESET) + BUFFER - now])
+    expect(orderPos(second.r, app.id, 1)?.status).toBe('paused')
+    now = Date.parse(RESET) + BUFFER
+    t2.timers[0].run()
+    await waitFor(() => expect(orderPos(second.r, app.id, 1)?.status).toBe('done'))
+  })
+
+  it('the app line pauses and resumes the same way', async () => {
+    let now = Date.parse('2026-12-23T13:00:00.000Z')
+    const t = fakeTimers()
+    let n = 0
+    const r = await rig({
+      now: () => now,
+      host: { timer: t.timer },
+      stations: stations({ app: { shape: async () => (n++ === 0 ? { outcome: 'usage-limit', resetsAt: RESET } : STUB_STATIONS.app.shape({} as StationContext)) } })
+    })
+    const app = await start(r)
+    await waitFor(() => expect(r.svc.app(app.id)?.position.status).toBe('paused'))
+    expect(r.svc.app(app.id)?.pausedFor).toEqual({ usageLimit: true, resetsAt: RESET })
+    expect(needsYou('acme', r.svc.app(app.id)!.position, undefined, r.svc.app(app.id)!.pausedFor)).toBeUndefined()
+    now = Date.parse(RESET) + BUFFER
+    t.timers[0].run()
+    await waitFor(() => atApprove(r.svc.app(app.id)?.position))
+    expect(r.svc.app(app.id)?.pausedFor).toBeUndefined()
+    expect(kinds(r.svc.events(app.id, null))).toContain('resume')
+  })
+
+  it('a usage-limit ledger line aborts the station and pauses the line with no try', async () => {
+    const t = fakeTimers()
+    const r = await rig({ host: { timer: t.timer }, stations: stations({ app: shapeOf('One'), order: { build: aborts } }) })
+    const app = await toBuild(r)
+    const order = r.svc.orders(app.id)[0]
+    await waitFor(() => expect(r.svc.events(app.id, order.id).some((e) => e.kind === 'station-start' && e.data.station === 'build')).toBe(true))
+    await r.svc.recordSpend({ appId: app.id, orderId: order.id }, [{ t: 'usage-limit', run: RUN, resetsAt: RESET }])
+    await r.svc.idle(app.id)
+    expect(r.svc.orders(app.id)[0].position).toMatchObject({ station: 'build', status: 'paused', tries: {} })
+    expect(r.svc.orders(app.id)[0].pausedFor).toEqual({ usageLimit: true, resetsAt: RESET })
+    const events = r.svc.events(app.id, order.id)
+    expect(events.at(-1)?.kind).toBe('pause')
+    expect(kinds(events)).not.toContain('fail')
+    expect(kinds(events)).not.toContain('limit')
+    expect(t.timers).toHaveLength(1)
+  })
+})
+
+describe('the budget in turns', () => {
+  type Mode = 'subscription' | 'api'
+  async function buildingTurns(over: { turnLimit?: number; mode?: Mode } = {}) {
+    const mode = { value: over.mode ?? 'subscription' }
+    const r = await rig({ host: { budgetMode: () => mode.value }, stations: stations({ app: shapeOf('One'), order: { build: aborts } }) })
+    const app = await r.svc.create({ folder: path.join(r.base, 'acme'), plan: r.plan, ...(over.turnLimit ? { turnLimit: over.turnLimit } : {}) })
+    await approveApp(r, app.id)
+    await approveOrder(r, app.id, 1)
+    const order = r.svc.orders(app.id)[0]
+    await waitFor(() => expect(r.svc.events(app.id, order.id).some((e) => e.kind === 'station-start' && e.data.station === 'build')).toBe(true))
+    return { r, app, order, run: { appId: app.id, orderId: order.id }, mode }
+  }
+
+  it('gives an app 1 500 turns and each work order 300 in subscription mode, in the packets too, and none in API mode', async () => {
+    const sub = await buildingTurns()
+    expect(sub.r.svc.app(sub.app.id)).toMatchObject({ turnLimit: 1500, turnsUsed: 0 })
+    expect(sub.order).toMatchObject({ turnLimit: 300, turnsUsed: 0 })
+    expect(sub.r.svc.appPacket(sub.app.id).packet).toMatchObject({ turnLimit: 1500, limitCents: 2500 })
+    expect(sub.r.svc.orderPacket(sub.order.id).packet).toMatchObject({ turnLimit: 300 })
+
+    const api = await buildingTurns({ mode: 'api' })
+    expect(api.r.svc.app(api.app.id)?.turnLimit).toBeUndefined()
+    expect(api.order.turnLimit).toBeUndefined()
+    expect('turnLimit' in api.r.svc.appPacket(api.app.id).packet).toBe(false)
+    expect('turnLimit' in api.r.svc.orderPacket(api.order.id).packet).toBe(false)
+  })
+
+  it('takes the app’s turn limit from --turns, and refuses one that is not a whole number in range', async () => {
+    const r = await rig()
+    await expect(r.svc.create({ folder: path.join(r.base, 'a'), plan: r.plan, turnLimit: 50 })).resolves.toMatchObject({ turnLimit: 50, turnsUsed: 0 })
+    for (const bad of [0, 1.5, -3, 2_000_000]) {
+      await expect(r.svc.create({ folder: path.join(r.base, 'b'), plan: r.plan, turnLimit: bad }), String(bad)).rejects.toMatchObject({ code: 'invalid' })
+    }
+  })
+
+  it('counts one turn per committed call, once, and keeps the tokens; a reserve counts nothing', async () => {
+    const { r, app, run } = await buildingTurns()
+    const tokens = { input: 100, output: 20, write5m: 0, write1h: 0, read: 5000 }
+    await r.svc.recordSpend(run, [commitLine(1, 0), { t: 'commit', run: RUN, n: 2, model: 'claude-sonnet-5-5', micros: 0, usage, tokens, status: 200, complete: true }, { t: 'reserve', run: RUN, n: 3, model: 'claude-sonnet-5-5', micros: 0 }])
+    await r.svc.recordSpend(run, [commitLine(1, 0), commitLine(2, 0)])
+    expect(r.svc.app(app.id)?.turnsUsed).toBe(2)
+    expect(r.svc.orders(app.id)[0].turnsUsed).toBe(2)
+    expect(spendEvents(r, app.id).map((e) => e.data.tokens)).toEqual([undefined, tokens])
+    await r.svc.recordSpend(run, [commitLine(3, 0)])
+    expect(r.svc.app(app.id)?.turnsUsed).toBe(3)
+    expect(r.svc.egressBudget(run, { mode: 'subscription' })).toEqual({ turns: 297 })
+  })
+
+  it('does not count turns where nothing asked for them (API mode), but still records the spend', async () => {
+    const { r, app, run } = await buildingTurns({ mode: 'api' })
+    await r.svc.recordSpend(run, [commitLine(1, 5000)])
+    expect(r.svc.app(app.id)).toMatchObject({ meteredMicros: 5000 })
+    expect(r.svc.app(app.id)?.turnsUsed).toBeUndefined()
+    expect(r.svc.orders(app.id)[0].turnsUsed).toBeUndefined()
+  })
+
+  it('pauses the order when its own turns run out while the app still has some', async () => {
+    const { r, app, order, run } = await buildingTurns()
+    r.db.putFactoryOrder({ ...r.svc.orders(app.id)[0], turnLimit: 2 })
+    await r.svc.recordSpend(run, [commitLine(1, 0)])
+    expect(r.svc.orders(app.id)[0].position.status).toBe('running')
+    await r.svc.recordSpend(run, [commitLine(2, 0)])
+    await r.svc.idle(app.id)
+    expect(r.svc.orders(app.id)[0].position).toMatchObject({ status: 'paused', station: 'build' })
+    expect(r.svc.orders(app.id)[0].position.reason).toBe('The work order’s limit of 2 model calls was reached (2 used).')
+    expect(r.svc.app(app.id)?.position.status).toBe('done')
+    expect(kinds(r.svc.events(app.id, order.id)).at(-1)).toBe('limit')
+  })
+
+  it('pauses at the app’s turn limit, and then asks nothing of the dollar limit', async () => {
+    const { r, app, run } = await buildingTurns({ turnLimit: 2 })
+    // Dollars are far past their limit, which does not matter in subscription mode.
+    await r.svc.recordSpend(run, [commitLine(1, 900_000_000)])
+    expect(r.svc.orders(app.id)[0].position.status).toBe('running')
+    await r.svc.recordSpend(run, [commitLine(2, 0)])
+    await r.svc.idle(app.id)
+    expect(r.svc.orders(app.id)[0].position).toMatchObject({ status: 'paused', reason: 'The app’s limit of 2 model calls was reached (2 used).' })
+  })
+
+  it('grants a run turns: the least of the order’s and the app’s, with no monthly term, even for a key with no cap', async () => {
+    const { r, app, order, run, mode } = await buildingTurns()
+    expect(r.svc.egressBudget(run, { mode: 'subscription' })).toEqual({ turns: 300 })
+    expect(r.svc.egressBudget(run, { mode: 'subscription', monthlyCapCents: undefined }).turns).toBeGreaterThan(0)
+    expect(r.svc.egressBudget({ appId: app.id, orderId: null }, { mode: 'subscription' })).toEqual({ turns: 1500 })
+    r.db.putFactoryOrder({ ...r.svc.orders(app.id)[0], turnLimit: 10, turnsUsed: 4 })
+    expect(r.svc.egressBudget(run, { mode: 'subscription' })).toEqual({ turns: 6 })
+    r.db.putFactoryApp({ ...r.svc.app(app.id)!, turnLimit: 5, turnsUsed: 2 }, '', 'building')
+    expect(r.svc.egressBudget(run, { mode: 'subscription' })).toEqual({ turns: 3 })
+    expect(r.svc.appLeftTurns(app.id)).toBe(3)
+    expect(r.svc.orderLeftTurns(app.id, order.id)).toBe(6)
+    // A month-1 app (no limit stored) has the defaults.
+    mode.value = 'api'
+    const old = await start(r, { name: 'old' })
+    expect(r.svc.app(old.id)?.turnLimit).toBeUndefined()
+    expect(r.svc.appLeftTurns(old.id)).toBe(1500)
+    expect(r.svc.egressBudget({ appId: old.id, orderId: null }, { mode: 'subscription' })).toEqual({ turns: 1500 })
+  })
+
+  it('keeps month 1’s budget in API mode: the app’s dollars, and the monthly cap (none: a month of 0)', async () => {
+    const { r, app, run } = await buildingTurns({ mode: 'api' })
+    await r.svc.recordSpend(run, [commitLine(1, 600_000)])
+    const spentMonth = r.svc.spentThisMonthMicros()
+    expect(r.svc.egressBudget(run, { mode: 'api', monthlyCapCents: 5000 })).toEqual({ micros: 2500 * 10_000 - 60 * 10_000, month: 5000 * 10_000 - spentMonth })
+    expect(r.svc.egressBudget(run, { mode: 'api' })).toEqual({ micros: (2500 - 60) * 10_000, month: 0 })
+    expect(r.svc.egressBudget(run, null)).toEqual({ micros: r.svc.appLeftMicros(app.id), month: 0 })
+  })
+})
+
+describe('what a station may write, and what its evidence may hold', () => {
+  const sha = (c: string) => c.repeat(64)
+  const commit = 'a'.repeat(40)
+  const baseline = { commit, frozen: [{ path: 'tests/a.test.ts', blob: sha('b') }], scripts: sha('c'), withheld: [{ id: 'S1', scenario: 'S1', blob: sha('d') }] }
+
+  it('Spec writes a spec and its files, dependencies and packet commit; the packet shows them and its hash is what is approved', async () => {
+    const r = await rig({
+      stations: stations({
+        app: shapeOf('One'),
+        order: {
+          spec: async () => ({
+            outcome: 'pass',
+            spec: spec('A better title'),
+            // Only `files`, `dependencies` and `packetCommit` are Spec's; the other keys are another station's and are dropped.
+            order: { files: { 'factory/spec.md': sha('a') }, dependencies: ['zod'], packetCommit: commit, baseline, candidateCommit: commit, publish: { planHash: 'x', dryRun: true } }
+          })
+        }
+      })
+    })
+    const app = await start(r)
+    await approveApp(r, app.id)
+    await waitFor(() => atApprove(orderPos(r, app.id, 1)))
+    const order = r.svc.orders(app.id)[0]
+    expect(order.spec.title).toBe('A better title')
+    expect(order).toMatchObject({ files: { 'factory/spec.md': sha('a') }, dependencies: ['zod'], packetCommit: commit })
+    expect(order.baseline).toBeUndefined()
+    expect(order.candidateCommit).toBeUndefined()
+    expect(order.publish).toBeUndefined()
+    const { packet, hash } = r.svc.orderPacket(order.id)
+    expect(packet).toMatchObject({ title: 'A better title', files: { 'factory/spec.md': sha('a') }, dependencies: ['zod'], packetCommit: commit })
+    expect(order.position.packetHash).toBe(hash)
+    await approveOrder(r, app.id, 1)
+    await waitFor(() => expect(orderPos(r, app.id, 1)?.status).toBe('done'))
+  })
+
+  it('Tests writes the baseline, Build the candidate commit, Pull request the publish record; nobody else’s keys, and only Spec a spec', async () => {
+    const r = await rig({
+      stations: stations({
+        app: shapeOf('One'),
+        order: {
+          tests: async () => ({ outcome: 'pass', order: { baseline, files: { x: sha('1') }, publish: { planHash: 'no', dryRun: true } }, spec: spec('Hijacked'), app: { setup: { commit, checks: [] } } }),
+          build: async () => ({ outcome: 'pass', order: { candidateCommit: commit, baseline: { ...baseline, commit: 'f'.repeat(40) } } }),
+          'pull-request': async () => ({ outcome: 'pass', order: { publish: { planHash: 'p'.repeat(64), dryRun: true }, candidateCommit: 'f'.repeat(40) } })
+        }
+      })
+    })
+    const app = await start(r)
+    await approveApp(r, app.id)
+    await approveOrder(r, app.id, 1)
+    await waitFor(() => expect(orderPos(r, app.id, 1)?.status).toBe('done'))
+    const order = r.svc.orders(app.id)[0]
+    expect(order.baseline).toEqual(baseline)
+    expect(order.candidateCommit).toBe(commit)
+    expect(order.publish).toEqual({ planHash: 'p'.repeat(64), dryRun: true })
+    expect(order.files).toBeUndefined()
+    expect(order.spec.title).toBe('One')
+    expect(r.svc.app(app.id)?.setup).toBeUndefined()
+  })
+
+  it('Shape writes the app’s shape and Setup its setup, each only its own; Shape’s files and estimate are in the packet', async () => {
+    const shape = {
+      files: { spec: sha('1'), features: sha('2'), target: sha('3'), changes: sha('4') },
+      questions: [{ id: 'Q1', text: 'How long does Undo last?', recommended: 'Ten seconds' }],
+      estimate: { turns: 150 },
+      planCoverage: [{ heading: 'Undo', where: 'spec' as const }]
+    }
+    const setup = { commit, checks: [{ name: 'test', outcome: 'passed' as const, ms: 120 }] }
+    const r = await rig({
+      stations: stations({
+        app: {
+          shape: async () => ({ outcome: 'pass', target: 'web', orders: [spec('One')], app: { shape, setup: { commit: 'f'.repeat(40), checks: [] } } }),
+          setup: async () => ({ outcome: 'pass', app: { setup, shape: { ...shape, questions: [] } } })
+        }
+      })
+    })
+    const app = await start(r)
+    await waitFor(() => atApprove(r.svc.app(app.id)?.position))
+    expect(r.svc.app(app.id)?.shape).toEqual(shape)
+    expect(r.svc.app(app.id)?.setup).toBeUndefined()
+    const { packet, hash } = r.svc.appPacket(app.id)
+    expect(packet).toMatchObject({ files: shape.files, estimate: { turns: 150 } })
+    expect(r.svc.app(app.id)?.position.packetHash).toBe(hash)
+    await r.svc.approve({ appId: app.id }, hash)
+    await waitFor(() => expect(r.svc.app(app.id)?.position.status).toBe('done'))
+    expect(r.svc.app(app.id)?.setup).toEqual(setup)
+    expect(r.svc.app(app.id)?.shape).toEqual(shape)
+  })
+
+  it('refuses a spec Spec gives that a person could not approve, and keeps the one it had', async () => {
+    const r = await rig({ stations: stations({ app: shapeOf('One'), order: { spec: async () => ({ outcome: 'pass', spec: { title: '', scenarios: [] } }) } }) })
+    const app = await start(r)
+    await approveApp(r, app.id)
+    await waitFor(() => expect(r.svc.events(app.id, r.svc.orders(app.id)[0].id).some((e) => e.kind === 'fail')).toBe(true))
+    const fail = r.svc.events(app.id, r.svc.orders(app.id)[0].id).find((e) => e.kind === 'fail')
+    expect(fail?.data.reason).toMatch(/Spec station gave a spec that can’t be used\. The work order needs a title/)
+    expect(r.svc.orders(app.id)[0].spec.title).toBe('One')
+  })
+
+  it('stores artifacts as blobs by hash, with an artifact event before the pass, and skips a nameless one', async () => {
+    const r = await rig({
+      stations: stations({
+        app: shapeOf('One'),
+        order: { build: async () => ({ outcome: 'pass', artifacts: [{ name: 'build.log', text: 'hello' }, { name: '  ', text: 'no name' }, { name: 'ünï.txt', text: 'çé' }] }) }
+      })
+    })
+    const app = await start(r)
+    await approveApp(r, app.id)
+    await approveOrder(r, app.id, 1)
+    await waitFor(() => expect(orderPos(r, app.id, 1)?.status).toBe('done'))
+    const order = r.svc.orders(app.id)[0]
+    const events = r.svc.events(app.id, order.id)
+    const artifacts = events.filter((e) => e.kind === 'artifact')
+    expect(artifacts.map((e) => e.data)).toEqual([
+      { name: 'build.log', sha256: sha256Hex('hello'), bytes: 5 },
+      { name: 'ünï.txt', sha256: sha256Hex('çé'), bytes: 4 }
+    ])
+    expect(r.db.factoryBlob(sha256Hex('hello'))).toBe('hello')
+    expect(r.db.factoryBlob(sha256Hex('çé'))).toBe('çé')
+    const buildPass = events.findIndex((e) => e.kind === 'pass' && e.data.station === 'build')
+    expect(events.findIndex((e) => e.kind === 'artifact')).toBeLessThan(buildPass)
+    // An artifact moves nothing.
+    expect(foldLine(ORDER_LINE, lineEvents(events) as never)).toEqual(order.position)
+  })
+
+  const verifyWith = (evidence: unknown): Partial<StationRunners['order']> => ({ verify: async () => ({ outcome: 'pass', commit, evidence: evidence as never }) })
+
+  it('stores valid evidence as the station’s own fields, flat in its pass event', async () => {
+    const evidence = {
+      results: [{ id: 'S1', outcome: 'partly', commit, variations: { total: 3, passed: 3 }, size: { asked: '50,000 rows', tested: '10,000 rows' } }],
+      checks: [{ name: 'lint', outcome: 'skipped', ms: 5 }],
+      frozen: { ok: true, violations: [] },
+      dependencies: { added: [], allowed: [] },
+      howToTry: 'npm start',
+      notVerified: ['Windows installer']
+    }
+    const r = await rig({ stations: stations({ app: shapeOf('One'), order: verifyWith(evidence) }) })
+    const app = await start(r)
+    await approveApp(r, app.id)
+    await approveOrder(r, app.id, 1)
+    await waitFor(() => expect(orderPos(r, app.id, 1)?.status).toBe('done'))
+    const pass = r.svc.events(app.id, r.svc.orders(app.id)[0].id).find((e) => e.kind === 'pass' && e.data.station === 'verify')
+    expect(Object.keys(pass!.data).sort()).toEqual(['checks', 'commit', 'dependencies', 'frozen', 'howToTry', 'notVerified', 'results', 'station'])
+    expect(pass!.data).toMatchObject(evidence)
+  })
+
+  it('fails the station on evidence it may not record, instead of dropping it silently, and stores none of it', async () => {
+    const r = await rig({ stations: stations({ app: shapeOf('One'), order: verifyWith({ station: 'review', packet: 'p', howToTry: 'x', findings: [] }) }) })
+    const app = await start(r)
+    await approveApp(r, app.id)
+    await approveOrder(r, app.id, 1)
+    await waitFor(() => expect(orderPos(r, app.id, 1)?.status).toBe('blocked'))
+    const events = r.svc.events(app.id, r.svc.orders(app.id)[0].id)
+    expect(events.filter((e) => e.kind === 'pass' && e.data.station === 'verify')).toHaveLength(0)
+    const reason = String(events.find((e) => e.kind === 'fail')?.data.reason)
+    expect(reason).toMatch(/verify station gave evidence that can’t be used/)
+    for (const key of ['station', 'packet', 'findings']) expect(reason).toContain(`“${key}”`)
+  })
+
+  it('a fail keeps its own reason and drops evidence it can not use', async () => {
+    const r = await rig({
+      stations: stations({ app: shapeOf('One'), order: { review: async () => ({ outcome: 'fail', reason: 'Broke the cart.', evidence: { findings: [{ severity: 'bad', text: 'x' }] } as never }) } })
+    })
+    const app = await start(r)
+    await approveApp(r, app.id)
+    await approveOrder(r, app.id, 1)
+    await waitFor(() => expect(r.svc.events(app.id, r.svc.orders(app.id)[0].id).some((e) => e.kind === 'fail')).toBe(true))
+    const fail = r.svc.events(app.id, r.svc.orders(app.id)[0].id).find((e) => e.kind === 'fail')!
+    expect(fail.data.reason).toMatch(/^Broke the cart\. \(Its evidence was dropped: findings\[0\]\.severity is missing or isn’t valid\.\)/)
+    expect(fail.data.findings).toBeUndefined()
+  })
+})
+
+describe('what a station is told', () => {
+  it('gives the station its attempt, why the line came back to it, and whether it was cut off', async () => {
+    let verifies = 0
+    const builds: StationContext[] = []
+    const r = await rig({
+      stations: stations({
+        app: shapeOf('One'),
+        order: {
+          build: async (ctx) => {
+            builds.push(ctx)
+            return { outcome: 'pass' }
+          },
+          verify: async () => (verifies++ === 0 ? { outcome: 'fail', reason: 'The cart test failed.' } : { outcome: 'pass' })
+        }
+      })
+    })
+    const app = await start(r)
+    await approveApp(r, app.id)
+    await approveOrder(r, app.id, 1)
+    await waitFor(() => expect(orderPos(r, app.id, 1)?.status).toBe('done'))
+    expect(builds.map((c) => [c.attempt, c.feedback, c.recovered])).toEqual([[1, undefined, false], [2, 'The cart test failed.', false]])
+    expect(builds[0].order?.seq).toBe(1)
+    expect(builds[0].app.name).toBe('acme')
+    expect(builds[0].signal.aborted).toBe(false)
+  })
+
+  it('says it was recovered when Foreman stopped while the station ran', async () => {
+    const first = await rig({ stations: stations({ app: shapeOf('One'), order: { build: hangs } }) })
+    const app = await start(first)
+    await approveApp(first, app.id)
+    await approveOrder(first, app.id, 1)
+    const order = first.svc.orders(app.id)[0]
+    await waitFor(() => expect(first.svc.events(app.id, order.id).some((e) => e.kind === 'station-start' && e.data.station === 'build')).toBe(true))
+    first.db.close()
+    const seen: StationContext[] = []
+    const second = await rig({ file: first.file, base: first.base, stations: stations({ order: { build: async (ctx) => (seen.push(ctx), { outcome: 'pass' }) } }) })
+    await second.svc.start()
+    await waitFor(() => expect(second.svc.orders(app.id)[0].position.status).toBe('done'))
+    expect(seen.map((c) => [c.recovered, c.attempt])).toEqual([[true, 1]])
+  })
+})
+
+describe('a month-1 app', () => {
+  it('has the packet fields it always had, and nothing else, so its hash does not change', async () => {
+    const r = await rig()
+    const app = await start(r)
+    await waitFor(() => atApprove(r.svc.app(app.id)?.position))
+    const appPacket = r.svc.appPacket(app.id)
+    expect(Object.keys(appPacket.packet).sort()).toEqual(['kind', 'limitCents', 'line', 'orders', 'plan', 'profile', 'target'])
+    expect(appPacket.hash).toBe(sha256Hex(appPacket.text))
+    expect(appPacket.hash).toBe(APP_PACKET_HASH)
+    await approveApp(r, app.id)
+    await waitFor(() => atApprove(orderPos(r, app.id, 1)))
+    const order = r.svc.orders(app.id)[0]
+    expect(Object.keys(r.svc.orderPacket(order.id).packet).sort()).toEqual(['appId', 'kind', 'line', 'profile', 'scenarios', 'seq', 'title'])
   })
 })

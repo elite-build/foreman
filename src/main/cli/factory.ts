@@ -20,7 +20,7 @@ import type {
   FactoryWaitResult
 } from '../../shared/cli/factory'
 import { PUBLISH_OFF } from '../../shared/cli/factory'
-import { FactoryError, type FactoryService } from '../factory'
+import { FactoryError, holdAsk, type FactoryHold, type FactoryService } from '../factory'
 import { factoryKeyProblem } from '../factoryEgress'
 import { publishDryRun } from '../factoryPublish'
 import type { CliHost } from './host'
@@ -47,7 +47,7 @@ async function factoryOn(host: CliHost): Promise<FactoryService> {
 }
 
 /** The service's refusals, said as the command's codes. */
-async function wrap<T>(fn: () => Promise<T> | T): Promise<T> {
+export async function wrap<T>(fn: () => Promise<T> | T): Promise<T> {
   try {
     return await fn()
   } catch (err) {
@@ -71,7 +71,7 @@ export function findApp(apps: FactoryApp[], query: string): FactoryApp {
 }
 
 /** What a person types for the app: its name, unless another app has it too (then the start of its id). */
-function appRefOf(app: FactoryApp, apps: FactoryApp[]): string {
+export function appRefOf(app: FactoryApp, apps: FactoryApp[]): string {
   const same = apps.filter((a) => a.name.toLowerCase() === app.name.toLowerCase()).length > 1
   return same ? short(app.id) : app.name
 }
@@ -82,7 +82,7 @@ interface Target {
 }
 
 /** An app, or `<app>/<n>`: the whole word is tried as an app first, so a folder path ending in /2 still names its app. */
-function findTarget(factory: FactoryService, word: string): Target {
+export function findTarget(factory: FactoryService, word: string): Target {
   const apps = factory.apps()
   try {
     return { app: findApp(apps, word) }
@@ -97,16 +97,16 @@ function findTarget(factory: FactoryService, word: string): Target {
   }
 }
 
-/** What a held-back work order needs from a person: the doctor, with the reason. */
-const doctorAsk = (hold: string): string => `Run \`foreman factory doctor\`: ${hold}.`
-
 // An app line that is done, for asking what an order alone needs from a person.
 const APP_DONE: LinePosition<AppStation> = { station: 'setup', status: 'done', tries: {} }
 
-function orderRow(order: FactoryOrder, appRef: string, hold: string | null, held: boolean): FactoryOrderRow {
+/** What holds a line back: the factory's, as `holdOfOrder` and `holdOfApp` give them. */
+export type FactoryHolds = Pick<FactoryService, 'holdOfApp' | 'holdOfOrder'>
+
+/** A work order's row. `hold` is what keeps it queued, or stopped at a station-start (a gate: the doctor, the key, a halt). */
+export function orderRow(order: FactoryOrder, appRef: string, hold?: FactoryHold): FactoryOrderRow {
   const { position } = order
-  // Held: it is queued, or running but stopped at a station-start, until the doctor passes.
-  const needs = (position.status === 'queued' || (position.status === 'running' && held)) && hold ? doctorAsk(hold) : needsYou(appRef, APP_DONE, order)
+  const needs = hold && (position.status === 'queued' || position.status === 'running') ? holdAsk(hold) : needsYou(appRef, APP_DONE, order)
   return {
     id: order.id,
     seq: order.seq,
@@ -116,6 +116,7 @@ function orderRow(order: FactoryOrder, appRef: string, hold: string | null, held
     status: position.status,
     tries: position.tries,
     spentUsd: dollars(order.spentCents),
+    ...(order.turnLimit !== undefined ? { turnLimit: order.turnLimit, turnsUsed: order.turnsUsed ?? 0 } : {}),
     scenarios: { new: order.spec.scenarios.filter((s) => s.kind === 'new').length, keep: order.spec.scenarios.filter((s) => s.kind === 'keep').length },
     ...(position.packetHash ? { packetHash: position.packetHash } : {}),
     ...(position.reason ? { reason: position.reason } : {}),
@@ -123,10 +124,14 @@ function orderRow(order: FactoryOrder, appRef: string, hold: string | null, held
   }
 }
 
-function appRow(app: FactoryApp, orders: FactoryOrder[], appRef: string, hold: string | null, heldOrder: (orderId: string) => boolean): FactoryAppRow {
+/** An app's row. A held app line (a gate at Shape or Setup) or a held current work order says what to do about it. */
+export function appRow(app: FactoryApp, orders: FactoryOrder[], appRef: string, holds: FactoryHolds): FactoryAppRow {
   const current = currentOrder(orders)
-  const held = app.position.status === 'done' && current && (current.position.status === 'queued' || (current.position.status === 'running' && heldOrder(current.id))) && hold
-  const needs = held ? doctorAsk(hold as string) : needsYou(appRef, app.position, current)
+  // While the app line is going it is the app's hold; once it is done, the current work order's.
+  const going = (status: string): boolean => status === 'queued' || status === 'running'
+  const hold =
+    app.position.status !== 'done' ? (going(app.position.status) ? holds.holdOfApp(app.id) : undefined) : current && going(current.position.status) ? holds.holdOfOrder(current.id) : undefined
+  const needs = hold ? holdAsk(hold) : needsYou(appRef, app.position, current, app.pausedFor)
   return {
     id: app.id,
     name: app.name,
@@ -138,6 +143,7 @@ function appRow(app: FactoryApp, orders: FactoryOrder[], appRef: string, hold: s
     profile: app.profile ? { name: app.profile.name, version: app.profile.version } : null,
     limitUsd: dollars(app.limitCents),
     spentUsd: dollars(app.spentCents),
+    ...(app.turnLimit !== undefined ? { turnLimit: app.turnLimit, turnsUsed: app.turnsUsed ?? 0 } : {}),
     plan: { path: app.plan.path, sha256: app.plan.sha256 },
     orders: { total: orders.length, done: orders.filter((o) => o.position.status === 'done').length },
     ...(current ? { current: `${appRef}/${current.seq}` } : {}),
@@ -154,13 +160,14 @@ function rowsOf(factory: FactoryService, appId: string): { orders: FactoryOrder[
   if (!app) throw notFound('That factory app is gone.')
   const orders = factory.orders(appId)
   const ref = appRefOf(app, apps)
-  return { orders, row: appRow(app, orders, ref, factory.sandboxHold(), (id) => factory.heldOrder(id)), orderRows: orders.map((o) => orderRow(o, ref, factory.sandboxHold(), factory.heldOrder(o.id))) }
+  return { orders, row: appRow(app, orders, ref, factory), orderRows: orders.map((o) => orderRow(o, ref, factory.holdOfOrder(o.id))) }
 }
 
 const triesText = (tries: FactoryOrderRow['tries']): string => String(Object.values(tries).reduce<number>((sum, n) => sum + (n ?? 0), 0))
 
 function appHeader(row: FactoryAppRow): string {
-  return `${row.name} (${short(row.id)}) · ${row.phase} · ${usdText(centsOf(row.spentUsd))} of ${usdText(centsOf(row.limitUsd))} · plan sha256 ${row.plan.sha256.slice(0, 12)}`
+  const turns = row.turnLimit !== undefined ? ` · ${row.turnsUsed ?? 0} of ${row.turnLimit} model calls` : ''
+  return `${row.name} (${short(row.id)}) · ${row.phase} · ${usdText(centsOf(row.spentUsd))} of ${usdText(centsOf(row.limitUsd))}${turns} · plan sha256 ${row.plan.sha256.slice(0, 12)}`
 }
 
 function ordersTable(rows: FactoryOrderRow[]): string[] {
@@ -184,8 +191,16 @@ const newApp: MethodDef = {
     const target = textParam(p, 'target', { optional: true })
     const line = textParam(p, 'line', { optional: true })
     const limitUsd = numberParam(p, 'limitUsd')
+    const turns = numberParam(p, 'turns')
     const app = await wrap(() =>
-      factory.create({ folder, plan, ...(target !== undefined ? { target } : {}), ...(limitUsd !== undefined ? { limitCents: centsOf(limitUsd) } : {}), ...(line !== undefined ? { line } : {}) })
+      factory.create({
+        folder,
+        plan,
+        ...(target !== undefined ? { target } : {}),
+        ...(limitUsd !== undefined ? { limitCents: centsOf(limitUsd) } : {}),
+        ...(turns !== undefined ? { turnLimit: turns } : {}),
+        ...(line !== undefined ? { line } : {})
+      })
     )
     const { row } = rowsOf(factory, app.id)
     return {
@@ -203,7 +218,7 @@ const status: MethodDef = {
     const word = textParam(paramsObject(params), 'app', { optional: true })
     if (word === undefined || !word.trim()) {
       const apps = factory.apps()
-      const rows = apps.map((a) => appRow(a, factory.orders(a.id), appRefOf(a, apps), factory.sandboxHold(), (id) => factory.heldOrder(id)))
+      const rows = apps.map((a) => appRow(a, factory.orders(a.id), appRefOf(a, apps), factory))
       if (!rows.length) return { apps: [], text: 'No factory apps yet. `foreman factory new <folder> --plan <file>` starts one.' }
       const lines = columns([
         ['APP', 'NAME', 'PHASE', 'AT', 'SPENT', 'NEEDS YOU'],
@@ -414,6 +429,8 @@ const keySet: MethodDef = {
     const cents = capUsd === undefined ? NaN : centsOf(capUsd)
     if (!Number.isInteger(cents) || cents < 1 || cents > MAX_LIMIT_CENTS) throw invalid(`The monthly cap must be between ${usdText(1)} and ${usdText(MAX_LIMIT_CENTS)}.`)
     store.set(key, cents)
+    // Work orders that waited for a credential look again now.
+    factory.recheck()
     return keyResult(host, factory, (hint, cap) => `Saved the factory’s API key (…${hint}), with a monthly cap of ${usdText(Math.round(cap * 100))}. Set the same limit on the key in the Anthropic Console: Foreman counts only what goes through its proxy.`)
   }
 }

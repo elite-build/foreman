@@ -1,6 +1,7 @@
 // foreman.db: workspaces, sessions, comments, chat items, check results and
 // attachment references. One connection, owned by the main process (WAL).
 // Uses Node's built-in SQLite, so there is no native module to package.
+import { createHash } from 'node:crypto'
 import type { DatabaseSync, StatementSync } from 'node:sqlite'
 import { itemText, receiptOf } from '../shared/itemText'
 import type { UsageRow } from '../shared/usageReport'
@@ -376,6 +377,13 @@ const SCHEMA: string[] = [
   CREATE INDEX factory_events_app ON factory_events (app_id, seq);
   CREATE TRIGGER factory_events_no_update BEFORE UPDATE ON factory_events BEGIN SELECT RAISE(ABORT, 'factory_events is append-only'); END;
   CREATE TRIGGER factory_events_no_delete BEFORE DELETE ON factory_events BEGIN SELECT RAISE(ABORT, 'factory_events is append-only'); END;
+  `,
+  // The software factory's blobs (Shape's files, specs, withheld variations, log tails), by sha256 of their UTF-8 text, and
+  // its own settings (the kill switch, per-app publishing). Neither is ever read by an agent.
+  // (docs/research/software-factory-impl-2.md §2.5)
+  `
+  CREATE TABLE factory_blobs (sha256 TEXT PRIMARY KEY, text TEXT NOT NULL, bytes INTEGER NOT NULL, created_at TEXT NOT NULL);
+  CREATE TABLE factory_settings (key TEXT PRIMARY KEY, json TEXT NOT NULL, updated_at TEXT NOT NULL);
   `
 ]
 
@@ -1265,6 +1273,26 @@ export class ForemanDb {
   factoryEventsOfKind(kind: FactoryEvent['kind'], sinceIso: string): FactoryEvent[] {
     const rows = this.stmt('SELECT * FROM factory_events WHERE kind = ? AND at >= ? ORDER BY seq').all(kind, sinceIso) as { seq: number; app_id: string; order_id: string | null; kind: string; json: string; at: string }[]
     return rows.map((r) => ({ seq: r.seq, appId: r.app_id, orderId: r.order_id, kind: r.kind as FactoryEvent['kind'], data: JSON.parse(r.json) as Record<string, unknown>, at: r.at }))
+  }
+
+  /** Keeps `text` by the sha256 of its UTF-8 bytes (the same text twice is one row) and returns that hash. */
+  putFactoryBlob(text: string): string {
+    const sha = createHash('sha256').update(text, 'utf8').digest('hex')
+    this.stmt('INSERT OR IGNORE INTO factory_blobs (sha256, text, bytes, created_at) VALUES (?, ?, ?, ?)').run(sha, text, Buffer.byteLength(text, 'utf8'), new Date().toISOString())
+    return sha
+  }
+
+  factoryBlob(sha256: string): string | undefined {
+    return (this.stmt('SELECT text FROM factory_blobs WHERE sha256 = ?').get(sha256) as { text: string } | undefined)?.text
+  }
+
+  factorySetting<T = unknown>(key: string): T | undefined {
+    const r = this.stmt('SELECT json FROM factory_settings WHERE key = ?').get(key) as { json: string } | undefined
+    return r ? (JSON.parse(r.json) as T) : undefined
+  }
+
+  putFactorySetting(key: string, value: unknown): void {
+    this.stmt('INSERT INTO factory_settings (key, json, updated_at) VALUES (?, ?, ?) ON CONFLICT (key) DO UPDATE SET json = excluded.json, updated_at = excluded.updated_at').run(key, JSON.stringify(value), new Date().toISOString())
   }
 
   // ---- AI employees' tasks and runs (main/employeeWork.ts) ----

@@ -288,6 +288,11 @@ export async function launchProxy(cli: DockerCli, p: ProxyContainer, config: Pro
 
 // ---- the service's view ----
 
+export interface EgressBudget {
+  turns?: number
+  micros?: number
+  month?: number
+}
 export interface EgressRun {
   appId: string
   orderId: string | null
@@ -305,8 +310,9 @@ export interface FactoryEgressHost {
   // The proxy's bundle, or null when it isn't built
   bundle(): string | null
   modelKey(): string | null
-  // What this run could be given, in micro-dollars: what is left of the app's limit and of this month's cap.
-  budgetMicros(run: EgressRun): { app: number; month: number }
+  // What this run could be given. Subscription mode: `turns`, the model calls left, the least of the work order's and the
+  // app's (no monthly term). API mode: `micros`, what is left of the app's limit, and `month`, of this month's cap.
+  budget(run: EgressRun): EgressBudget
   // Where the profile's allowance comes from; the web profile when absent
   profile?(run: EgressRun): TargetProfile
   // Awaited before a container is removed: the lines must be recorded first
@@ -323,6 +329,7 @@ interface Live {
   internal: string
   egress: string
   granted: number
+  grantedTurns: number
   follower: DockerChild | null
 }
 
@@ -347,20 +354,21 @@ export class FactoryEgress {
     return run
   }
 
-  start(run: EgressRun): Promise<ProxyHandle> {
+  /** `credential: false` starts a proxy that holds no model credential (a station that only reaches the package registry). */
+  start(run: EgressRun, opts: { credential: boolean } = { credential: true }): Promise<ProxyHandle> {
     if (this.host.demo?.()) return Promise.reject(new Error('The demo never starts an egress proxy.'))
-    return this.serial(() => this.startNow(run))
+    return this.serial(() => this.startNow(run, opts))
   }
 
   stop(h: ProxyHandle): Promise<void> {
     return this.serial(() => this.settle(h.name))
   }
 
-  async restart(h: ProxyHandle, run: EgressRun): Promise<ProxyHandle> {
+  async restart(h: ProxyHandle, run: EgressRun, opts: { credential: boolean } = { credential: true }): Promise<ProxyHandle> {
     if (this.host.demo?.()) throw new Error('The demo never starts an egress proxy.')
     return this.serial(async () => {
       await this.settle(h.name)
-      return this.startNow(run)
+      return this.startNow(run, opts)
     })
   }
 
@@ -369,24 +377,31 @@ export class FactoryEgress {
     return this.serial(() => this.sweepNow())
   }
 
-  private async startNow(run: EgressRun): Promise<ProxyHandle> {
+  private async startNow(run: EgressRun, opts: { credential: boolean }): Promise<ProxyHandle> {
     const image = this.host.image()
     if (!image) throw new Error('Run `foreman factory doctor` first: the proxy runs from the image the doctor tested.')
     const bundle = this.host.bundle()
     if (!bundle) throw new Error('The factory’s proxy isn’t built here (out/main/factoryProxy.js is missing): run `npm run build`.')
     // A crashed run's reservations are settled before the budget is read.
     await this.drainApp(run.appId)
-    const { app, month } = this.host.budgetMicros(run)
-    let appLeft = app
-    let monthLeft = month
+    const budget = this.host.budget(run)
+    const subscription = budget.turns !== undefined
+    let appLeft = budget.micros ?? 0
+    // Subscription mode has no monthly term (D20); a missing monthly cap in API mode is a month of 0.
+    let monthLeft = budget.month ?? (subscription ? Infinity : 0)
+    let turnsLeft = budget.turns ?? 0
     // A run that is still going has been granted its whole budget, and counts as spent until it is settled.
     for (const l of this.live.values()) {
       monthLeft -= l.granted
-      if (l.appId === run.appId) appLeft -= l.granted
+      if (l.appId === run.appId) {
+        appLeft -= l.granted
+        turnsLeft -= l.grantedTurns
+      }
     }
-    const budgetMicros = Math.max(0, Math.floor(Math.min(appLeft, monthLeft)))
+    const budgetMicros = subscription ? 0 : Math.max(0, Math.floor(Math.min(appLeft, monthLeft)))
+    const budgetTurns = Math.max(0, Math.floor(turnsLeft))
     const runId = `r-${randomBytes(6).toString('hex')}`
-    const key = this.host.modelKey()
+    const key = opts.credential ? this.host.modelKey() : null
     const container: ProxyContainer = {
       name: `foreman-factory-proxy-${short(run.appId)}-${runId.slice(2)}`,
       runId,
@@ -402,10 +417,11 @@ export class FactoryEgress {
       ...egressPolicy(this.host.profile?.(run) ?? WEB_PROFILE),
       // allowPrivateUpstream is for the integration test's fake upstream, which builds its own config; never here
       model: { upstream: 'https://api.anthropic.com', key, allowPrivateUpstream: false },
-      budgetMicros
+      budgetMicros,
+      ...(subscription ? { auth: 'subscription' as const, budgetTurns } : {})
     }
     await launchProxy(this.host.cli, container, config, bundle)
-    const live: Live = { name: container.name, run, runId, appId: run.appId, internal: container.internal, egress: container.egress, granted: budgetMicros, follower: null }
+    const live: Live = { name: container.name, run, runId, appId: run.appId, internal: container.internal, egress: container.egress, granted: budgetMicros, grantedTurns: subscription ? budgetTurns : 0, follower: null }
     this.live.set(container.name, live)
     this.follow(live)
     return { name: container.name, runId, env: { ...WORK_PROXY_ENV } }
@@ -529,7 +545,7 @@ export class FactoryEgress {
   }
 }
 
-const keyOf = (x: LedgerLine): string => (x.t === 'commit' ? `commit:${x.run}:${x.n}` : x.t === 'limit' ? `limit:${x.run}` : x.t === 'ended' ? `ended:${x.run}` : `${x.t}`)
+const keyOf = (x: LedgerLine): string => (x.t === 'commit' ? `commit:${x.run}:${x.n}` : x.t === 'limit' ? `limit:${x.run}` : x.t === 'usage-limit' ? `usage-limit:${x.run}` : x.t === 'ended' ? `ended:${x.run}` : `${x.t}`)
 
 // ---- the model key ----
 
@@ -538,6 +554,8 @@ export const FACTORY_KEY_SECRET = 'factory:model-key'
 export interface FactoryKeyData {
   key: string
   monthlyCapCents: number
+  // 'subscription': a Claude subscription token, and the budget is model calls; absent or 'api': an API key (D19). M1 fills it.
+  mode?: 'subscription' | 'api'
   setAt: string
 }
 export interface SecretAccess {

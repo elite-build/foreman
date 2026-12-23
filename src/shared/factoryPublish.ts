@@ -1,21 +1,19 @@
 import { stable } from './flows'
-import { ORDER_STATIONS, usdText, type FactoryScenario, type LineStatus, type OrderStation } from './factory'
+import { ORDER_STATIONS, usdText, type Evidence, type FactoryScenario, type LineStatus, type OrderStation, type ScenarioCheck } from './factory'
 
 // F5: what a dry run of the fork publisher would do. Pure: no git, no network, no clock. Main gathers the inputs from the
 // records and the app folder's one commit object; the upstream repository only ever comes from `--upstream` (D15).
 
-export type ScenarioOutcome = 'passed' | 'partly' | 'failed'
-export interface ScenarioResult {
-  id: string
-  outcome: ScenarioOutcome
-  // The commit this result was recorded against.
-  commit: string
-  // For 'partly': what was actually run, e.g. "10,000 of 50,000 rows".
-  detail?: string
-}
+export type ScenarioOutcome = ScenarioCheck['outcome']
+// What Verify recorded for a scenario (the evidence type, shared/factory.ts): the plan reads these four fields of it.
+// `commit` is the commit the result was recorded against; for 'partly', `detail` says what was actually run, e.g.
+// "10,000 of 50,000 rows".
+export type ScenarioResult = Pick<ScenarioCheck, 'id' | 'outcome' | 'commit' | 'detail'>
+// What Review recorded (Evidence.findings): the plan reads the severity and the text. A month-1 record may hold any
+// severity word, so it is text here.
 export interface PublishFinding {
   severity: string
-  text: string
+  text: NonNullable<Evidence['findings']>[number]['text']
 }
 
 export interface PublishInputs {

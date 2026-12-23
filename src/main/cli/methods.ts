@@ -19,6 +19,9 @@ import { COMMANDS_METHODS } from './commands'
 import { DATA_METHODS } from './data'
 import { ENV_METHODS } from './env'
 import { FACTORY_METHODS } from './factory'
+import { FACTORY_CONTROL_METHODS } from './factoryControl'
+import { FACTORY_PUBLISHING_METHODS } from './factoryPublishing'
+import { FACTORY_RECORDS_METHODS } from './factoryRecords'
 import { FLOW_METHODS } from './flows'
 import { LINEAGE_METHODS } from './lineage'
 import { PERSONA_METHODS } from './personas'
@@ -128,6 +131,9 @@ export const METHODS: Record<string, CliMethod> = {
   ...FLOW_METHODS,
   // The experimental software factory (main/factory.ts): reads in read, new/stop in act (new is under the start policy), approve in admin.
   ...FACTORY_METHODS,
+  ...FACTORY_CONTROL_METHODS,
+  ...FACTORY_RECORDS_METHODS,
+  ...FACTORY_PUBLISHING_METHODS,
   ...LINEAGE_METHODS,
   // Personas (who a flow's step is): reads in read, add/remove of personal ones in act.
   ...PERSONA_METHODS,

@@ -314,9 +314,9 @@ function host(docker: ReturnType<typeof fakeDocker>, over: Partial<FactoryEgress
     image: () => IMAGE,
     bundle: () => 'export {}\n// the proxy bundle\n',
     modelKey: () => KEY,
-    budgetMicros: () => {
+    budget: () => {
       events.push('budget')
-      return { app: 5_000_000, month: 20_000_000 }
+      return { micros: 5_000_000, month: 20_000_000 }
     },
     record: (run, lines) => {
       events.push(`record:${lines.map((l) => l.t).join('+')}`)
@@ -380,7 +380,7 @@ describe('FactoryEgress.start', () => {
 
   it('grants the smaller of the app’s and the month’s allowance, less every live run’s grant', async () => {
     const docker = fakeDocker()
-    const { egress } = host(docker, { budgetMicros: () => ({ app: 8_000_000, month: 10_000_000 }) })
+    const { egress } = host(docker, { budget: () => ({ micros: 8_000_000, month: 10_000_000 }) })
     const a = await egress.start(runOf(APP, 'o1'))
     expect(configSentTo(docker, a.name).config.budgetMicros).toBe(8_000_000)
     // another app: the month has 10 − 8 left, whatever the app's own limit
@@ -473,7 +473,7 @@ describe('FactoryEgress.stop and the ledger', () => {
   it('restart settles the old proxy and starts a new one with a fresh run id and the budget as it stands', async () => {
     const docker = fakeDocker()
     let app = 5_000_000
-    const { egress } = host(docker, { budgetMicros: () => ({ app, month: 100_000_000 }) })
+    const { egress } = host(docker, { budget: () => ({ micros: app, month: 100_000_000 }) })
     const first = await egress.start(runOf())
     expect(configSentTo(docker, first.name).config.budgetMicros).toBe(5_000_000)
     docker.emit(first.name, { t: 'reserve', run: first.runId, n: 1, model: 'claude-sonnet-5-5', micros: 40_000 })
