@@ -10,7 +10,7 @@ The `foreman` command drives the running Foreman app from a terminal: start work
 foreman · drives the running Foreman app
 
 Work           run, wait, send, cancel, resume-at, checks, status, report, review, decide, ask,
-               new, approvals, approve, deny, stopped, factory (11 commands: foreman help factory)
+               new, approvals, approve, deny, stopped, factory (16 commands: foreman help factory)
 Workspaces     export, import, ws (22 commands: foreman help ws)
 Chats          tabs, tab new|set|close|reopen|fork, chat, queue, rewind, resume-now, mcp, slash,
                search
@@ -1070,6 +1070,139 @@ Exit codes:
 Plans pushing the work order's verified commit to the factory account's fork of --upstream, and the draft pull request that would follow. It reads the one commit object from the app folder with a git that runs no hook and reads no config from that folder, then prints: the exact git and gh arguments (the body goes to gh on standard input, with --body-file -), the title and body, and a last line "Plan: <hash>", the sha256 of the plan. It writes nothing and uses no network. The upstream is never read from the app folder: give it. The fork owner must not be the upstream's owner.
 Without --dry-run the command refuses: publishing is off in this version. Exit codes: 0 a plan with no blocker, 2 a missing option, 7 not a dry run or blockers (all listed), 8 no such work order. With --json: { dryRun, plan?, hash?, blockers, text }. Never from an agent turn.
 The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). In this version no agent runs: every station is a stub, and nothing leaves this computer.
+```
+
+### foreman factory records
+
+```text
+Print each work order’s record: commits, models, tokens, time, tries and every time you were needed
+
+Usage:
+  foreman factory records <target>
+
+Arguments:
+  <target>     An app, or one of its work orders as <app>/<n> (acme/2)
+
+Common options:
+      --json   Print the result as JSON (FOREMAN_JSON=1 does the same)
+  -q, --quiet  Hide progress lines and notes
+  -y, --yes    Answer yes to confirmations
+  -h, --help   Show this command’s help
+
+Examples:
+  foreman factory records acme
+  foreman factory records acme/2 --json
+
+Exit codes:
+  8  No such app or work order
+  Every code: foreman help exit-codes
+
+A work order's record is folded from its events: the commits it started and ended on (the packet's, the baseline's, each candidate, the verified, reviewed and published ones), the model, model calls, tokens and time of each station and how often it was tried, every time a person was needed (answers, approvals, send-backs, resumes, budget raises, halts) and how long they took, each usage-limit pause and how long it waited, when it could be worth reopening, and how many minutes the review took and whether the pull request was accepted without edits.
+Scenarios that are only partly verified are listed as partly and never counted as passed. Give an app for all its work orders, or <app>/<n> for one.
+The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). In this version no agent runs: every station is a stub, and nothing leaves this computer.
+```
+
+### foreman factory scorecard
+
+```text
+Add up the records of one or more apps, optionally beside a hand-written baseline
+
+Usage:
+  foreman factory scorecard <app…> [--baseline <file>]
+
+Arguments:
+  <app...>               An app’s id (or its first four characters or more), its name or its folder (`foreman factory status` lists them)
+
+Options:
+      --baseline <file>  A JSON file of what the same plans took by hand, to print beside the totals
+
+Common options:
+      --json             Print the result as JSON (FOREMAN_JSON=1 does the same)
+  -q, --quiet            Hide progress lines and notes
+  -y, --yes              Answer yes to confirmations
+  -h, --help             Show this command’s help
+
+Examples:
+  foreman factory scorecard acme tiny-habits
+  foreman factory scorecard acme --baseline baseline.json --json
+
+Exit codes:
+  2  The baseline file can’t be read or isn’t in the expected shape
+  8  No such app
+  Every code: foreman help exit-codes
+
+Adds up the records of each app: work orders that reached a pull request, were accepted without edits, were fully verified, how many tries, model calls, tokens and minutes they took, and how often a person was needed beyond the approvals. A partly verified scenario is never counted as passed in any total.
+--baseline reads a JSON file of what the same plans took by hand and prints it beside the factory's numbers, per app:
+{ "version": 1, "name": "owner's hand-built baseline", "plans": [ { "app": "acme", "orders": 5, "reachedPr": 5, "acceptedWithoutEdits": 5, "tries": 12, "turns": 400, "tokens": 9000000, "minutes": 600, "reviewMinutes": 90, "interventions": 6, "usd": 40 } ] }
+Every field but "app" is optional; "app" is an app's name or its folder's name. A plan no app is named for is listed as not matched.
+The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). In this version no agent runs: every station is a stub, and nothing leaves this computer.
+```
+
+### foreman factory targets
+
+```text
+List the target profiles the factory can build for
+
+Usage:
+  foreman factory targets
+
+Common options:
+      --json   Print the result as JSON (FOREMAN_JSON=1 does the same)
+  -q, --quiet  Hide progress lines and notes
+  -y, --yes    Answer yes to confirmations
+  -h, --help   Show this command’s help
+
+Examples:
+  foreman factory targets
+
+`foreman factory targets show <profile>` prints one in full. The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). In this version no agent runs: every station is a stub, and nothing leaves this computer.
+```
+
+### foreman factory targets show
+
+```text
+Show one target profile: what it runs on, its checks and what it may reach
+
+Usage:
+  foreman factory targets show <profile>
+
+Arguments:
+  <profile>    A profile’s name (`foreman factory targets` lists them)
+
+Common options:
+      --json   Print the result as JSON (FOREMAN_JSON=1 does the same)
+  -q, --quiet  Hide progress lines and notes
+  -y, --yes    Answer yes to confirmations
+  -h, --help   Show this command’s help
+
+Examples:
+  foreman factory targets show web
+
+Exit codes:
+  8  No such profile
+  Every code: foreman help exit-codes
+
+The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). In this version no agent runs: every station is a stub, and nothing leaves this computer.
+```
+
+### foreman factory line show
+
+```text
+Show the line every work order follows: its stations, who does each and where a failure goes
+
+Usage:
+  foreman factory line show
+
+Common options:
+      --json   Print the result as JSON (FOREMAN_JSON=1 does the same)
+  -q, --quiet  Hide progress lines and notes
+  -y, --yes    Answer yes to confirmations
+  -h, --help   Show this command’s help
+
+Examples:
+  foreman factory line show --json
+
+The app's own line (Shape, your approval, Setup) is shown with the work orders' line. The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). In this version no agent runs: every station is a stub, and nothing leaves this computer.
 ```
 
 ## Workspaces

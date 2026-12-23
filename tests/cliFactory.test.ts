@@ -14,7 +14,6 @@ import { parseCommandArgs } from '../src/cli/registry'
 import { FACTORY_METHODS, FACTORY_OFF, appRefOf, appRow, findTarget, orderRow, wrap } from '../src/main/cli/factory'
 import { FACTORY_CONTROL_METHODS } from '../src/main/cli/factoryControl'
 import { FACTORY_PUBLISHING_METHODS } from '../src/main/cli/factoryPublishing'
-import { FACTORY_RECORDS_METHODS } from '../src/main/cli/factoryRecords'
 import type { CliContext } from '../src/main/cli/methods'
 import { CliCodedError, tierCheck, type CliHost } from '../src/main/cliServer'
 import { ForemanDb } from '../src/main/db'
@@ -33,7 +32,6 @@ import { FACTORY_PUBLISHING_COMMANDS } from '../src/shared/cliCommandsFactoryPub
 import { FACTORY_RECORDS_COMMANDS } from '../src/shared/cliCommandsFactoryRecords'
 import { factoryControlRunners } from '../src/cli/commands/factoryControl'
 import { factoryPublishingRunners } from '../src/cli/commands/factoryPublishing'
-import { factoryRecordsRunners } from '../src/cli/commands/factoryRecords'
 import { CLI_DEDICATED_TOOLS } from '../src/shared/foremanCli'
 import type { Session, Workspace } from '../src/shared/types'
 import { stubHost } from './cliHost'
@@ -101,7 +99,7 @@ describe('the factory command table', () => {
   })
 
   it('has the tiers of the design: reads read, new and stop act, approve admin and not the assistant’s', () => {
-    expect(Object.fromEntries(FACTORY_COMMANDS.map((c) => [commandName(c), c.tier]))).toEqual({
+    expect(Object.fromEntries(FACTORY_CORE_COMMANDS.map((c) => [commandName(c), c.tier]))).toEqual({
       'factory new': 'act',
       'factory status': 'read',
       'factory show': 'read',
@@ -127,10 +125,10 @@ describe('the factory command table', () => {
       'factory-key-clear': 'admin',
       'factory-publish': 'admin'
     })
-    expect(FACTORY_COMMANDS.find((c) => commandName(c) === 'factory approve')?.noAssistant).toBe('a packet is approved by you, at a terminal')
-    expect(FACTORY_COMMANDS.find((c) => commandName(c) === 'factory key set')?.noAssistant).toBe('reads a secret from the terminal')
-    expect(FACTORY_COMMANDS.find((c) => commandName(c) === 'factory publish')?.noAssistant).toBe('publishing is yours to run')
-    expect(FACTORY_COMMANDS.filter((c) => c.noAssistant).map(commandName)).toEqual(['factory approve', 'factory key set', 'factory publish'])
+    expect(FACTORY_CORE_COMMANDS.find((c) => commandName(c) === 'factory approve')?.noAssistant).toBe('a packet is approved by you, at a terminal')
+    expect(FACTORY_CORE_COMMANDS.find((c) => commandName(c) === 'factory key set')?.noAssistant).toBe('reads a secret from the terminal')
+    expect(FACTORY_CORE_COMMANDS.find((c) => commandName(c) === 'factory publish')?.noAssistant).toBe('publishing is yours to run')
+    expect(FACTORY_CORE_COMMANDS.filter((c) => c.noAssistant).map(commandName)).toEqual(['factory approve', 'factory key set', 'factory publish'])
     expect(Object.keys(CLI_DEDICATED_TOOLS).filter((k) => k.startsWith('factory'))).toEqual([])
   })
 })
@@ -573,9 +571,10 @@ describe('factory new --turns', () => {
 
 describe('the command groups', () => {
   it('are in the registries and empty until their slices add commands: the core table and the whole one agree', () => {
-    for (const group of [FACTORY_CONTROL_COMMANDS, FACTORY_RECORDS_COMMANDS, FACTORY_PUBLISHING_COMMANDS]) expect(group).toEqual([])
-    expect(FACTORY_COMMANDS).toEqual(FACTORY_CORE_COMMANDS)
-    for (const group of [FACTORY_CONTROL_METHODS, FACTORY_RECORDS_METHODS, FACTORY_PUBLISHING_METHODS, factoryControlRunners, factoryRecordsRunners, factoryPublishingRunners]) expect(group).toEqual({})
+    // The records group is R1's (tests/cliFactoryRecords.test.ts owns its table).
+    for (const group of [FACTORY_CONTROL_COMMANDS, FACTORY_PUBLISHING_COMMANDS]) expect(group).toEqual([])
+    expect(FACTORY_COMMANDS).toEqual([...FACTORY_CORE_COMMANDS, ...FACTORY_RECORDS_COMMANDS])
+    for (const group of [FACTORY_CONTROL_METHODS, FACTORY_PUBLISHING_METHODS, factoryControlRunners, factoryPublishingRunners]) expect(group).toEqual({})
     // Every core command has a runner and a method, so a group added later changes nothing about them.
     for (const c of FACTORY_CORE_COMMANDS) {
       expect(factoryRunners[commandName(c)], commandName(c)).toBeTypeOf('function')
