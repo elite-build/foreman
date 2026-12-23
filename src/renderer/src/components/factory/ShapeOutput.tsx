@@ -2,8 +2,9 @@
 // top, then what it wrote: spec.md, target.md, features.md (the work orders with their scenarios) and changes.md, and where
 // each heading of the plan went. Read only (D38): the questions only compose `foreman factory answer …`. A file's text is
 // shown only while the file in the folder is still the one Shape wrote; features.md is the work orders themselves.
-import type { FactoryAppPageView, FactoryAppView } from '../../../../shared/factoryView'
+import { shownPath, type FactoryAppPageView, type FactoryAppView } from '../../../../shared/factoryView'
 import { useT } from '../../i18n'
+import { useStore } from '../../store'
 import { Callout, Card, Disclosure, Tag } from '../../ui'
 import { OrderQuestions } from './OrderQuestions'
 import '../../styles/factory.css'
@@ -26,6 +27,7 @@ export function Scenarios({ scenarios }: { scenarios: { id: string; kind: 'new' 
 
 export function ShapeOutput({ view, page }: { view: FactoryAppView; page: FactoryAppPageView }) {
   const t = useT()
+  const home = useStore((s) => s.snapshot?.homeDir)
   const { shape, packet } = page
   const added = packet.orders.reduce((n, o) => n + o.scenarios.filter((s) => s.kind === 'new').length, 0)
   const kept = packet.orders.reduce((n, o) => n + o.scenarios.filter((s) => s.kind === 'keep').length, 0)
@@ -38,7 +40,7 @@ export function ShapeOutput({ view, page }: { view: FactoryAppView; page: Factor
         <p className="faint">{t('factory.shape.none')}</p>
       ) : (
         <>
-          <p className="faint small">{t('factory.shape.intro', { plan: page.plan.path, folder: page.folder })}</p>
+          <p className="faint small">{t('factory.shape.intro', { plan: shownPath(page.plan.path, { folder: page.folder, home }), folder: shownPath(page.folder, { home }) })}</p>
           <OrderQuestions view={view} />
           {page.open === 0 && <p className="faint small">{t('factory.shape.answered')}</p>}
           <h3 className="factory-subheading">{t('factory.shape.files')}</h3>

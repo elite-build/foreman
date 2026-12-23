@@ -730,6 +730,17 @@ describe('the app pages (mocks 09 to 13)', () => {
     expect(screen.getByText('Missing')).toBeTruthy()
   })
 
+  it('never shows the full folder or plan path: the plan relative to the folder, the folder from ~', async () => {
+    fakeState.snapshot = { ...fakeState.snapshot!, homeDir: 'C:\\Users\\yatin' }
+    const done = app({ station: 'setup', status: 'done' }, [])
+    const where = { folder: 'c:\\users\\yatin\\AppData\\Local\\Temp\\factory\\ledger', plan: { path: 'c:\\users\\yatin\\AppData\\Local\\Temp\\factory\\ledger\\plan.md', sha256: 'a'.repeat(64), bytes: 400 } }
+    const user = open({ app: done.app, orders: [] }, page({ ...where, setup: { commit: '5e0b1d7c3a94', checks: [{ name: 'types', outcome: 'passed', ms: 11000 }] } }))
+    await appTab(user)
+    expect(await screen.findByText(/Shape read your plan \(plan\.md, never changed\) and wrote its files in ~\\AppData\\Local\\Temp\\factory\\ledger\./)).toBeTruthy()
+    expect(screen.getByText('~\\AppData\\Local\\Temp\\factory\\ledger')).toBeTruthy()
+    expect(document.body.textContent?.toLowerCase()).not.toContain('users\\yatin')
+  })
+
   it('shows the app packet hash exactly and an approve command that carries it, only while waiting and answered', async () => {
     const waiting = app({ station: 'approve', status: 'waiting', needsYou: 'acme is waiting at approve for you.' }, [])
     const user = open({ app: waiting.app, orders: [] }, page())

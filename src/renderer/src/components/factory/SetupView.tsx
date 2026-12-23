@@ -2,9 +2,10 @@
 // proved its checks pass on that commit: the first commit, each check's result and time, where the folder is, and what the
 // box verifies for this target and what it cannot. For Electron that is the Windows installer and the rest of the target's
 // notVerified. Read only (D38): nothing here runs or opens anything.
-import type { FactoryAppPageView, FactoryAppView } from '../../../../shared/factoryView'
+import { shownPath, type FactoryAppPageView, type FactoryAppView } from '../../../../shared/factoryView'
 import type { PlainKey } from '../../../../shared/i18n'
 import { useT } from '../../i18n'
+import { useStore } from '../../store'
 import { Callout, Card, Status, type StatusTone, Tag } from '../../ui'
 import { STATUS_TONE, STATUS_WORD, shownStatus } from './words'
 import '../../styles/factory.css'
@@ -20,6 +21,7 @@ export function SetupView({ view, page }: { view: FactoryAppView; page: FactoryA
   const t = useT()
   const { app } = view
   const { setup } = page
+  const home = useStore((s) => s.snapshot?.homeDir)
   const status = shownStatus(app)
   const seconds = (ms: number): string => t('factory.setup.seconds', { n: Math.max(1, Math.round(ms / 1000)) })
   return (
@@ -67,7 +69,7 @@ export function SetupView({ view, page }: { view: FactoryAppView; page: FactoryA
           <h3 className="factory-subheading">{t('factory.setup.where')}</h3>
           <dl className="factory-facts">
             <dt>{t('factory.setup.folder')}</dt>
-            <dd className="mono factory-hash">{page.folder}</dd>
+            <dd className="mono factory-hash">{shownPath(page.folder, { home })}</dd>
             <dt>{t('factory.setup.commit')}</dt>
             <dd className="mono">{setup.commit.slice(0, 7)}</dd>
           </dl>

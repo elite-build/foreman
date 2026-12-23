@@ -203,6 +203,28 @@ export function answerCommand(ref: string, custom: Record<string, string>): stri
   return `foreman factory answer ${shellWord(ref)} --accept-recommended${sets.join('')}`
 }
 
+/** What follows `root` in `p` (with its separator), or undefined when `p` isn't inside it. A Windows path ignores case. */
+function under(p: string, root: string): string | undefined {
+  const r = root.replace(/[\\/]+$/, '')
+  if (!r) return undefined
+  const windows = /^[A-Za-z]:|\\/.test(r)
+  const [a, b] = windows ? [p.toLowerCase(), r.toLowerCase()] : [p, r]
+  if (a === b) return ''
+  return a.startsWith(`${b}/`) || (windows && a.startsWith(`${b}\\`)) ? p.slice(r.length) : undefined
+}
+
+/**
+ * A path as the Factory screen shows it: inside the app's folder relative to it, under the home folder from `~`, as
+ * `shortPath` (shared/terminalTabs.ts) does for a terminal. Screenshots of these screens go into pull requests, so the
+ * full path, with the user's name in it, is never on them.
+ */
+export function shownPath(p: string, o: { folder?: string; home?: string }): string {
+  const inFolder = o.folder ? under(p, o.folder) : undefined
+  if (inFolder) return inFolder.slice(1)
+  const inHome = o.home ? under(p, o.home) : undefined
+  return inHome === undefined ? p : `~${inHome}`
+}
+
 /** A path as a shell takes it as one argument on Windows or POSIX: double-quoted when needed, its backslashes left alone. */
 export function pathWord(path: string): string {
   return /^[\w./:@%+=\\-]+$/.test(path) ? path : `"${path.replace(/"/g, '\\"')}"`
