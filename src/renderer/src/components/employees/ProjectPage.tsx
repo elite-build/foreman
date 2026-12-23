@@ -30,6 +30,7 @@ import type { ArchivedWork, Workspace } from '../../../../shared/types'
 import { projectNeeds } from '../../../../shared/needsYou'
 import { findScmLink } from '../../../../shared/scm'
 import { askAnswers, AskItemFields, UsePicksButton, type AskOwn, type AskPicks } from './AskFields'
+import { MAX_FIX_ROUNDS } from '../../../../shared/prFollow'
 import { gateNoteTo, isArchived, lastApproval, MAX_ANSWER, MAX_NOTE, MAX_QUESTION_ROUNDS, MAX_REPLANS, mentionOf, ownerId, ownerName, planDiff, planSeen, planStages, roundSeen, waitingOnRepo, type PlanPart, type Project, type ProjectArtifact, type ProjectDecideOptions, type ProjectDecision, type ProjectDecisionRecord, type ProjectLive, type ProjectPublication, type ProjectPlan, type ProjectStep, type ProjectWait, type QuestionRound } from '../../../../shared/projects'
 import { useT } from '../../i18n'
 import { api, attempt, openArchivedChats, openEmployees, openMemory, restoreArchived, selectWorkspace, showToast, useStore } from '../../store'
@@ -269,7 +270,10 @@ function Timeline({ orgId, project, names, roster, pmName, live }: { orgId: stri
     const e = member(step.employeeId)
     const part = step.partId ? partTitle(project, step.partId) : ''
     const round = step.round > 1 ? ` · ${t('projects.round', { round: step.round })}` : ''
-    if (step.kind === 'follow-up') {
+    // A follow-up Foreman started on the pull request the publisher follows: its line is in the follow's log below.
+    if (step.kind === 'follow-up' && step.pr) {
+      // nothing: not the person's words
+    } else if (step.kind === 'follow-up') {
       entries.push({
         at: step.startedAt,
         key: `ask:${step.taskId}`,
@@ -394,6 +398,8 @@ function Timeline({ orgId, project, names, roster, pmName, live }: { orgId: stri
       )
     })
   }
+  // The publisher following its pull request: its posts (following, ready) and what happened as system lines.
+  if (project.follow) entries.push(...followEntries(project, who, member, t))
   if (project.phase === 'closed' && project.closedAt)
     entries.push({
       at: project.closedAt,
@@ -416,6 +422,72 @@ function Timeline({ orgId, project, names, roster, pmName, live }: { orgId: stri
       <LiveLines project={project} live={live} who={who} />
     </ol>
   )
+}
+
+/** The follow's log as the channel shows it (shared/prFollow.ts): the publisher's posts, and system lines. */
+function followEntries(project: Project, who: (id: string) => string, member: (id: string) => EmployeeSummary | undefined, t: ReturnType<typeof useT>): Entry[] {
+  const f = project.follow
+  if (!f) return []
+  const name = who(f.employeeId)
+  const e = member(f.employeeId)
+  const pr = t(f.gitlab ? 'projects.follow.mr' : 'projects.follow.pr', { number: f.number })
+  const lastStop = f.state === 'stopped' ? f.log.map((l) => l.kind).lastIndexOf('stopped') : -1
+  const open = (
+    <LinkButton size="sm" underline onClick={() => void api.openExternal(f.url)}>
+      {t('projects.follow.open', { pr })}
+    </LinkButton>
+  )
+  return f.log.map((l, i): Entry => {
+    const key = `follow:${i}`
+    if (l.kind === 'following' || l.kind === 'ready')
+      return {
+        at: l.at,
+        key,
+        node: (
+          <Post who={name} colour={e?.colour ?? ''} role={e?.role} at={l.at}>
+            <p className="channel-text">
+              {l.kind === 'following' ? t('projects.follow.following', { pr }) : l.approvals ? t('projects.follow.readyApproved', { count: l.approvals }) : t('projects.follow.ready')}
+            </p>
+            {open}
+          </Post>
+        )
+      }
+    const text =
+      l.kind === 'round'
+        ? l.checks?.length
+          ? t('projects.follow.roundChecks', { checks: l.checks.join(', '), name, round: l.round ?? 1, max: MAX_FIX_ROUNDS })
+          : t('projects.follow.roundConflict', { name, round: l.round ?? 1, max: MAX_FIX_ROUNDS })
+        : l.kind === 'passed'
+          ? t('projects.follow.passed', { name })
+          : l.kind === 'answering'
+            ? l.file
+              ? t('projects.follow.answeringFile', { who: `@${l.who ?? ''}`, file: l.file, name })
+              : t('projects.follow.answering', { who: `@${l.who ?? ''}`, name })
+            : l.kind === 'resumed'
+              ? t('projects.follow.resumed', { name, pr })
+              : l.reason === 'foreign-push'
+                ? t('projects.follow.stoppedPush', { name, pr })
+                : l.reason === 'rounds'
+                  ? t('projects.follow.stoppedRounds', { name, pr, max: MAX_FIX_ROUNDS })
+                  : t('projects.follow.stoppedPerson', { name, pr })
+    return {
+      at: l.at,
+      key,
+      node: (
+        <SystemLine>
+          {text}
+          {i === lastStop && project.phase !== 'closed' && (
+            <>
+              {' · '}
+              <LinkButton underline onClick={() => void attempt(() => api.resumeFollowingPullRequest(project.id))}>
+                {t('projects.follow.resume')}
+              </LinkButton>
+            </>
+          )}
+        </SystemLine>
+      )
+    }
+  })
 }
 
 /** How a step that didn't finish ended: the person stopped it or took back its approval, it asked for a replan, or it was stuck. */

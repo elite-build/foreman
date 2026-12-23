@@ -302,6 +302,22 @@ export async function seedOrganization(seed: OrganizationSeed): Promise<Organiza
     at: at(38),
     status: 'approved'
   }
+  const EXPORT = 'csv-export'
+  const exportPlan: Project['plans'][number] = {
+    version: 1,
+    summary: 'Export any report to CSV from its ⋯ menu, with the report’s filters applied.',
+    size: 'small',
+    understood: ['Anyone who can see a report can export it.'],
+    doneWhen: ['A report exports to CSV with its filters applied.'],
+    outOfScope: ['Scheduled exports.'],
+    assumptions: [],
+    parts: [{ id: 'build', title: 'Build the export', owner: MAX, brief: 'Add Export to CSV to the report menu, then open a pull request.', reads: [], writes: 'build.md', dependsOn: [], gate: false, publishes: true }],
+    proposed: [],
+    proposedIds: {},
+    taskId: 'proj-export-plan',
+    at: at(290),
+    status: 'approved'
+  }
   const projects: Project[] = [
     project('proj-sso', SSO, 'Single sign-on for team accounts', 50, {
       phase: 'working',
@@ -374,6 +390,33 @@ export async function seedOrganization(seed: OrganizationSeed): Promise<Organiza
       ],
       waits: [{ id: 'wait-dark-questions', kind: 'questions', since: at(2) }],
       steps: [{ kind: 'plan', round: 1, taskId: 'proj-dark-ask', employeeId: ADA, state: 'done', summary: 'Four questions before I plan.', startedAt: at(6), endedAt: at(2) }]
+    }),
+    // CSV export is built: Max opened its pull request and follows it (shared/prFollow.ts): a failed check fixed in
+    // round 1 of 3, a review comment answered, and now ready for the person's final check.
+    project('proj-export', EXPORT, 'Export reports to CSV', 5 * 60, {
+      phase: 'working',
+      updatedAt: at(4),
+      plan: exportPlan,
+      plans: [exportPlan],
+      parts: { build: { state: 'done', round: 1 } },
+      steps: [
+        { kind: 'plan', round: 1, taskId: 'proj-export-plan', employeeId: ADA, state: 'done', summary: 'One part: Max builds it and opens the pull request.', startedAt: at(300), endedAt: at(290) },
+        { kind: 'part', partId: 'build', round: 1, taskId: 'proj-export-build', employeeId: MAX, state: 'done', summary: 'Export built; pull request #214 opened.', startedAt: at(280), endedAt: at(70) },
+        { kind: 'follow-up', partId: 'build', round: 1, taskId: 'proj-export-fix-1', employeeId: MAX, state: 'done', pr: true, question: 'PR #214: fix round 1', summary: 'Fixed the lint errors and pushed.', startedAt: at(64), endedAt: at(52) },
+        { kind: 'follow-up', partId: 'build', round: 2, taskId: 'proj-export-answer-1', employeeId: MAX, state: 'done', pr: true, question: 'PR #214: review from maria', summary: 'Answered: the export follows the report’s filters.', startedAt: at(30), endedAt: at(22) }
+      ],
+      decisions: [{ waitKind: 'plan', decision: 'approve', at: at(288) }],
+      follow: {
+        workspaceId: MAX_WORKSPACE, employeeId: MAX, partId: 'build', number: 214, url: 'https://github.com/acme/site/pull/214', state: 'following', rounds: 1,
+        head: 'c41f9e2', failedHead: 'a83d0b1', seen: ['c-77'], passedHead: 'c41f9e2', readyHead: 'c41f9e2', answered: 1,
+        log: [
+          { at: at(70), kind: 'following', head: 'a83d0b1' },
+          { at: at(64), kind: 'round', round: 1, checks: ['lint'], head: 'a83d0b1' },
+          { at: at(48), kind: 'passed', head: 'b2e6c90' },
+          { at: at(30), kind: 'answering', who: 'maria', file: 'src/reports/export.ts', count: 1 },
+          { at: at(4), kind: 'ready', approvals: 1, head: 'c41f9e2' }
+        ]
+      }
     }),
     project('proj-metrics', 'weekly-metrics-email', 'A weekly email of the five metrics the team watches', 6 * DAY, {
       phase: 'closed', outcome: 'done', closedAt: at(3 * DAY), updatedAt: at(3 * DAY), artifacts: Object.fromEntries([file('weekly-metrics-email', 'plan.md', 6 * DAY), file('weekly-metrics-email', 'email.md', 4 * DAY), file('weekly-metrics-email', 'test-report.md', 3 * DAY)])

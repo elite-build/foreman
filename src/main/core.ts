@@ -1084,6 +1084,28 @@ export class Core {
       memory: this.memory,
       // Another chat can open in it only while it is ready (a new one's setup, or an archived one, can't take it).
       workspaceAlive: (id) => store.state.workspaces.find((w) => w.id === id)?.state === 'ready',
+      // Following the publisher's pull request (shared/prFollow.ts): a fresh look through the PR cache, whose answer comes
+      // back through notePullRequest; and everyone else's review on it, never read in a cloud workspace (it would wake
+      // its sandbox), so there only checks and conflicts are followed.
+      prLook: (id) => {
+        const ws = store.state.workspaces.find((w) => w.id === id)
+        if (ws?.state === 'ready' && this.workspaces.repo(ws.repoId).hasOrigin) void this.prs.get(ws, { fresh: true }).catch(() => undefined)
+      },
+      prReview: async (id, pr) => {
+        const ws = store.state.workspaces.find((w) => w.id === id)
+        if (!ws || ws.cloud) return undefined
+        const provider = await this.scm.forRepo(ws.repoId)
+        const activity = await provider.reviewActivity(ws, pr)
+        const ids = new Set(activity.comments)
+        const threads = ids.size ? await provider.reviewThreads(ws, pr) : []
+        const author = (reviewId: string) => pr.reviews?.find((r) => r.id === reviewId)?.author ?? 'a reviewer'
+        return [
+          ...threads.flatMap((t) => t.comments.filter((c) => ids.has(c.id)).map((c) => ({ id: c.id, author: c.author, body: c.body, path: t.path, kind: 'comment' as const }))),
+          ...activity.reviews
+            .filter((r) => r.state === 'CHANGES_REQUESTED' || (r.state === 'COMMENTED' && r.body.trim()))
+            .map((r) => ({ id: `review:${r.id}`, author: author(r.id), body: r.body, kind: r.state === 'CHANGES_REQUESTED' ? ('changes' as const) : ('comment' as const) }))
+        ]
+      },
       openWorkspace: (id) => this.openProjectWorkspace(id),
       forkWorkspace: (fromId, include) => this.forkProjectWorkspace(fromId, include),
       repoState: (id) => this.workspaceRepoState(id),
@@ -1814,6 +1836,8 @@ export class Core {
     if (this.slack.hasRules() && (result.kind === 'ok' || result.kind === 'no-pr')) {
       void this.slack.prObserved(ws, result.kind === 'ok' ? result.pr : null, result.kind === 'ok' ? result.headRefOid : undefined, !ws.prInfo && !ws.pullRequest && Date.parse(ws.createdAt) >= this.startedAt).catch(() => undefined)
     }
+    // A project's workspace: its publisher follows the pull request it opened (shared/prFollow.ts).
+    this.projects?.prObserved(ws.id, result)
     // #21: also the checks, review and conflicts the board's Ready to merge reads, with when; a failed read marks them unknown.
     const next = nextPrInfo(ws.prInfo, result, Date.now())
     if (next === ws.prInfo) return
@@ -4027,6 +4051,8 @@ export class Core {
     deleteProject: (projectId, options) => this.projects.remove(projectId, options ?? {}),
     noteProject: (projectId, text) => this.projects.addNote(projectId, text),
     skipFollowedLine: (projectId, line, skip) => this.projects.skipFollowed(projectId, line, skip),
+    stopFollowingPullRequest: (projectId) => this.projects.stopFollowing(projectId),
+    resumeFollowingPullRequest: (projectId) => this.projects.resumeFollowing(projectId),
     askProjectFollowUp: (projectId, employeeId, question) => this.projects.askFollowUp(projectId, employeeId, question),
     addProgramManager: (organizationId) => this.organizations.ensureProgramManager(organizationId),
     setOrganizationLead: async (organizationId, employeeId) => {

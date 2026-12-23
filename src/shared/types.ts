@@ -2932,6 +2932,10 @@ export interface Api {
   // "Not this time" on a line of the program manager's memory a plan said it followed (skip false takes it back): her
   // next plan of this project leaves it out; her memory is unchanged.
   skipFollowedLine(projectId: string, line: string, skip: boolean): Promise<import('./projects').Project>
+  // The publisher following the pull request it opened (docs/ai-employees.md §15): Stop following (the channel's More
+  // menu), and Resume following (from the head as it is then; the rounds start again when they were why it stopped).
+  stopFollowingPullRequest(projectId: string): Promise<import('./projects').Project>
+  resumeFollowingPullRequest(projectId: string): Promise<import('./projects').Project>
   // `@Name …` in the project's channel: a follow-up to that employee, reading what they last wrote in it.
   askProjectFollowUp(projectId: string, employeeId: string, question: string): Promise<import('./employeeWork').EmployeeTask>
   // An organization made before program managers (or whose making of her failed): make and approve her now.
@@ -3515,7 +3519,7 @@ export const API_METHODS = [
   'employeeLearned', 'tidyEmployeeMemory', 'undoEmployeeTidyUp', 'forgetLearnedLine', 'setOrganizationLearning',
   'askEmployee', 'runEmployeeNow', 'listEmployeeTasks', 'listEmployeeRuns', 'stopEmployeeRun', 'retryEmployeeTask', 'cancelEmployeeTask',
   'answerEmployeeQuestion', 'keepMemoryProposal', 'retireMemoryProposal', 'employeeTaskChain', 'raiseEmployeeRootLimit', 'setOrganizationLead',
-  'askEmployeeFollowUp', 'startProject', 'decideProject', 'undoProjectDecision', 'answerProject', 'pauseProject', 'stopProject', 'listChannels', 'renameProject', 'archiveProject', 'deleteProject', 'noteProject', 'skipFollowedLine', 'askProjectFollowUp', 'addProgramManager',
+  'askEmployeeFollowUp', 'startProject', 'decideProject', 'undoProjectDecision', 'answerProject', 'pauseProject', 'stopProject', 'listChannels', 'renameProject', 'archiveProject', 'deleteProject', 'noteProject', 'skipFollowedLine', 'stopFollowingPullRequest', 'resumeFollowingPullRequest', 'askProjectFollowUp', 'addProgramManager',
   'sendEmployeeAction', 'skipEmployeeAction', 'confirmEmployeeAction',
   'updateRepoSettings', 'listBranches', 'listRemotes', 'previewFilesToCopy', 'detectRepoIcon', 'openRepoSettingsFile',
   'envView', 'setEnvVars', 'revealEnvVar', 'setEnvFiles', 'importKeyFromShell', 'opencodeProviders', 'setProviderKey',

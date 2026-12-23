@@ -102,7 +102,7 @@ import {
   type EmployeeWorkView,
   type PinnedFile
 } from '../shared/employeeWork'
-import { ACTION_KEEPS_WORKSPACE, ACTION_NEEDS_PERSON, actionSummary, type EmployeeAction, type EmployeeActionNews } from '../shared/employeeActions'
+import { ACTION_KEEPS_WORKSPACE, ACTION_NEEDS_PERSON, actionSummary, NO_MERGE_REFUSAL, type EmployeeAction, type EmployeeActionNews } from '../shared/employeeActions'
 import { employeePath, employeePromptPath, employeeStatus, type EmployeeDefinition, type EmployeeSummary } from '../shared/employees'
 import { jobPromptVersion } from '../shared/employeePrompts'
 import { askPersonItems, memoryConflictNote, type AskPersonInput } from '../shared/employeeTools'
@@ -145,6 +145,8 @@ export interface EmployeeBrief {
   // A project's run that isn't its publishing part's (§15): what Foreman answers when it pushes or opens a pull request,
   // from its shell (the turn's PreToolUse hook) or with request_push and request_pull_request.
   noPublish?: string
+  // The publisher woken on the pull request it follows (§15): what Foreman answers when it merges, closes or approves it.
+  noMerge?: string
 }
 
 /** A going run's tool call, resolved from its chat (main/employeeTools.ts). */
@@ -1100,7 +1102,8 @@ export class EmployeeWorkService {
       ...(org.text?.trim() ? { orgInstructions: { path: ORG_INSTRUCTIONS_PATH, commit: head, cut: system.orgCut } } : {}),
       memory: pinnedFiles.filter((f) => f.text !== null && f.text.trim()).map((f) => ({ path: f.path, commit: f.commit, chars: f.chars, cut: f.cut })),
       memoryWrites: { scopes: [...d.access.memory_write], readOnly: ctx.memoryReadOnly, files: [...(contract?.writes ?? [])], folders: [...(contract?.writesUnder ?? [])] },
-      ...(rule && !rule.may ? { noPublish: rule.refusal } : {})
+      ...(rule && !rule.may ? { noPublish: rule.refusal } : {}),
+      ...(own?.project?.pr ? { noMerge: NO_MERGE_REFUSAL } : {})
     }
   }
 

@@ -174,6 +174,8 @@ export interface ProjectStep {
   changedRepo?: true | 'shared'
   // The memory files its result listed (memoryArtifacts), once closed: the channel links the pages among them.
   files?: string[]
+  // A follow-up Foreman started on the pull request the publisher follows (the channel shows it as that, not as your words).
+  pr?: true
   startedAt: string
   endedAt?: string
 }
@@ -286,6 +288,9 @@ export interface Project {
   // Lines of the program manager's memory a plan said it followed that the person said not to follow this time: her next
   // plan of this project is told to leave them out (her memory is unchanged).
   notFollowed?: string[]
+  // The publisher following the pull request it opened (shared/prFollow.ts): failed checks, conflicts and others' review
+  // wake it in the project's workspace until the PR can merge, it stops, or the person stops it.
+  follow?: import('./prFollow').PrFollow
   keptAt?: string
   // In the window's view only (never stored): the times of the approvals Undo approval can take back now (approvalUndo,
   // worked out by main, which sees every push and pull request).
@@ -325,6 +330,8 @@ export interface ProjectTaskMark {
   // A follow-up asked while the same employee's part runs: held until that task's run ends, so the two never work in the
   // project's files at once.
   after?: string
+  // The publisher woken on the pull request it follows (a fix round, or an answer to review): it may push, never merge.
+  pr?: true
 }
 
 export interface StartProjectInput {
@@ -1032,10 +1039,11 @@ export function publisherOf(plan: Pick<ProjectPlan, 'parts'> | undefined): PlanP
  * names as publisher, while the project is open. Every other run (another part, a follow-up, the program manager's
  * planning, messages and acceptance) is refused, and told which part publishes. Undefined: no rule (an older plan).
  */
-export function publishRule(project: Pick<Project, 'plan' | 'phase'>, mark: Pick<ProjectTaskMark, 'kind' | 'partId'>): { may: boolean; publisher?: PlanPart } | undefined {
+export function publishRule(project: Pick<Project, 'plan' | 'phase'>, mark: Pick<ProjectTaskMark, 'kind' | 'partId' | 'pr'>): { may: boolean; publisher?: PlanPart } | undefined {
   const publisher = publisherOf(project.plan)
   if (publisher === undefined) return undefined
-  const may = Boolean(publisher && mark.kind === 'part' && mark.partId === publisher.id && project.phase !== 'closed')
+  // The publisher's part, and the publisher woken on the pull request it follows (it pushes fixes; it never merges).
+  const may = Boolean(publisher && ((mark.kind === 'part' && mark.partId === publisher.id) || (mark.kind === 'follow-up' && mark.pr)) && project.phase !== 'closed')
   return { may, ...(publisher ? { publisher } : {}) }
 }
 

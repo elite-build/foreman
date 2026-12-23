@@ -717,6 +717,8 @@ export const SCREENS = [
   'employee-ask',
   'employee-learned',
   'project-followed',
+  // A publisher following its pull request: the posts and lines of its fix round, a review answered, and ready.
+  'project-pr-following',
   'project-parts',
   'employee',
   'employee-approve',

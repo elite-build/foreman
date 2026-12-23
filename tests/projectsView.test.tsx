@@ -462,6 +462,58 @@ describe('a project’s channel', () => {
   })
 })
 
+describe('the publisher following its pull request', () => {
+  const at = (m: number) => new Date(Date.parse(NOW) + m * 60_000).toISOString()
+  const follow = (patch: Partial<NonNullable<Project['follow']>> = {}): NonNullable<Project['follow']> => ({
+    workspaceId: 'ws-1', employeeId: 'e-rav1', partId: 'build', number: 42, url: 'https://github.com/acme/site/pull/42', state: 'following', rounds: 1, seen: [],
+    log: [
+      { at: at(1), kind: 'following' },
+      { at: at(2), kind: 'round', round: 1, checks: ['lint', 'test'] },
+      { at: at(3), kind: 'passed' },
+      { at: at(4), kind: 'answering', who: 'maria', file: 'src/Settings.tsx' },
+      { at: at(5), kind: 'ready', approvals: 1 }
+    ],
+    ...patch
+  })
+  const going = (f: NonNullable<Project['follow']>) => project({ phase: 'working', waits: [], plans: [{ ...PLAN, status: 'approved' }], follow: f })
+
+  it('posts that it follows the pull request, each fix round of 3, a review answered and ready, with a link to open it', async () => {
+    const user = userEvent.setup()
+    setSnapshot([going(follow())])
+    render(<ProjectPage orgId="o1" project={going(follow())} />)
+    expect(screen.getByText('Opened PR #42. I’ll follow it until it can merge: failed checks and review comments come to me.')).toBeTruthy()
+    expect(screen.getByText('Checks failed: lint, test · Ravi is fixing it, round 1 of 3')).toBeTruthy()
+    expect(screen.getByText('Ravi pushed a fix · checks passed')).toBeTruthy()
+    expect(screen.getByText('Review comment from @maria on src/Settings.tsx · Ravi is answering it')).toBeTruthy()
+    expect(screen.getByText('Checks are green, 1 approval. Ready for your final check.')).toBeTruthy()
+    await user.click(screen.getAllByRole('button', { name: 'Open PR #42' })[0])
+    expect(fakeApi.openExternal).toHaveBeenCalledWith('https://github.com/acme/site/pull/42')
+    // Stop following is in the channel's More menu.
+    await user.click(screen.getByRole('button', { name: 'More' }))
+    await user.click(screen.getByRole('menuitem', { name: 'Stop following PR #42' }))
+    await waitFor(() => expect(fakeApi.stopFollowingPullRequest).toHaveBeenCalledWith('p1'))
+  })
+
+  it('says why it stopped, with Resume following on the last stop only; none once stopped by hand is resumed', async () => {
+    const user = userEvent.setup()
+    const stopped = follow({
+      state: 'stopped', stopped: 'foreign-push', gitlab: true,
+      log: [{ at: at(1), kind: 'following' }, { at: at(2), kind: 'stopped', reason: 'rounds' }, { at: at(3), kind: 'resumed' }, { at: at(4), kind: 'stopped', reason: 'foreign-push', head: 'h9' }]
+    })
+    setSnapshot([going(stopped)])
+    render(<ProjectPage orgId="o1" project={going(stopped)} />)
+    expect(screen.getByText('Ravi used 3 fix rounds on MR !42 and stopped following it: it needs you', { exact: false })).toBeTruthy()
+    expect(screen.getByText('Ravi follows MR !42 again')).toBeTruthy()
+    expect(screen.getByText('Someone pushed to the branch who isn’t on the project, so Ravi stopped following MR !42', { exact: false })).toBeTruthy()
+    expect(screen.getAllByRole('button', { name: 'Resume following' })).toHaveLength(1)
+    await user.click(screen.getByRole('button', { name: 'Resume following' }))
+    await waitFor(() => expect(fakeApi.resumeFollowingPullRequest).toHaveBeenCalledWith('p1'))
+    // Not following: nothing to stop in More.
+    await user.click(screen.getByRole('button', { name: 'More' }))
+    expect(screen.queryByRole('menuitem', { name: /Stop following/ })).toBeNull()
+  })
+})
+
 describe('what you write in a project’s channel, and what waits there', () => {
   it('shows a message put into someone’s running work, and Priya reading your message', () => {
     const p = project({

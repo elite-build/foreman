@@ -17,7 +17,9 @@ import { defaultEmployee, type EmployeeDefinition, type EmployeeSummary } from '
 import type { Organization } from '../src/shared/organizations'
 import type { MemoryChange } from '../src/shared/memory'
 import { listedProjects, planSeen, roundSeen, type PlanInput } from '../src/shared/projects'
-import type { Repo } from '../src/shared/types'
+import type { PullRequestInfo, Repo } from '../src/shared/types'
+import type { PrReviewItem } from '../src/shared/prFollow'
+import type { EmployeeAction } from '../src/shared/employeeActions'
 import { tempDir } from './helpers'
 
 const opened: ForemanDb[] = []
@@ -1895,5 +1897,78 @@ describe('projects: a part that shouldn’t change the repository, alone', () =>
     state = 'head-1:dirty'
     await r.close(notes.id)
     expect(r.get(project.id).steps.find((s) => s.taskId === notes.id)?.changedRepo).toBe(true)
+  })
+})
+
+describe('projects: the publisher follows its pull request (shared/prFollow.ts)', () => {
+  const pr = (patch: Partial<PullRequestInfo> = {}): PullRequestInfo => ({ number: 42, url: 'https://github.com/acme/site/pull/42', title: 'Export', state: 'OPEN', isDraft: false, mergeable: 'MERGEABLE', baseRefName: 'main', checks: [], ...patch })
+
+  async function published() {
+    const looks: string[] = []
+    let review: PrReviewItem[] = []
+    const r = await rig({ host: { prLook: (ws) => void looks.push(ws), prReview: async () => review } })
+    r.writers.add('e-rav1')
+    const project = await r.start({ requirement: 'Export reports to CSV' })
+    await r.plan({ summary: 's', size: 'small', parts: [{ id: 'build', title: 'Build', owner: 'Ravi', brief: 'Build it.', writes: 'build.md', publishes: true }] })
+    await r.service.decide(project.id, r.get(project.id).waits[0].id, 'approve')
+    r.db.putProject({ ...r.db.project(project.id)!, workspaceId: 'ws-1' })
+    const build = r.task(r.last())
+    // The publisher opened its pull request (recorded as Foreman records one from its shell).
+    r.db.putEmployeeAction({
+      id: 'a-pr', orgId: 'o1', employeeId: 'e-rav1', taskId: build.id, runId: 'r', repoId: 'site', kind: 'pull-request', policy: 'allowed', state: 'sent', key: 'k', via: 'shell',
+      payload: { kind: 'pull-request', workspaceId: 'ws-1', branch: 'ravi/export', base: 'main', head: 'h1', ahead: 1, commits: [], title: 'Export', body: '', repo: 'site', remote: 'origin', remoteUrl: 'github.com/acme/site', connection: 'gh' },
+      result: { link: 'https://github.com/acme/site/pull/42' }, createdAt: build.createdAt, updatedAt: build.createdAt, sentAt: build.createdAt
+    } as unknown as EmployeeAction)
+    await r.close(build.id)
+    const observe = async (p: PullRequestInfo, head: string) => {
+      r.service.prObserved('ws-1', { kind: 'ok', pr: p, headRefOid: head })
+      await settle()
+    }
+    return { ...r, id: project.id, looks, observe, setReview: (items: PrReviewItem[]) => void (review = items) }
+  }
+
+  it('follows once the publisher opened it, fixes a failed check in the project’s workspace, then says it is ready', async () => {
+    const r = await published()
+    // The publisher's part ended: a fresh look at its pull request.
+    expect(r.looks).toEqual(['ws-1'])
+    await r.observe(pr(), 'h1')
+    expect(r.get(r.id).follow).toMatchObject({ state: 'following', employeeId: 'e-rav1', partId: 'build', number: 42, head: 'h1' })
+    await r.observe(pr({ checks: [{ name: 'lint', state: 'failure' }] }), 'h1')
+    const fix = r.last()
+    expect(fix).toMatchObject({ employeeId: 'e-rav1', project: { kind: 'follow-up', partId: 'build', pr: true } })
+    expect(fix.body).toContain('This is fix round 1 of 3')
+    expect(r.service.publishRule(r.task(fix))).toEqual({ may: true })
+    expect(r.get(r.id).steps.at(-1)).toMatchObject({ kind: 'follow-up', pr: true, question: 'PR #42: fix round 1' })
+    // Pushed while it ran: not judged. It ends: the next look adopts the head it left, and it passed.
+    await r.observe(pr({ checks: [{ name: 'lint', state: 'pending' }] }), 'h2')
+    await r.close(r.task(fix).id, { summary: 'Fixed the lint errors.' })
+    expect(r.get(r.id).follow?.adopt).toBe(true)
+    await r.observe(pr({ checks: [{ name: 'lint', state: 'success' }], approvedBy: ['ana'] }), 'h2')
+    expect(r.get(r.id).follow?.log.map((l) => l.kind)).toEqual(['following', 'round', 'passed', 'ready'])
+  })
+
+  it('answers someone else’s review comment, and stops at once when someone else pushes; Resume and Stop', async () => {
+    const r = await published()
+    await r.observe(pr(), 'h1')
+    r.setReview([{ id: 'c9', author: 'maria', body: 'Should this follow the system theme?', path: 'src/Settings.tsx', kind: 'comment' }])
+    // Read at most every two minutes: the first look after following started has to wait.
+    r.clock.now += 3 * 60_000
+    await r.observe(pr(), 'h1')
+    expect(r.last()).toMatchObject({ project: { kind: 'follow-up', pr: true } })
+    expect(r.last().body).toContain('Comment from @maria on src/Settings.tsx: Should this follow the system theme?')
+    await r.close(r.task(r.last()).id)
+    await r.observe(pr(), 'h1')
+    const asked = r.asked.length
+    await r.observe(pr({ checks: [{ name: 'lint', state: 'failure' }] }), 'h3')
+    expect(r.get(r.id).follow).toMatchObject({ state: 'stopped', stopped: 'foreign-push' })
+    expect(r.asked).toHaveLength(asked)
+    await r.service.resumeFollowing(r.id)
+    expect(r.get(r.id).follow).toMatchObject({ state: 'following', adopt: true })
+    await r.observe(pr(), 'h3')
+    expect(r.get(r.id).follow).toMatchObject({ state: 'following', head: 'h3' })
+    await r.service.stopFollowing(r.id)
+    expect(r.get(r.id).follow).toMatchObject({ state: 'stopped', stopped: 'person' })
+    await r.observe(pr({ checks: [{ name: 'lint', state: 'failure' }] }), 'h3')
+    expect(r.asked).toHaveLength(asked + 0)
   })
 })

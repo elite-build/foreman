@@ -1717,6 +1717,8 @@ export class SessionService {
         ...(employee ? { writeScopeSubject: 'AI employee’s run', employee: true as const, repoRoot: this.store.state.repos.find((r) => r.id === ws.repoId)?.rootPath } : {}),
         // docs/ai-employees.md §15: in a project only its publishing part pushes or opens a pull request.
         ...(brief?.noPublish ? { noPublish: brief.noPublish } : {}),
+        // §15: the publisher on the pull request it follows fixes and answers it, never merges it.
+        ...(brief?.noMerge ? { noMerge: brief.noMerge } : {}),
         // §9: an employee without a shell, held read-only, is refused read-only commands too.
         ...(employee && persona?.noShell ? { noShell: true as const } : {}),
         instance: session.instanceId,

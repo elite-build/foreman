@@ -698,6 +698,13 @@ const SCREENS: Record<string, (f: Fixture) => Promise<string | null> | string | 
     document.querySelector('.channel-page .channel-plan .employee-learned-line')?.closest('.channel-plan-list')?.scrollIntoView({ block: 'center' })
     return '.channel-page'
   },
+  // CSV export: Max follows the pull request he opened (shared/prFollow.ts), scrolled to its last posts.
+  'project-pr-following': async (f) => {
+    setSpace(f.organization.orgId)
+    openEmployees({ orgId: f.organization.orgId, page: 'project', id: 'proj-export' })
+    if (!(await waitFor(() => Boolean(/PR .214\b/.test(document.querySelector('.channel-page')?.textContent ?? ''))))) return null
+    return '.channel-page'
+  },
   // The same project scrolled to its plan: the workflow, the order, and what she understood.
   'project-plan': async (f) => {
     setSpace(f.organization.orgId)

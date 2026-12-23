@@ -351,6 +351,26 @@ const PUBLISH_COMMANDS: readonly RegExp[] = [
 const GH_API_PULLS = new RegExp(String.raw`${AT}${exe('gh')}\s+api\s[^\n;&|]*\bpulls\b[^\n;&|]*`)
 const WRITES = /(?:-X|--method)[\s=]*['"]?(?:POST|PATCH|PUT)\b|\s(?:-f|-F|--field|--raw-field|--input)(?:\s|=)/i
 
+// Merging, closing or approving a pull request (or setting it to merge itself): never the publisher's to do on the pull
+// request it follows (shared/prFollow.ts); the person merges it after their final check.
+const MERGE_COMMANDS: readonly RegExp[] = [
+  new RegExp(String.raw`${AT}${exe('gh')}\s+pr\s+(?:merge|close|review)${END}`),
+  new RegExp(String.raw`${AT}${exe('glab')}\s+mr\s+(?:merge|close|approve)${END}`),
+  new RegExp(String.raw`${AT}${exe('gh')}\s+api\s+graphql\b[\s\S]*\b(?:mergePullRequest|closePullRequest|enablePullRequestAutoMerge|addPullRequestReview)\b`),
+  new RegExp(String.raw`${AT}${exe('gh')}\s+api\s[^\n;&|]*\bpulls/\d+/(?:merge|reviews)\b`)
+]
+
+/** Whether a shell call merges, closes or approves a pull request (the followed pull request's fix runs are refused it). */
+export function mergesFromShell(toolName: string, input: unknown): boolean {
+  if (toolName !== 'Bash' && toolName !== 'PowerShell') return false
+  const command = typeof input === 'object' && input !== null ? (input as Record<string, unknown>).command : undefined
+  return typeof command === 'string' && MERGE_COMMANDS.some((re) => re.test(command))
+}
+
+/** What Foreman answers the publisher's run on its followed pull request when it tries to merge, close or approve it. */
+export const NO_MERGE_REFUSAL =
+  'Foreman refused this: you follow this pull request to fix and answer it, never to merge, close or approve it. The person merges it after their final check. Push your fix and finish_task done.'
+
 /**
  * Whether a shell call (Claude Code's Bash or PowerShell) pushes a branch or opens, changes or merges a pull request: git
  * push (by any path, through `sh -c`, `cmd /c` or `eval` too) and git subtree push, gh pr create/merge/ready/reopen/edit,
