@@ -50,7 +50,7 @@ describe.skipIf(skip)('the web starter in the sealed factory box', () => {
         // already gone
       }
     }
-  })
+  }, 120_000)
 
   it('installs and passes every check under the profile’s real limits, with only the proxy to reach npm', async () => {
     const image = await ensureFactoryImage(dockerCli, (chunk) => process.stderr.write(chunk))
