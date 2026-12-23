@@ -223,7 +223,7 @@ slices as recent features went; they are guesses, not measurements.
 
 ## 8. Screens
 
-The mocks stay the target for month 4 (picks so far: 01 A, 02 B, 04 A, 05 A, 06 A, 07 A). Until then, the CLI and
+The mocks stay the target for month 4 (the owner picked 01 A, 02 A, 04 B, 05 A, 06 A, 07 A on 2026-12-23; 03 and 08 have one shape). Until then, the CLI and
 Foreman's existing Needs you list and phone approvals carry it. Mocks still to draw: the empty-folder start and Shape's
 output, the app approval, the target choice, crash recovery, a disputed test, why publishing is off.
 
