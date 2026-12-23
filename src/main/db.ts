@@ -10,6 +10,7 @@ import type { MemoryChange, MemoryMutationState } from '../shared/memory'
 import type { EmployeeQuestion, EmployeeRootLedger, EmployeeRun, EmployeeTask, EmployeeTaskTransition } from '../shared/employeeWork'
 import type { EmployeeAction } from '../shared/employeeActions'
 import type { Project } from '../shared/projects'
+import type { FactoryApp, FactoryEvent, FactoryOrder } from '../shared/factory'
 import { perf } from './perf'
 
 type SqliteModule = typeof import('node:sqlite')
@@ -335,6 +336,46 @@ const SCHEMA: string[] = [
   `
   CREATE TABLE langfuse_sent (target TEXT NOT NULL, key TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (target, key));
   CREATE INDEX items_turn_end ON items (at) WHERE kind = 'turn-end';
+  `,
+  // The software factory (main/factory.ts, docs/research/software-factory-impl.md §3.2): apps, their work orders and an
+  // append-only record of events. A row keeps what is searched by; the rest is the JSON, read whole.
+  `
+  CREATE TABLE factory_apps (
+    id TEXT PRIMARY KEY,
+    -- the folder as path.resolve gives it, lower-cased on Windows: one app per folder
+    folder_key TEXT NOT NULL,
+    -- its phase (shared/factory.ts appPhase), for listing; the rest is the JSON, read whole
+    phase TEXT NOT NULL,
+    json TEXT NOT NULL,
+    -- a copy of the plan as read when the app was made (the file itself is never written)
+    plan_text TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE UNIQUE INDEX factory_apps_folder ON factory_apps (folder_key);
+  CREATE TABLE factory_orders (
+    id TEXT PRIMARY KEY,
+    app_id TEXT NOT NULL,
+    seq INTEGER NOT NULL,
+    station TEXT NOT NULL,
+    status TEXT NOT NULL,
+    json TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE UNIQUE INDEX factory_orders_seq ON factory_orders (app_id, seq);
+  CREATE TABLE factory_events (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    app_id TEXT NOT NULL,
+    -- null for the app line's events
+    order_id TEXT,
+    kind TEXT NOT NULL,
+    json TEXT NOT NULL,
+    at TEXT NOT NULL
+  );
+  CREATE INDEX factory_events_app ON factory_events (app_id, seq);
+  CREATE TRIGGER factory_events_no_update BEFORE UPDATE ON factory_events BEGIN SELECT RAISE(ABORT, 'factory_events is append-only'); END;
+  CREATE TRIGGER factory_events_no_delete BEFORE DELETE ON factory_events BEGIN SELECT RAISE(ABORT, 'factory_events is append-only'); END;
   `
 ]
 
@@ -1154,6 +1195,76 @@ export class ForemanDb {
 
   deleteProject(id: string): void {
     this.stmt('DELETE FROM employee_projects WHERE id = ?').run(id)
+  }
+
+  // ---- the software factory (main/factory.ts) ----
+
+  /** Insert needs `planText`; without it the row's phase, json and time are updated (folder and plan copy never change). */
+  putFactoryApp(app: FactoryApp, folderKey: string, phase: string, planText?: string): void {
+    if (planText === undefined) {
+      this.stmt('UPDATE factory_apps SET phase = ?, json = ?, updated_at = ? WHERE id = ?').run(phase, JSON.stringify(app), app.updatedAt, app.id)
+      return
+    }
+    this.stmt(
+      `INSERT INTO factory_apps (id, folder_key, phase, json, plan_text, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT (id) DO UPDATE SET phase = excluded.phase, json = excluded.json, updated_at = excluded.updated_at`
+    ).run(app.id, folderKey, phase, JSON.stringify(app), planText, app.createdAt, app.updatedAt)
+  }
+
+  factoryApp(id: string): FactoryApp | undefined {
+    const r = this.stmt('SELECT json FROM factory_apps WHERE id = ?').get(id) as { json: string } | undefined
+    return r ? (JSON.parse(r.json) as FactoryApp) : undefined
+  }
+
+  /** Newest first. Never reads the plan's text. */
+  factoryApps(): FactoryApp[] {
+    return (this.stmt('SELECT json FROM factory_apps ORDER BY created_at DESC, rowid DESC').all() as { json: string }[]).map((r) => JSON.parse(r.json) as FactoryApp)
+  }
+
+  factoryAppByFolder(folderKey: string): FactoryApp | undefined {
+    const r = this.stmt('SELECT json FROM factory_apps WHERE folder_key = ?').get(folderKey) as { json: string } | undefined
+    return r ? (JSON.parse(r.json) as FactoryApp) : undefined
+  }
+
+  factoryPlanText(id: string): string | undefined {
+    return (this.stmt('SELECT plan_text FROM factory_apps WHERE id = ?').get(id) as { plan_text: string } | undefined)?.plan_text
+  }
+
+  putFactoryOrder(o: FactoryOrder): void {
+    this.stmt(
+      `INSERT INTO factory_orders (id, app_id, seq, station, status, json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT (id) DO UPDATE SET station = excluded.station, status = excluded.status, json = excluded.json, updated_at = excluded.updated_at`
+    ).run(o.id, o.appId, o.seq, o.position.station, o.position.status, JSON.stringify(o), o.createdAt, o.updatedAt)
+  }
+
+  /** An app's work orders, by seq. */
+  factoryOrders(appId: string): FactoryOrder[] {
+    return (this.stmt('SELECT json FROM factory_orders WHERE app_id = ? ORDER BY seq').all(appId) as { json: string }[]).map((r) => JSON.parse(r.json) as FactoryOrder)
+  }
+
+  /** Returns the event's seq. */
+  appendFactoryEvent(e: Omit<FactoryEvent, 'seq'>): number {
+    const r = this.stmt('INSERT INTO factory_events (app_id, order_id, kind, json, at) VALUES (?, ?, ?, ?, ?)').run(e.appId, e.orderId, e.kind, JSON.stringify(e.data), e.at)
+    return Number(r.lastInsertRowid)
+  }
+
+  /** By seq. `orderId`: an order's events; null the app line's; absent, all of the app's. */
+  factoryEvents(appId: string, o: { orderId?: string | null; afterSeq?: number } = {}): FactoryEvent[] {
+    const after = o.afterSeq ?? 0
+    const rows = (
+      o.orderId === undefined
+        ? this.stmt('SELECT * FROM factory_events WHERE app_id = ? AND seq > ? ORDER BY seq').all(appId, after)
+        : o.orderId === null
+          ? this.stmt('SELECT * FROM factory_events WHERE app_id = ? AND order_id IS NULL AND seq > ? ORDER BY seq').all(appId, after)
+          : this.stmt('SELECT * FROM factory_events WHERE app_id = ? AND order_id = ? AND seq > ? ORDER BY seq').all(appId, o.orderId, after)
+    ) as { seq: number; app_id: string; order_id: string | null; kind: string; json: string; at: string }[]
+    return rows.map((r) => ({ seq: r.seq, appId: r.app_id, orderId: r.order_id, kind: r.kind as FactoryEvent['kind'], data: JSON.parse(r.json) as Record<string, unknown>, at: r.at }))
+  }
+
+  /** Every app's events of one kind at or after `sinceIso`, by seq (the spend of a month, for the factory's monthly cap). */
+  factoryEventsOfKind(kind: FactoryEvent['kind'], sinceIso: string): FactoryEvent[] {
+    const rows = this.stmt('SELECT * FROM factory_events WHERE kind = ? AND at >= ? ORDER BY seq').all(kind, sinceIso) as { seq: number; app_id: string; order_id: string | null; kind: string; json: string; at: string }[]
+    return rows.map((r) => ({ seq: r.seq, appId: r.app_id, orderId: r.order_id, kind: r.kind as FactoryEvent['kind'], data: JSON.parse(r.json) as Record<string, unknown>, at: r.at }))
   }
 
   // ---- AI employees' tasks and runs (main/employeeWork.ts) ----

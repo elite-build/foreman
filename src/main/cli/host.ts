@@ -11,6 +11,9 @@ import type { CallerIdentity, RecordInput } from '../agentReports'
 import type { FlowRun, FlowRunOrigin, FlowRunStart } from '../../shared/flows'
 import type { TurnCap } from '../../shared/agentAccess'
 import type { ServiceState } from '../service'
+import type { FactoryService } from '../factory'
+import type { FactorySandbox } from '../factorySandbox'
+import type { FactoryKeyStore } from '../factoryEgress'
 import type { UpdateOutcome } from '../serviceUpdate'
 
 export interface CliHost {
@@ -86,6 +89,12 @@ export interface CliHost {
   // The background service (src/main/service.ts), for `foreman service`. Absent (tests, the demo): the commands say
   // this Foreman can't install one.
   service?: ServiceHost
+  // The software factory (src/main/factory.ts), for `foreman factory`. Absent (tests): the commands say this Foreman has none.
+  factory?: FactoryService
+  // The sandbox the factory's work orders run in, for `foreman factory doctor`.
+  factorySandbox?: FactorySandbox
+  // Where the factory's model API key is kept (an app secret), for `foreman factory key`.
+  factoryKey?: FactoryKeyStore
 }
 
 export interface ServiceHost {

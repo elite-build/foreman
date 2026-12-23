@@ -18,6 +18,7 @@ import { AGENTS_METHODS } from './agents'
 import { COMMANDS_METHODS } from './commands'
 import { DATA_METHODS } from './data'
 import { ENV_METHODS } from './env'
+import { FACTORY_METHODS } from './factory'
 import { FLOW_METHODS } from './flows'
 import { LINEAGE_METHODS } from './lineage'
 import { PERSONA_METHODS } from './personas'
@@ -124,6 +125,8 @@ export const METHODS: Record<string, CliMethod> = {
   ...SCHEDULES_METHODS,
   // Flows (docs/loops-and-graphs.md): reads in read, run/stop/add/remove in act; flow-run is under the start policy (policy.ts).
   ...FLOW_METHODS,
+  // The experimental software factory (main/factory.ts): reads in read, new/stop in act (new is under the start policy), approve in admin.
+  ...FACTORY_METHODS,
   ...LINEAGE_METHODS,
   // Personas (who a flow's step is): reads in read, add/remove of personal ones in act.
   ...PERSONA_METHODS,

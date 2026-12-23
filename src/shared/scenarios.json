@@ -3,14 +3,15 @@
     "team": "Acme’s billing, docs and mobile repositories, and Priya, Ravi, Uma, Quinn, Kai and Iris",
     "lumen": "Lumen, a second and smaller organization, with a chat paused where its account ran out of credits",
     "usage": "What the accounts last said about their usage, for Settings → Data & usage",
+    "factory": "The software factory: Acme Reports with five work orders in every state (done, waiting for you, blocked, paused at its spend limit, waiting its turn) and Tiny Habits waiting for its approval, in folders under the demo’s own, with a git repository for the first. The line is frozen and the doctor answers with a recording, so `foreman factory` shows the same states every launch",
     "flows": "Two flow runs that start each time the demo opens. The demo only: a screenshot run starts none",
     "channels": "Channels at every stage: questions, a plan to approve, a check, a part that didn’t finish, a pause, a usage limit, a final check. The demo plays them over a few minutes; a screenshot run plays them to a standstill first"
   },
-  "dataParts": ["team", "lumen", "usage"],
+  "dataParts": ["team", "lumen", "usage", "factory"],
   "scenarios": {
     "full": {
       "about": "Everything: two organizations, eight repositories, flows running and channels moving. What `npm run dev demo` opens.",
-      "parts": ["team", "lumen", "usage", "flows", "channels"],
+      "parts": ["team", "lumen", "usage", "factory", "flows", "channels"],
       "screens": []
     },
     "channels": {
@@ -18,6 +19,11 @@
       "parts": ["team", "lumen", "channels"],
       "open": "channels",
       "screens": ["channels", "channels-sidebar", "channel-questions", "channel-plan", "channel-check", "channel-stuck", "channel-paused", "channel-limit", "channel-final"]
+    },
+    "factory": {
+      "about": "The software factory’s apps and work orders in every state, to run `foreman factory` against. No screen of its own.",
+      "parts": ["factory"],
+      "screens": []
     },
     "hire-employee": {
       "about": "Adding an AI employee to Acme: the jobs to pick from, one picked, the comparison, writing your own, and a draft to approve.",

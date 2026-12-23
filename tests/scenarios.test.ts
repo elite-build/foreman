@@ -18,7 +18,7 @@ describe('demo scenarios', () => {
   })
 
   it('adds and leaves out parts, in the list’s own order', () => {
-    expect(resolveScenario({ name: 'full', without: 'lumen, flows' })).toMatchObject({ parts: ['team', 'usage', 'channels'] })
+    expect(resolveScenario({ name: 'full', without: 'lumen, flows' })).toMatchObject({ parts: ['team', 'usage', 'factory', 'channels'] })
     expect(resolveScenario({ name: 'hire-employee', with: 'usage,team' })).toMatchObject({ parts: ['team', 'usage'], open: 'new-employee' })
     // Leaving a part out wins over a scenario that has it.
     expect(resolveScenario({ name: 'channels', with: 'usage', without: 'lumen' })).toMatchObject({ parts: ['team', 'usage', 'channels'] })

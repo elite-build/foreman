@@ -139,6 +139,10 @@ import { EmployeeService } from './employees'
 import { EmployeeWorkService, type EmployeeLaunchPlan } from './employeeWork'
 import { isRunGoing, type EmployeeTask } from '../shared/employeeWork'
 import { ProjectService } from './projects'
+import { FactoryService } from './factory'
+import { FactoryEgress, FactoryKeyStore } from './factoryEgress'
+import { FactorySandbox } from './factorySandbox'
+import { dockerCli } from './cloud/dockerProvider'
 import { EmployeeTriggerService } from './employeeTriggers'
 import { EmployeeEventService } from './employeeEvents'
 import { EmployeeTools } from './employeeTools'
@@ -408,6 +412,18 @@ export class Core {
   readonly employeeWork: EmployeeWorkService
   // Projects (docs/ai-employees.md §15): planned by the organization's program manager, its parts run as employee tasks.
   readonly projects: ProjectService
+  // The experimental software factory, CLI only (docs/research/software-factory-impl.md), behind the Flows switch.
+  readonly factory: FactoryService
+  // Where its work orders run, and the doctor that proves it sealed (orders don't start until it has passed).
+  readonly factorySandbox: FactorySandbox
+  // The egress proxy a work order's model and npm traffic goes through, and where its model key is kept (docs/research/software-factory-impl.md §5).
+  readonly factoryEgress: FactoryEgress
+  readonly factoryKey: FactoryKeyStore
+  // The proxy's built bundle (out/main/factoryProxy.js); set by index.ts, which knows where the build is. Null: not built.
+  factoryProxyBundle: () => string | null = () => null
+  // Set by index.ts in the dev demo only (never in a packaged build): the factory's line is frozen, its doctor answers with a
+  // recording, and no Docker command or egress proxy is started.
+  demoMode = false
   // AI employees' triggers, fired by the schedule clock (docs/ai-employees.md §8).
   readonly employeeTriggers: EmployeeTriggerService
   // Event triggers (docs/ai-employees.md §8): what each source shows, heard by the employees that listen.
@@ -1064,6 +1080,29 @@ export class Core {
       },
       closeReport: (workspaceId, reportId, how) => this.agentReports.close(workspaceId, reportId, how),
       changed
+    })
+    this.factorySandbox = new FactorySandbox(dockerCli, { bundle: () => this.factoryProxyBundle(), demo: () => this.demoMode })
+    this.factoryKey = new FactoryKeyStore(secrets)
+    this.factoryEgress = new FactoryEgress({
+      cli: dockerCli,
+      image: () => this.factorySandbox.pass()?.imageId ?? null,
+      bundle: () => this.factoryProxyBundle(),
+      modelKey: () => this.factoryKey.get()?.key ?? null,
+      // What the run may still spend: the app's limit, and the monthly cap less this month's metered spend (none: no key, no budget).
+      budgetMicros: (run) => {
+        const cap = this.factoryKey.get()?.monthlyCapCents
+        return { app: this.factory.appLeftMicros(run.appId), month: cap === undefined ? 0 : Math.max(0, cap * 10_000 - this.factory.spentThisMonthMicros()) }
+      },
+      record: (run, lines) => this.factory.recordSpend(run, lines),
+      demo: () => this.demoMode
+    })
+    this.factory = new FactoryService({
+      db: () => store.db,
+      enabled: () => store.state.settings.flows,
+      now: () => Date.now(),
+      sandboxReady: () => this.factorySandbox.ready(),
+      sweep: () => this.factoryEgress.sweep(),
+      frozen: () => this.demoMode
     })
     this.projects = new ProjectService({
       state: () => store.state,

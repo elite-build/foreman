@@ -1,0 +1,115 @@
+// What the `foreman factory` methods answer (main/cli/factory.ts) and the command prints. Every result has `text`,
+// which the command prints without --json.
+import type { DoctorItem } from '../../cli/protocol'
+import type { PublishPlan } from '../factoryPublish'
+import type { AppPacket, AppPhase, AppStation, LineStatus, OrderPacket, OrderStation } from '../factory'
+
+export interface FactoryOrderRow {
+  id: string
+  seq: number
+  // 'acme/1'
+  ref: string
+  title: string
+  station: OrderStation
+  status: LineStatus
+  tries: Partial<Record<OrderStation, number>>
+  spentUsd: number
+  scenarios: { new: number; keep: number }
+  packetHash?: string
+  reason?: string
+  needsYou?: string
+}
+export interface FactoryAppRow {
+  id: string
+  name: string
+  folder: string
+  phase: AppPhase
+  station: AppStation
+  status: LineStatus
+  target: string
+  profile: { name: string; version: number } | null
+  limitUsd: number
+  spentUsd: number
+  plan: { path: string; sha256: string }
+  orders: { total: number; done: number }
+  // The current order's ref
+  current?: string
+  needsYou?: string
+  createdAt: string
+  updatedAt: string
+}
+// Absolute paths.
+export interface FactoryNewParams {
+  folder: string
+  plan: string
+  target?: string
+  limitUsd?: number
+  line?: string
+}
+export interface FactoryNewResult {
+  id: string
+  app: FactoryAppRow
+  text: string
+}
+export interface FactoryStatusResult {
+  apps?: FactoryAppRow[]
+  app?: FactoryAppRow
+  orders?: FactoryOrderRow[]
+  text: string
+}
+export interface FactoryEventRow {
+  seq: number
+  order: string | null
+  kind: string
+  data: Record<string, unknown>
+  at: string
+}
+export interface FactoryShowResult {
+  kind: 'app' | 'order'
+  app: FactoryAppRow
+  order?: FactoryOrderRow
+  packet?: { hash: string; text: string; value: AppPacket | OrderPacket }
+  events?: FactoryEventRow[]
+  text: string
+}
+export type FactoryWaitOutcome = 'needs-you' | 'done' | 'stopped' | 'timeout'
+export interface FactoryWaitResult {
+  app: FactoryAppRow
+  outcome: FactoryWaitOutcome
+  text: string
+}
+export const FACTORY_WAIT_EXIT: Record<FactoryWaitOutcome, number> = { 'needs-you': 0, done: 0, stopped: 1, timeout: 2 }
+export interface FactoryApproveResult {
+  app: FactoryAppRow
+  order?: FactoryOrderRow
+  text: string
+}
+/** `foreman factory doctor`: the sandbox's self-test, one item per check. Any `problem` makes the command exit 1. */
+export interface FactoryDoctorResult {
+  items: DoctorItem[]
+  text: string
+}
+export interface FactoryStopResult {
+  app: FactoryAppRow
+  order?: FactoryOrderRow
+  text: string
+}
+/** `foreman factory key set|status|clear`. The key itself is never in a result: `hint` is its last four characters. */
+export interface FactoryKeyResult {
+  saved: boolean
+  hint?: string
+  monthlyCapUsd?: number
+  spentThisMonthUsd: number
+  setAt?: string
+  text: string
+}
+/** `foreman factory publish --dry-run`: what would be pushed and opened, or why it can't be. It sends nothing. */
+export interface FactoryPublishResult {
+  dryRun: true
+  plan?: PublishPlan
+  // sha256 of the plan's canonical text; present with a plan
+  hash?: string
+  blockers: string[]
+  text: string
+}
+export const PUBLISH_OFF = 'Publishing is off in this version: only --dry-run is available, and nothing leaves this computer.'

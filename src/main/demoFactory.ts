@@ -1,0 +1,449 @@
+// Dev-only demo (main/demo.ts), the `factory` part (shared/scenarios.ts): the software factory's apps and work orders in
+// every state, for screenshots of the real `foreman factory`. Acme Reports has five work orders, a git repository and a
+// finished first order that `foreman factory publish --dry-run` plans in full; Tiny Habits waits for its approval.
+//
+// Nothing is written to a row directly. A FactoryService of the seed's own runs the line with scripted stations (the
+// same `apply` and `lineStep` a real run goes through, with the append-only events the rows fold back from), a clock
+// that walks the story through three days, and the person's approvals given as the CLI gives them. One thing a real
+// line can't do is work two orders at once: it holds the later ones while an earlier one waits. So Acme's third and
+// fourth orders are stepped through `apply` directly, in the same events, once the first two are where the line leaves them.
+//
+// The demo itself never moves them: the line is frozen there (FactoryHost.frozen), the doctor answers with a recording
+// (FactorySandbox's `demo`) and no Docker command or egress proxy starts (core.demoMode, set by index.ts).
+import path from 'node:path'
+import type { FactoryApp, FactoryOrder, LineEvent, OrderSpec } from '../shared/factory'
+import type { ForemanDb } from './db'
+import { FactoryService, type StationEvidence, type StationRunners } from './factory'
+import { gitOut } from './git'
+import type { OrganizationSeed } from './screensOrganization'
+
+/** The folder the demo keeps its factory apps in, beside its repositories. */
+export const demoFactoryRoot = (seed: Pick<OrganizationSeed, 'repos'>): string => path.join(path.dirname(seed.repos), 'factory')
+
+export const ACME_NAME = 'acme-reports'
+export const TINY_NAME = 'tiny-habits'
+/** The app's spending limit, in cents: $60 over five work orders; Tiny Habits keeps the default $25. */
+export const ACME_LIMIT_CENTS = 6000
+
+const n = (id: string, text: string) => ({ id, kind: 'new' as const, text })
+const k = (id: string, text: string) => ({ id, kind: 'keep' as const, text })
+
+const ACME_ORDERS: OrderSpec[] = [
+  {
+    title: 'Export a report as CSV',
+    scenarios: [
+      n('S1', 'Choosing Export CSV on a report downloads a file named after the report and the date, such as sales-by-region-2026-12-20.csv.'),
+      n('S2', 'The first row holds the column names, in the order the report shows them on screen.'),
+      n('S3', 'A report of 50,000 rows exports without freezing the page, and the file has every row.'),
+      n('S4', 'A value that holds a comma, a quote or a line break is quoted, so a spreadsheet reads it as one cell.'),
+      k('S5', 'Viewing a report on screen looks and works as it did before.')
+    ]
+  },
+  {
+    title: 'Filter reports by date',
+    scenarios: [
+      n('S1', 'A report has From and To date fields; setting them shows only the rows inside that range, both days included.'),
+      n('S2', 'A range with no rows says “No rows between these dates” instead of an empty table.'),
+      n('S3', 'The range is kept in the address, so reloading the page or sending the link shows the same rows.'),
+      k('S4', 'With no dates set, a report shows every row.')
+    ]
+  },
+  {
+    title: 'Rate-limit the login form',
+    scenarios: [
+      n('S1', 'The fifth wrong password for one account in a minute locks that account’s sign-in for five minutes.'),
+      n('S2', 'While it is locked, even the right password is refused, and the page says how many minutes are left.'),
+      n('S3', 'Another account on the same computer is not locked.'),
+      k('S4', 'The right password signs a person in as before when they have not failed five times.')
+    ]
+  },
+  {
+    title: 'Bulk delete with undo',
+    scenarios: [
+      n('S1', 'Selecting several reports and choosing Delete removes them from the list at once.'),
+      n('S2', 'A bar at the bottom offers Undo for ten seconds, and choosing it brings every one of them back, in place.'),
+      n('S3', 'After ten seconds the reports are gone for good and the bar disappears.'),
+      k('S4', 'Deleting a single report works as it did before.')
+    ]
+  },
+  {
+    title: 'Dark mode for the print view',
+    scenarios: [
+      n('S1', 'Printing a report while the screen is in dark mode prints dark text on a white page.'),
+      n('S2', 'The print preview shows a light page whatever the screen’s theme.'),
+      k('S3', 'The print layout’s page breaks stay where they were.')
+    ]
+  }
+]
+
+const TINY_ORDERS: OrderSpec[] = [
+  {
+    title: 'Add a habit',
+    scenarios: [
+      n('S1', 'A person types a habit’s name and presses Add, and it appears at the top of today’s list.'),
+      n('S2', 'An empty or duplicate name is refused with a message beside the field.'),
+      n('S3', 'Habits are still there after the page is closed and opened again.')
+    ]
+  },
+  {
+    title: 'Tick a habit off for today',
+    scenarios: [
+      n('S1', 'Choosing a habit’s checkbox marks it done for today and moves it to the bottom of the list.'),
+      n('S2', 'Choosing it again undoes the tick.'),
+      k('S3', 'Adding a habit still works.')
+    ]
+  },
+  {
+    title: 'See a streak',
+    scenarios: [
+      n('S1', 'Each habit shows how many days in a row it has been done, counting today only once it is ticked.'),
+      n('S2', 'Missing a day starts the count again from zero.')
+    ]
+  },
+  {
+    title: 'Pause a habit on holiday',
+    scenarios: [
+      n('S1', 'A paused habit leaves today’s list and keeps its streak for up to fourteen days.'),
+      n('S2', 'Resuming it puts it back in the list with its streak as it was.')
+    ]
+  }
+]
+
+const ACME_PLAN = `# Acme Reports
+
+A small web app that lets the finance team at Acme look at the weekly reports the billing service produces, without asking
+an engineer to run a query.
+
+## Who it is for
+
+Finance analysts and account managers. They are comfortable with spreadsheets, not with a command line. About forty people,
+all signed in with their Acme address.
+
+## What it must do
+
+1. Show the list of reports, newest first, and open one as a table.
+2. Let a person export what they see as a CSV file for a spreadsheet.
+3. Let a person narrow a report to a range of dates.
+4. Keep the sign-in form safe from guessing: lock it after repeated wrong passwords.
+5. Let a person delete several reports at once, with a way to take it back.
+6. Print a report cleanly, whatever theme the screen is in.
+
+## Not in the first version
+
+- Editing a report’s numbers.
+- Charts. A table is enough.
+- Anything for phones.
+
+## How it should be built
+
+A web app: a small Node server and plain pages, no front-end framework. Reports come from the billing service’s JSON export,
+read from a folder; there is no database of its own yet. It runs on one computer behind the company’s sign-in.
+
+## How we will know it works
+
+A person can open last week’s sales report, narrow it to Monday to Wednesday, export it, and open the file in a spreadsheet
+with the right columns and the right rows. Nothing in the app takes more than two seconds to answer on the biggest report
+(about 50,000 rows).
+`
+
+const TINY_PLAN = `# Tiny Habits
+
+A very small web app for building a habit one day at a time: a list for today, a tick, and a streak.
+
+## Who it is for
+
+One person, on their own computer. No accounts, nothing shared.
+
+## What it must do
+
+- Add a habit by name.
+- Tick a habit off for today, and take the tick back.
+- Show how many days in a row each habit has been done.
+- Pause a habit for a holiday without losing its streak.
+
+## Not in the first version
+
+Reminders, sync between devices, sharing, charts.
+
+## How it should be built
+
+A web page that keeps its data in the browser. It needs no server of its own beyond one that hands out the page.
+
+## How we will know it works
+
+Add three habits, tick two, close the browser, open it again the next morning: the two ticks are gone, the streaks say 1,
+and the third habit is first in the list.
+`
+
+const specFile = (title: string, who: string, orders: OrderSpec[], out: string) => `# ${title}: product spec
+
+## Who it is for
+
+${who}
+
+## The first version
+
+${orders.map((o, i) => `${i + 1}. ${o.title}`).join('\n')}
+
+## Left out on purpose
+
+${out}
+`
+
+const featuresFile = (orders: OrderSpec[]) =>
+  `# Work orders\n\n${orders
+    .map((o, i) => `## ${i + 1}. ${o.title}\n\n${o.scenarios.map((s) => `- ${s.id} (${s.kind}) ${s.text}`).join('\n')}\n`)
+    .join('\n')}`
+
+const targetFile = `# Target
+
+Recommended: **web** (profile web, version 1).
+
+Why: the plan asks for pages a person opens in a browser, with no phone app and no accounts beyond the company sign-in.
+
+Needs: Node 22 and a browser to try it in. No accounts or services outside this computer.
+`
+
+const changesFile = (what: string[]) => `# What Shape changed
+
+${what.map((w) => `- ${w}`).join('\n')}
+
+## Cost estimate
+
+About $50 to $60 of model use across all the work orders, within the limit set for this app.
+`
+
+const ACME_STARTER: Record<string, string> = {
+  'package.json': '{\n  "name": "acme-reports",\n  "private": true,\n  "type": "module",\n  "scripts": { "start": "node src/server.js", "test": "node --test" }\n}\n',
+  '.gitignore': 'node_modules/\n',
+  'README.md': '# Acme Reports\n\nThe finance team’s weekly reports, in a browser. `npm start`, then open http://localhost:3000.\n',
+  'src/reports.js': "import { readdirSync, readFileSync } from 'node:fs'\n\nexport function listReports(dir) {\n  return readdirSync(dir).filter((f) => f.endsWith('.json')).sort().reverse()\n}\n\nexport function readReport(dir, name) {\n  return JSON.parse(readFileSync(`${dir}/${name}`, 'utf8'))\n}\n",
+  'src/server.js': "import { createServer } from 'node:http'\nimport { listReports, readReport } from './reports.js'\n\nconst dir = process.env.REPORTS_DIR ?? 'reports'\n\ncreateServer((req, res) => {\n  const url = new URL(req.url, 'http://localhost')\n  if (url.pathname === '/api/reports') return res.end(JSON.stringify(listReports(dir)))\n  if (url.pathname.startsWith('/api/reports/')) return res.end(JSON.stringify(readReport(dir, url.pathname.slice(13))))\n  res.statusCode = 404\n  res.end('Not found')\n}).listen(3000)\n",
+  'public/index.html': '<!doctype html>\n<title>Acme Reports</title>\n<h1>Reports</h1>\n<ul id="reports"></ul>\n<script type="module" src="app.js"></script>\n'
+}
+
+const CSV_JS = `/** One cell as a spreadsheet reads it: quoted when it holds a comma, a quote or a line break. */
+export function cell(value) {
+  const text = String(value ?? '')
+  return /[",\\r\\n]/.test(text) ? \`"\${text.replaceAll('"', '""')}"\` : text
+}
+
+/** A report's columns and rows as CSV, the column names first. */
+export function toCsv(columns, rows) {
+  return [columns, ...rows.map((row) => columns.map((c) => row[c]))].map((line) => line.map(cell).join(',')).join('\\r\\n') + '\\r\\n'
+}
+`
+const CSV_TEST = `import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { toCsv } from '../src/csv.js'
+
+test('the first row names the columns, in order', () => {
+  assert.equal(toCsv(['region', 'total'], [{ region: 'North', total: 12 }]).split('\\r\\n')[0], 'region,total')
+})
+
+test('a comma, a quote or a line break is quoted', () => {
+  assert.equal(toCsv(['note'], [{ note: 'a, "b"\\nc' }]), 'note\\r\\n"a, ""b""\\nc"\\r\\n')
+})
+`
+const SERVER_WITH_CSV = ACME_STARTER['src/server.js'].replace("import { listReports, readReport } from './reports.js'", "import { listReports, readReport } from './reports.js'\nimport { toCsv } from './csv.js'").replace(
+  "  res.statusCode = 404",
+  "  if (url.pathname.endsWith('.csv')) {\n    const report = readReport(dir, url.pathname.slice(13).replace(/\\.csv$/, '.json'))\n    res.setHeader('content-type', 'text/csv')\n    return res.end(toCsv(report.columns, report.rows))\n  }\n  res.statusCode = 404"
+)
+const BULK_JS = `/** Deletes reports but keeps them for ten seconds, so Undo can bring every one back in place. */
+export function bulkDelete(list, names, now = Date.now()) {
+  const gone = list.filter((r) => names.includes(r.name)).map((r) => ({ ...r, index: list.indexOf(r) }))
+  return { list: list.filter((r) => !names.includes(r.name)), undo: { gone, until: now + 10_000 } }
+}
+
+export function undo(list, undo, now = Date.now()) {
+  if (now > undo.until) return list
+  const back = [...list]
+  for (const { index, ...r } of undo.gone) back.splice(index, 0, r)
+  return back
+}
+`
+
+/** The evidence Verify recorded for the first order: five scenarios, one only partly checked. */
+const verifyEvidence = (commit: string): StationEvidence => ({
+  results: [
+    { id: 'S1', outcome: 'passed', commit, detail: 'Exported sales-by-region; the file is named sales-by-region-2026-12-20.csv.' },
+    { id: 'S2', outcome: 'passed', commit, detail: 'The header row matches the on-screen columns in order, on three reports.' },
+    { id: 'S3', outcome: 'partly', commit, detail: 'Checked with 10,000 of the 50,000 rows the scenario asks for: it took 1.4 s and the page stayed responsive. The full size was not tried.' },
+    { id: 'S4', outcome: 'passed', commit, detail: 'Cells with a comma, a quote and a line break read back as single cells.' },
+    { id: 'S5', outcome: 'passed', commit, detail: 'The on-screen table renders the same as before the change.' }
+  ],
+  howToTry: 'Run `npm start`, open http://localhost:3000, open the sales-by-region report and choose Export CSV. Open the downloaded file in a spreadsheet.',
+  notVerified: ['Exports above 10,000 rows (S3 was checked at 10,000, not 50,000).', 'Opening the file in Excel or Numbers: it was read back with a CSV parser only.']
+})
+const reviewEvidence: StationEvidence = {
+  findings: [{ severity: 'minor', text: 'The export builds the whole file in memory before sending it; streaming it would handle very large reports with less memory.' }]
+}
+
+const ACME_FILES = (spec: string): Record<string, string> => ({
+  'factory/spec.md': spec,
+  'factory/features.md': featuresFile(ACME_ORDERS),
+  'factory/target.md': targetFile,
+  'factory/changes.md': changesFile([
+    'Split “delete several reports” from “undo” so each is a scenario that can be checked on its own (work order 4).',
+    'Added a “keep” scenario to each work order, so what already works is checked to still work.',
+    'Gap: the plan did not say how long Undo lasts. Recommended answer: ten seconds.',
+    'Risk: the biggest report has about 50,000 rows; exports and filters are checked at that size where they can be.'
+  ])
+})
+
+type ApplyFn = (appId: string, orderId: string | undefined, event: LineEvent<string>, options?: { spentCents?: number; data?: Record<string, unknown>; patch?: Partial<FactoryOrder> }) => void
+
+/**
+ * Seeds the factory's apps (see the file's comment). The seed's own FactoryService runs on the demo database with a
+ * clock that walks forward through the story; it is never the running app's.
+ */
+export async function seedFactory(seed: OrganizationSeed): Promise<void> {
+  const { store, minutesAgo, writeFiles, commitAll } = seed
+  const db = store.db as ForemanDb
+  const root = demoFactoryRoot(seed)
+  const acme = path.join(root, ACME_NAME)
+  const tiny = path.join(root, TINY_NAME)
+  const acmePlan = path.join(acme, 'plan.md')
+  const tinyPlan = path.join(tiny, 'plan.md')
+  await writeFiles(acme, { 'plan.md': ACME_PLAN })
+  await writeFiles(tiny, { 'plan.md': TINY_PLAN })
+
+  // The story's clock: each call to now() is twenty seconds on, and `jump` moves it to a time in the past.
+  let t = Date.parse(minutesAgo(4400))
+  const jump = (minutes: number) => void (t = Math.max(t, Date.parse(minutesAgo(minutes))))
+  const git = (...args: string[]) => gitOut(acme, args)
+
+  let verified = ''
+  const stations: StationRunners = {
+    app: {
+      shape: async ({ app }) => {
+        const acmeApp = app.name === ACME_NAME
+        jump(acmeApp ? 4395 : 35)
+        const orders = acmeApp ? ACME_ORDERS : TINY_ORDERS
+        const files = acmeApp
+          ? ACME_FILES(specFile('Acme Reports', 'Finance analysts and account managers, about forty people, signed in with their Acme address.', orders, 'Editing a report’s numbers, charts and anything for phones.'))
+          : {
+              'factory/spec.md': specFile('Tiny Habits', 'One person on their own computer: no accounts, nothing shared.', orders, 'Reminders, sync between devices, sharing and charts.'),
+              'factory/features.md': featuresFile(orders),
+              'factory/target.md': targetFile,
+              'factory/changes.md': changesFile(['Split “pause a habit” out of “tick a habit off” so a holiday does not break a streak.', 'Gap: the plan did not say how long a pause may last. Recommended answer: fourteen days.'])
+            }
+        await writeFiles(app.folder, files)
+        return { outcome: 'pass', target: 'web', orders, spentCents: acmeApp ? 180 : 90 }
+      },
+      setup: async ({ app }) => {
+        // Acme only: Tiny Habits never gets this far. A real local repository, local git only, never a remote.
+        jump(4330)
+        await gitOut(app.folder, ['init', '-q', '-b', 'main'])
+        await writeFiles(app.folder, ACME_STARTER)
+        await commitAll(app.folder, 'Starter commit from the web profile', 4320)
+        return { outcome: 'pass' }
+      }
+    },
+    order: {
+      spec: async ({ order }) => {
+        jump(order?.seq === 1 ? 4300 : 2000)
+        return { outcome: 'pass', spentCents: order?.seq === 1 ? 120 : 140 }
+      },
+      tests: async () => ({ outcome: 'pass', spentCents: 260, note: 'Wrote five acceptance tests: the four new scenarios fail as they should, the keep scenario passes.' }),
+      build: async () => {
+        jump(3900)
+        await writeFiles(acme, { 'src/csv.js': CSV_JS, 'test/csv.test.js': CSV_TEST, 'src/server.js': SERVER_WITH_CSV })
+        await commitAll(acme, 'Export a report as CSV', 3800)
+        return { outcome: 'pass', spentCents: 950 }
+      },
+      verify: async () => {
+        jump(3780)
+        verified = await git('rev-parse', 'HEAD')
+        return { outcome: 'pass', spentCents: 310, commit: verified, evidence: verifyEvidence(verified) }
+      },
+      review: async () => {
+        jump(3700)
+        return { outcome: 'pass', spentCents: 240, commit: verified, evidence: reviewEvidence }
+      },
+      'pull-request': async () => ({ outcome: 'pass', note: 'Not published: nothing leaves this computer in this version.' })
+    }
+  }
+  const service = new FactoryService({ db: () => db, enabled: () => true, now: () => (t += 20_000), stations })
+  const apply = (service as unknown as { apply: ApplyFn }).apply.bind(service)
+  const approve = async (app: FactoryApp, order?: FactoryOrder) => {
+    const hash = order ? service.orderPacket(order.id).hash : service.appPacket(app.id).hash
+    await service.approve({ appId: app.id, ...(order ? { orderId: order.id } : {}) }, hash.slice(0, 12))
+  }
+  const settle = (app: FactoryApp) => service.idle(app.id)
+
+  // ---- Acme Reports ----
+  t = Date.parse(minutesAgo(4400))
+  const first = await service.create({ folder: acme, plan: acmePlan, target: 'web', limitCents: ACME_LIMIT_CENTS })
+  await settle(first)
+  jump(4380)
+  await approve(first)
+  await settle(first)
+  const orderOf = (seq: number): FactoryOrder => service.orders(first.id).find((o) => o.seq === seq)!
+  // Work order 1 goes all the way: approved, built, verified, reviewed, done.
+  jump(4200)
+  await approve(first, orderOf(1))
+  await settle(first)
+  // Work order 2 is now the line's current order and waits at Approve; the line stops there. Work orders 3 and 4 were
+  // worked on meanwhile (a line holds them behind 2, so they are stepped by hand through the same events).
+  const go = (seq: number, event: LineEvent<string>, options?: Parameters<ApplyFn>[3]) => apply(first.id, orderOf(seq).id, event, options)
+  const toApprove = async (seq: number, spec: number) => {
+    go(seq, { kind: 'start' })
+    go(seq, { kind: 'station-start', station: 'spec' })
+    go(seq, { kind: 'pass', station: 'spec', packet: service.orderPacket(orderOf(seq).id).hash }, { spentCents: spec })
+    await approve(first, orderOf(seq))
+    await settle(first)
+  }
+
+  // Work order 3: Build failed three times.
+  jump(1500)
+  await toApprove(3, 110)
+  go(3, { kind: 'station-start', station: 'tests' })
+  go(3, { kind: 'pass', station: 'tests' }, { spentCents: 240 })
+  const buildTries = [
+    { reason: 'The acceptance tests failed: S2 (a locked account still accepted its right password) and S3 (the message gave no minutes left).', cents: 640 },
+    { reason: 'The acceptance tests failed: S2 still passed a locked account through after the lock was moved into the session.', cents: 700 },
+    { reason: 'Build could not get the acceptance tests to pass in 3 tries. The last run failed S2: a locked account still accepted its right password, because the count is kept per process and the test starts a second one.', cents: 630 }
+  ]
+  for (const attempt of buildTries) {
+    go(3, { kind: 'station-start', station: 'build' })
+    go(3, { kind: 'fail', station: 'build', reason: attempt.reason }, { spentCents: attempt.cents })
+  }
+
+  // Work order 4: built and verified, then paused at Review: the app’s spending limit was reached.
+  jump(600)
+  await toApprove(4, 120)
+  go(4, { kind: 'station-start', station: 'tests' })
+  go(4, { kind: 'pass', station: 'tests' }, { spentCents: 250 })
+  go(4, { kind: 'station-start', station: 'build' })
+  await writeFiles(acme, { 'src/bulkDelete.js': BULK_JS })
+  await commitAll(acme, 'Bulk delete with undo', 540)
+  go(4, { kind: 'pass', station: 'build' }, { spentCents: 780 })
+  const bulk = await git('rev-parse', 'HEAD')
+  go(4, { kind: 'station-start', station: 'verify' })
+  go(4, { kind: 'pass', station: 'verify' }, {
+    spentCents: 330,
+    data: {
+      results: [
+        { id: 'S1', outcome: 'passed', commit: bulk, detail: 'Three reports selected and deleted together.' },
+        { id: 'S2', outcome: 'passed', commit: bulk, detail: 'Undo within ten seconds put them back in their old places.' },
+        { id: 'S3', outcome: 'passed', commit: bulk, detail: 'After ten seconds Undo did nothing and the reports stayed gone.' },
+        { id: 'S4', outcome: 'passed', commit: bulk, detail: 'A single delete behaves as before.' }
+      ],
+      howToTry: 'Run `npm start`, select two reports and choose Delete, then choose Undo.',
+      notVerified: ['The Undo bar’s look on a narrow window.'],
+      commit: bulk
+    },
+    patch: { verifiedCommit: bulk }
+  })
+  go(4, { kind: 'station-start', station: 'review' })
+  const spent = service.app(first.id)!
+  go(4, { kind: 'limit', reason: `The spending limit of $${(ACME_LIMIT_CENTS / 100).toFixed(2)} was reached ($${(spent.spentCents / 100).toFixed(2)} spent).` })
+
+  // ---- Tiny Habits: shaped, and waiting for its approval ----
+  jump(60)
+  const second = await service.create({ folder: tiny, plan: tinyPlan, target: 'web' })
+  await settle(second)
+  // No setting is written here: the demo turns Flows on itself (index.ts), and a screenshot run must keep the fixture's
+  // switch, or the factory would start and sweep Docker there (it is frozen only in the demo).
+}

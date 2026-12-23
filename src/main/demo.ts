@@ -10,7 +10,7 @@
 // `npm run dev demo <scenario> [--with <part,…>] [--without <part,…>]` starts it with less (shared/scenarios.ts): only the
 // parts the scenario names are seeded and set moving, in a folder of the scenario's own, and it opens on the scenario's
 // screen. `npm run dev demo list` prints the scenarios and parts.
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { DATA_PARTS, DEMO_PARTS, scenarioFromEnv, type DemoPart, type Resolved } from '../shared/scenarios'
 
@@ -25,7 +25,8 @@ const MARKER = '.foreman-demo'
 // the current one: never wiped unasked, as people add their own repositories and workspaces to it.
 // 2: two organizations, eight repositories, channels and flows that move, and work held at a usage limit.
 // 3: two workspaces wear the starting labels, Important and Someday.
-export const DEMO_VERSION = 3
+// 4: the software factory's apps and work orders (demoFactory.ts).
+export const DEMO_VERSION = 4
 const READY = `ready ${DEMO_VERSION}`
 
 /** What this launch was asked to start with: `full` unless a scenario is named. A name nobody knows ends the launch. */
@@ -57,6 +58,28 @@ function marker(root: string): string | null {
 }
 
 /**
+ * Electron 45's Node (24.22) won't delete a read-only file on Windows, which every git object is, so a reset of a demo
+ * holding repositories failed with EPERM. On that error the tree is made writable and deleted again.
+ */
+function removeTree(target: string): void {
+  const remove = (): void => rmSync(target, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+  try {
+    remove()
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'EPERM') throw err
+    makeWritable(target)
+    remove()
+  }
+}
+
+function makeWritable(target: string): void {
+  const stat = lstatSync(target, { throwIfNoEntry: false })
+  if (!stat || stat.isSymbolicLink()) return
+  if (stat.isDirectory()) for (const name of readdirSync(target)) makeWritable(path.join(target, name))
+  else if (!(stat.mode & 0o200)) chmodSync(target, 0o666)
+}
+
+/**
  * Before the app is ready (Electron then holds files in the data folder): keep a seeded demo ('outdated' when an earlier
  * version of the demo data seeded it), or empty the folder and claim it for seeding: on a reset, after a seeding that
  * never finished, or the first time. A folder that has files but isn't a demo's is refused, never deleted.
@@ -75,7 +98,7 @@ export function claimDemoFolder(root: string, reset: boolean): 'kept' | 'outdate
   for (const name of readdirSync(root)) {
     if (name === MARKER) continue
     try {
-      rmSync(path.join(root, name), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+      removeTree(path.join(root, name))
     } catch (err) {
       throw new Error(`Could not empty ${root} (${err instanceof Error ? err.message : String(err)}). Close whatever has a file open in it, then start the demo again.`)
     }

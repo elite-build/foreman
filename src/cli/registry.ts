@@ -10,6 +10,7 @@ import { appRunners } from './commands/app'
 import { approvalRunners } from './commands/approvals'
 import { automationRunners } from './commands/automations'
 import { cloudRunners } from './commands/cloud'
+import { factoryRunners } from './commands/factory'
 import { gitRunners } from './commands/git'
 import { repoOpsRunners } from './commands/repoOps'
 import { envRunners } from './commands/env'
@@ -28,7 +29,7 @@ import { confirm, note, print, wantsJson } from './output'
 import { defaultDataDir, socketPath, type CliProgressFrame } from './protocol'
 
 /** Each command's function, by its path joined with spaces. The hidden `mcp-bridge` isn't here: it never goes through the framework. */
-export const RUNNERS = new Map<string, Run>(Object.entries({ ...workRunners, ...portabilityRunners, ...appRunners, ...workspaceRunners, ...tabRunners, ...approvalRunners, ...settingsRunners, ...phoneRunners, ...agentAccessRunners, ...repoRunners, ...envRunners, ...automationRunners, ...gitRunners, ...repoOpsRunners, ...cloudRunners }))
+export const RUNNERS = new Map<string, Run>(Object.entries({ ...workRunners, ...portabilityRunners, ...appRunners, ...workspaceRunners, ...tabRunners, ...approvalRunners, ...settingsRunners, ...phoneRunners, ...agentAccessRunners, ...repoRunners, ...envRunners, ...automationRunners, ...gitRunners, ...repoOpsRunners, ...cloudRunners, ...factoryRunners }))
 
 /** Spec and function for a command; throws for a spec nobody attached a function to (a test keeps that from shipping). */
 export function runnerFor(spec: CommandSpec): Run {

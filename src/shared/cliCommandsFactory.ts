@@ -1,0 +1,213 @@
+// `foreman factory …` (docs/research/software-factory-impl.md §3.5): the experimental software factory, CLI only, behind the
+// Flows switch. Its own file, not inside AUTOMATION_COMMANDS, whose set a test pins.
+import { TARGET_CHOICES } from './factoryProfiles'
+import type { ArgSpec, CommandSpec, OptionSpec } from './cliCommands'
+
+const FACTORY_OFF_NOTE =
+  'The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). In this version no agent runs: every station is a stub, and nothing leaves this computer.'
+const STDIN_SECRET: OptionSpec = { type: 'boolean', help: 'Read the value from standard input (one trailing newline is dropped); it is never echoed' }
+const APP_REF: ArgSpec = { name: 'app', required: true, help: 'An app’s id (or its first four characters or more), its name or its folder (`foreman factory status` lists them)' }
+const TARGET_REF: ArgSpec = { name: 'target', required: true, help: 'An app, or one of its work orders as <app>/<n> (acme/2)' }
+
+const NEW_DETAILS = `The folder must be missing (its parent must exist), empty, or hold only the plan; anything else is refused and nothing
+is written. The plan is read as data, never as instructions, and never changed: the factory keeps a copy of it with its
+sha256. The app goes Shape, your approval, Setup, then each work order goes through the seven stations (Spec, your
+approval, Tests, Build, Verify, Review, Pull request). With --json the id is at the top level, for jq: id=$(foreman factory new ./acme --plan plan.md --json | jq -r .id)
+From an agent turn this needs the repository's “Let agents start workspaces and queue messages”.
+${FACTORY_OFF_NOTE}`
+
+const APPROVE_DETAILS = `Approves exactly the packet \`foreman factory show <target> --packet\` printed: give its hash (12 characters or more). If
+the packet changed since, nothing is approved and the command exits 7. Never from an agent turn.
+${FACTORY_OFF_NOTE}`
+
+const WAIT_DETAILS = `--until needs-you returns when the app waits for you (an approval, or a blocked, paused or stopped work order) or is done.
+--until done waits through approvals someone else gives. Exit codes: 0 reached or done, 1 the app was stopped, 2 timed out.
+${FACTORY_OFF_NOTE}`
+
+const KEY_DETAILS = `The key is kept encrypted with this computer's keychain. It is never printed, logged or put in a container's environment: only the factory's proxy holds it, and agents in the container see a placeholder. Use an API key (sk-ant-api…) with a monthly limit set in the Anthropic Console; Foreman counts only what goes through its proxy, so set the same limit there. A Claude login token or an admin key is refused.
+${FACTORY_OFF_NOTE}`
+
+const DOCTOR_DETAILS = `Starts a sealed container exactly as a work order would be, on a throwaway internal network and an empty folder, and checks from inside it: not root, no capabilities, no sudo, a read-only root, only the app folder mounted from this computer, no docker.sock, no home or keyring folders of this computer, no route out, no internet, no outside DNS, and neither this computer's gateway nor its loopback reachable. It then starts the factory's proxy on its own networks and checks through it: a host off the list, this computer and the model API by tunnel are refused, npm is reached, and the model route replaces the key the container sends and refuses batches, files and web tools. It removes the container, network and folder afterwards.
+Work orders do not start until this has passed on the current Docker daemon since Foreman started: run it once after each start. The first run builds the sandbox image, which takes minutes and fetches from the network. Docker must be running on this computer (a remote daemon is refused).
+Exit codes: 0 every check passed, 1 a check failed or Docker isn't usable. With --json: { items: [{ name, status, detail, fix? }], text }.
+${FACTORY_OFF_NOTE}`
+
+const PUBLISH_DETAILS = `Plans pushing the work order's verified commit to the factory account's fork of --upstream, and the draft pull request that would follow. It reads the one commit object from the app folder with a git that runs no hook and reads no config from that folder, then prints: the exact git and gh arguments (the body goes to gh on standard input, with --body-file -), the title and body, and a last line "Plan: <hash>", the sha256 of the plan. It writes nothing and uses no network. The upstream is never read from the app folder: give it. The fork owner must not be the upstream's owner.
+Without --dry-run the command refuses: publishing is off in this version. Exit codes: 0 a plan with no blocker, 2 a missing option, 7 not a dry run or blockers (all listed), 8 no such work order. With --json: { dryRun, plan?, hash?, blockers, text }. Never from an agent turn.
+${FACTORY_OFF_NOTE}`
+
+export const FACTORY_COMMANDS: CommandSpec[] = [
+  {
+    path: ['factory', 'new'],
+    group: 'work',
+    summary: 'Start a software factory app in a folder from a plan',
+    usage: 'foreman factory new <folder> --plan <file> [--target web|auto] [--limit <usd>] [--line default]',
+    args: [{ name: 'folder', required: true, help: 'The app’s folder: missing, empty, or holding only the plan' }],
+    options: {
+      plan: { type: 'string', value: '<file>', help: 'The plan, a text file; it is read as data and never changed' },
+      target: { type: 'string', value: '<target>', choices: TARGET_CHOICES, help: 'What kind of app to build', default: 'web' },
+      limit: { type: 'string', value: '<usd>', help: 'Spending limit for the whole app, in US dollars', default: '25' },
+      line: { type: 'string', value: '<name>', choices: ['default'], help: 'The line of stations each work order follows', default: 'default' }
+    },
+    examples: ['foreman factory new ./acme --plan acme-plan.md --limit 60', 'foreman factory new ./acme --plan plan.md --json'],
+    exitCodes: {
+      0: 'Started',
+      2: 'The plan or an option isn’t usable',
+      7: 'The factory is off, the folder isn’t empty or is already an app, or an agent called it without the repository’s opt-in'
+    },
+    details: NEW_DETAILS,
+    tier: 'act'
+  },
+  {
+    path: ['factory', 'status'],
+    group: 'work',
+    summary: 'List factory apps, or show one app and its work orders',
+    usage: 'foreman factory status [<app>]',
+    args: [{ ...APP_REF, required: false }],
+    options: {},
+    examples: ['foreman factory status', 'foreman factory status 1a2b3c4d --json'],
+    exitCodes: { 8: 'No such app' },
+    details: `Without an app: every app, newest first, with what needs you. With one: its phase, spending and work orders.
+${FACTORY_OFF_NOTE}`,
+    tier: 'read'
+  },
+  {
+    path: ['factory', 'show'],
+    group: 'work',
+    summary: 'Show an app or a work order, its approval packet or its record',
+    usage: 'foreman factory show <target> [--packet] [--record]',
+    args: [TARGET_REF],
+    options: {
+      packet: { type: 'boolean', help: 'Print the packet an approval approves, and its hash' },
+      record: { type: 'boolean', help: 'Print every event, oldest first' }
+    },
+    examples: ['foreman factory show acme --packet', 'foreman factory show acme/1 --record'],
+    exitCodes: { 8: 'No such app or work order' },
+    details: `Give --packet or --record, not both. ${FACTORY_OFF_NOTE}`,
+    tier: 'read'
+  },
+  {
+    path: ['factory', 'wait'],
+    group: 'work',
+    summary: 'Wait until an app needs you or is done',
+    usage: 'foreman factory wait <app> [--until needs-you|done] [--timeout <s>]',
+    args: [APP_REF],
+    options: {
+      until: { type: 'string', value: '<what>', choices: ['needs-you', 'done'], help: 'What to wait for', default: 'needs-you' },
+      timeout: { type: 'string', value: '<s>', help: 'Stop waiting after s seconds' }
+    },
+    examples: ['foreman factory wait "$id" --until needs-you --timeout 600 --json'],
+    exitCodes: {
+      0: 'Reached (or done)',
+      1: 'The app was stopped',
+      2: 'Timed out',
+      5: 'The connection to Foreman was lost (the app is unaffected)',
+      8: 'No such app'
+    },
+    details: WAIT_DETAILS,
+    tier: 'read'
+  },
+  {
+    path: ['factory', 'approve'],
+    group: 'work',
+    summary: 'Approve the packet an app or a work order waits on',
+    usage: 'foreman factory approve <target> --packet <hash>',
+    args: [TARGET_REF],
+    options: {
+      packet: { type: 'string', value: '<hash>', help: 'The packet’s hash as `show --packet` printed it (12 characters or more)' }
+    },
+    examples: ['foreman factory approve acme --packet 3f9c0a1b2d4e'],
+    exitCodes: { 7: 'Nothing waits for approval, or the packet changed', 8: 'No such app or work order' },
+    details: APPROVE_DETAILS,
+    tier: 'admin',
+    noAssistant: 'a packet is approved by you, at a terminal'
+  },
+  {
+    path: ['factory', 'stop'],
+    group: 'work',
+    summary: 'Stop an app (and its work orders) or one work order',
+    usage: 'foreman factory stop <target>',
+    args: [TARGET_REF],
+    options: {},
+    examples: ['foreman factory stop acme/1'],
+    exitCodes: { 7: 'It has ended', 8: 'No such app or work order' },
+    details: `Stopping an app stops every work order that hasn't ended. Stopping one work order leaves the others as they are; the line doesn't move on past it.
+${FACTORY_OFF_NOTE}`,
+    tier: 'act'
+  },
+  {
+    path: ['factory', 'doctor'],
+    group: 'work',
+    summary: 'Prove the work-order sandbox is sealed, from inside a real container',
+    usage: 'foreman factory doctor',
+    args: [],
+    options: {},
+    examples: ['foreman factory doctor', 'foreman factory doctor --json'],
+    exitCodes: { 1: 'A check failed, or Docker isn’t running on this computer', 7: 'The factory is off' },
+    details: DOCTOR_DETAILS,
+    tier: 'act'
+  },
+  {
+    path: ['factory', 'key', 'set'],
+    group: 'work',
+    summary: 'Save the API key the factory’s proxy uses, with a monthly cap',
+    usage: 'foreman factory key set --cap <usd> [--stdin]',
+    args: [],
+    options: {
+      cap: { type: 'string', value: '<usd>', help: 'The most the factory may spend in a calendar month (UTC), in US dollars' },
+      stdin: STDIN_SECRET
+    },
+    examples: ['foreman factory key set --cap 50', 'printf %s "$KEY" | foreman factory key set --cap 50 --stdin'],
+    exitCodes: { 0: 'Saved', 2: 'No key, no terminal to ask on (use --stdin), no --cap, or not an API key', 7: 'The factory is off' },
+    details: KEY_DETAILS,
+    tier: 'admin',
+    noAssistant: 'reads a secret from the terminal'
+  },
+  {
+    path: ['factory', 'key', 'status'],
+    group: 'work',
+    summary: 'Show whether the factory has an API key, its monthly cap and this month’s spend',
+    usage: 'foreman factory key status',
+    args: [],
+    options: {},
+    examples: ['foreman factory key status', 'foreman factory key status --json'],
+    exitCodes: { 7: 'The factory is off' },
+    details: `Shows only the last four characters of the key. ${FACTORY_OFF_NOTE}`,
+    tier: 'read'
+  },
+  {
+    path: ['factory', 'key', 'clear'],
+    group: 'work',
+    summary: 'Forget the factory’s API key',
+    usage: 'foreman factory key clear',
+    args: [],
+    options: {},
+    examples: ['foreman factory key clear'],
+    exitCodes: { 7: 'The factory is off' },
+    details: FACTORY_OFF_NOTE,
+    tier: 'admin'
+  },
+  {
+    path: ['factory', 'publish'],
+    group: 'work',
+    summary: 'Plan, as a dry run, the fork push and draft pull request for a work order',
+    usage: 'foreman factory publish <order> --dry-run --upstream <owner/name> --fork-owner <login> [--base <branch>]',
+    args: [{ name: 'order', required: true, help: 'A work order as <app>/<n> (acme/2)' }],
+    options: {
+      'dry-run': { type: 'boolean', help: 'Print the plan and push nothing (the only mode in this version)' },
+      upstream: { type: 'string', value: '<owner/name>', help: 'The GitHub repository the pull request is for' },
+      'fork-owner': { type: 'string', value: '<login>', help: 'The factory account that owns the fork the branch goes to' },
+      base: { type: 'string', value: '<branch>', help: 'The branch the pull request targets', default: 'main' }
+    },
+    examples: ['foreman factory publish acme/1 --dry-run --upstream acme/widgets --fork-owner acme-factory', 'foreman factory publish acme/1 --dry-run --upstream acme/widgets --fork-owner acme-factory --json'],
+    exitCodes: {
+      0: 'A plan with no blocker',
+      2: 'An option is missing or isn’t usable',
+      7: 'Not a dry run (publishing is off), the factory is off, or the plan has blockers',
+      8: 'No such work order'
+    },
+    details: PUBLISH_DETAILS,
+    tier: 'admin',
+    noAssistant: 'publishing is yours to run'
+  }
+]
