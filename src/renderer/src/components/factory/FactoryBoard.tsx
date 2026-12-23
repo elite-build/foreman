@@ -111,6 +111,17 @@ export function FactoryBoard({ apps, selectedId, onPage }: { apps: readonly Fact
   )
 }
 
+/** `acme-reports/5` as two unbroken parts: a long app name is cut short before the number ever is. */
+function CardRef({ value }: { value: string }) {
+  const cut = value.lastIndexOf('/') + 1
+  return (
+    <span className="mono factory-card-ref">
+      <span className="factory-card-ref-app">{value.slice(0, cut)}</span>
+      <span className="factory-card-ref-n">{value.slice(cut)}</span>
+    </span>
+  )
+}
+
 function OrderCard({ appId, order }: { appId: string; order: FactoryOrderView }) {
   const t = useT()
   const status = shownStatus(order)
@@ -119,7 +130,7 @@ function OrderCard({ appId, order }: { appId: string; order: FactoryOrderView })
   return (
     <Card as="li" interactive className="factory-card" stripe={order.needsYou ? 'warn' : undefined}>
       <LinkButton className="factory-card-title" onClick={() => openFactory({ appId, orderId: order.id })}>
-        <span className="mono factory-card-ref">{order.ref}</span> <span className="factory-card-name">{order.title}</span>
+        <CardRef value={order.ref} /> <span className="factory-card-name">{order.title}</span>
       </LinkButton>
       <Status tone={STATUS_TONE[status]} label={t(STATUS_WORD[status])} />
       {/* The CLI's own sentence, in English like the CLI's output. */}

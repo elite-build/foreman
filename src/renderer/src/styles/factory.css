@@ -136,11 +136,19 @@
   text-align: left;
 }
 .factory-card-title .factory-card-ref {
-  flex: none;
+  display: inline-flex;
+  min-width: 0;
   max-width: 100%;
-  overflow: hidden;
   white-space: nowrap;
+}
+/* A name too long for the column is cut short (the floor's app picker names it in full); the number never is. */
+.factory-card-ref-app {
+  min-width: 0;
+  overflow: hidden;
   text-overflow: ellipsis;
+}
+.factory-card-ref-n {
+  flex: none;
 }
 .factory-card-name {
   min-width: 0;
