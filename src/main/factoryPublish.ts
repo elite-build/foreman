@@ -159,7 +159,12 @@ export function gitRepoProblem(folder: string): string | undefined {
   }
   if (exists(path.join(g, 'commondir'))) return 'The app folder’s .git names another repository (commondir), so the factory won’t use it.'
   const alternates = path.join(g, 'objects', 'info', 'alternates')
-  if (exists(alternates) && readFileSync(alternates, 'utf8').trim()) return 'The app folder’s .git borrows objects from another repository (alternates), so the factory won’t use it.'
+  if (exists(alternates) && (!lstatSync(alternates).isFile() || readFileSync(alternates, 'utf8').trim())) return 'The app folder’s .git borrows objects from another repository (alternates), so the factory won’t use it.'
+  // Grafts and a shallow list give commits other parents than their objects say (--no-replace-objects leaves both on), which changes
+  // what `diff-tree --root` and `merge-base --is-ancestor` answer. Foreman's own repository is never shallow and has no grafts.
+  for (const name of ['info/grafts', 'shallow']) {
+    if (exists(path.join(g, ...name.split('/')))) return `The app folder’s .git rewrites its history (${name}), so the factory won’t use it.`
+  }
   return gitConfigProblem(folder)
 }
 

@@ -177,7 +177,13 @@ describe('a planted include in the app folder’s config', () => {
   // Each names another path git would open (a network share, on Windows), and the box can write .git through another case of its name.
   it.each([
     ['a commondir', async (dir: string) => writeFile(path.join(dir, '.git', 'commondir'), '//attacker/share/repo\n'), /commondir/],
-    ['alternates', async (dir: string) => writeFile(path.join(dir, '.git', 'objects', 'info', 'alternates'), '//attacker/share/objects\n'), /alternates/]
+    ['alternates', async (dir: string) => writeFile(path.join(dir, '.git', 'objects', 'info', 'alternates'), '//attacker/share/objects\n'), /alternates/],
+    // These change a commit's parents, and so the files the plan says it changes.
+    ['grafts', async (dir: string) => {
+      await mkdir(path.join(dir, '.git', 'info'), { recursive: true })
+      await writeFile(path.join(dir, '.git', 'info', 'grafts'), `${await head(dir)}\n`)
+    }, /info\/grafts/],
+    ['a shallow list', async (dir: string) => writeFile(path.join(dir, '.git', 'shallow'), `${await head(dir)}\n`), /shallow/]
   ] as const)('%s stops both readers before any git starts', async (_name, plant, reason) => {
     const dir = await makeRepo()
     const sha = await head(dir)

@@ -53,7 +53,9 @@ function gitSnapshot(gitFolder: string): Map<string, string> {
       else if (e.isDirectory()) {
         out.set(r, 'dir')
         walk(full, r)
-      } else out.set(r, createHash('sha256').update(readFileSync(full)).digest('hex'))
+      } else if (e.isFile()) out.set(r, createHash('sha256').update(readFileSync(full)).digest('hex'))
+      // A FIFO or a device is never read (a FIFO would block): a real repository has none, so its presence is the change.
+      else out.set(r, 'special')
     }
   }
   walk(gitFolder, '')
