@@ -62,6 +62,13 @@ const SHA = /^[0-9a-f]{40}$/
 const TRAILER = /^[A-Za-z][A-Za-z0-9-]*: [^\r\n\0]+$/
 const BRANCH = 'main'
 
+/**
+ * A repository the agent made one folder down (`git init sub` in the box, where only `/work/.git` is read-only) becomes a gitlink
+ * once added, and then status, add and commit would start another git inside it to see whether it changed: a git that reads that
+ * repository's own config, so its filter, textconv or include would run or be read on this computer. Nothing here looks inside one.
+ */
+const SUBMODULES_OFF = ['-c', 'diff.ignoreSubmodules=all', '-c', 'submodule.recurse=false', '-c', 'status.submoduleSummary=false']
+
 /** Every subcommand this runner will start. */
 const ALLOWED = new Set(['init', 'status', 'add', 'commit', 'rev-parse', 'merge-base', 'diff', 'ls-tree', 'ls-files', 'cat-file', 'restore', 'rm', 'fetch', 'checkout', 'config', 'update-ref', 'symbolic-ref'])
 
@@ -230,7 +237,7 @@ class AppGitImpl implements AppGit {
     const cwd = o.cwd ?? this.folder
     // A folder that isn't a repository is not the repository around it: discovery stops at the folder.
     const env: Record<string, string> = { ...hardenedGitEnv(), GIT_CEILING_DIRECTORIES: path.dirname(path.resolve(cwd)) }
-    const pre = [...hardenedGitOptions(), '-c', 'core.autocrlf=false', '-c', 'core.safecrlf=false', '-c', 'core.quotepath=off', '-c', 'gc.auto=0']
+    const pre = [...hardenedGitOptions(), '-c', 'core.autocrlf=false', '-c', 'core.safecrlf=false', '-c', 'core.quotepath=off', '-c', 'gc.auto=0', ...SUBMODULES_OFF]
     // A command on the app folder's own repository is pinned to it (`init` makes it, so there is nothing to pin yet).
     const own = !o.gitDir && sub !== 'init' && path.resolve(cwd) === this.folder
     if (own) {
@@ -275,9 +282,24 @@ class AppGitImpl implements AppGit {
     const full = `${message.replace(/\s+$/, '')}\n\n${trailer}\n`
     // Not --force: an ignored file would then be committed while `status()`, which every scope check reads, never lists it.
     // What is committed is what status shows: tracked files (ignored or not) and untracked files that aren't ignored.
+    // A repository inside the folder is never committed: once it is a gitlink in the index, the next add starts a git inside it
+    // (which no option here turns off), and that git runs the filters its own config names. A new one is taken out again.
+    await this.refuseNested(false)
     await this.guarded('add', ['--all', '--', '.'])
+    await this.refuseNested(true)
     await this.guarded('commit', ['--quiet', '--allow-empty', '--no-verify', '--no-gpg-sign', '--no-edit', '--cleanup=verbatim', '-m', full], { identity: true })
     return (await this.head()) as string
+  }
+
+  /** Throws when the index holds a gitlink (another repository inside the folder); `unstage` takes them out of the index first. */
+  private async refuseNested(unstage: boolean): Promise<void> {
+    // --stage reads the index alone: nothing in the folder, and no git is started inside a gitlink.
+    const out = (await this.run('ls-files', ['--stage', '-z'])).stdout
+    const links = out.split('\0').filter((l) => l.startsWith('160000 ')).map((l) => l.slice(l.indexOf('\t') + 1))
+    if (!links.length) return
+    if (unstage) await this.run('rm', ['-q', '--cached', '--force', '--', ...links])
+    const shown = links.slice(0, 3).join(', ') + (links.length > 3 ? ` and ${links.length - 3} more` : '')
+    throw new Error(`The app folder holds another git repository (${shown}): the factory commits files, not repositories, so it won’t commit. Remove its .git and run it again.`)
   }
 
   async head(): Promise<string | undefined> {
