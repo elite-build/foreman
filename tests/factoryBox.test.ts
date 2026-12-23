@@ -283,6 +283,29 @@ describe('the box runner', () => {
     }
   })
 
+  it('fails the run when the container could not be removed and Docker still has it, after stopping the proxy', async () => {
+    for (const stillThere of [true, false]) {
+      const r = rig()
+      const cli: DockerCli = {
+        ...r.deps.cli,
+        run: async (args, o) => {
+          if (args[0] === 'rm') return (await r.deps.cli.run(args, o), { code: 1, stdout: Buffer.from(''), stderr: 'removal already in progress' })
+          if (args[0] === 'container' && args[1] === 'inspect') return (await r.deps.cli.run(args, o), { code: stillThere ? 0 : 1, stdout: Buffer.from(''), stderr: '' })
+          return r.deps.cli.run(args, o)
+        }
+      }
+      const p = createBox({ ...r.deps, cli }).run(await boxRun())
+      await started(r)
+      r.finish(0, 'ok')
+      const name = flag(r.runs[0], '--name')[0]
+      // Still there: it may still be writing the folder, so the station gets an error and reads nothing more. Gone: an ordinary result.
+      if (stillThere) await expect(p).rejects.toThrow(new RegExp(`work container ${name} could not be removed`))
+      else await expect(p).resolves.toMatchObject({ code: 0 })
+      expect(r.calls.filter((c) => c[0] === 'rm' && c[2] === name)).toHaveLength(2)
+      expect(r.egress.stop).toHaveBeenCalledTimes(1)
+    }
+  })
+
   it('kills the container on abort, and starts nothing when it was aborted already', async () => {
     const r = rig()
     const ac = new AbortController()

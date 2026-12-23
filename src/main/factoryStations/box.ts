@@ -216,8 +216,8 @@ export function createBox(deps: StationDeps): { run(r: BoxRun): Promise<BoxResul
       throw e
     } finally {
       // 7. Whatever happened: the container (a killed docker CLI can leave one), then the proxy, which settles the meter (D11).
-      await deps.cli.run(['rm', '-f', name]).catch(() => undefined)
-      if (r.judge) await deps.cli.run(['rm', '-f', `${name}-app`]).catch(() => undefined)
+      const left: string[] = []
+      for (const n of r.judge ? [name, `${name}-app`] : [name]) if (!(await removed(n))) left.push(n)
       if (handle) {
         try {
           await deps.egress.stop(handle)
@@ -225,7 +225,20 @@ export function createBox(deps: StationDeps): { run(r: BoxRun): Promise<BoxResul
           if (failure === undefined) throw e
         }
       }
+      // A box that may still be running may still be writing the folder, after the station's host git has checked it: the run
+      // fails, so nothing reads or commits the folder after it.
+      if (left.length && failure === undefined) throw new Error(`The work container ${left.join(' and ')} could not be removed and may still be writing the folder it mounted, so the factory stops here. Remove it (docker rm -f) and run the station again.`)
     }
+  }
+
+  /** Removes a container; false only when Docker says it is still there afterwards. */
+  async function removed(n: string): Promise<boolean> {
+    for (let i = 0; i < 2; i++) {
+      const rm = await deps.cli.run(['rm', '-f', n]).catch(() => undefined)
+      if (rm?.code === 0) return true
+    }
+    const seen = await deps.cli.run(['container', 'inspect', '--format', '{{.Id}}', n]).catch(() => undefined)
+    return seen?.code !== 0
   }
 
   return { run }
