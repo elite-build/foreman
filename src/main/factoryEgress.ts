@@ -529,6 +529,10 @@ export class FactoryEgress {
 
   private async sweepNow(): Promise<void> {
     try {
+      // First the work containers an earlier Foreman left running (it quit or crashed during a station): one still mounts an app
+      // folder writable, and the agent in it would go on writing while the history moves and the next station's host git runs,
+      // after `checkTree` has looked. Nothing of this Foreman runs yet: the sweep comes before any station.
+      for (const c of await this.containers('label=foreman.factory.role=work')) await this.host.cli.run(['rm', '-f', c.name]).catch(() => undefined)
       for (const c of await this.containers('label=foreman.factory.role=proxy')) {
         try {
           await this.settle(c.name, c)

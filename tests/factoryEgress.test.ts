@@ -561,6 +561,22 @@ describe('FactoryEgress.sweep', () => {
     expect(recorded[0].lines.find((l) => l.t === 'commit')).toMatchObject({ n: 1, micros: 11_000, complete: false })
   })
 
+  it('removes the work containers an earlier Foreman left running, before any proxy is drained', async () => {
+    const docker = fakeDocker()
+    const r1 = 'r-222222222222'
+    docker.leftover('foreman-factory-proxy-0f1e2d3c-222222222222', APP, r1, [])
+    for (const n of ['foreman-factory-0f1e2d3c-aaaa1111', 'foreman-factory-0f1e2d3c-bbbb2222-app']) {
+      docker.containers.set(n, { name: n, labels: { 'foreman.factory.role': 'work', 'foreman.factory.app': APP }, args: [], logs: '', running: true })
+    }
+    docker.containers.set('unrelated', { name: 'unrelated', labels: {}, args: [], logs: '', running: true })
+    const { egress } = host(docker)
+    await egress.sweep()
+    expect([...docker.containers.keys()]).toEqual(['unrelated'])
+    // The writers go first: no agent is still writing an app folder while anything else is put right.
+    const removed = docker.calls.filter((c) => c[0] === 'rm' || c[0] === 'stop').map((c) => c[c.length - 1])
+    expect(removed.slice(0, 2).sort()).toEqual(['foreman-factory-0f1e2d3c-aaaa1111', 'foreman-factory-0f1e2d3c-bbbb2222-app'])
+  })
+
   it('does nothing, and says nothing, when Docker is missing or down', async () => {
     const docker = fakeDocker({ down: true })
     await expect(host(docker).egress.sweep()).resolves.toBeUndefined()
