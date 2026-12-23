@@ -31,7 +31,8 @@ async function readable(dir: string): Promise<void> {
   for (const e of await readdir(dir, { withFileTypes: true })) {
     const p = path.join(dir, e.name)
     if (e.isDirectory()) await readable(p)
-    else await chmod(p, 0o644)
+    // A link is never followed: chmod would change what it points at.
+    else if (e.isFile()) await chmod(p, 0o644)
   }
 }
 

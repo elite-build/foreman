@@ -2,6 +2,7 @@
 // docs/research/software-factory-impl-2.md §2.4–2.5): the stubs behave as month 1, the kit's seams answer, the migration's
 // tables work and the pinned models are priced.
 import { execFileSync } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { mkdir, readdir, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
@@ -10,6 +11,7 @@ import { ForemanDb, SCHEMA_VERSION } from '../src/main/db'
 import { FactoryService, STATION_WRITES, type StationContext } from '../src/main/factory'
 import { PRICES } from '../src/main/factoryProxy/proxy'
 import { makeStations } from '../src/main/factoryStations'
+import { appGitDir } from '../src/main/factoryStations/appGit'
 import { FACTORY_MODELS, HALTED_SETTING, createStationKit, publishingSetting, type StationKit } from '../src/main/factoryStations/kit'
 import { ORDER_LINE, type FactoryApp, type FactoryOrder, type OrderStation } from '../src/shared/factory'
 import { WEB_PROFILE, type TargetProfile } from '../src/shared/factoryProfiles'
@@ -172,10 +174,12 @@ describe('makeStations', () => {
     expect(done.candidateCommit).toBe(done.verifiedCommit)
     expect(done.baseline?.withheld.map((w) => w.id).sort()).toEqual(['S1.v1', 'S1.v2'])
     // Foreman made every commit, and the withheld variations are in no commit and not in the folder.
-    const log = execFileSync('git', ['log', '--format=%an|%s'], { cwd: appFolder, encoding: 'utf8' }).trim().split('\n')
+    const gd = appGitDir(dataDir, created.id)
+    expect(existsSync(path.join(appFolder, '.git'))).toBe(false)
+    const log = execFileSync('git', [`--git-dir=${gd}`, 'log', '--format=%an|%s'], { cwd: appFolder, encoding: 'utf8' }).trim().split('\n')
     expect(log.every((l) => l.startsWith('Foreman Factory|'))).toBe(true)
     expect((await readdir(path.join(appFolder, 'acceptance/orders/1'), { recursive: true })).join('/')).not.toContain('.withheld')
-    expect(execFileSync('git', ['ls-tree', '-r', '--name-only', done.verifiedCommit as string], { cwd: appFolder, encoding: 'utf8' })).not.toMatch(/S1\.v\d/)
+    expect(execFileSync('git', [`--git-dir=${gd}`, 'ls-tree', '-r', '--name-only', done.verifiedCommit as string], { cwd: appFolder, encoding: 'utf8' })).not.toMatch(/S1\.v\d/)
     // Every station ran for real, in order, and the pull request is a dry run for the verified commit.
     expect(calls).toEqual(['shape', 'spec', 'tests', 'build', 'review'])
     expect(boxRuns.some((r) => r.startsWith('verify:ACCEPT'))).toBe(true)
@@ -324,9 +328,14 @@ describe('createStationKit', () => {
 
   it('confines an export and a mirror to the factory’s data folder', async () => {
     const { kit, dir } = await kitRig()
-    const folder = await makeRepo()
-    const git = kit.git(folder)
-    const head = (await git.head()) as string
+    const folder = await tempDir('foreman-factory-app-')
+    const git = kit.git({ id: 'a1b2c3d4-xyz', folder })
+    await git.init()
+    await writeFile(path.join(folder, 'README.md'), 'hello\n')
+    const head = await git.commitAll('Starter', 'Foreman-Factory-Setup: a1b2c3d4-xyz')
+    // Its history is under the data folder, and the app's folder holds no .git.
+    expect(git.gitDir.startsWith(dir)).toBe(true)
+    expect(existsSync(path.join(folder, '.git'))).toBe(false)
     const outside = await tempDir('foreman-factory-outside-')
     await expect(git.exportTo(head, path.join(outside, 'x'))).rejects.toThrow(/data folder/)
     await expect(git.mirrorCommit(head, path.join(outside, 'mirror.git'))).rejects.toThrow(/data folder/)

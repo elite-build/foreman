@@ -98,6 +98,8 @@ export interface CliHost {
   factoryKey?: FactoryKeyStore
   // Per-app publishing to the app's own repository (src/main/factoryPublishing.ts), for `foreman factory publishing` and `publish`.
   factoryPublishing?: FactoryPublishing
+  // Where Foreman keeps an app's git directory (outside the app folder), for the plan's read of the verified commit.
+  factoryGitDir?: (appId: string) => string
 }
 
 export interface ServiceHost {

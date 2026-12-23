@@ -17,8 +17,9 @@ import { ForemanDb } from '../src/main/db'
 import { FactoryService, STUB_STATIONS } from '../src/main/factory'
 import { FactoryEgress, ensureEgressNetwork, launchProxy, parseLedgerLine, readFactoryProxyBundle, type EgressRun, type LedgerLine } from '../src/main/factoryEgress'
 import { FACTORY_CLAUDE_CODE_VERSION } from '../src/main/factoryImage'
-import { FactorySandbox, PROBE_CHECKS, WORK_PROXY_ENV, ensureInternalNetwork, gitFolderOf, hostUser, realAppFolder, workOrderRunArgs, workProxyEnv } from '../src/main/factorySandbox'
+import { FactorySandbox, PROBE_CHECKS, WORK_PROXY_ENV, ensureInternalNetwork, hashFolder, hostUser, realAppFolder, workOrderRunArgs, workProxyEnv } from '../src/main/factorySandbox'
 import type { ProxyConfig } from '../src/main/factoryProxy/proxy'
+import { createAppGit } from '../src/main/factoryStations/appGit'
 import { waitFor } from './helpers'
 
 function daemonUp(): boolean {
@@ -447,7 +448,6 @@ echo "AGAIN $(curl -s --noproxy proxy --max-time 20 -o /dev/null -w '%{http_code
           name: `foreman-factory-it-work${suffix}-${++n}`,
           image: w.imageId,
           appFolder: o.folder ?? real,
-          ...(o.folder ? { gitFolder: gitFolderOf(o.folder) } : {}),
           network: w.internal,
           user: hostUser(),
           limits: { memoryMb: 2048, pids: 512, cpus: 2, tmpMb: 512 },
@@ -477,18 +477,42 @@ echo "AGAIN $(curl -s --noproxy proxy --max-time 20 -o /dev/null -w '%{http_code
         expect(await run('cat', { input: 'sent on stdin' })).toBe('sent on stdin')
         expect(await run('touch /work/x && echo WROTE || echo REFUSED', { readOnly: true })).toMatch(/REFUSED/)
         expect(await run('touch /work/x && echo WROTE || echo REFUSED')).toMatch(/WROTE/)
-        // The app folder's own .git is read-only in the box (the host's git reads its config), and the rest of the folder is not.
+        // The app's git directory is Foreman's, outside the folder, and no box mounts it. A box that writes `.GIT/config` and `GIT~1/config`
+        // (the names a case-insensitive or 8.3-naming disk folds to `.git`), or `.git/config`, only writes into the app folder: the
+        // git directory is exactly as it was, and the host's git then refuses the folder instead of reading what was planted.
         const repo = await realAppFolder(await mkdtemp(path.join(os.tmpdir(), 'foreman-factory-it-git-')))
+        const data = await mkdtemp(path.join(os.tmpdir(), 'foreman-factory-it-data-'))
         try {
-          await mkdir(path.join(repo, '.git'))
-          await writeFile(path.join(repo, '.git', 'config'), '[core]\n\tbare = false\n')
-          const out = await run("printf '[include]\\n path = //attacker/share/cfg\\n' >> /work/.git/config && echo WROTE || echo REFUSED; mkdir /work/.git/hooks && echo WROTE || echo REFUSED; rm -rf /work/.git && echo WROTE || echo REFUSED; touch /work/x && echo FREE", { folder: repo })
-          expect(out.match(/REFUSED/g)).toHaveLength(3)
-          expect(out).not.toContain('WROTE')
+          const gd = path.join(data, 'factory', 'git', 'it.git')
+          const g = createAppGit(repo, gd, data)
+          await g.init()
+          await writeFile(path.join(repo, 'a.txt'), 'a\n')
+          const head = await g.commitAll('Starter', 'Foreman-Factory-Setup: it')
+          const before = await hashFolder(gd)
+          expect(await run('ls -A /work; test -e /work/.git && echo HAS-GIT || echo NO-GIT', { folder: repo })).toContain('NO-GIT')
+          const out = await run(
+            "mkdir -p /work/.GIT /work/GIT~1 && printf '[include]\n path = //attacker/share/cfg\n' > /work/.GIT/config && printf '[core]\n' > /work/GIT~1/config && echo PLANTED; touch /work/x && echo FREE; ls -A /work",
+            { folder: repo }
+          )
+          process.stderr.write(`${out}\n`)
           expect(out).toContain('FREE')
-          expect(await readFile(path.join(repo, '.git', 'config'), 'utf8')).not.toContain('attacker')
+          // What the box wrote is in the app folder, and the git directory has not changed by a byte.
+          expect(await hashFolder(gd)).toBe(before)
+          expect(await readFile(path.join(gd, 'config'), 'utf8')).not.toContain('attacker')
+          // On a case-insensitive disk the names fold to `.git`; on a case-sensitive one they are other names. Either way the next host
+          // git refuses the folder before it runs, and reads that never open the folder still answer.
+          await expect(g.status()).rejects.toThrow(/holds a \.git \((\.GIT|GIT~1|\.git)/i)
+          await expect(g.commitAll('x', 'Foreman-Factory-Build: it/1')).rejects.toThrow(/holds a \.git/)
+          expect(await g.head()).toBe(head)
+          expect(await hashFolder(gd)).toBe(before)
+          // A box can't be started on the folder either.
+          await rm(path.join(repo, '.GIT'), { recursive: true, force: true })
+          await rm(path.join(repo, 'GIT~1'), { recursive: true, force: true })
+          await rm(path.join(repo, 'x'), { force: true })
+          expect(await g.status()).toEqual([])
         } finally {
           await rm(repo, { recursive: true, force: true })
+          await rm(data, { recursive: true, force: true })
         }
         // Both modes' environments pass the probe's env-clean rule from inside the container.
         for (const mode of ['subscription', 'api'] as const) {

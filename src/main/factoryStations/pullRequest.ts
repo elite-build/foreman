@@ -49,7 +49,7 @@ export const pullRequestStation = (kit: StationKit): StationRunner => {
 
     // No link or submodule goes out, whatever the stations before let through (the same rule as Build's and Verify's).
     if (order.baseline?.commit && /^[0-9a-f]{40}$/.test(verified)) {
-      const g = kit.git(app.folder)
+      const g = kit.git(app)
       // A commit the folder doesn't have is the planner's to refuse, below.
       const links = linksIn(await g.lsTree(verified).catch(() => []), await g.diffNames(order.baseline.commit, verified).catch(() => []))
       if (links.length) return hold(`The verified commit holds a link or submodule (${links.slice(0, 5).join(', ')}), which can point outside any folder it is checked out into, so it is not published.`)
@@ -60,7 +60,7 @@ export const pullRequestStation = (kit: StationKit): StationRunner => {
     const optIn = publishing.repo && publishing.account ? { repo: publishing.repo, account: publishing.account } : PLACEHOLDER
 
     // Only the verified commit is looked at. The folder's own head is never read: a later commit isn't what was verified.
-    const git = kit.git(app.folder)
+    const git = kit.git(app)
     const folderGit = {
       commit: async (sha: string) => ((await git.isAncestor(sha, sha).catch(() => false)) ? { sha, tree: '', parents: 0, subject: '' } : undefined),
       changedFiles: (sha: string) => git.diffNames(order.baseline?.commit, sha).catch(() => [] as string[])

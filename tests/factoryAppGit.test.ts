@@ -13,6 +13,21 @@ function plain(cwd: string, args: string[]): string {
   return execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t.invalid', ...args], { cwd, encoding: 'utf8', windowsHide: true }).trim()
 }
 
+/** Plain git on an app's git directory (Foreman's, outside the folder), for what a test wants to look at. */
+function ref(gd: string, args: string[]): string {
+  return plain(gd, [`--git-dir=${gd}`, ...args])
+}
+
+/** Plain git on an app's git directory with its folder as the work tree. */
+function ap(gd: string, dir: string, args: string[]): string {
+  return plain(dir, [`--git-dir=${gd}`, `--work-tree=${dir}`, '-c', 'core.bare=false', ...args])
+}
+
+/** Where a test keeps an app's git directory: a folder of its own, never inside the app's. */
+async function gitDirFor(): Promise<string> {
+  return path.join(await tempDir('factory-gitdir-'), 'app.git')
+}
+
 async function put(dir: string, files: Record<string, string>): Promise<void> {
   for (const [name, text] of Object.entries(files)) {
     await mkdir(path.dirname(path.join(dir, name)), { recursive: true })
@@ -22,24 +37,29 @@ async function put(dir: string, files: Record<string, string>): Promise<void> {
 
 async function repo(files: Record<string, string> = { 'README.md': 'hello\n' }) {
   const dir = await tempDir('factory-appgit-')
-  const g = createAppGit(dir)
+  const gd = await gitDirFor()
+  const g = createAppGit(dir, gd)
   await g.init()
   await put(dir, files)
   const sha = await g.commitAll('Starter', 'Foreman-Factory-Setup: app-1')
-  return { dir, g, sha }
+  return { dir, gd, g, sha }
 }
 
 describe('app git', () => {
   it('inits a folder, and a second init changes nothing', async () => {
     const dir = path.join(await tempDir('factory-appgit-'), 'new', 'app')
-    const g = createAppGit(dir)
+    const gd = await gitDirFor()
+    const g = createAppGit(dir, gd)
     expect(await g.head()).toBeUndefined()
     await g.init()
-    expect(plain(dir, ['symbolic-ref', '--short', 'HEAD'])).toBe('main')
+    expect(ref(gd, ['symbolic-ref', '--short', 'HEAD'])).toBe('main')
+    // The folder holds no `.git`, after init or after a commit.
+    expect(readdirSync(dir)).toEqual([])
     await put(dir, { 'a.txt': 'a' })
     const sha = await g.commitAll('One', 'Foreman-Factory-Build: o1/1')
     await g.init()
     expect(await g.head()).toBe(sha)
+    expect(readdirSync(dir)).toEqual(['a.txt'])
   })
 
   it('does not take an enclosing repository for its own', async () => {
@@ -47,20 +67,22 @@ describe('app git', () => {
     plain(outer, ['init', '-q', '-b', 'main'])
     const inner = path.join(outer, 'app')
     await mkdir(inner)
-    const g = createAppGit(inner)
+    const gd = await gitDirFor()
+    const g = createAppGit(inner, gd)
     await g.init()
-    expect(existsSync(path.join(inner, '.git'))).toBe(true)
+    expect(existsSync(path.join(inner, '.git'))).toBe(false)
+    expect(existsSync(path.join(gd, 'HEAD'))).toBe(true)
   })
 
   it('commits everything as the factory, with the trailer last, and writes no config', async () => {
-    const { dir, g, sha } = await repo({ 'a.txt': 'a', 'sub/b.txt': 'b', '.gitignore': 'ignored.txt\n' })
+    const { gd, g, sha } = await repo({ 'a.txt': 'a', 'sub/b.txt': 'b', '.gitignore': 'ignored.txt\n' })
     expect(sha).toMatch(SHA)
-    expect(plain(dir, ['log', '-1', '--format=%an <%ae>|%cn <%ce>'])).toBe('Foreman Factory <factory@foreman.invalid>|Foreman Factory <factory@foreman.invalid>')
-    expect(plain(dir, ['log', '-1', '--format=%B'])).toBe('Starter\n\nForeman-Factory-Setup: app-1')
-    expect(plain(dir, ['log', '-1', '--format=%(trailers:key=Foreman-Factory-Setup,valueonly)'])).toBe('app-1')
-    expect(plain(dir, ['ls-tree', '-r', '--name-only', sha]).split('\n').sort()).toEqual(['.gitignore', 'a.txt', 'sub/b.txt'])
-    expect(readFileSync(path.join(dir, '.git', 'config'), 'utf8')).not.toMatch(/user|factory/i)
-    expect(() => plain(dir, ['config', '--local', 'user.name'])).toThrow()
+    expect(ref(gd, ['log', '-1', '--format=%an <%ae>|%cn <%ce>'])).toBe('Foreman Factory <factory@foreman.invalid>|Foreman Factory <factory@foreman.invalid>')
+    expect(ref(gd, ['log', '-1', '--format=%B'])).toBe('Starter\n\nForeman-Factory-Setup: app-1')
+    expect(ref(gd, ['log', '-1', '--format=%(trailers:key=Foreman-Factory-Setup,valueonly)'])).toBe('app-1')
+    expect(ref(gd, ['ls-tree', '-r', '--name-only', sha]).split('\n').sort()).toEqual(['.gitignore', 'a.txt', 'sub/b.txt'])
+    expect(readFileSync(path.join(gd, 'config'), 'utf8')).not.toMatch(/user|factory/i)
+    expect(() => ref(gd, ['config', '--local', 'user.name'])).toThrow()
     await expect(g.commitAll('x', 'not a trailer')).rejects.toThrow('trailer')
     await expect(g.commitAll('x', 'A: b\nC: d')).rejects.toThrow('trailer')
   })
@@ -76,7 +98,7 @@ describe('app git', () => {
   })
 
   it('answers head, isAncestor, diffNames, blobAt, readAt and lsTree', async () => {
-    const { dir, g, sha: first } = await repo({ 'a.txt': 'a', 'acceptance/x.spec.ts': 'x', 'src/b.ts': 'b' })
+    const { dir, gd, g, sha: first } = await repo({ 'a.txt': 'a', 'acceptance/x.spec.ts': 'x', 'src/b.ts': 'b' })
     await put(dir, { 'src/b.ts': 'b2', 'src/new.ts': 'n' })
     const second = await g.commitAll('Two', 'Foreman-Factory-Build: o1/1')
     expect(await g.head()).toBe(second)
@@ -84,7 +106,7 @@ describe('app git', () => {
     expect(await g.isAncestor(second, first)).toBe(false)
     expect((await g.diffNames(first, second)).sort()).toEqual(['src/b.ts', 'src/new.ts'])
     expect((await g.diffNames(undefined, first)).sort()).toEqual(['a.txt', 'acceptance/x.spec.ts', 'src/b.ts'])
-    expect(await g.blobAt(first, 'a.txt')).toBe(plain(dir, ['rev-parse', `${first}:a.txt`]))
+    expect(await g.blobAt(first, 'a.txt')).toBe(ref(gd, ['rev-parse', `${first}:a.txt`]))
     expect(await g.blobAt(first, 'src/new.ts')).toBeUndefined()
     expect(await g.readAt(second, 'src/b.ts')).toBe('b2')
     expect(await g.readAt(first, 'nope')).toBeUndefined()
@@ -97,13 +119,13 @@ describe('app git', () => {
   })
 
   it('restores paths to a commit, deletes ones the commit lacks, and cleans untracked files only', async () => {
-    const { dir, g, sha } = await repo({ 'keep.txt': 'k', 'acceptance/x.spec.ts': 'x' })
+    const { dir, gd, g, sha } = await repo({ 'keep.txt': 'k', 'acceptance/x.spec.ts': 'x' })
     await put(dir, { 'acceptance/x.spec.ts': 'WIDENED', 'acceptance/added.spec.ts': 'new', 'scratch/tmp.txt': 't', 'keep.txt': 'edited' })
-    plain(dir, ['add', 'acceptance/added.spec.ts'])
+    ap(gd, dir, ['add', 'acceptance/added.spec.ts'])
     await g.restore(sha, ['acceptance/x.spec.ts', 'acceptance/added.spec.ts'])
     expect(await readFile(path.join(dir, 'acceptance/x.spec.ts'), 'utf8')).toBe('x')
     expect(existsSync(path.join(dir, 'acceptance/added.spec.ts'))).toBe(false)
-    expect(plain(dir, ['ls-files', 'acceptance'])).toBe('acceptance/x.spec.ts')
+    expect(ap(gd, dir, ['ls-files', 'acceptance'])).toBe('acceptance/x.spec.ts')
     expect(await readFile(path.join(dir, 'keep.txt'), 'utf8')).toBe('edited')
     const removed = await g.cleanPaths(['scratch/**'])
     expect(removed).toEqual(['scratch/tmp.txt'])
@@ -128,10 +150,10 @@ describe('app git', () => {
   })
 
   it('mirrors a commit with its history into a bare repository that carries no config or hooks from the app', async () => {
-    const { dir, g, sha: first } = await repo({ 'a.txt': 'a' })
+    const { dir, gd, g, sha: first } = await repo({ 'a.txt': 'a' })
     await put(dir, { 'a.txt': 'b' })
     const second = await g.commitAll('Two', 'Foreman-Factory-Build: o1/1')
-    plain(dir, ['config', 'remote.origin.url', 'https://example.invalid/x.git'])
+    ref(gd, ['config', 'remote.origin.url', 'https://example.invalid/x.git'])
     const bare = path.join(await tempDir('factory-mirror-'), 'app.git')
     await g.mirrorCommit(second, bare)
     expect(plain(bare, ['rev-parse', '--is-bare-repository'])).toBe('true')
@@ -145,41 +167,41 @@ describe('app git', () => {
   })
 
   it('never runs a planted hook, fsmonitor, filter or textconv', async () => {
-    const { dir, g, sha } = await repo({ 'a.txt': 'a' })
+    const { dir, gd, g, sha } = await repo({ 'a.txt': 'a' })
     const mark = await tempDir('factory-marks-')
     const node = process.execPath.replace(/\\/g, '/')
     const script = path.join(mark, 'ran.js').replace(/\\/g, '/')
     await writeFile(path.join(mark, 'ran.js'), `require('fs').appendFileSync(${JSON.stringify(path.join(mark, 'marker.txt'))}, process.argv.slice(2).join(' ') + '\\n')\nprocess.stdin.pipe(process.stdout)\n`)
     const run = `'${node}' '${script}'`
     // Hooks in the default place, and hooks named by the folder's own config.
-    await mkdir(path.join(dir, '.git', 'hooks'), { recursive: true })
+    await mkdir(path.join(gd, 'hooks'), { recursive: true })
     for (const hook of ['pre-commit', 'commit-msg', 'post-commit', 'post-checkout', 'pre-push', 'reference-transaction']) {
-      await writeFile(path.join(dir, '.git', 'hooks', hook), `#!/bin/sh\n${run} ${hook}\nexit 0\n`, { mode: 0o755 })
+      await writeFile(path.join(gd, 'hooks', hook), `#!/bin/sh\n${run} ${hook}\nexit 0\n`, { mode: 0o755 })
     }
     await mkdir(path.join(dir, 'evil-hooks'))
     for (const hook of ['pre-commit', 'post-commit', 'post-checkout']) await writeFile(path.join(dir, 'evil-hooks', hook), `#!/bin/sh\n${run} evil-${hook}\n`, { mode: 0o755 })
-    plain(dir, ['config', 'core.hooksPath', path.join(dir, 'evil-hooks')])
-    plain(dir, ['config', 'core.fsmonitor', `${run} fsmonitor`])
-    plain(dir, ['config', 'core.sshCommand', `${run} ssh`])
-    plain(dir, ['config', 'filter.x.clean', `${run} clean`])
-    plain(dir, ['config', 'filter.x.smudge', `${run} smudge`])
-    plain(dir, ['config', 'diff.x.textconv', `${run} textconv`])
-    plain(dir, ['config', 'uploadpack.packObjectsHook', `${run} pack`])
+    ref(gd, ['config', 'core.hooksPath', path.join(dir, 'evil-hooks')])
+    ref(gd, ['config', 'core.fsmonitor', `${run} fsmonitor`])
+    ref(gd, ['config', 'core.sshCommand', `${run} ssh`])
+    ref(gd, ['config', 'filter.x.clean', `${run} clean`])
+    ref(gd, ['config', 'filter.x.smudge', `${run} smudge`])
+    ref(gd, ['config', 'diff.x.textconv', `${run} textconv`])
+    ref(gd, ['config', 'uploadpack.packObjectsHook', `${run} pack`])
     await writeFile(path.join(dir, '.gitattributes'), '* filter=x diff=x\n')
     await put(dir, { 'a.txt': 'changed', 'b.txt': 'b' })
 
     // Control: the same plants do fire under plain git, so a quiet marker below means something.
-    await writeFile(path.join(dir, '.git', 'hooks', 'pre-commit'), `#!/bin/sh
+    await writeFile(path.join(gd, 'hooks', 'pre-commit'), `#!/bin/sh
 ${run} control
 exit 0
 `, { mode: 0o755 })
-    plain(dir, ['config', '--unset', 'core.hooksPath'])
-    plain(dir, ['config', '--unset', 'core.fsmonitor'])
-    plain(dir, ['commit', '-q', '--allow-empty', '-m', 'control'])
+    ref(gd, ['config', '--unset', 'core.hooksPath'])
+    ref(gd, ['config', '--unset', 'core.fsmonitor'])
+    ap(gd, dir, ['commit', '-q', '--allow-empty', '-m', 'control'])
     expect(readFileSync(path.join(mark, 'marker.txt'), 'utf8')).toContain('control')
     await writeFile(path.join(mark, 'marker.txt'), '')
-    plain(dir, ['config', 'core.hooksPath', path.join(dir, 'evil-hooks')])
-    plain(dir, ['config', 'core.fsmonitor', `${run} fsmonitor`])
+    ref(gd, ['config', 'core.hooksPath', path.join(dir, 'evil-hooks')])
+    ref(gd, ['config', 'core.fsmonitor', `${run} fsmonitor`])
 
     await g.status()
     const next = await g.commitAll('Two', 'Foreman-Factory-Build: o1/1')
@@ -204,13 +226,14 @@ exit 0
     expect(await g.diffNames(first, sha)).toEqual(listed)
   })
 
-  it('stays on the app folder when its .git points elsewhere', async () => {
-    const { dir, g, sha } = await repo({ 'a.txt': 'a' })
+  it('stays on the app folder when its git directory points elsewhere', async () => {
+    const { dir, gd, g, sha } = await repo({ 'a.txt': 'a' })
     const outside = await tempDir('factory-outside-')
     await put(outside, { 'secret.txt': 'host file' })
     // A planted core.worktree: plain git would now read and write the outside folder.
-    plain(dir, ['config', 'core.worktree', outside.replace(/\\/g, '/')])
-    expect(plain(dir, ['status', '--porcelain'])).toContain('secret.txt')
+    ref(gd, ['config', 'core.bare', 'false'])
+    ref(gd, ['config', 'core.worktree', outside.replace(/\\/g, '/')])
+    expect(ref(gd, ['status', '--porcelain'])).toContain('secret.txt')
     expect((await g.status()).map((e) => e.path)).not.toContain('secret.txt')
     await put(dir, { 'a.txt': 'changed' })
     const next = await g.commitAll('Two', 'Foreman-Factory-Build: o1/1')
@@ -220,49 +243,56 @@ exit 0
     expect(await readFile(path.join(outside, 'secret.txt'), 'utf8')).toBe('host file')
 
     // commondir and alternates name another repository's refs or objects: refused.
-    await writeFile(path.join(dir, '.git', 'commondir'), outside)
+    await writeFile(path.join(gd, 'commondir'), outside)
     await expect(g.status()).rejects.toThrow('commondir')
-    await rm(path.join(dir, '.git', 'commondir'))
-    await mkdir(path.join(dir, '.git', 'objects', 'info'), { recursive: true })
-    await writeFile(path.join(dir, '.git', 'objects', 'info', 'alternates'), `${outside}\n`)
+    await rm(path.join(gd, 'commondir'))
+    await mkdir(path.join(gd, 'objects', 'info'), { recursive: true })
+    await writeFile(path.join(gd, 'objects', 'info', 'alternates'), `${outside}\n`)
     await expect(g.mirrorCommit(next, path.join(outside, 'mirror.git'))).rejects.toThrow('alternates')
-    await rm(path.join(dir, '.git', 'objects', 'info', 'alternates'))
+    await rm(path.join(gd, 'objects', 'info', 'alternates'))
 
-    // A link anywhere inside .git (here the reflogs, which a commit appends to) would have git write on the host: refused.
+    // A link anywhere inside the git directory (here the reflogs, which a commit appends to) would have git write on the host: refused.
     const logs = await tempDir('factory-logs-')
-    await rm(path.join(dir, '.git', 'logs'), { recursive: true, force: true })
-    symlinkSync(logs, path.join(dir, '.git', 'logs'), 'junction')
+    await rm(path.join(gd, 'logs'), { recursive: true, force: true })
+    symlinkSync(logs, path.join(gd, 'logs'), 'junction')
     await put(dir, { 'a.txt': 'again' })
-    await expect(g.commitAll('Three', 'Foreman-Factory-Build: o1/1')).rejects.toThrow('.git/logs is a link')
-    await expect(g.head()).rejects.toThrow('is a link')
+    await expect(g.commitAll('Three', 'Foreman-Factory-Build: o1/1')).rejects.toThrow('holds a link (logs)')
+    await expect(g.head()).rejects.toThrow('holds a link')
     expect(readdirSync(logs)).toEqual([])
-    await rm(path.join(dir, '.git', 'logs'), { force: true })
+    await rm(path.join(gd, 'logs'), { force: true })
 
-    // A `.git` file naming another repository is refused, by init too.
+    // A git directory that is a file naming another repository is refused, by init too.
     const other = await repo({ 'b.txt': 'b' })
-    await rm(path.join(other.dir, '.git'), { recursive: true, force: true })
-    await writeFile(path.join(other.dir, '.git'), `gitdir: ${path.join(dir, '.git')}\n`)
+    await rm(other.gd, { recursive: true, force: true })
+    await writeFile(other.gd, `gitdir: ${gd}\n`)
     await expect(other.g.status()).rejects.toThrow('not a plain folder')
     await expect(other.g.init()).rejects.toThrow('not a plain folder')
     await expect(other.g.commitAll('x', 'Foreman-Factory-Build: o1/1')).rejects.toThrow('not a plain folder')
   })
 
-  it('never removes through a linked folder, and exports and mirrors only to a folder of its own outside the app', async () => {
+  it('refuses a git directory inside the app folder, or holding it', async () => {
+    const dir = await tempDir('factory-appgit-')
+    await expect(createAppGit(dir, path.join(dir, 'history.git')).init()).rejects.toThrow('outside the app folder')
+    await expect(createAppGit(path.join(dir, 'app'), dir).init()).rejects.toThrow('outside the app folder')
+    // Nor outside the data folder it was told to stay in.
+    await expect(createAppGit(path.join(dir, 'app'), path.join(await tempDir('factory-elsewhere-'), 'x.git'), dir).init()).rejects.toThrow('data folder')
+  })
+
+  it('never removes through a linked folder: git does not start in a folder that holds a link, and exports and mirrors only go to a folder of their own', async () => {
     const { dir, g, sha } = await repo({ 'a.txt': 'a' })
     const outside = await tempDir('factory-outside-')
     await put(outside, { 'victim.txt': 'keep me', 'deep/victim.txt': 'keep me' })
     symlinkSync(outside, path.join(dir, 'link'), 'junction')
-    await g.restore(sha, ['link/victim.txt', 'link/deep'])
+    await expect(g.restore(sha, ['link/victim.txt', 'link/deep'])).rejects.toThrow('holds a link (link)')
+    await expect(g.cleanPaths()).rejects.toThrow('holds a link (link)')
     expect(await readFile(path.join(outside, 'victim.txt'), 'utf8')).toBe('keep me')
     expect(await readFile(path.join(outside, 'deep/victim.txt'), 'utf8')).toBe('keep me')
-    await g.cleanPaths()
-    expect(await readFile(path.join(outside, 'victim.txt'), 'utf8')).toBe('keep me')
-    await rm(path.join(dir, 'link'), { recursive: false, force: true }).catch(() => undefined)
+    await rm(path.join(dir, 'link'), { recursive: false, force: true })
 
     await expect(g.exportTo(sha, path.join(dir, 'export'))).rejects.toThrow('outside the app folder')
     await expect(g.exportTo(sha, path.dirname(dir))).rejects.toThrow('outside the app folder')
     await expect(g.exportTo(sha, outside)).rejects.toThrow('new or empty')
-    await expect(g.mirrorCommit(sha, path.join(dir, '.git'))).rejects.toThrow('outside the app folder')
+    await expect(g.mirrorCommit(sha, path.join(dir, 'm.git'))).rejects.toThrow('outside the app folder')
     await expect(g.mirrorCommit(sha, outside)).rejects.toThrow('bare repository')
     expect(await readFile(path.join(outside, 'victim.txt'), 'utf8')).toBe('keep me')
     const empty = path.join(outside, 'empty')
@@ -279,7 +309,7 @@ exit 0
   })
 })
 
-describe('a planted config include in the app folder’s .git (the Windows credential leak)', () => {
+describe('a planted config include in the app’s git directory (the Windows credential leak)', () => {
   const plants: [string, string][] = [
     ['an include of a UNC share', '[include]\n\tpath = \\\\attacker\\share\\cfg\n'],
     ['an include of a local file', '[include]\n\tpath = /tmp/other-config\n'],
@@ -299,27 +329,28 @@ describe('a planted config include in the app folder’s .git (the Windows crede
   ]
 
   it.each(plants)('refuses %s before git reads anything, and says nothing of the path', async (_name, text) => {
-    const { dir, g, sha } = await repo({ 'a.txt': 'a' })
-    await writeFile(path.join(dir, '.git', 'config'), `${readFileSync(path.join(dir, '.git', 'config'), 'utf8')}${text}`)
+    const { dir, gd, g, sha } = await repo({ 'a.txt': 'a' })
+    await writeFile(path.join(gd, 'config'), `${readFileSync(path.join(gd, 'config'), 'utf8')}${text}`)
     for (const act of [() => g.head(), () => g.status(), () => g.isAncestor(sha, sha), () => g.lsTree(sha), () => g.commitAll('x', 'Foreman-Factory-Build: o1/1'), () => g.mirrorCommit(sha, path.join(dir, '..', `m-${Date.now()}.git`))]) {
       await expect(act()).rejects.toThrow(/won’t run git in it|outside the app folder/)
     }
-    await expect(g.head()).rejects.toThrow(/\.git\/config/)
-    expect(gitConfigProblem(dir)).toMatch(/won’t run git in it/)
-    expect(gitConfigProblem(dir)).not.toContain(dir)
+    await expect(g.head()).rejects.toThrow(/holds a config/)
+    expect(gitConfigProblem(dir, gd)).toMatch(/won’t run git in it/)
+    expect(gitConfigProblem(dir, gd)).not.toContain(dir)
+    expect(gitConfigProblem(dir, gd)).not.toContain(gd)
   })
 
   it('refuses the worktree config too', async () => {
-    const { dir, g } = await repo({ 'a.txt': 'a' })
-    await writeFile(path.join(dir, '.git', 'config.worktree'), '[include]\n\tpath = x\n')
+    const { gd, g } = await repo({ 'a.txt': 'a' })
+    await writeFile(path.join(gd, 'config.worktree'), '[include]\n\tpath = x\n')
     await expect(g.head()).rejects.toThrow(/config\.worktree/)
   })
 
   it('leaves an ordinary config alone: remotes, branches, user and https urls', async () => {
-    const { dir, g, sha } = await repo({ 'a.txt': 'a' })
-    plain(dir, ['config', 'remote.origin.url', 'https://github.com/acme/widgets.git'])
-    plain(dir, ['config', 'user.name', 'Someone'])
-    expect(gitConfigProblem(dir)).toBeUndefined()
+    const { dir, gd, g, sha } = await repo({ 'a.txt': 'a' })
+    ref(gd, ['config', 'remote.origin.url', 'https://github.com/acme/widgets.git'])
+    ref(gd, ['config', 'user.name', 'Someone'])
+    expect(gitConfigProblem(dir, gd)).toBeUndefined()
     expect(await g.head()).toBe(sha)
   })
 

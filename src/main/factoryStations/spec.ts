@@ -81,14 +81,14 @@ export const specStation = (kit: StationKit): StationRunner =>
     if (ctx.signal.aborted) return { outcome: 'fail', reason: 'Spec was stopped before it started.' }
     const paths = specPaths(order.seq)
     const own = [paths.spec, paths.scenarios]
-    const git = kit.git(app.folder)
+    const git = kit.git(app)
     const head = await git.head()
     if (!head) return { outcome: 'fail', reason: 'The app folder has no commit: Setup has not committed the starter.' }
 
     // A crash after the commit and before the pass: HEAD is Spec's own commit for this order (by its trailer) and not the pin
     // already recorded. Pass again from what was committed; never a second commit. Files that merely sit at HEAD (left by
     // another order's builder, say) are never taken for Spec's work.
-    if (order.packetCommit !== head && (await commitTrailer(app.folder, head, TRAILER_KEY)) === order.id) {
+    if (order.packetCommit !== head && (await commitTrailer(app.folder, head, TRAILER_KEY, git.gitDir)) === order.id) {
       const [committedSpec, committedScenarios] = await Promise.all([git.readAt(head, paths.spec), git.readAt(head, paths.scenarios)])
       if (committedSpec !== undefined && committedScenarios !== undefined && (await git.status()).length === 0) {
         const done = check(order, committedSpec, committedScenarios)

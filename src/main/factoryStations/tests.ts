@@ -111,7 +111,7 @@ export const testsStation = (kit: StationKit): StationRunner => {
     // Without Spec's pin there is nothing to write tests from: hold, never pass.
     if (!order.packetCommit || !order.spec?.scenarios) return { outcome: 'hold', reason: 'Tests needs the commit Spec pinned and the order’s scenarios, and this order has not both.', reopenWhen: 'Spec has passed for this order.' }
     const seq = order.seq
-    const git = kit.git(app.folder)
+    const git = kit.git(app)
     const profile = kit.profile(app)
     const dir = ordersDir(seq)
     const trailer = testsTrailer(order.id)
@@ -124,7 +124,7 @@ export const testsStation = (kit: StationKit): StationRunner => {
     // Commit B for this order is already at HEAD (killed after the commit, before the pass): pass again, commit nothing. HEAD
     // must be that commit itself, by its trailer: after a reopen at Spec an older B's marker is still in the tree, and taking it
     // would pass Tests on a commit that holds no new tests and all of an earlier build.
-    const done = (await commitTrailer(app.folder, head, TRAILER_KEY)) === order.id ? await git.readAt(head, marker) : undefined
+    const done = (await commitTrailer(app.folder, head, TRAILER_KEY, git.gitDir)) === order.id ? await git.readAt(head, marker) : undefined
     if (done !== undefined) {
       let m: Marker | undefined
       try {

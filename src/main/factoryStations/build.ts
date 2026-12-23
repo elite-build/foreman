@@ -80,7 +80,7 @@ export const buildStation =
     // With no baseline there are no frozen tests to hold the builder to, and nothing to build against: hold, never pass.
     if (!baseline) return { outcome: 'hold', reason: 'Build needs the baseline Tests committed, and this order has none.', reopenWhen: 'Tests has passed for this order.' }
 
-    const git = kit.git(app.folder)
+    const git = kit.git(app)
     const profile = kit.profile(app as FactoryApp)
     const frozen = frozenSet(profile)
 

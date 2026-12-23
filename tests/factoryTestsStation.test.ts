@@ -11,7 +11,7 @@ import { scriptsHash, testsMarker, testsStation, testsTrailer } from '../src/mai
 import type { StationContext } from '../src/main/factory'
 import type { FactoryApp, FactoryOrder, FactoryScenario } from '../src/shared/factory'
 import { WEB_PROFILE, type TargetProfile } from '../src/shared/factoryProfiles'
-import { tempDir } from './helpers'
+import { tempDir, gitDirNextTo } from './helpers'
 
 const SECRET = 'SECRET_WITHHELD_VALUE_9137'
 const PACKAGE = JSON.stringify({ name: 'acme', scripts: { test: 'vitest run' } })
@@ -70,7 +70,7 @@ async function rig(opts: RigOptions = {}): Promise<Rig> {
   const folder = path.join(dir, 'app')
   const scratchRoot = path.join(dir, 'scratch')
   await mkdir(folder, { recursive: true })
-  const git = createAppGit(folder)
+  const git = createAppGit(folder, gitDirNextTo(folder))
   await git.init()
   await mkdir(path.join(folder, 'acceptance', 'harness'), { recursive: true })
   await writeFile(path.join(folder, 'package.json'), PACKAGE)
@@ -105,7 +105,7 @@ async function rig(opts: RigOptions = {}): Promise<Rig> {
   }
 
   const kit = {
-    git: (f: string) => createAppGit(f),
+    git: (app: { folder: string }) => createAppGit(app.folder, gitDirNextTo(app.folder)),
     profile: () => profile,
     blobs: { put: (t: string) => { const k = `blob${blobs.size}-${t.length}-${[...t].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7)}`; blobs.set(k, t); return k }, get: (k: string) => blobs.get(k) },
     scratch: async () => {
@@ -154,7 +154,7 @@ async function rig(opts: RigOptions = {}): Promise<Rig> {
   return { kit, app, order, git, base, boxRuns, agentRuns, scratchFiles, blobs, ctx }
 }
 
-const gitOut = (cwd: string, args: string[]): string => execFileSync('git', args, { cwd, encoding: 'utf8', windowsHide: true }).trim()
+const gitOut = (cwd: string, args: string[]): string => execFileSync('git', [`--git-dir=${gitDirNextTo(cwd)}`, `--work-tree=${cwd}`, '-c', 'core.bare=false', ...args], { cwd, encoding: 'utf8', windowsHide: true }).trim()
 
 describe('Tests station', () => {
   it('writes the tests, keeps the variations out of the folder and out of commit B, and passes with the baseline', async () => {

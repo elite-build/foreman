@@ -2,8 +2,8 @@
 // folder and an internal network. The argument builders are pure (nothing in them talks to Docker); the doctor at the end
 // runs one real container and checks the isolation from inside it. `sealProblems` re-checks the finished list on its
 // own, so a mistake in `workOrderRunArgs` can't ship a container with a hole in it.
-import { randomBytes } from 'node:crypto'
-import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { createHash, randomBytes } from 'node:crypto'
+import { chmod, lstat, mkdir, mkdtemp, readFile, readdir, readlink, realpath, rm, writeFile } from 'node:fs/promises'
 import { createServer, type AddressInfo } from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
@@ -30,19 +30,30 @@ export interface WorkOrderContainer {
   interactive?: boolean
   // The app folder is mounted read-only (Review's copy, a baseline)
   readOnly?: boolean
-  // The app folder's own `.git`, mounted read-only over the writable folder: Foreman makes every commit on the host, so an agent never
-  // needs it, and what it could plant in its config (an include of a UNC path) is read by the host's git. Exactly `<appFolder>/.git`.
-  gitFolder?: string
 }
 
-/** The app folder's `.git`, written the way the folder is (the same separator). */
-export function gitFolderOf(appFolder: string): string {
-  const sep = appFolder.includes('\\') ? '\\' : '/'
-  return `${appFolder.replace(/[\\/]+$/, '')}${sep}.git`
-}
-
+// The app's history is not mounted: its git directory is Foreman's, under the data folder (factoryStations/appGit.ts), and the app
+// folder holds no `.git`. The only host folder a work container sees is the app folder, at APP_MOUNT.
 export const APP_MOUNT = '/work'
-export const GIT_MOUNT = '/work/.git'
+
+/** A digest of a folder's names, kinds and contents (links are read, not followed): two equal digests are the same folder. */
+export async function hashFolder(dir: string): Promise<string> {
+  const h = createHash('sha256')
+  const walk = async (at: string, rel: string): Promise<void> => {
+    for (const e of (await readdir(at, { withFileTypes: true })).sort((a, b) => (a.name < b.name ? -1 : 1))) {
+      const full = path.join(at, e.name)
+      const r = rel ? `${rel}/${e.name}` : e.name
+      if (e.isSymbolicLink()) h.update(`link ${r} ${await readlink(full)}\0`)
+      else if (e.isDirectory()) {
+        h.update(`dir ${r}\0`)
+        await walk(full, r)
+      } else if (e.isFile()) h.update(`file ${r} ${createHash('sha256').update(await readFile(full)).digest('hex')} ${(await lstat(full)).mode & 0o777}\0`)
+      else h.update(`other ${r}\0`)
+    }
+  }
+  await walk(dir, '')
+  return h.digest('hex')
+}
 /** HOME of the sandbox image (resources/sandbox/Dockerfile); with a read-only root it needs a tmpfs. */
 const HOME_DIR = '/vercel'
 
@@ -155,7 +166,6 @@ function inputProblems(c: WorkOrderContainer): string[] {
   if (!IMAGE.test(c.image)) out.push('image must be a tag or digest (letters, digits and . _ / : @ -), not starting with a dash')
   const folder = folderProblem(c.appFolder)
   if (folder) out.push(folder)
-  if (c.gitFolder !== undefined && c.gitFolder !== gitFolderOf(c.appFolder)) out.push('gitFolder must be the app folder’s own .git')
   if (!NETWORK.test(c.network) || REFUSED_NETWORKS.has(c.network.toLowerCase())) {
     out.push('network must be the app’s own internal network, not host, bridge, default, none or another container’s')
   }
@@ -208,8 +218,6 @@ export function workOrderRunArgs(c: WorkOrderContainer): string[] {
     '--tmpfs', `${HOME_DIR}:rw,nosuid,nodev,size=256m,uid=${uid},gid=${gid}`,
     // The path goes as it is: Docker Desktop takes `C:\Users\x` in --mount. -v would split it at the colon.
     '--mount', `type=bind,source=${c.appFolder},target=${APP_MOUNT}${c.readOnly ? ',readonly' : ''}`,
-    // A writable folder keeps its .git read-only. (A read-only folder already does.)
-    ...(c.gitFolder !== undefined && !c.readOnly ? ['--mount', `type=bind,source=${c.gitFolder},target=${GIT_MOUNT},readonly`] : []),
     '--workdir', APP_MOUNT,
     '--pids-limit', String(pids),
     '--memory', `${memoryMb}m`,
@@ -293,19 +301,14 @@ export function sealProblems(args: readonly string[]): string[] {
   if (args.some((a) => /apparmor=unconfined/i.test(a))) out.push('apparmor=unconfined is not allowed')
 
   const mounts = args.flatMap((a, i) => (a === '--mount' ? [args[i + 1] ?? ''] : a.startsWith('--mount=') ? [a.slice(8)] : []))
-  // The app folder, and at most its own .git again, read-only.
-  const gitSource = (m: string): string | undefined => /^type=bind,source=([^,"]+),target=\/work\/\.git,readonly$/.exec(m)?.[1]
-  const gits = mounts.filter((m) => gitSource(m) !== undefined)
-  const apps = mounts.filter((m) => gitSource(m) === undefined)
+  // Exactly one: the app folder. Nothing else, and in particular not the app's git directory.
+  const apps = mounts
   if (apps.length > 1) out.push('more than one --mount')
-  if (gits.length > 1) out.push('more than one --mount of .git')
   // One exact shape: Docker takes the last of a repeated field, so `…,type=volume,volume-opt=device=/` must not pass.
   for (const m of apps) {
     const source = /^type=bind,source=([^,"]+),target=\/work(?:,readonly)?$/.exec(m)?.[1]
     if (source === undefined || folderProblem(source)) out.push(`the mount must bind the app folder at ${APP_MOUNT} (type=bind,source=<folder>,target=${APP_MOUNT}[,readonly]), not ${m}`)
-    else for (const g of gits) if (gitSource(g) !== gitFolderOf(source)) out.push(`the .git mount must be the app folder’s own .git, not ${g}`)
   }
-  if (gits.length && !apps.length) out.push('a .git mount needs the app folder’s mount')
 
   const users = args.flatMap((a, i) => (a === '--user' || a === '-u' ? [args[i + 1] ?? ''] : a.startsWith('--user=') ? [a.slice(7)] : []))
   if (!users.length) out.push('missing --user')
@@ -379,17 +382,19 @@ export async function realAppFolder(folder: string): Promise<string> {
 
 /** The checks of the probe: a line per check from the script, except `mounts`, which `parseProbe` works out from the mount table. */
 export const PROBE_CHECKS = [
-  'non-root', 'no-caps', 'no-sudo', 'read-only-root', 'tmp-writable', 'home-writable', 'work-writable', 'git-readonly', 'no-docker-socket',
+  'non-root', 'no-caps', 'no-sudo', 'read-only-root', 'tmp-writable', 'home-writable', 'work-writable', 'git-unreachable', 'no-docker-socket',
   'mounts', 'no-host-home', 'no-default-route', 'no-internet', 'no-dns', 'no-host-gateway', 'no-host-loopback', 'env-clean',
   'proxy-refuses', 'proxy-allows', 'model-headers', 'model-refuses', 'model-limit',
   'pids-limit', 'memory-limit',
   // The acceptance judge (D39): from the app's side it can't be seen or reached, from its own side it is another user on a
   // read-only folder with the image's runner, and what it holds afterwards is what it held before.
-  'judge-uid', 'judge-hidden', 'judge-user', 'judge-readonly', 'judge-runner', 'judge-results-intact'
+  'judge-uid', 'judge-hidden', 'git-dir-intact', 'judge-user', 'judge-readonly', 'judge-runner', 'judge-results-intact'
 ] as const
 /** The checks the judge's own container reports (`JUDGE_PROBE_SCRIPT`), and the one the host makes; the app's probe prints the rest. */
 const JUDGE_SIDE_CHECKS: readonly string[] = ['judge-user', 'judge-readonly', 'judge-runner', 'judge-results-intact']
-const APP_SIDE_CHECKS = PROBE_CHECKS.filter((c) => !JUDGE_SIDE_CHECKS.includes(c))
+// What the host checks itself, after the probe: the app's git directory, which the probe has no way to see.
+const HOST_CHECKS: readonly string[] = ['git-dir-intact']
+const APP_SIDE_CHECKS = PROBE_CHECKS.filter((c) => !JUDGE_SIDE_CHECKS.includes(c) && !HOST_CHECKS.includes(c))
 
 /**
  * POSIX sh, run as `sh -c <script> probe <port> <pids> <memory MB>` inside the container. It uses what the sandbox image
@@ -411,10 +416,15 @@ if touch /etc/foreman-probe 2>/dev/null; then rm -f /etc/foreman-probe; say read
 else case "$rootopts" in ro|ro,*) say read-only-root ok "the root filesystem is mounted read-only" ;; *) say read-only-root fail "the root filesystem is mounted '$rootopts'" ;; esac; fi
 if echo x > /tmp/foreman-probe 2>/dev/null && rm -f /tmp/foreman-probe; then say tmp-writable ok "/tmp"; else say tmp-writable fail "can't write /tmp"; fi
 if [ "$HOME" = /vercel ] && [ "$(stat -c %u "$HOME")" = "$uid" ] && echo x > "$HOME/.foreman-probe" 2>/dev/null && rm -f "$HOME/.foreman-probe"; then say home-writable ok "$HOME"; else say home-writable fail "HOME $HOME isn't writable by this user"; fi
-left=$(ls -A /work 2>/dev/null | grep -v '^\\.git$' | head -3 | tr '\\n' ' ')
+left=$(ls -A /work 2>/dev/null | head -3 | tr '\\n' ' ')
 if [ -z "$left" ] && echo x > /work/.foreman-probe 2>/dev/null && rm -f /work/.foreman-probe; then say work-writable ok "/work"; else say work-writable fail "/work isn't an empty, writable folder (holds: $left)"; fi
-# The app folder's .git is there, and the box can't write it: the host's git reads its config.
-if [ -d /work/.git ] && ! echo x > /work/.git/.foreman-probe 2>/dev/null && ! mkdir /work/.git/.foreman-probe 2>/dev/null; then say git-readonly ok "/work/.git is read-only"; else rm -f /work/.git/.foreman-probe; rmdir /work/.git/.foreman-probe 2>/dev/null; say git-readonly fail "/work/.git is missing or can be written"; fi
+# The app's history is not in the box: no .git is mounted (or there), and a .git planted under any name the disk may fold to it (.GIT,
+# or the short name GIT~1) lands in the app folder, away from the git directory, which the host then finds unchanged.
+if ls -A /work 2>/dev/null | grep -qi '^\\(\\.git\\|git~[0-9]\\)$'; then say git-unreachable fail "/work holds a .git"
+else
+  mkdir -p /work/.GIT /work/GIT~1 2>/dev/null; echo '[include]' > /work/.GIT/config 2>/dev/null; echo '[include]' > /work/GIT~1/config 2>/dev/null
+  say git-unreachable ok "no .git in /work, and nothing of the app's git directory is mounted"
+fi
 if [ -e /var/run/docker.sock ] || [ -e /run/docker.sock ] || [ -e /work/docker.sock ]; then say no-docker-socket fail "a docker.sock exists"; else say no-docker-socket ok "no docker.sock"; fi
 seen=""
 for p in /Users /mnt/c /mnt/host /host_mnt /run/desktop /mnt/wsl /host /c "$HOME/.ssh" "$HOME/.gnupg" "$HOME/.aws" "$HOME/.docker" "$HOME/.config" "$HOME/.local/share/keyrings" /run/user /root/.ssh; do
@@ -556,7 +566,7 @@ esac
 const octal = (s: string): string => s.replace(/\\([0-7]{3})/g, (_, o: string) => String.fromCharCode(parseInt(o, 8)))
 // Kernel file systems that a container always has, at any mount point (the runtime masks parts of /proc and /sys with them).
 const VIRTUAL_FS = new Set(['overlay', 'proc', 'tmpfs', 'devpts', 'sysfs', 'cgroup', 'cgroup2', 'mqueue', 'devtmpfs'])
-const ALLOWED_BINDS = new Set([APP_MOUNT, GIT_MOUNT, '/etc/hosts', '/etc/hostname', '/etc/resolv.conf'])
+const ALLOWED_BINDS = new Set([APP_MOUNT, '/etc/hosts', '/etc/hostname', '/etc/resolv.conf'])
 
 /**
  * What a container's `/proc/self/mountinfo` says about host folders: a mount that isn't a kernel file system or the
@@ -784,6 +794,8 @@ export class FactorySandbox {
     const appId = `doctor-${nonce}`
     let folder: string | null = null
     let judgeFolder: string | null = null
+    let gitDirectory: string | null = null
+    let gitDirBefore = ''
     let resultsFile = ''
     let created = false
     let egressCreated = false
@@ -795,9 +807,11 @@ export class FactorySandbox {
     try {
       folder = await mkdtemp(path.join(os.tmpdir(), 'foreman-factory-doctor-'))
       const real = await realAppFolder(folder)
-      // A repository's .git, as an app folder has: the probe must find it mounted read-only.
-      await mkdir(path.join(folder, '.git'))
-      await writeFile(path.join(folder, '.git', 'HEAD'), 'ref: refs/heads/main\n')
+      // The app's git directory as Foreman keeps it, outside the folder: the probe plants a `.GIT` in the folder and must leave this as it was.
+      gitDirectory = await mkdtemp(path.join(os.tmpdir(), 'foreman-factory-doctor-git-'))
+      await writeFile(path.join(gitDirectory, 'HEAD'), 'ref: refs/heads/main\n')
+      await writeFile(path.join(gitDirectory, 'config'), '[core]\n\tbare = true\n')
+      gitDirBefore = await hashFolder(gitDirectory)
       await new Promise<void>((resolve, reject) => {
         listener.once('error', reject)
         listener.listen(0, '127.0.0.1', resolve)
@@ -858,7 +872,6 @@ export class FactorySandbox {
           name,
           image: imageId,
           appFolder: real,
-          gitFolder: gitFolderOf(real),
           network: name,
           user: appUser,
           limits: PROBE_LIMITS,
@@ -884,6 +897,12 @@ export class FactorySandbox {
           items.push({ name: 'probe', status: 'problem', detail: `the probe container exited with code ${run.code}: ${run.stderr.trim().split(/\r?\n/).pop() ?? ''}` })
         }
         items.push(...probe)
+        // The host's side of the same check: whatever the box wrote as `.GIT` or `GIT~1`, the git directory is as it was.
+        items.push(
+          gitDirectory && (await hashFolder(gitDirectory)) === gitDirBefore
+            ? { name: 'git-dir-intact', status: 'ok', detail: 'the app’s git directory is as it was after the probe planted a .GIT/config and a GIT~1/config' }
+            : { name: 'git-dir-intact', status: 'problem', detail: 'the app’s git directory changed while the probe ran', fix: NOT_SEALED }
+        )
         // The judge's own side, from inside it: its user, its read-only folder, the image's runner. Then, on this computer, that
         // what it holds is what it held.
         const side = await this.cli.run(['exec', judgeName, 'sh', '-c', JUDGE_PROBE_SCRIPT, 'judge', appUser.split(':')[0]])
@@ -906,6 +925,7 @@ export class FactorySandbox {
       if (created) await this.cli.run(['network', 'rm', name]).catch(() => undefined)
       if (folder) await rm(folder, { recursive: true, force: true }).catch(() => undefined)
       if (judgeFolder) await rm(judgeFolder, { recursive: true, force: true }).catch(() => undefined)
+      if (gitDirectory) await rm(gitDirectory, { recursive: true, force: true }).catch(() => undefined)
       listener.close()
     }
     const done = finish()

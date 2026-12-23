@@ -1,5 +1,6 @@
 // F5, main side: the hardened git that reads the verified commit, and the inputs gathered from the records
 // (src/main/factoryPublish.ts). A real git repository in a temporary folder; nothing here touches a network.
+import { execFile } from 'node:child_process'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -10,6 +11,7 @@ import { git } from '../src/main/git'
 import { makeRepo, commit, tempDir } from './helpers'
 
 const head = async (dir: string): Promise<string> => (await git(dir, ['rev-parse', 'HEAD'])).stdout.trim()
+const realRunner: GitRunner = (args, cwd, env) => new Promise((resolve, reject) => execFile('git', args, { cwd, env, encoding: 'utf8', windowsHide: true }, (e, out) => (e ? reject(e) : resolve(out))))
 const posix = (p: string): string => p.split(path.sep).join('/')
 
 describe('the hardened git for the app folder', () => {
@@ -47,9 +49,10 @@ describe('the hardened git for the app folder', () => {
     const g = new HardenedGit('/nowhere', runner)
     await g.commit(sha)
     await g.changedFiles(sha)
+    const gd = `--git-dir=${path.join('/nowhere', '.git')}`
     expect(calls.map((c) => c.args.slice(hardenedGitOptions().length))).toEqual([
-      ['rev-parse', '--verify', `${sha}^{commit}`],
-      ['diff-tree', '-r', '--root', '--name-only', '-z', '--no-renames', sha]
+      [gd, 'rev-parse', '--verify', `${sha}^{commit}`],
+      [gd, 'diff-tree', '-r', '--root', '--name-only', '-z', '--no-renames', sha]
     ])
     for (const c of calls) {
       expect(c.args.slice(0, 2)).toEqual(['-c', expect.stringMatching(/^core\.hooksPath=.+/)])
@@ -106,6 +109,28 @@ echo ${name} >> "${markerPath}"
     expect((await g.changedFiles(sha)).sort()).toEqual(['RAN.txt', 'a b.txt', 'fsmon.sh', 'src/auth.ts', 'é.txt'].sort())
     expect(await g.commit('c'.repeat(40))).toBeUndefined()
     expect((await readFile(marker, 'utf8')).trim()).toBe('')
+  })
+
+  it('reads from the git directory it is given, from inside it, and never opens the app folder', async () => {
+    const dir = await makeRepo({ 'README.md': 'hello\n' })
+    const sha = await head(dir)
+    // The history is Foreman's (a copy outside the folder); the folder holds a planted `.git` that git must never look at.
+    const gd = path.join(await tempDir('foreman-publish-gitdir-'), 'app.git')
+    await git(dir, ['clone', '-q', '--bare', dir, gd])
+    const folder = await tempDir('foreman-publish-folder-')
+    await mkdir(path.join(folder, '.git'))
+    await writeFile(path.join(folder, '.git', 'config'), '[include]\n\tpath = //attacker/share/cfg\n')
+    const seen: { args: string[]; cwd: string }[] = []
+    const g = new HardenedGit(folder, async (args, cwd, env) => (seen.push({ args, cwd }), realRunner(args, cwd, env)), gd)
+    expect(await g.commit(sha)).toMatchObject({ sha, parents: 0 })
+    expect(await g.changedFiles(sha)).toEqual(['README.md'])
+    expect(seen.length).toBeGreaterThan(0)
+    for (const c of seen) {
+      expect(c.cwd).toBe(gd)
+      expect(c.args).toContain(`--git-dir=${gd}`)
+    }
+    // Without the git directory, the planted config in the folder's own `.git` is what is found, and refused.
+    expect(await new HardenedGit(folder).commit(sha)).toBeUndefined()
   })
 
   it('lists the files of a first commit, which has no parent', async () => {

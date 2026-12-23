@@ -1,4 +1,5 @@
-import { mkdir, rm, writeFile } from 'node:fs/promises'
+import { symlinkSync } from 'node:fs'
+import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { PassThrough, Writable } from 'node:stream'
 import { describe, expect, it, vi } from 'vitest'
@@ -148,32 +149,45 @@ describe('the box runner', () => {
     expect(sealProblems(a.slice(0, a.indexOf(IMAGE_ID) + 1))).toEqual([])
   })
 
-  it('fails a writable run that changed the folder’s .git (which /work/.GIT reaches on a case-insensitive disk), after removing its container', async () => {
-    for (const change of ['config', 'added', 'removed'] as const) {
-      const r = rig()
-      const run = await boxRun()
-      const git = path.join(run.app.folder, '.git')
-      await mkdir(path.join(git, 'objects'), { recursive: true })
-      await writeFile(path.join(git, 'config'), '[core]\n\tbare = false\n')
-      await writeFile(path.join(git, 'HEAD'), 'ref: refs/heads/main\n')
-      const p = createBox(r.deps).run(run)
-      await started(r)
-      expect(flag(r.runs[0], '--mount').some((m) => m.endsWith('target=/work/.git,readonly'))).toBe(true)
-      if (change === 'config') await writeFile(path.join(git, 'config'), '[core]\n\tbare = false\n[include]\n\tpath = //attacker/share/x\n')
-      if (change === 'added') await writeFile(path.join(git, 'objects', 'info'), 'x')
-      if (change === 'removed') await rm(path.join(git, 'HEAD'))
-      r.finish(0, 'done')
-      await expect(p).rejects.toThrow(new RegExp(`changed the app folder’s \\.git \\((${change === 'added' ? 'objects/info' : change === 'removed' ? 'HEAD' : 'config'})\\)`))
-      expect(r.events.indexOf('run rm')).toBeGreaterThan(r.events.indexOf('start'))
-    }
+  it('mounts only the app folder, never a git directory: the app’s history is outside the folder and out of the box', async () => {
+    const r = rig()
+    const p = createBox(r.deps).run(await boxRun())
+    await started(r)
+    r.finish(0, 'ok')
+    expect((await p).stdout).toBe('ok')
+    expect(flag(r.runs[0], '--mount')).toHaveLength(1)
+    expect(r.runs[0].join('\n')).not.toMatch(/\.git|\/factory\/git/)
   })
 
-  it('passes a run that left the .git as it was', async () => {
+  it('refuses, before any container or proxy, an app folder that holds a .git in any case, under its short name, or a link', async () => {
+    const things: [string, (at: string) => Promise<void>][] = [
+      ['.git', (at) => mkdir(at)],
+      ['.GIT', (at) => mkdir(at)],
+      ['.Git', (at) => writeFile(at, 'gitdir: //attacker/share/x\n')],
+      ['GIT~1', (at) => mkdir(at)],
+      ['sub/.git', async (at) => (await mkdir(path.dirname(at)), await writeFile(at, 'gitdir: x\n'))]
+    ]
+    for (const [name, make] of things) {
+      const r = rig()
+      const run = await boxRun()
+      await make(path.join(run.app.folder, name))
+      await expect(createBox(r.deps).run(run)).rejects.toThrow(/holds a \.git/)
+      expect(r.calls).toEqual([])
+      expect(r.egress.start).not.toHaveBeenCalled()
+    }
     const r = rig()
     const run = await boxRun()
-    await mkdir(path.join(run.app.folder, '.git'))
-    await writeFile(path.join(run.app.folder, '.git', 'config'), '[core]\n')
-    const p = createBox(r.deps).run(run)
+    symlinkSync(await tempDir('factory-box-target-'), path.join(run.app.folder, 'share'), process.platform === 'win32' ? 'junction' : undefined)
+    await expect(createBox(r.deps).run(run)).rejects.toThrow(/holds a link \(share\)/)
+    expect(r.calls).toEqual([])
+  })
+
+  it('does not check a folder Foreman made (a scratch copy or an export), which may hold what an install makes', async () => {
+    const r = rig()
+    const scratch = await tempDir('factory-box-scratch-')
+    await mkdir(path.join(scratch, 'node_modules', '.bin'), { recursive: true })
+    symlinkSync(path.join(scratch, 'node_modules'), path.join(scratch, 'node_modules', '.bin', 'self'), process.platform === 'win32' ? 'junction' : undefined)
+    const p = createBox(r.deps).run(await boxRun({ folder: scratch }))
     await started(r)
     r.finish(0, 'ok')
     expect((await p).stdout).toBe('ok')

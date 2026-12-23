@@ -15,7 +15,7 @@ import { linksIn } from '../shared/factoryVerify'
 import type { ForemanDb } from './db'
 import { sha256Hex } from './factory'
 import { hardenedGitEnv, hardenedGitOptions } from './factoryPublish'
-import { createAppGit } from './factoryStations/appGit'
+import { appGitDir, createAppGit } from './factoryStations/appGit'
 import { ghActiveAccountAsync, githubEnvAsync } from './github'
 
 export const HALTED_KEY = 'halted'
@@ -268,7 +268,8 @@ export class FactoryPublishing {
     // No link or submodule goes out, whatever the stations before let through (the same rule as Build's, Verify's and Pull
     // request's). Checked here on the verified commit's diff against the work order's baseline (the whole tree when no order
     // names it), before anything is mirrored or pushed.
-    const appGit = createAppGit(app.folder, this.deps.dataDir)
+    // From Foreman's own git directory for the app, by object and sha: the app folder is never opened here.
+    const appGit = createAppGit(app.folder, appGitDir(this.deps.dataDir, app.id), this.deps.dataDir)
     const baseline = this.db.factoryOrders(plan.appId).find((o) => o.verifiedCommit === plan.commit)?.baseline?.commit
     let links: string[]
     try {

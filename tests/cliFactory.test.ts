@@ -26,6 +26,7 @@ import { FactoryKeyStore } from '../src/main/factoryEgress'
 import type { FactoryDoctorResult, FactoryPublishResult, FactoryKeyResult, FactoryApproveResult, FactoryNewResult, FactoryShowResult, FactoryStatusResult, FactoryStopResult, FactoryWaitResult } from '../src/shared/cli/factory'
 import { COMMANDS, commandName, findCommand } from '../src/shared/cliCommands'
 import { git } from '../src/main/git'
+import { appGitDir } from '../src/main/factoryStations/appGit'
 import { publishPlanText, type PublishPlan } from '../src/shared/factoryPublish'
 import { FACTORY_COMMANDS, FACTORY_CORE_COMMANDS } from '../src/shared/cliCommandsFactory'
 import { FACTORY_CONTROL_COMMANDS } from '../src/shared/cliCommandsFactoryControl'
@@ -62,7 +63,7 @@ async function rig(over: { flows?: boolean; stations?: StationRunners; noFactory
   const vault = new Map<string, string>()
   const factoryKey = new FactoryKeyStore({ appSecret: (n) => vault.get(n), setAppSecret: (n, v) => void (v === null ? vault.delete(n) : vault.set(n, v)) })
   const publishing = new FactoryPublishing({ db: () => db, dataDir: base })
-  const host = stubHost({ state: () => ({ repos: [], workspaces: [], sessions: [], settings }), factoryPublishing: publishing, ...(over.noFactory ? {} : { factory }), ...(over.noKeyStore ? {} : { factoryKey }), ...(over.sandbox ? { factorySandbox: over.sandbox as FactorySandbox } : {}) })
+  const host = stubHost({ state: () => ({ repos: [], workspaces: [], sessions: [], settings }), factoryPublishing: publishing, factoryGitDir: (id: string) => appGitDir(base, id), ...(over.noFactory ? {} : { factory }), ...(over.noKeyStore ? {} : { factoryKey }), ...(over.sandbox ? { factorySandbox: over.sandbox as FactorySandbox } : {}) })
   const plan = path.join(base, 'plan.md')
   await writeFile(plan, '# Acme\n\nSay hello.\n')
   const call = async <T>(method: string, params?: unknown, ctx: CliContext = ctxOf()): Promise<T> => (await FACTORY_METHODS[method].handle(host, params, ctx)) as T
@@ -910,7 +911,7 @@ describe('factory publish (the plan, and the real push’s refusals)', () => {
     const r = await rig({ stations })
     const made = await r.create()
     await r.call('factory-wait', { app: made.id })
-    return { r, made, folder: path.join(r.base, 'acme') }
+    return { r, made, folder: path.join(r.base, 'acme'), gitDir: appGitDir(r.base, made.id) }
   }
 
   async function finishLine(r: Awaited<ReturnType<typeof rig>>): Promise<void> {
@@ -922,18 +923,20 @@ describe('factory publish (the plan, and the real push’s refusals)', () => {
     expect((await r.call<FactoryWaitResult>('factory-wait', { app: 'acme', until: 'done', timeoutSec: 20 })).outcome).toBe('done')
   }
 
-  async function repoAt(folder: string): Promise<string> {
+  /** Commits two files into the app's git directory (Foreman's, outside the folder, as `factory publish` reads it), the folder as the work tree. */
+  async function repoAt(folder: string, gd: string): Promise<string> {
     await mkdir(path.join(folder, 'src'), { recursive: true })
-    await git(folder, ['init', '-q', '-b', 'main'])
+    await git(folder, ['init', '-q', '--bare', '-b', 'main', gd])
+    const g = (args: string[]) => git(folder, [`--git-dir=${gd}`, `--work-tree=${folder}`, '-c', 'core.bare=false', ...args])
     await writeFile(path.join(folder, 'README.md'), 'hello\n')
     await writeFile(path.join(folder, 'src', 'index.ts'), 'export {}\n')
-    await git(folder, ['add', '-A'])
-    await git(folder, ['-c', 'user.name=T', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', 'commit', '-q', '-m', 'First'])
+    await g(['add', '-A'])
+    await g(['-c', 'user.name=T', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', 'commit', '-q', '-m', 'First'])
     // A second commit, so the plan names only what it changed against its parent.
     await writeFile(path.join(folder, 'src', 'auth.ts'), 'export {}\n')
-    await git(folder, ['add', '-A'])
-    await git(folder, ['-c', 'user.name=T', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', 'commit', '-q', '-m', 'Add the thing'])
-    return (await git(folder, ['rev-parse', 'HEAD'])).stdout.trim()
+    await g(['add', '-A'])
+    await g(['-c', 'user.name=T', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', 'commit', '-q', '-m', 'Add the thing'])
+    return (await g(['rev-parse', 'HEAD'])).stdout.trim()
   }
 
   const eventCount = (r: Awaited<ReturnType<typeof rig>>): number => r.db.factoryEvents(r.factory.apps()[0].id, {}).length
@@ -985,8 +988,8 @@ describe('factory publish (the plan, and the real push’s refusals)', () => {
 
   it('refuses a real publish for a plan that is not the one named, and while publishing is off or the factory halted', async () => {
     let sha = ''
-    const { r, folder } = await published({ verifyCommit: () => sha })
-    sha = await repoAt(folder)
+    const { r, folder, gitDir } = await published({ verifyCommit: () => sha })
+    sha = await repoAt(folder, gitDir)
     await finishLine(r)
     optIn(r)
     const plan = await r.call<FactoryPublishResult>('factory-publish', { order: 'acme/1', dryRun: true })
@@ -999,10 +1002,40 @@ describe('factory publish (the plan, and the real push’s refusals)', () => {
     expect(await failure(r.call('factory-publish', { order: 'acme/1', plan: plan.hash }))).toMatchObject({ code: 'refused', message: expect.stringContaining('halted') })
   })
 
+  it('refuses a real publish while a station of the app is running, in plain words, and a dry run still reads the plan', async () => {
+    let sha = ''
+    const { r, folder, gitDir } = await published({ verifyCommit: () => sha })
+    sha = await repoAt(folder, gitDir)
+    await finishLine(r)
+    optIn(r)
+    const plan = await r.call<FactoryPublishResult>('factory-publish', { order: 'acme/1', dryRun: true })
+    const publish = vi.spyOn(r.publishing, 'publish').mockResolvedValue({ url: 'https://github.com/acme/widgets/pull/3', head: sha })
+    const running = vi.spyOn(r.factory, 'stationRunning').mockReturnValue(true)
+    const refused = await failure(r.call('factory-publish', { order: 'acme/1', plan: plan.hash }))
+    expect(refused).toMatchObject({ code: 'refused', message: 'A station is running for acme; publish when it finishes.' })
+    expect(publish).not.toHaveBeenCalled()
+    expect(await r.call<FactoryPublishResult>('factory-publish', { order: 'acme/1', dryRun: true })).toMatchObject({ plan: { commit: sha } })
+    running.mockReturnValue(false)
+    expect(await r.call<FactoryPublishResult>('factory-publish', { order: 'acme/1', plan: plan.hash })).toMatchObject({ published: { head: sha } })
+  })
+
+  it('reads the commit from the app’s git directory, never the folder: a folder with a .git of its own is not read', async () => {
+    let sha = ''
+    const { r, folder, gitDir } = await published({ verifyCommit: () => sha })
+    sha = await repoAt(folder, gitDir)
+    await finishLine(r)
+    optIn(r)
+    // What a box could plant in the folder: a repository of its own with other commits. The plan never looks there.
+    await git(folder, ['init', '-q', '-b', 'main'])
+    const out = await r.call<FactoryPublishResult>('factory-publish', { order: 'acme/1', dryRun: true })
+    expect(out.blockers).toEqual([])
+    expect(out.plan?.commit).toBe(sha)
+  })
+
   it('publishes the named plan through the service and prints the draft pull request', async () => {
     let sha = ''
-    const { r, folder } = await published({ verifyCommit: () => sha })
-    sha = await repoAt(folder)
+    const { r, folder, gitDir } = await published({ verifyCommit: () => sha })
+    sha = await repoAt(folder, gitDir)
     await finishLine(r)
     optIn(r)
     const plan = await r.call<FactoryPublishResult>('factory-publish', { order: 'acme/1', dryRun: true })
@@ -1020,8 +1053,8 @@ describe('factory publish (the plan, and the real push’s refusals)', () => {
 
   it('keeps the verified and reviewed commit on the order and in the pass events, and plans a push from them', async () => {
     let sha = ''
-    const { r, folder } = await published({ verifyCommit: () => sha })
-    sha = await repoAt(folder)
+    const { r, folder, gitDir } = await published({ verifyCommit: () => sha })
+    sha = await repoAt(folder, gitDir)
     await finishLine(r)
     const app = r.factory.apps()[0]
     const order = r.factory.orders(app.id)[0]
@@ -1060,7 +1093,7 @@ describe('factory publish (the plan, and the real push’s refusals)', () => {
     let sha = ''
     const other = 'f'.repeat(40)
     const drift = await published({ verifyCommit: () => sha, reviewCommit: () => other })
-    sha = await repoAt(drift.folder)
+    sha = await repoAt(drift.folder, drift.gitDir)
     await finishLine(drift.r)
     optIn(drift.r)
     const a = await drift.r.call<FactoryPublishResult>('factory-publish', { order: 'acme/1', dryRun: true })
@@ -1109,7 +1142,7 @@ describe('factory publish (the plan, and the real push’s refusals)', () => {
     const r = await rig({ stations })
     const made = await r.create()
     await r.call('factory-wait', { app: made.id })
-    sha = await repoAt(path.join(r.base, 'acme'))
+    sha = await repoAt(path.join(r.base, 'acme'), appGitDir(r.base, r.factory.apps()[0].id))
     await finishLine(r)
     const app = r.factory.apps()[0]
     const order = r.factory.orders(app.id)[0]

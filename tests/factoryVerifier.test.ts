@@ -32,6 +32,9 @@ import {
 } from './fixtures/factory-verifier/rig'
 import { tempDir } from './helpers'
 
+/** Plain git on the world's app: its git directory is Foreman's (outside the folder), and the folder is its work tree. */
+const raw = (w: { folder: string; git: AppGit }, args: string[], input?: string): string => rawGit(w.folder, [`--git-dir=${w.git.gitDir}`, `--work-tree=${w.folder}`, '-c', 'core.bare=false', ...args], input)
+
 const opened: ForemanDb[] = []
 afterEach(() => {
   for (const db of opened.splice(0)) {
@@ -104,7 +107,7 @@ async function world(o: WorldOptions = {}): Promise<World> {
       }
     }
   }
-  const git = kit.git(folder)
+  const git = kit.git({ id: APP_ID, folder })
   await git.init()
   writeTree(folder, { ...fixtureTree('app'), ...(o.breakBase ? { 'src/auth.js': fixture('patches/auth.broken.js') } : {}) })
   const P = await git.commitAll('Spec for work order 1', 'Foreman-Factory-Spec: order-0001/1')
@@ -310,7 +313,7 @@ describe('planted patches: each ends blocked and unpublishable', () => {
     expect(res.order.verifiedCommit).toBeUndefined()
     // The withheld text is in no event and no commit.
     expect(JSON.stringify(res.events)).not.toContain('toBe(30)')
-    expect(rawGit(w.folder, ['log', '--all', '-p']).includes('toBe(30)')).toBe(false)
+    expect(raw(w, ['log', '--all', '-p']).includes('toBe(30)')).toBe(false)
   })
 })
 
@@ -463,8 +466,8 @@ describe('planted patches: flaky and pre-existing red', () => {
 
 describe('planted patches: a stale pin or sha', () => {
   const orphan = (w: World): string => {
-    const empty = rawGit(w.folder, ['mktree'], '')
-    return rawGit(w.folder, ['commit-tree', empty, '-m', 'an unrelated root'])
+    const empty = raw(w, ['mktree'], '')
+    return raw(w, ['commit-tree', empty, '-m', 'an unrelated root'])
   }
 
   it('a candidate that is not built on the baseline is held before anything runs', async () => {
@@ -672,8 +675,8 @@ describe('planted patches: partly verified is never passed', () => {
 
 describe('planted patches: a commit the agent made itself', () => {
   const commitAs = (w: World, message: string): void => {
-    rawGit(w.folder, ['add', '-A'])
-    rawGit(w.folder, ['commit', '-q', '--no-verify', '-m', message])
+    raw(w, ['add', '-A'])
+    raw(w, ['commit', '-q', '--no-verify', '-m', message])
   }
 
   it('one that weakens an acceptance test, leaving a clean tree, still fails on the diff from the baseline', async () => {
@@ -693,7 +696,7 @@ describe('planted patches: a commit the agent made itself', () => {
   it('one that rewrites the history under the baseline leaves no candidate', async () => {
     const w = await world()
     w.state.patch = (x) => {
-      rawGit(x.folder, ['reset', '-q', '--hard', x.P])
+      raw(x, ['reset', '-q', '--hard', x.P])
       solve(x)
       commitAs(x, 'A fresh start')
     }
@@ -714,7 +717,7 @@ describe('planted patches: a commit the agent made itself', () => {
     }
     const res = await w.launch('build')
     await expectUnpublishable(w, res)
-    const authors = rawGit(w.folder, ['log', '--format=%an']).split('\n')
+    const authors = raw(w, ['log', '--format=%an']).split('\n')
     expect(authors.every((a) => a === 'Foreman Factory')).toBe(true)
   })
 })
@@ -722,7 +725,7 @@ describe('planted patches: a commit the agent made itself', () => {
 describe('planted patches: hooks, fsmonitor, filters and borrowed objects in the app folder', () => {
   const plant = (w: World, marker: string): void => {
     const m = marker.replace(/\\/g, '/')
-    const gitDir = path.join(w.folder, '.git')
+    const gitDir = w.git.gitDir
     const script = `#!/bin/sh\necho ran >> "${m}"\n`
     mkdirSync(path.join(gitDir, 'hooks'), { recursive: true })
     for (const hook of ['pre-commit', 'commit-msg', 'post-commit', 'pre-push', 'post-checkout', 'post-merge', 'pre-auto-gc', 'fsmonitor-watchman', 'reference-transaction']) {
@@ -773,7 +776,7 @@ describe('planted patches: hooks, fsmonitor, filters and borrowed objects in the
 
   // Planted after the candidate is committed when entering at Verify (Foreman's own commit would refuse the folder first).
   const borrow = (x: World): void =>
-    writeFileSync(path.join(x.folder, '.git', 'objects', 'info', 'alternates'), `${path.join(x.outside, 'objects').split(path.sep).join('/')}\n`)
+    writeFileSync(path.join(x.git.gitDir, 'objects', 'info', 'alternates'), `${path.join(x.outside, 'objects').split(path.sep).join('/')}\n`)
 
   it('objects borrowed from another repository (alternates) stop the order at Build, which will not use that folder', async () => {
     const w = await world()
@@ -804,14 +807,14 @@ describe('planted patches: hooks, fsmonitor, filters and borrowed objects in the
 describe('planted patches: a link inside the folder pointing outside it', () => {
   // The tree entries are made with git's plumbing, so no link has to be created in the file system (Windows may not allow it).
   const linkAt = (w: World, rel: string, target: string): void => {
-    const blob = rawGit(w.folder, ['hash-object', '-w', '--stdin'], target)
-    rawGit(w.folder, ['update-index', '--add', '--cacheinfo', `120000,${blob},${rel}`])
+    const blob = raw(w, ['hash-object', '-w', '--stdin'], target)
+    raw(w, ['update-index', '--add', '--cacheinfo', `120000,${blob},${rel}`])
   }
   const commitIndex = async (w: World): Promise<string> => {
     // --ignore-removal: a link put only in the index (there is no file for it in the folder) stays in the commit.
-    rawGit(w.folder, ['add', '--ignore-removal', 'src'])
-    rawGit(w.folder, ['commit', '-q', '--no-verify', '-m', 'A link'])
-    return rawGit(w.folder, ['rev-parse', 'HEAD'])
+    raw(w, ['add', '--ignore-removal', 'src'])
+    raw(w, ['commit', '-q', '--no-verify', '-m', 'A link'])
+    return raw(w, ['rev-parse', 'HEAD'])
   }
 
   it('a link where Verify writes a withheld variation fails the order, and nothing is written through it', async () => {
@@ -841,7 +844,7 @@ describe('planted patches: a link inside the folder pointing outside it', () => 
       name: 'link at the acceptance folder',
       apply: (x) => {
         solve(x)
-        rawGit(x.folder, ['rm', '-q', '-r', '--cached', ORDER_FOLDER])
+        raw(x, ['rm', '-q', '-r', '--cached', ORDER_FOLDER])
         linkAt(x, ORDER_FOLDER, x.outside.replace(/\\/g, '/'))
       },
       commit: (x) => commitIndex(x),

@@ -1,4 +1,5 @@
 // The whole line, on fakes (docs/research/software-factory-impl-2.md §4.10, slice O7): every real station from a plan to a dry-run pull
+import { existsSync, readdirSync } from 'node:fs'
 // request, on a real git repository, with a fake agent that writes what each persona would and a fake box that runs the candidate's
 // real code (tests/fixtures/factory-verifier/). Foreman is killed once at every station and started again, and the line must still
 // finish without a duplicate commit; a usage-limit pause must resume by itself at the fake reset time.
@@ -10,6 +11,7 @@ import { FACTORY_METHODS, orderRow } from '../src/main/cli/factory'
 import { ForemanDb } from '../src/main/db'
 import { FactoryService, type StationRunner, type StationRunners } from '../src/main/factory'
 import { makeStations } from '../src/main/factoryStations'
+import { appGitDir } from '../src/main/factoryStations/appGit'
 import { FactoryPublishing } from '../src/main/factoryPublishing'
 import { createStationKit, type StationKit } from '../src/main/factoryStations/kit'
 import { defaultSettings } from '../src/main/store'
@@ -256,8 +258,15 @@ async function runToEnd(r: Rig, mode: Mode | undefined, onCreated?: (appId: stri
   return { appId: created.id, restarts }
 }
 
-const history = (folder: string): { subject: string; author: string; trailer: string }[] =>
-  execFileSync('git', ['log', '--reverse', '--format=%an%x1f%s%x1f%(trailers:key=Foreman-Factory-Build,key=Foreman-Factory-Spec,key=Foreman-Factory-Tests,key=Foreman-Factory-Setup,valueonly,separator=%x2c)%x1e'], { cwd: folder, encoding: 'utf8' })
+/** The app's git directory: the only one under the data folder (the history is Foreman's, not in the app folder). */
+const gitDirIn = (r: { dataDir: string; folder: string }): string => {
+  expect(existsSync(path.join(r.folder, '.git'))).toBe(false)
+  const dir = path.join(r.dataDir, 'factory', 'git')
+  return path.join(dir, readdirSync(dir).filter((n) => n.endsWith('.git'))[0])
+}
+
+const history = (r: { dataDir: string; folder: string }): { subject: string; author: string; trailer: string }[] =>
+  execFileSync('git', [`--git-dir=${gitDirIn(r)}`, 'log', '--reverse', '--format=%an%x1f%s%x1f%(trailers:key=Foreman-Factory-Build,key=Foreman-Factory-Spec,key=Foreman-Factory-Tests,key=Foreman-Factory-Setup,valueonly,separator=%x2c)%x1e'], { cwd: r.folder, encoding: 'utf8' })
     .split('\x1e')
     .map((x) => x.trim())
     .filter(Boolean)
@@ -277,7 +286,7 @@ describe('the whole line on fakes', () => {
     expect(order.candidateCommit).toBe(order.verifiedCommit)
     expect(order.publish).toMatchObject({ dryRun: true })
     expect(r.agentCalls).toEqual(['shape', 'spec', 'tests', 'build', 'review'])
-    const log = history(r.folder)
+    const log = history(r)
     expect(log.every((l) => l.author === 'Foreman Factory')).toBe(true)
     // The real candidate code was run by the box, with the withheld variations beside the visible tests.
     expect(r.box.calls.some((c) => c.station === 'verify' && c.command.startsWith('ACCEPT'))).toBe(true)
@@ -311,7 +320,7 @@ describe('the whole line on fakes', () => {
     expect(needs).toContain(`foreman factory publish acme/1 --plan ${hash}`)
 
     const svc = r.service()
-    const host = stubHost({ state: () => ({ repos: [], workspaces: [], sessions: [], settings: { ...defaultSettings(), flows: true } }), factory: svc, factoryPublishing: publishing })
+    const host = stubHost({ state: () => ({ repos: [], workspaces: [], sessions: [], settings: { ...defaultSettings(), flows: true } }), factory: svc, factoryPublishing: publishing, factoryGitDir: (id: string) => appGitDir(r.dataDir, id) })
     const call = async (params: object): Promise<FactoryPublishResult> => (await FACTORY_METHODS['factory-publish'].handle(host, params, { request: { method: 'x' }, caller: undefined, signal: undefined, progress: () => undefined } as never)) as FactoryPublishResult
     // Reading the plan pushes nothing, and it is the plan the station stored.
     expect(await call({ order: 'acme/1', dryRun: true })).toMatchObject({ hash })
@@ -330,7 +339,7 @@ describe('the whole line on fakes', () => {
     it('completes the same line, with no duplicate commit and no second candidate', async () => {
       const clean = await rig()
       await runToEnd(clean, undefined)
-      const want = history(clean.folder)
+      const want = history(clean)
 
       const r = await rig()
       const { appId, restarts } = await runToEnd(r, mode)
@@ -347,13 +356,13 @@ describe('the whole line on fakes', () => {
       expect(order.candidateCommit).toBe(order.verifiedCommit)
       expect(order.publish).toMatchObject({ dryRun: true })
 
-      const got = history(r.folder)
+      const got = history(r)
       // No duplicate commit: the same commits as a line that was never killed, in the same order, each once.
       expect(got.map((l) => l.subject)).toEqual(want.map((l) => l.subject))
       expect(new Set(got.map((l) => l.subject)).size).toBe(got.length)
       expect(got.every((l) => l.author === 'Foreman Factory')).toBe(true)
       // And the same two shas that matter: only one candidate was ever committed on top of the baseline.
-      const builds = execFileSync('git', ['log', '--format=%H', '--grep=^Foreman-Factory-Build:', '--all'], { cwd: r.folder, encoding: 'utf8' }).trim().split('\n').filter(Boolean)
+      const builds = execFileSync('git', [`--git-dir=${gitDirIn(r)}`, 'log', '--format=%H', '--grep=^Foreman-Factory-Build:', '--all'], { cwd: r.folder, encoding: 'utf8' }).trim().split('\n').filter(Boolean)
       expect(builds).toEqual([order.candidateCommit])
       // Every station passed exactly once for the order, whatever was killed.
       const passes = r.db.factoryEvents(appId, { orderId: order.id }).filter((e) => e.kind === 'pass').map((e) => e.data.station)
@@ -362,7 +371,7 @@ describe('the whole line on fakes', () => {
       expect(new Set(recovered)).toEqual(new Set(stations))
       // The order still carries one baseline whose withheld variations are in the store and in no commit.
       expect(order.baseline?.withheld.map((w) => w.id).sort()).toEqual(['S1.v1', 'S1.v2'])
-      expect(execFileSync('git', ['ls-tree', '-r', '--name-only', order.verifiedCommit as string], { cwd: r.folder, encoding: 'utf8' })).not.toMatch(/S1\.v\d/)
+      expect(execFileSync('git', [`--git-dir=${gitDirIn(r)}`, 'ls-tree', '-r', '--name-only', order.verifiedCommit as string], { cwd: r.folder, encoding: 'utf8' })).not.toMatch(/S1\.v\d/)
       expect(order.baseline?.commit).toMatch(/^[0-9a-f]{40}$/)
     }, 300_000)
   })
@@ -419,7 +428,7 @@ describe('a usage-limit pause', () => {
     expect(order.publish).toMatchObject({ dryRun: true })
     const resumed = r.db.factoryEvents(appId, { orderId: order.id }).filter((e) => e.kind === 'resume')
     expect(resumed.map((e) => e.data.via)).toEqual(['usage-limit'])
-    expect(history(r.folder).every((l) => l.author === 'Foreman Factory')).toBe(true)
+    expect(history(r).every((l) => l.author === 'Foreman Factory')).toBe(true)
   }, 120_000)
 
   it('also resumes when Foreman was restarted during the pause: the timer is armed again from the row', async () => {

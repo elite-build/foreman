@@ -12,7 +12,7 @@ import { scriptsHash } from '../src/main/factoryStations/pins'
 import type { AgentResult, AgentRun, StationKit } from '../src/main/factoryStations/kit'
 import type { FactoryApp, FactoryOrder } from '../src/shared/factory'
 import { WEB_PROFILE } from '../src/shared/factoryProfiles'
-import { tempDir } from './helpers'
+import { tempDir, gitDirNextTo } from './helpers'
 
 const WITHHELD = 'expect(total([4, 5, 6])).toBe(15) // secret variation SENTINEL-77'
 const TEST_V1 = "import { total } from '../src/total'\nimport { it, expect } from 'vitest'\nit('S1: adds', () => expect(total([1, 2])).toBe(3))\n"
@@ -27,7 +27,7 @@ async function put(dir: string, files: Record<string, string>): Promise<void> {
 
 async function rig(agent: (a: AgentRun, dir: string) => Promise<Partial<AgentResult> | void> | Partial<AgentResult>) {
   const dir = await tempDir('factory-build-')
-  const git = createAppGit(dir)
+  const git = createAppGit(dir, gitDirNextTo(dir))
   await git.init()
   await put(dir, { 'package.json': PKG, 'src/total.ts': 'export const total = (_: number[]) => 0\n', 'acceptance/orders/1/S1.test.ts': TEST_V1 })
   const B = await git.commitAll('Tests', 'Foreman-Factory-Tests: o1')
@@ -36,7 +36,7 @@ async function rig(agent: (a: AgentRun, dir: string) => Promise<Partial<AgentRes
   store.set(withheldBlob, WITHHELD)
   const runs: AgentRun[] = []
   const kit = {
-    git: (f: string) => createAppGit(f),
+    git: (app: { folder: string }) => createAppGit(app.folder, gitDirNextTo(app.folder)),
     blobs: {
       put: (t: string) => {
         const sha = createHash('sha256').update(t, 'utf8').digest('hex')
@@ -189,7 +189,7 @@ describe('build station', () => {
       await fixTotal(dir)
       if (commitIt) {
         await put(dir, { 'acceptance/orders/1/S1.test.ts': 'it("S1: adds", () => {})\n' })
-        await createAppGit(dir).commitAll('weaken', 'Foreman-Factory-Build: sneaky')
+        await createAppGit(dir, gitDirNextTo(dir)).commitAll('weaken', 'Foreman-Factory-Build: sneaky')
       }
     })
     const res = await r.station(r.ctx())
@@ -205,7 +205,7 @@ describe('build station', () => {
     let commitIt = true
     const own = await rig(async (_a, dir) => {
       await fixTotal(dir)
-      if (commitIt) await createAppGit(dir).commitAll('mine', 'Foreman-Factory-Build: own')
+      if (commitIt) await createAppGit(dir, gitDirNextTo(dir)).commitAll('mine', 'Foreman-Factory-Build: own')
     })
     // Foreman makes every commit: the builder's is taken out of the history, and its change stays in the folder.
     expect(await own.station(own.ctx())).toMatchObject({ outcome: 'fail', reason: expect.stringContaining('commit itself') })
@@ -219,8 +219,9 @@ describe('build station', () => {
     expect(await own.git.diffNames(own.B, (again as { commit: string }).commit)).toEqual(['src/total.ts'])
     const rewrite = await rig(async (_a, dir) => {
       await fixTotal(dir)
-      await rm(path.join(dir, '.git'), { recursive: true, force: true })
-      const g = createAppGit(dir)
+      // No box can do this any more (the history is out of its reach); the station's check stays as defence in depth.
+      await rm(gitDirNextTo(dir), { recursive: true, force: true })
+      const g = createAppGit(dir, gitDirNextTo(dir))
       await g.init()
       await g.commitAll('new root', 'Foreman-Factory-Build: root')
     })

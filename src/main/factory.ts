@@ -182,6 +182,10 @@ export interface FactoryHost {
   // Settles the egress proxies a crashed or closed Foreman left behind, and removes the doctor's leftovers. Awaited by
   // start() before recovery; an error is logged.
   sweep?: () => Promise<void>
+  // Moves an app made before the git directory left the app folder (its `.git` in the folder) into Foreman's data folder. Awaited by
+  // start() after the sweep and before any line runs, so no station of any app is running; an error is logged, and the next station
+  // then refuses the folder's `.git` in plain words.
+  migrate?: (apps: FactoryApp[]) => Promise<void>
   // True in the dev demo (npm run dev demo): the line stays where the seed left it, and no station runs.
   frozen?: () => boolean
   // The kill switch: why the factory is halted, or null. Gates every admission and every station-start (D34).
@@ -307,6 +311,7 @@ export class FactoryService {
     this.started = true
     // Outside the queue: settling a proxy records its spend, which takes the queue.
     await this.host.sweep?.().catch((err: unknown) => console.error('Factory:', err))
+    await this.host.migrate?.(this.db.factoryApps()).catch((err: unknown) => console.error('Factory:', err))
     await this.serial(async () => this.recover())
   }
 
@@ -325,6 +330,11 @@ export class FactoryService {
   close(): void {
     for (const cancel of this.timers.values()) cancel()
     this.timers.clear()
+  }
+
+  /** Whether a station of this app is running now (it holds the app folder, and the next one may be writing it). */
+  stationRunning(appId: string): boolean {
+    return this.active.has(appId)
   }
 
   apps(): FactoryApp[] {

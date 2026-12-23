@@ -4,18 +4,22 @@ import { execFile } from 'node:child_process'
 import path from 'node:path'
 import { assertGitRepoSafe, hardenedGitEnv, hardenedGitOptions } from '../factoryPublish'
 
-/** The value of the `key` trailer on the last line of a commit's message, read through hardened git, or undefined. */
-export function commitTrailer(folder: string, sha: string, key: string): Promise<string | undefined> {
+/**
+ * The value of the `key` trailer on the last line of a commit's message, read through hardened git, or undefined. Read from the app's
+ * git directory (`gitDir`, Foreman's, outside `folder`) by name and from inside it, so the app's work tree is never opened and no
+ * repository is looked for around it.
+ */
+export function commitTrailer(folder: string, sha: string, key: string, gitDir: string = path.join(folder, '.git')): Promise<string | undefined> {
   if (!/^[0-9a-f]{40}$/.test(sha)) return Promise.resolve(undefined)
   // Before any git reads the folder's config (a planted include is refused, not read as "no trailer").
   try {
-    assertGitRepoSafe(folder)
+    assertGitRepoSafe(folder, gitDir)
   } catch (e) {
     return Promise.reject(e)
   }
-  const env = { ...hardenedGitEnv(), GIT_CEILING_DIRECTORIES: path.dirname(path.resolve(folder)) }
+  const env = { ...hardenedGitEnv(), GIT_CEILING_DIRECTORIES: path.dirname(path.resolve(gitDir)) }
   return new Promise((resolve) => {
-    execFile('git', [...hardenedGitOptions(), '--no-pager', 'cat-file', 'commit', sha], { cwd: folder, env, windowsHide: true, shell: false, encoding: 'utf8', timeout: 20_000 }, (err, stdout) => {
+    execFile('git', [...hardenedGitOptions(), `--git-dir=${gitDir}`, '--no-pager', 'cat-file', 'commit', sha], { cwd: gitDir, env, windowsHide: true, shell: false, encoding: 'utf8', timeout: 20_000 }, (err, stdout) => {
       if (err) return resolve(undefined)
       const body = stdout.slice(stdout.indexOf('\n\n') + 2).trimEnd().split('\n')
       const last = body[body.length - 1] ?? ''

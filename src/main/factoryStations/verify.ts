@@ -64,7 +64,7 @@ export const verifyStation =
       return { outcome: 'hold', reason: `Verify is missing ${missing.join(', ')}.`, reopenWhen: 'Spec, Tests and Build have each passed for this order', evidence }
     }
 
-    const git = kit.git(app.folder)
+    const git = kit.git(app)
     const stopped = (): StationResult | undefined => (ctx.signal.aborted ? { outcome: 'fail', reason: 'Verify was stopped before it finished.', evidence } : undefined)
 
     // 1. Pins. The exact commit ids are asked about; a stale pin holds.

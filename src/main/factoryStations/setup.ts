@@ -25,7 +25,7 @@ const caseKey = (p: string): string => (WIN ? p.toLowerCase() : p)
 const tail = (text: string): string => (text.length > LOG_TAIL ? `[earlier output dropped]\n${text.slice(-LOG_TAIL)}` : text)
 
 /**
- * Every path in the folder Setup may not find there: anything but the plan, the junk files, `.git`, the approved files and, on a
+ * Every path in the folder Setup may not find there: anything but the plan, the junk files, the approved files and, on a
  * re-run, the starter's own paths, at any depth, a link included. A stray inside `src/` or `factory/` (left by a killed Shape,
  * say) would otherwise be committed with the starter, unchecked: the box checks the starter as written, not the folder.
  */
@@ -48,7 +48,6 @@ async function notOurs(root: string, allowed: ReadonlySet<string>): Promise<stri
     for (const d of entries) {
       const p = rel ? `${rel}/${d.name}` : d.name
       const k = caseKey(p)
-      if (!rel && k === '.git' && d.isDirectory()) continue
       if (d.isFile() && (allowed.has(k) || junk.has(caseKey(d.name)))) continue
       if (d.isDirectory() && dirs.has(k)) await walk(p)
       else out.push(p)
@@ -94,7 +93,8 @@ export const setupStation = (kit: StationKit): StationRunner => async (ctx: Stat
     ...approved
   ]
 
-  // 1. Is the folder still ours? The plan, the junk files, `.git`, and the approved and starter paths themselves, at any depth.
+  // 1. Is the folder still ours? The plan, the junk files, and the approved and starter paths themselves, at any depth. A `.git` is not
+  // ours: the app's history is in Foreman's data folder.
   const extra = await notOurs(app.folder, new Set([...(planRel ? [planRel] : []), ...written.map((f) => f.path)].map(caseKey)))
   if (extra.length) {
     const more = extra.length > 5 ? ` and ${extra.length - 5} more` : ''
@@ -109,10 +109,10 @@ export const setupStation = (kit: StationKit): StationRunner => async (ctx: Stat
     if (e instanceof UnsafePath) return { outcome: 'fail', reason: `Setup could not write the starter: ${e.message}. Nothing was written through it.` }
     throw e
   }
-  const git = kit.git(app.folder)
+  const git = kit.git(app)
   await git.init()
   const head = await git.head()
-  const done = head !== undefined && (await commitTrailer(app.folder, head, TRAILER_KEY)) === app.id
+  const done = head !== undefined && (await commitTrailer(app.folder, head, TRAILER_KEY, git.gitDir)) === app.id
 
   // 4. Install and check, in the box on a scratch copy of what is (or was) committed.
   const scratch = await kit.scratch(app.id, 'setup')

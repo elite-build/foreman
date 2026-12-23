@@ -2,15 +2,32 @@
 // to write, so nothing in it may run: no shell, a fixed list of subcommands, the hardened environment and options of
 // factoryPublish.ts (empty hooks folder, no fsmonitor, no replace refs, empty global config), and the folder's own filter
 // and textconv drivers switched off. The commit identity is set on each command; no config file is ever written.
+//
+// The app's git directory is Foreman's, a bare repository under its data folder (`appGitDir`), and the folder holds no `.git` at
+// all: every command names it (`--git-dir`), and a command that reads or writes the files names the folder as its work tree. The
+// box mounts only the folder, so nothing in it can reach the history, whatever the disk does with `.GIT` or `GIT~1`. A command
+// that needs only objects and refs runs from inside the git directory and never opens the folder; one that needs the files first
+// has the folder checked (`checkTree`: no `.git`, no link, in any case).
 import { execFile } from 'node:child_process'
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs'
-import { rm, stat } from 'node:fs/promises'
+import { rename, rm, stat, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { matchGlob, normalizePath } from '../../shared/factoryPaths'
 import { assertGitRepoSafe, hardenedGitEnv, hardenedGitOptions } from '../factoryPublish'
+import { findTreeProblem, treeProblemText } from './workTree'
 
 export const FACTORY_AUTHOR = { name: 'Foreman Factory', email: 'factory@foreman.invalid' } as const
+
+/**
+ * Where an app's git directory is: under Foreman's data folder, next to the mirrors and exports, by the app's full id (the mirror's
+ * short id can collide). Never inside the app folder.
+ */
+export function appGitDir(dataDir: string, appId: string): string {
+  const id = appId.toLowerCase().replace(/[^a-z0-9-]/g, '')
+  if (!id) throw new Error('An app’s git folder needs the app’s id.')
+  return path.join(dataDir, 'factory', 'git', `${id}.git`)
+}
 
 export interface AppGitStatusEntry {
   path: string
@@ -26,8 +43,18 @@ export interface AppGitTreeEntry {
 
 export interface AppGit {
   readonly folder: string
-  /** Makes the folder a repository on `main` (and the folder itself when missing). Does nothing when it already is one. */
+  /** The app's git directory: Foreman's, outside the folder. */
+  readonly gitDir: string
+  /** Makes the app's git directory, on `main` (and the folder itself when missing). Does nothing when it already is one. The folder gets no `.git`. */
   init(): Promise<void>
+  /** Throws, in plain words, when the folder holds a `.git` (in any case, or as `GIT~1`), a link, or a file git would block on. */
+  checkTree(): Promise<void>
+  /**
+   * An app made before the git directory moved has its `.git` in the folder. Checks it, copies its branches into the app's git
+   * directory, makes the index, and deletes the folder's `.git`. Host side, and only while no station of the app runs. 'none' when
+   * the folder has no `.git`.
+   */
+  adoptLegacy(): Promise<'none' | 'moved'>
   /** Every change, untracked files included, and nothing ignored. */
   status(): Promise<AppGitStatusEntry[]>
   /** Stages everything and commits it as the factory, with the trailer on its own last line. Always makes a commit, even an empty one. */
@@ -70,7 +97,14 @@ const BRANCH = 'main'
 const SUBMODULES_OFF = ['-c', 'diff.ignoreSubmodules=all', '-c', 'submodule.recurse=false', '-c', 'status.submoduleSummary=false']
 
 /** Every subcommand this runner will start. */
-const ALLOWED = new Set(['init', 'status', 'add', 'commit', 'rev-parse', 'merge-base', 'diff', 'ls-tree', 'ls-files', 'cat-file', 'restore', 'rm', 'fetch', 'checkout', 'config', 'update-ref', 'symbolic-ref'])
+const ALLOWED = new Set(['init', 'status', 'add', 'commit', 'rev-parse', 'merge-base', 'diff', 'ls-tree', 'ls-files', 'cat-file', 'restore', 'rm', 'fetch', 'checkout', 'config', 'update-ref', 'symbolic-ref', 'read-tree', 'check-ignore'])
+
+// The commands that read or write the folder's files: they get the folder as the work tree, and the folder is checked first. The
+// others (refs, objects, the index alone) run from inside the git directory and never open the folder.
+const TREE_COMMANDS = new Set(['status', 'add', 'commit', 'restore', 'rm', 'ls-files', 'check-ignore'])
+// Written into the git directory while an old app's history moves in, and removed once its `.git` is gone: it says that a `.git` in
+// the folder is the one being moved (a crash between the two), not one the agent made.
+const MOVING = 'foreman-moving-legacy-git'
 
 interface RunOptions {
   cwd: string
@@ -78,6 +112,10 @@ interface RunOptions {
   workTree?: string
   /** Exit codes that are an answer, not a failure. */
   okCodes?: number[]
+  /** The folder was just checked (`checkTree`), or is being: don't walk it again for this command. */
+  walked?: boolean
+  /** Run from the git directory with no work tree, though the command is one that usually has it (the index alone). */
+  indexOnly?: boolean
   /** Switch off the clean, smudge and textconv commands a config in `cwd` names. */
   guardConfig?: boolean
   /** Set the factory's commit identity for this command. */
@@ -152,36 +190,6 @@ function realOrPlanned(p: string): string {
   }
 }
 
-// The commands that look through the work tree for untracked files: on their way, git reads any `sub/.git` it meets (a `gitdir:`
-// file is followed to the path it names, which can be a network share) and treats the folder as another repository.
-const WALKS_TREE = new Set(['status', 'add', 'ls-files', 'commit'])
-
-/**
- * The folder (below the top) that holds a `.git`, or undefined: a repository the agent made one folder down (or a `gitdir:` file naming one
- * elsewhere). Matched without regard to case, as Windows and macOS disks find it; links are not followed.
- */
-function nestedGit(folder: string): string | undefined {
-  const pending: string[] = ['']
-  while (pending.length) {
-    const rel = pending.pop() as string
-    let entries
-    try {
-      entries = readdirSync(path.join(folder, rel), { withFileTypes: true })
-    } catch {
-      continue
-    }
-    for (const e of entries) {
-      const child = rel ? `${rel}/${e.name}` : e.name
-      if (e.name.toLowerCase() === '.git') {
-        if (rel) return rel
-        continue
-      }
-      if (e.isDirectory()) pending.push(child)
-    }
-  }
-  return undefined
-}
-
 const within = (parent: string, child: string): boolean => {
   const rel = path.relative(parent, child)
   return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel))
@@ -190,26 +198,45 @@ const within = (parent: string, child: string): boolean => {
 class AppGitImpl implements AppGit {
   constructor(
     readonly folder: string,
-    // When set, `exportTo` and `mirrorCommit` write only below this folder (the factory's data folder).
+    readonly gitDir: string,
+    // When set, `exportTo` and `mirrorCommit` write only below this folder (the factory's data folder), and so does the git directory.
     private readonly confineTo?: string
   ) {}
 
-  private get gitDir(): string {
-    return path.join(this.folder, '.git')
-  }
-
   /**
-   * The folder's `.git` is the agent's to write, so it must still be this folder's own repository (`gitRepoProblem`: a real
-   * directory with no link inside, no `commondir`, no alternates and a config git may read). The explicit --git-dir and --work-tree
-   * then keep a planted `core.worktree` from pointing the commands at a folder outside.
+   * The git directory must be Foreman's: neither inside the app folder nor holding it (by real path, so a link can't bring it back),
+   * and inside the data folder. Then it must still be a repository git may read (`gitRepoProblem`: a real directory with no link
+   * inside, no `commondir`, no alternates, no grafts and a config git may read). Nothing in the box can reach it, so this is defence in
+   * depth; the explicit --git-dir and --work-tree keep a planted `core.worktree` from pointing the commands elsewhere.
    */
   private checkRepo(): void {
-    assertGitRepoSafe(this.folder)
+    this.checkLocation()
+    assertGitRepoSafe(this.folder, this.gitDir)
   }
 
-  /** The options that pin a command to this folder's own repository and work tree. */
-  private repoOptions(): string[] {
-    return [`--git-dir=${this.gitDir}`, `--work-tree=${this.folder}`]
+  private checkLocation(): void {
+    const dir = realOrPlanned(this.gitDir)
+    const app = realOrPlanned(this.folder)
+    if (within(app, dir) || within(dir, app)) throw new Error('The app’s git folder must be outside the app folder, and not hold it.')
+    if (this.confineTo !== undefined && !within(realOrPlanned(this.confineTo), dir)) throw new Error('The app’s git folder must be inside the factory’s data folder.')
+  }
+
+  /** The options that pin a command to this app's repository, and to its folder as the work tree when it reads or writes files. */
+  private repoOptions(tree: boolean): string[] {
+    return [`--git-dir=${this.gitDir}`, ...(tree ? [`--work-tree=${this.folder}`, '-c', 'core.bare=false'] : [])]
+  }
+
+  async checkTree(): Promise<void> {
+    const problem = await findTreeProblem(this.folder, { skippable: (rel) => this.gitLeavesAlone(rel) })
+    if (problem) throw new Error(treeProblemText(problem))
+  }
+
+  /** Whether git skips a directory of the folder: its ignore rules exclude it and the index holds nothing under it. See `findTreeProblem`. */
+  private async gitLeavesAlone(rel: string): Promise<boolean> {
+    if (!lexists(path.join(this.gitDir, 'HEAD'))) return false
+    const ignored = await this.run('check-ignore', ['-q', '--', `${rel}/`], { walked: true, okCodes: [1] })
+    if (ignored.code !== 0) return false
+    return (await this.run('ls-files', ['-z', '--', `${rel}/`], { walked: true })).stdout.length === 0
   }
 
   /** Removes a path inside the folder, unless a folder on the way to it is a link (which would lead outside). */
@@ -241,28 +268,31 @@ class AppGitImpl implements AppGit {
 
   private async run(sub: string, args: string[], o: Partial<RunOptions> = {}): Promise<Ran> {
     if (!ALLOWED.has(sub)) throw new Error(`git ${sub} is not one of the commands the factory allows.`)
-    const cwd = o.cwd ?? this.folder
+    // A command on the app's own repository is pinned to it (`init` makes it, so there is nothing to pin yet; one with its own
+    // `gitDir` is on another repository: a mirror, an export).
+    const own = !o.gitDir && sub !== 'init'
+    const tree = own && TREE_COMMANDS.has(sub) && !o.indexOnly
+    if (own && !lexists(this.gitDir)) throw new Error('This app has no git history yet.')
+    const cwd = o.cwd ?? (tree ? this.folder : own ? this.gitDir : this.folder)
     // A folder that isn't a repository is not the repository around it: discovery stops at the folder.
     const env: Record<string, string> = { ...hardenedGitEnv(), GIT_CEILING_DIRECTORIES: path.dirname(path.resolve(cwd)) }
     const pre = [...hardenedGitOptions(), '-c', 'core.autocrlf=false', '-c', 'core.safecrlf=false', '-c', 'core.quotepath=off', '-c', 'gc.auto=0', ...SUBMODULES_OFF]
-    // A command on the app folder's own repository is pinned to it (`init` makes it, so there is nothing to pin yet).
-    const own = !o.gitDir && sub !== 'init' && path.resolve(cwd) === this.folder
     if (own) {
       this.checkRepo()
-      if (WALKS_TREE.has(sub)) {
-        const inner = nestedGit(this.folder)
-        if (inner) throw new Error(`The app folder holds another git repository (${inner}): the factory commits files, not repositories, so it won’t run git there. Remove it and run it again.`)
-      }
-      pre.push(...this.repoOptions())
+      // Before git looks through the work tree: it reads any `sub/.git` it meets (a `gitdir:` file is followed to the path it names,
+      // which can be a network share), and a link or a FIFO is not a file it can read safely.
+      if (tree && !o.walked) await this.checkTree()
+      pre.push(...this.repoOptions(tree))
       env.GIT_COMMON_DIR = this.gitDir
     }
     if (o.gitDir) pre.push(`--git-dir=${o.gitDir}`)
     if (o.workTree) pre.push(`--work-tree=${o.workTree}`, '-c', 'core.bare=false')
     if (o.identity) pre.push(...factoryIdentityOptions())
-    if (o.guardConfig) pre.push(...(await configGuards(cwd, env, own ? this.repoOptions() : [])))
-    pre.push('--literal-pathspecs')
+    if (o.guardConfig) pre.push(...(await configGuards(cwd, env, own ? this.repoOptions(tree) : [])))
+    // check-ignore takes paths, not pathspecs, and refuses the magic that --literal-pathspecs sets.
+    if (sub !== 'check-ignore') pre.push('--literal-pathspecs')
     const ran = await exec([...pre, sub, ...args], cwd, env)
-    if (ran.code !== 0 && !(o.okCodes ?? []).includes(ran.code)) throw new Error(`git ${sub} failed: ${ran.stdout.trim() || 'exit ' + ran.code}`)
+    if (ran.code !== 0 && !(o.okCodes ?? []).includes(ran.code)) throw new Error(`git ${sub} failed: ${ran.stdout.trim() || ran.stderr.trim() || 'exit ' + ran.code}`)
     return ran
   }
 
@@ -272,12 +302,54 @@ class AppGitImpl implements AppGit {
 
   async init(): Promise<void> {
     mkdirSync(this.folder, { recursive: true })
-    // Already a repository: it is checked (a .git that leads elsewhere is refused) and left as it is.
-    if (lexists(this.gitDir)) {
-      if ((await this.run('rev-parse', ['--is-inside-work-tree'], { okCodes: [128] })).stdout.trim() === 'true') return
-      throw new Error('The app folder has a .git that git can’t read as a repository.')
+    this.checkRepo()
+    // The folder holds no `.git`: a stray one is refused, not adopted (`adoptLegacy` moves an old app's, once, before a station).
+    await this.checkTree()
+    if (lexists(path.join(this.gitDir, 'HEAD'))) {
+      // Already the app's repository: it is checked (a git directory that leads elsewhere is refused) and left as it is.
+      if ((await this.run('rev-parse', ['--git-dir'], { okCodes: [128] })).code === 0) return
+      throw new Error('The app’s git folder can’t be read as a repository.')
     }
-    await this.run('init', ['-q', `--initial-branch=${BRANCH}`, '--template=', '--', this.folder])
+    mkdirSync(this.gitDir, { recursive: true })
+    await this.run('init', ['-q', '--bare', `--initial-branch=${BRANCH}`, '--template=', '--', this.gitDir], { cwd: this.gitDir })
+  }
+
+  async adoptLegacy(): Promise<'none' | 'moved'> {
+    const old = path.join(this.folder, '.git')
+    const marker = path.join(this.gitDir, MOVING)
+    this.checkLocation()
+    if (!lexists(old)) {
+      // The folder's `.git` went but the marker stayed (a crash between the two): the move is done.
+      await rm(marker, { force: true })
+      return 'none'
+    }
+    if (lexists(this.gitDir)) {
+      if (!lexists(marker)) {
+        throw new Error('The app folder holds a .git, and Foreman already keeps this app’s history in its own data folder. Remove the folder’s .git (clone the app’s factory/ branch from GitHub to work with your own git).')
+      }
+      // A move that was cut short after the history was copied: only the index and the old `.git` are left.
+    } else {
+      assertGitRepoSafe(this.folder, old)
+      // Built beside its place and renamed into it, so the git directory is whole or absent.
+      const staged = `${this.gitDir}.moving`
+      await rm(staged, { recursive: true, force: true })
+      mkdirSync(staged, { recursive: true })
+      try {
+        await this.run('init', ['-q', '--bare', `--initial-branch=${BRANCH}`, '--template=', '--', staged], { cwd: staged })
+        await this.fetchFrom(old, staged, '+refs/heads/*:refs/heads/*')
+        await writeFile(path.join(staged, MOVING), 'The history of this app is moving in from the app folder’s .git.\n')
+        await rename(staged, this.gitDir)
+      } catch (e) {
+        await rm(staged, { recursive: true, force: true })
+        throw e
+      }
+    }
+    // The index the old repository had is not kept (the box could have written it): it is made from HEAD, so the files that are
+    // there compare against the last commit, as before.
+    if ((await this.head()) !== undefined) await this.run('read-tree', ['HEAD'])
+    await rm(old, { recursive: true, force: true })
+    await rm(marker, { force: true })
+    return 'moved'
   }
 
   async status(): Promise<AppGitStatusEntry[]> {
@@ -296,28 +368,29 @@ class AppGitImpl implements AppGit {
     // A repository inside the folder is never committed: once it is a gitlink in the index, the next add starts a git inside it
     // (which no option here turns off), and that git runs the filters its own config names. `run` refuses a folder that holds one;
     // a gitlink an earlier commit left in the index is dropped before the add, and one the add made anyway is taken out and refused.
+    await this.checkTree()
     await this.dropGitlinks()
-    await this.guarded('add', ['--all', '--', '.'])
+    await this.guarded('add', ['--all', '--', '.'], { walked: true })
     const added = await this.dropGitlinks()
     if (added.length) {
       const shown = added.slice(0, 3).join(', ') + (added.length > 3 ? ` and ${added.length - 3} more` : '')
       throw new Error(`The app folder holds another git repository (${shown}): the factory commits files, not repositories, so it won’t commit. Remove its .git and run it again.`)
     }
-    await this.guarded('commit', ['--quiet', '--allow-empty', '--no-verify', '--no-gpg-sign', '--no-edit', '--cleanup=verbatim', '-m', full], { identity: true })
+    await this.guarded('commit', ['--quiet', '--allow-empty', '--no-verify', '--no-gpg-sign', '--no-edit', '--cleanup=verbatim', '-m', full], { identity: true, walked: true })
     return (await this.head()) as string
   }
 
   /** Takes every gitlink out of the index (not the folder), and says which there were. */
   private async dropGitlinks(): Promise<string[]> {
     // --stage reads the index alone, and `rm --cached --force` writes it alone: no git is started inside a gitlink.
-    const out = (await this.run('ls-files', ['--stage', '-z'])).stdout
+    const out = (await this.run('ls-files', ['--stage', '-z'], { indexOnly: true })).stdout
     const links = out.split('\0').filter((l) => l.startsWith('160000 ')).map((l) => l.slice(l.indexOf('\t') + 1))
-    if (links.length) await this.run('rm', ['-q', '--cached', '--force', '--', ...links])
+    if (links.length) await this.run('rm', ['-q', '--cached', '--force', '--', ...links], { walked: true })
     return links
   }
 
   async head(): Promise<string | undefined> {
-    if (!existsSync(this.folder)) return undefined
+    if (!existsSync(this.folder) || !lexists(this.gitDir)) return undefined
     const r = await this.run('rev-parse', ['--verify', '--quiet', 'HEAD^{commit}'], { okCodes: [1, 128] })
     const sha = r.stdout.trim()
     return r.code === 0 && SHA.test(sha) ? sha : undefined
@@ -386,16 +459,22 @@ class AppGitImpl implements AppGit {
     return removed
   }
 
-  /** Fetches the commit from the app folder into a bare repository (and keeps it under a ref so it isn't pruned). */
-  private async fetchInto(bare: string, sha: string): Promise<void> {
-    // The folder is local, so no network, but a plain sha is only wanted when the serving side allows it.
-    this.checkRepo()
+  /** Fetches from a repository (the app's git directory, or an old app's `.git`) into a bare one Foreman owns, by a hardened git. */
+  private async fetchFrom(source: string, bare: string, refspec: string): Promise<void> {
+    // The source is local, so no network, but a plain sha is only wanted when the serving side allows it.
+    if (source === this.gitDir) this.checkRepo()
+    else assertGitRepoSafe(this.folder, source)
     const env = hardenedGitEnv()
     const pre = [...hardenedGitOptions(), '-c', 'uploadpack.allowAnySHA1InWant=true', '-c', 'protocol.version=2', '-c', 'core.autocrlf=false', `--git-dir=${bare}`]
-    const ran = await exec([...pre, 'fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--no-recurse-submodules', '--no-auto-gc', '--', this.gitDir, `+${sha}:refs/factory/${sha}`], bare, env)
+    const ran = await exec([...pre, 'fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--no-recurse-submodules', '--no-auto-gc', '--', source, refspec], bare, env)
     if (ran.code !== 0) throw new Error(`git fetch failed: ${ran.stderr.trim() || 'exit ' + ran.code}`)
+  }
+
+  /** Fetches the commit from the app's git directory into a bare repository (and keeps it under a ref so it isn't pruned). */
+  private async fetchInto(bare: string, sha: string): Promise<void> {
+    await this.fetchFrom(this.gitDir, bare, `+${sha}:refs/factory/${sha}`)
     const has = await this.run('cat-file', ['-e', `${sha}^{commit}`], { cwd: bare, gitDir: bare, okCodes: [1, 128] })
-    if (has.code !== 0) throw new Error(`The app folder has no commit ${sha}.`)
+    if (has.code !== 0) throw new Error(`The app has no commit ${sha}.`)
   }
 
   private async ensureBare(bare: string): Promise<void> {
@@ -452,6 +531,7 @@ export function factoryIdentityOptions(): string[] {
   return ['-c', `user.name=${FACTORY_AUTHOR.name}`, '-c', `user.email=${FACTORY_AUTHOR.email}`, '-c', 'commit.gpgsign=false']
 }
 
-export function createAppGit(folder: string, confineTo?: string): AppGit {
-  return new AppGitImpl(path.resolve(folder), confineTo)
+/** `gitDir` is the app's own (`appGitDir`), outside `folder`; `confineTo` the data folder that exports, mirrors and it must be inside. */
+export function createAppGit(folder: string, gitDir: string, confineTo?: string): AppGit {
+  return new AppGitImpl(path.resolve(folder), path.resolve(gitDir), confineTo)
 }

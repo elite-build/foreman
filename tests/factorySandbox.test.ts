@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { mkdir, symlink } from 'node:fs/promises'
+import { mkdir, rm, symlink, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
@@ -15,7 +15,6 @@ import {
   PROXY_TOKEN_PLACEHOLDER,
   WORK_PROXY_ENV,
   ensureInternalNetwork,
-  gitFolderOf,
   hostUser,
   workProxyEnv,
   mountProblems,
@@ -24,7 +23,8 @@ import {
   realAppFolder,
   sealProblems,
   workOrderRunArgs,
-  type WorkOrderContainer
+  type WorkOrderContainer,
+  hashFolder
 } from '../src/main/factorySandbox'
 import { factoryImageTag } from '../src/main/factoryImage'
 import { JUDGE_UID, judgeUser } from '../src/main/factoryJudge'
@@ -372,7 +372,8 @@ describe('mountProblems', () => {
 
 describe('the probe script', () => {
   it('prints a CHECK line for every check but mounts, and the mount table last', () => {
-    for (const c of PROBE_CHECKS.filter((x) => x !== 'mounts' && !x.startsWith('judge-'))) expect(PROBE_SCRIPT, c).toMatch(new RegExp(`say ${c} (ok|fail)`))
+    for (const c of PROBE_CHECKS.filter((x) => x !== 'mounts' && !x.startsWith('judge-') && x !== 'git-dir-intact')) expect(PROBE_SCRIPT, c).toMatch(new RegExp(`say ${c} (ok|fail)`))
+    // `git-dir-intact` is the host's: it hashes the stand-in git directory after the probe, which has no way to see it.
     // The judge's checks: the app's side in the probe, the judge's side in its own script (and `judge-results-intact` on the host).
     for (const c of ['judge-uid', 'judge-hidden']) expect(PROBE_SCRIPT, c).toMatch(new RegExp(`say ${c} (ok|fail)`))
     for (const c of JUDGE_SIDE) expect(JUDGE_PROBE_SCRIPT, c).toMatch(new RegExp(`say ${c} (ok|fail)`))
@@ -556,8 +557,7 @@ describe('FactorySandbox.doctor', () => {
       env: { ...WORK_PROXY_ENV },
       labels: { 'foreman.factory.app': run[run.indexOf('--label') + 1].split('=')[1], 'foreman.factory.role': 'doctor' },
       command: ['sh', '-c', PROBE_SCRIPT, 'probe', run[run.indexOf('probe') + 1], '128', '512', String(JUDGE_UID)],
-      mode: 'once',
-      gitFolder: gitFolderOf(folder)
+      mode: 'once'
     })
     expect(run).toEqual(rebuilt)
     // Options up to and including the image, as sealProblems wants them.
@@ -999,49 +999,45 @@ describe('the acceptance judge in the doctor (D39)', () => {
   })
 })
 
-describe('the app folder’s .git in the box', () => {
-  const withGit = (over: Partial<WorkOrderContainer> = {}): string[] => args({ gitFolder: `${good.appFolder}/.git`, ...over })
-
-  it('is mounted read-only over the writable folder, right after the folder itself', () => {
-    const a = withGit()
-    expect(a.filter((x) => x === '--mount')).toHaveLength(2)
-    const at = a.indexOf('--mount')
-    expect(a[at + 1]).toBe('type=bind,source=/home/me/apps/acme,target=/work')
-    expect(a[at + 3]).toBe('type=bind,source=/home/me/apps/acme/.git,target=/work/.git,readonly')
+describe('the app’s git directory and the box', () => {
+  it('is never mounted: the folder is the one mount, and the work order has no option for a git directory', () => {
+    const a = args()
+    expect(a.filter((x) => x === '--mount')).toHaveLength(1)
+    expect(a.join('\n')).not.toMatch(/\.git|target=\/work\/\./)
     expect(sealProblems(options(a))).toEqual([])
   })
 
-  it('is written with the folder’s own separator on Windows', () => {
-    expect(gitFolderOf('C:\\Users\\me\\acme')).toBe('C:\\Users\\me\\acme\\.git')
-    expect(gitFolderOf('C:/Users/me/acme/')).toBe('C:/Users/me/acme/.git')
-    expect(options(args({ appFolder: 'C:\\Users\\me\\acme', gitFolder: 'C:\\Users\\me\\acme\\.git' }))).toContain('type=bind,source=C:\\Users\\me\\acme\\.git,target=/work/.git,readonly')
+  it('is judged by the seal check: a second mount, of a .git or of anything, is refused', () => {
+    const base = options(args())
+    expect(sealProblems([...base, '--mount', 'type=bind,source=/home/me/apps/acme/.git,target=/work/.git,readonly']).join('\n')).toMatch(/more than one --mount/)
+    expect(sealProblems([...base, '--mount', 'type=bind,source=/home/me/.foreman/factory/git/x.git,target=/git']).join('\n')).toMatch(/more than one --mount/)
+    const only = base.map((x) => (x.endsWith('target=/work') ? 'type=bind,source=/home/me/apps/acme/.git,target=/work/.git,readonly' : x))
+    expect(sealProblems(only).join('\n')).toMatch(/must bind the app folder/)
   })
 
-  it('adds nothing when there is none, and nothing to a folder that is read-only as a whole', () => {
-    expect(args().filter((x) => x === '--mount')).toHaveLength(1)
-    expect(withGit({ readOnly: true }).filter((x) => x === '--mount')).toHaveLength(1)
+  it('is a host mount to the doctor if one shows up at /work/.git, and the probe checks there is none', () => {
+    expect(mountProblems(`${SEALED_MOUNTINFO}\n1250 1100 8:1 /acme/.git /work/.git ro - ext4 /dev/sda1 rw`).join('\n')).toMatch(/\/work\/\.git is a host mount/)
+    expect(PROBE_CHECKS).toContain('git-unreachable')
+    expect(PROBE_CHECKS).not.toContain('git-readonly')
+    expect(PROBE_SCRIPT).toMatch(/say git-unreachable ok/)
+    expect(PROBE_SCRIPT).toMatch(/say git-unreachable fail/)
+    // It plants a `.GIT/config` and a `GIT~1/config` in /work, which the host then finds neither in its git directory nor mounted.
+    expect(PROBE_SCRIPT).toContain('/work/.GIT/config')
+    expect(PROBE_SCRIPT).toContain('/work/GIT~1/config')
+    expect(parseProbe(`${okLines()}\nCHECK git-unreachable fail /work holds a .git`).find((i) => i.name === 'git-unreachable')).toMatchObject({ status: 'problem' })
   })
 
-  it('refuses a .git that is another folder’s', () => {
-    expect(() => args({ gitFolder: '/home/me/other/.git' })).toThrow(/own \.git/)
-    expect(() => args({ gitFolder: '/home/me/apps/acme' })).toThrow(/own \.git/)
-  })
-
-  it('is judged by the seal check: read-only, its own, and only once', () => {
-    const base = options(withGit())
-    expect(sealProblems([...base, '--mount', 'type=bind,source=/home/me/apps/acme/.git,target=/work/.git,readonly'])).toEqual(expect.arrayContaining([expect.stringContaining('more than one --mount of .git')]))
-    const rw = base.map((x) => (x.endsWith('target=/work/.git,readonly') ? 'type=bind,source=/home/me/apps/acme/.git,target=/work/.git' : x))
-    expect(sealProblems(rw).join('\n')).toMatch(/must bind the app folder/)
-    const other = base.map((x) => (x.endsWith('target=/work/.git,readonly') ? 'type=bind,source=/home/me/.ssh,target=/work/.git,readonly' : x))
-    expect(sealProblems(other).join('\n')).toMatch(/own \.git/)
-  })
-
-  it('is not a host mount to the doctor, which also asks the box to prove it can’t write it', () => {
-    expect(mountProblems(`${SEALED_MOUNTINFO}\n1250 1100 8:1 /acme/.git /work/.git ro - ext4 /dev/sda1 rw`)).toEqual([])
-    expect(PROBE_CHECKS).toContain('git-readonly')
-    expect(PROBE_SCRIPT).toMatch(/say git-readonly ok/)
-    expect(PROBE_SCRIPT).toMatch(/say git-readonly fail/)
-    expect(parseProbe(`${okLines()}\nCHECK git-readonly fail /work/.git is missing or can be written`).find((i) => i.name === 'git-readonly')).toMatchObject({ status: 'problem' })
+  it('hashes a folder by its names, kinds and contents', async () => {
+    const dir = await tempDir('foreman-factory-hash-')
+    await writeFile(path.join(dir, 'HEAD'), 'ref: refs/heads/main\n')
+    const before = await hashFolder(dir)
+    expect(await hashFolder(dir)).toBe(before)
+    await writeFile(path.join(dir, 'config'), '[include]\n')
+    expect(await hashFolder(dir)).not.toBe(before)
+    await rm(path.join(dir, 'config'))
+    expect(await hashFolder(dir)).toBe(before)
+    await writeFile(path.join(dir, 'HEAD'), 'ref: refs/heads/other\n')
+    expect(await hashFolder(dir)).not.toBe(before)
   })
 
   it('keeps the full folder path out of a refusal, as the screens do', async () => {

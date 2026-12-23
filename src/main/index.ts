@@ -1030,7 +1030,8 @@ async function main(): Promise<void> {
     factory: started.factory,
     factorySandbox: started.factorySandbox,
     factoryKey: started.factoryKey,
-    factoryPublishing: demoRoot ? undefined : started.factoryPublishing
+    factoryPublishing: demoRoot ? undefined : started.factoryPublishing,
+    factoryGitDir: started.factoryGitDir
   }
   // The assistant's Run button runs commands against the same host, in process.
   started.assistant.attachCli(cliHost)

@@ -13,7 +13,7 @@ import type { FactorySandbox } from '../factorySandbox'
 import { starterFiles } from '../factoryStarters'
 import type { SecretStore } from '../secrets'
 import { createAgent } from './agent'
-import { createAppGit, type AppGit } from './appGit'
+import { appGitDir, createAppGit, type AppGit } from './appGit'
 import { createBox } from './box'
 import { resolveProfile } from './profile'
 
@@ -77,7 +77,8 @@ export interface AgentResult {
 export interface StationKit {
   box: { run(r: BoxRun): Promise<BoxResult> }
   agent: { run(a: AgentRun): Promise<AgentResult> }
-  git(folder: string): AppGit
+  /** Git on an app's folder; its history is in Foreman's data folder, not in the folder (appGit.ts). */
+  git(app: { id: string; folder: string }): AppGit
   blobs: { put(text: string): string; get(sha: string): string | undefined }
   // The app's pinned `{ name, version }`, exactly; throws ProfileUnavailable (the registry holds the station) when this build lacks it.
   profile(app: FactoryApp): TargetProfile
@@ -123,7 +124,7 @@ export function createStationKit(deps: StationDeps): StationKit {
     box,
     agent: createAgent(deps, box),
     // An export or a mirror goes only under the factory's own data folder.
-    git: (folder) => createAppGit(folder, deps.dataDir),
+    git: (app) => createAppGit(app.folder, appGitDir(deps.dataDir, app.id), deps.dataDir),
     blobs: { put: (text) => deps.db().putFactoryBlob(text), get: (sha) => deps.db().factoryBlob(sha) },
     profile: (app) => resolveProfile(app),
     events: (appId, orderId) => deps.db().factoryEvents(appId, { orderId }),

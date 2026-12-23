@@ -8,7 +8,7 @@ import type { StationContext } from '../src/main/factory'
 import { createAppGit } from '../src/main/factoryStations/appGit'
 import { FACTORY_MODELS, type AgentResult, type AgentRun, type StationKit } from '../src/main/factoryStations/kit'
 import { specStation } from '../src/main/factoryStations/spec'
-import { tempDir } from './helpers'
+import { tempDir, gitDirNextTo } from './helpers'
 
 const SPEC = 'factory/orders/2/spec.md'
 const SCENARIOS = 'factory/orders/2/scenarios.md'
@@ -19,7 +19,7 @@ type Write = Record<string, string>
 
 async function rig(opts: { files?: Write; result?: Partial<AgentResult>; order?: Partial<FactoryOrder>; shape?: boolean } = {}) {
   const dir = await tempDir('factory-spec-')
-  const git = createAppGit(dir)
+  const git = createAppGit(dir, gitDirNextTo(dir))
   await git.init()
   await writeFile(path.join(dir, 'README.md'), 'starter\n')
   const starter = await git.commitAll('Starter', 'Foreman-Factory-Setup: app-1')
@@ -28,7 +28,7 @@ async function rig(opts: { files?: Write; result?: Partial<AgentResult>; order?:
   let writes: Write = opts.files ?? { [SPEC]: GOOD_SPEC, [SCENARIOS]: GOOD_SCENARIOS }
   const state = { result: { stop: 'done', finalText: 'ok', turns: 3, ...opts.result } as AgentResult }
   const kit = {
-    git: (folder: string) => createAppGit(folder),
+    git: (app: { folder: string }) => createAppGit(app.folder, gitDirNextTo(app.folder)),
     blobs: { put: (t: string) => (blobs.set(`b${blobs.size}`, t), `b${blobs.size - 1}`), get: (s: string) => blobs.get(s) },
     agent: {
       async run(a: AgentRun) {
@@ -62,7 +62,7 @@ async function rig(opts: { files?: Write; result?: Partial<AgentResult>; order?:
   return { dir, git, starter, kit, runs, blobs, ctx, app, order, run: (over?: Partial<StationContext>) => specStation(kit)(ctx(over)), setWrites: (w: Write) => (writes = w) }
 }
 
-const log = (dir: string, args: string[]): string => execFileSync('git', args, { cwd: dir, encoding: 'utf8', windowsHide: true }).trim()
+const log = (dir: string, args: string[]): string => execFileSync('git', [`--git-dir=${gitDirNextTo(dir)}`, ...args], { cwd: dir, encoding: 'utf8', windowsHide: true }).trim()
 
 describe('the Spec station', () => {
   it('writes the two files, commits them with its trailer, and passes the spec, files, dependencies and pin', async () => {

@@ -132,7 +132,7 @@ export const reviewStation =
     const blocked = evidenceProblem(evidence, candidate)
     if (blocked) return HOLD(`${blocked} Review can only hold work back, never promote it.`, 'Verify passes with a clean record.')
 
-    const git = kit.git(app.folder)
+    const git = kit.git(app)
     if (!(await git.isAncestor(base, candidate))) return HOLD('The baseline is not an ancestor of the candidate.', 'A candidate built on the baseline.')
 
     const diff = await diffBetween(git, base, candidate)

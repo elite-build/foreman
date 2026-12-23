@@ -293,6 +293,43 @@ describe('FactoryService lines', () => {
     expect(r.svc.orders(app.id)[0].position).toEqual(order.position)
   })
 
+  it('says a station of the app is running while it runs, and not before or after', async () => {
+    let release: () => void = () => undefined
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    let running = false
+    const r = await rig({ stations: stations({ app: { shape: async () => ((running = true), await gate, { outcome: 'pass', target: 'web', orders: [spec('One')] }) } }) })
+    const app = await start(r)
+    expect(r.svc.stationRunning(app.id)).toBe(false)
+    await r.svc.start()
+    await waitFor(() => expect(running).toBe(true))
+    expect(r.svc.stationRunning(app.id)).toBe(true)
+    expect(r.svc.stationRunning('another-app')).toBe(false)
+    release()
+    await waitFor(() => expect(r.svc.stationRunning(app.id)).toBe(false))
+  })
+
+  it('moves an old app’s git directory before any line runs, once, and goes on when it fails', async () => {
+    const order: string[] = []
+    const base = await tempDir('foreman-factory-')
+    // The app's first run stops at Shape (a kill), as an older Foreman left it.
+    const r = await rig({ base, stations: stations({ app: { shape: hangs } }) })
+    const app = await start(r)
+    await waitFor(() => expect(r.db.factoryEvents(app.id, { orderId: null }).some((e) => e.kind === 'station-start')).toBe(true))
+    r.svc.close()
+    const migrated: string[][] = []
+    const r2 = await rig({
+      base,
+      file: r.file,
+      stations: stations({ app: { shape: async () => (order.push('shape'), { outcome: 'pass', target: 'web', orders: [spec('One')] }) } }),
+      host: { migrate: async (apps) => (migrated.push(apps.map((a) => a.id)), order.push('migrate'), Promise.reject(new Error('could not move'))) }
+    })
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    await r2.svc.start()
+    await r2.svc.idle(app.id)
+    expect(migrated).toEqual([[app.id]])
+    expect(order.slice(0, 2)).toEqual(['migrate', 'shape'])
+  })
+
   it('blocks an order after three failed tries and does not start the next', async () => {
     let verifies = 0
     let builds = 0

@@ -407,8 +407,8 @@ async function rig(w: World = {}) {
   }
   const kit = {
     box,
-    git: (folder: string) => {
-      expect(folder).toBe(appFolder)
+    git: (app: { folder: string }) => {
+      expect(app.folder).toBe(appFolder)
       return git
     },
     blobs: { put: () => 'x', get: (s: string) => blobs[s] },

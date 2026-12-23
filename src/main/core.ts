@@ -146,6 +146,7 @@ import { FactoryEgress, FactoryKeyStore } from './factoryEgress'
 import { FactoryPublishing } from './factoryPublishing'
 import { FactorySandbox } from './factorySandbox'
 import { makeStations } from './factoryStations'
+import { appGitDir } from './factoryStations/appGit'
 import { createStationKit } from './factoryStations/kit'
 import { dockerCli } from './cloud/dockerProvider'
 import { EmployeeTriggerService } from './employeeTriggers'
@@ -428,6 +429,8 @@ export class Core {
   readonly factoryKey: FactoryKeyStore
   // Per-app publishing to the app's own repository (an opt-in per app), for `foreman factory publishing` and `publish`.
   readonly factoryPublishing: FactoryPublishing
+  // Where an app's git directory is: Foreman's data folder, outside the app folder (factoryStations/appGit.ts).
+  readonly factoryGitDir: (appId: string) => string
   // The proxy's built bundle (out/main/factoryProxy.js); set by index.ts, which knows where the build is. Null: not built.
   factoryProxyBundle: () => string | null = () => null
   // Set by index.ts in the dev demo only (never in a packaged build): the factory's line is frozen, its doctor answers with a
@@ -1093,6 +1096,7 @@ export class Core {
     this.factorySandbox = new FactorySandbox(dockerCli, { bundle: () => this.factoryProxyBundle(), demo: () => this.demoMode })
     this.factoryKey = new FactoryKeyStore(secrets)
     this.factoryPublishing = new FactoryPublishing({ db: () => store.db, dataDir: store.dir })
+    this.factoryGitDir = (appId) => appGitDir(store.dir, appId)
     this.factoryEgress = new FactoryEgress({
       cli: dockerCli,
       image: () => this.factorySandbox.pass()?.imageId ?? null,
@@ -1114,6 +1118,17 @@ export class Core {
       now: () => Date.now(),
       sandboxReady: () => this.factorySandbox.ready(),
       sweep: () => this.factoryEgress.sweep(),
+      // Apps made before the git directory moved out of the app folder: moved once, before any station runs.
+      migrate: async (apps) => {
+        if (this.demoMode) return
+        for (const app of apps) {
+          try {
+            await stationKit.git(app).adoptLegacy()
+          } catch (err) {
+            console.error(`Factory: couldn’t move the git history of ${app.name} out of its folder:`, err)
+          }
+        }
+      },
       frozen: () => this.demoMode,
       stations: makeStations(stationKit),
       halted: () => stationKit.halted(),

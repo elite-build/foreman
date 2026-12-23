@@ -13,6 +13,7 @@ import { sha256Hex } from '../src/main/factory'
 import { hardenedGitEnv } from '../src/main/factoryPublish'
 import { FactoryPublishing, allowedGh, allowedPush, publishedKey, publishingKey, type Exec, type ExecResult } from '../src/main/factoryPublishing'
 import { credentialHelperEnv } from '../src/main/github'
+import { appGitDir } from '../src/main/factoryStations/appGit'
 import { git } from '../src/main/git'
 import { tempDir } from './helpers'
 
@@ -54,11 +55,14 @@ async function rig(over: { active?: string | undefined; prFails?: boolean } = {}
   await mkdir(folder, { recursive: true })
   await git(base, ['init', '-q', '--bare', remote])
   await git(base, ['init', '-q', '--bare', decoy])
-  await git(folder, ['init', '-q', '-b', 'main'])
+  // The app's history is Foreman's: a bare repository under the data folder, with the app folder as its work tree.
+  const gd = appGitDir(dataDir, APP_ID)
+  await git(folder, ['init', '-q', '--bare', '-b', 'main', gd])
+  const ag = (args: string[], opts?: { allowFail?: boolean }) => git(folder, [`--git-dir=${gd}`, `--work-tree=${folder}`, '-c', 'core.bare=false', ...args], opts)
   await writeFile(path.join(folder, 'README.md'), 'hello\n')
-  await git(folder, ['add', '-A'])
-  await git(folder, [...identity, 'commit', '-q', '-m', 'First'])
-  const sha = (await git(folder, ['rev-parse', 'HEAD'])).stdout.trim()
+  await ag(['add', '-A'])
+  await ag([...identity, 'commit', '-q', '-m', 'First'])
+  const sha = (await ag(['rev-parse', 'HEAD'])).stdout.trim()
 
   const db = new ForemanDb(path.join(base, 'foreman.db'))
   dbs.push(db)
@@ -117,13 +121,13 @@ async function rig(over: { active?: string | undefined; prFails?: boolean } = {}
   }
   const commitMore = async (name: string): Promise<string> => {
     await writeFile(path.join(folder, name), `${name}\n`)
-    await git(folder, ['add', '-A'])
-    await git(folder, [...identity, 'commit', '-q', '-m', name])
-    return (await git(folder, ['rev-parse', 'HEAD'])).stdout.trim()
+    await ag(['add', '-A'])
+    await ag([...identity, 'commit', '-q', '-m', name])
+    return (await ag(['rev-parse', 'HEAD'])).stdout.trim()
   }
   const remoteRef = async (repo = remote): Promise<string> => (await git(repo, ['rev-parse', '--verify', '-q', 'refs/heads/factory/acme-1'], { allowFail: true })).stdout.trim()
   return {
-    base, dataDir, folder, remote, decoy, db, app, sha, calls, publishing, planFor, commitMore, remoteRef,
+    base, dataDir, folder, gd, ag, remote, decoy, db, app, sha, calls, publishing, planFor, commitMore, remoteRef,
     setActive: (v: string | undefined) => void (active = v),
     setPrFails: (v: boolean) => void (prFails = v),
     on: () => publishing.optIn(app, 'acme/widgets', 'owner')
@@ -209,10 +213,10 @@ describe('publish', () => {
     r.on()
     // A tracked link (git mode 120000), put in the index directly so the test needs no symlink permission.
     await writeFile(path.join(r.base, 'target.txt'), '../../etc/passwd')
-    const blob = (await git(r.folder, ['hash-object', '-w', path.join(r.base, 'target.txt')])).stdout.trim()
-    await git(r.folder, ['update-index', '--add', '--cacheinfo', `120000,${blob},sneaky`])
-    await git(r.folder, [...identity, 'commit', '-q', '-m', 'Add a link'])
-    const linked = (await git(r.folder, ['rev-parse', 'HEAD'])).stdout.trim()
+    const blob = (await r.ag(['hash-object', '-w', path.join(r.base, 'target.txt')])).stdout.trim()
+    await r.ag(['update-index', '--add', '--cacheinfo', `120000,${blob},sneaky`])
+    await r.ag([...identity, 'commit', '-q', '-m', 'Add a link'])
+    const linked = (await r.ag(['rev-parse', 'HEAD'])).stdout.trim()
     const { plan, hash } = r.planFor(linked)
     await expect(r.publishing.publish(plan, hash)).rejects.toThrow(/link or submodule \(sneaky\)/)
     expect(r.calls).toEqual([])
@@ -349,17 +353,20 @@ describe('publish', () => {
     expect(gh).toEqual([])
   })
 
-  it('ignores a planted url.insteadOf, hook and fsmonitor in the app folder', async () => {
+  it('ignores a planted url.insteadOf, hook and fsmonitor in the git directory, and never reads a .git planted in the app folder', async () => {
     const r = await rig()
     r.on()
     // The app folder's own config would send the push to the decoy, and its hooks would run.
-    await git(r.folder, ['config', `url.${r.decoy}.insteadOf`, r.remote])
-    await git(r.folder, ['config', 'core.fsmonitor', `node -e "require('fs').writeFileSync('${path.join(r.base, 'fsmonitor-ran').replace(/\\/g, '/')}','x')"`])
+    await r.ag(['config', `url.${r.decoy}.insteadOf`, r.remote])
+    await r.ag(['config', 'core.fsmonitor', `node -e "require('fs').writeFileSync('${path.join(r.base, 'fsmonitor-ran').replace(/\\/g, '/')}','x')"`])
     const marker = path.join(r.base, 'hook-ran')
-    await mkdir(path.join(r.folder, '.git', 'hooks'), { recursive: true })
+    await mkdir(path.join(r.gd, 'hooks'), { recursive: true })
     for (const hook of ['pre-push', 'reference-transaction', 'post-checkout']) {
-      await writeFile(path.join(r.folder, '.git', 'hooks', hook), `#!/bin/sh\necho ran > "${marker.replace(/\\/g, '/')}"\n`, { mode: 0o755 })
+      await writeFile(path.join(r.gd, 'hooks', hook), `#!/bin/sh\necho ran > "${marker.replace(/\\/g, '/')}"\n`, { mode: 0o755 })
     }
+    // And a `.git` the box planted in the folder: its config would send git to a network path, and nothing here opens the folder.
+    await mkdir(path.join(r.folder, '.GIT'))
+    await writeFile(path.join(r.folder, '.GIT', 'config'), '[include]\n\tpath = //attacker/share/cfg\n')
     const { plan, hash } = r.planFor(r.sha)
     await r.publishing.publish(plan, hash)
     expect(await r.remoteRef()).toBe(r.sha)
@@ -501,6 +508,6 @@ describe('no code path can merge', () => {
     await expect(r.publishing.publish(evil, sha256Hex(publishPlanText(evil)))).rejects.toThrow(/not one publishing opens/)
     expect(r.calls).toEqual([])
     expect(await r.remoteRef()).toBe('')
-    expect(existsSync(path.join(r.dataDir, 'factory'))).toBe(false)
+    expect(existsSync(path.join(r.dataDir, 'factory', 'mirrors'))).toBe(false)
   })
 })

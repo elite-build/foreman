@@ -10,7 +10,7 @@ import type { BoxResult, BoxRun, StationKit } from '../src/main/factoryStations/
 import { setupStation } from '../src/main/factoryStations/setup'
 import type { FactoryApp } from '../src/shared/factory'
 import { WEB_PROFILE } from '../src/shared/factoryProfiles'
-import { tempDir } from './helpers'
+import { tempDir, gitDirNextTo } from './helpers'
 
 const APP_ID = 'a1b2c3d4-0000-0000-0000-000000000000'
 const STARTER = [
@@ -20,7 +20,7 @@ const STARTER = [
 ]
 const SHAPE = { spec: '# Spec\n', features: '# Features\n', target: '# Target\n', changes: '# Changes\n' }
 const ok = (over: Partial<BoxResult> = {}): BoxResult => ({ code: 0, stdout: '', stderr: '', timedOut: false, aborted: false, ...over })
-const git = (cwd: string, args: string[]): string => execFileSync('git', args, { cwd, encoding: 'utf8', windowsHide: true }).trim()
+const git = (cwd: string, args: string[]): string => execFileSync('git', [`--git-dir=${gitDirNextTo(cwd)}`, ...args], { cwd, encoding: 'utf8', windowsHide: true }).trim()
 
 async function rig(opts: { box?: (r: BoxRun) => BoxResult | Promise<BoxResult>; commitThrowsOnce?: boolean } = {}) {
   const root = await tempDir('factory-setup-')
@@ -57,8 +57,8 @@ async function rig(opts: { box?: (r: BoxRun) => BoxResult | Promise<BoxResult>; 
       }
     },
     agent: { run: async () => { throw new Error('no agent') } },
-    git: (f: string) => {
-      const real = createAppGit(f)
+    git: (app: { folder: string }) => {
+      const real = createAppGit(app.folder, gitDirNextTo(app.folder))
       return Object.assign(Object.create(real), {
         init: () => real.init(),
         head: () => real.head(),
@@ -98,11 +98,11 @@ describe('the Setup station', () => {
     expect(git(r.folder, ['rev-parse', 'HEAD'])).toBe(result.commit)
     expect(git(r.folder, ['rev-list', '--count', 'HEAD'])).toBe('1')
     expect(git(r.folder, ['log', '-1', '--format=%B'])).toContain(`Foreman-Factory-Setup: ${APP_ID}`)
-    expect(await createAppGit(r.folder).readAt(result.commit as string, 'factory/spec.md')).toBe(SHAPE.spec)
+    expect(await createAppGit(r.folder, gitDirNextTo(r.folder)).readAt(result.commit as string, 'factory/spec.md')).toBe(SHAPE.spec)
     // The plan is the person's: the starter's file of that name is never written.
     expect(await readFile(path.join(r.folder, 'PLAN.md'), 'utf8')).toBe('the plan\n')
     // Nothing the box made is left in the app's folder or the scratch space.
-    expect((await readdir(r.folder)).sort()).toEqual(['.git', 'PLAN.md', 'factory', 'package.json', 'src'])
+    expect((await readdir(r.folder)).sort()).toEqual(['PLAN.md', 'factory', 'package.json', 'src'])
     await expect(readdir(r.scratchDirs[0])).rejects.toThrow()
   })
 
