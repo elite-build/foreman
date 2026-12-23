@@ -2,11 +2,12 @@
 // `docker run --rm -i` on the app's internal network, from the image the doctor tested, with an egress proxy of its own for
 // the run when it needs one. The proxy is always stopped (and its meter settled) in `finally`, whatever happened.
 import { randomBytes } from 'node:crypto'
+import { lstatSync } from 'node:fs'
 import path from 'node:path'
 import { Readable } from 'node:stream'
 import type { ProxyHandle } from '../factoryEgress'
 import { FactoryKeyStore } from '../factoryEgress'
-import { WORK_PROXY_ENV, ensureInternalNetwork, hostUser, realAppFolder, workOrderRunArgs, workProxyEnv } from '../factorySandbox'
+import { WORK_PROXY_ENV, ensureInternalNetwork, gitFolderOf, hostUser, realAppFolder, workOrderRunArgs, workProxyEnv } from '../factorySandbox'
 import { judgeUser } from '../factoryJudge'
 import type { TargetProfile } from '../../shared/factoryProfiles'
 import { resolveProfile } from './profile'
@@ -21,6 +22,21 @@ const APP_LOG_BYTES = 16 * 1024
 const NETWORK_ENV = ['HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'NO_PROXY', 'no_proxy']
 
 const short = (id: string): string => id.replace(/[^a-z0-9]/gi, '').toLowerCase().slice(0, 8) || 'app'
+/**
+ * The folder's `.git`, to be mounted read-only over it: an agent in the box can't plant a config that the host's git then reads (an
+ * include of a UNC path would send this computer's Windows credentials). Foreman makes every commit on the host. A `.git` that is
+ * a link or a file is refused; a folder with none gets no mount (the host's git refuses a planted one, appGit.ts).
+ */
+function gitMount(folder: string): { gitFolder?: string } {
+  let st
+  try {
+    st = lstatSync(path.join(folder, '.git'))
+  } catch {
+    return {}
+  }
+  if (st.isSymbolicLink() || !st.isDirectory()) throw new Error('The app folder’s .git is not a plain folder (a link, or a file naming another repository), so the factory won’t run in it.')
+  return { gitFolder: gitFolderOf(folder) }
+}
 const label = (v: string): string => v.replace(/[\r\n\0]/g, ' ').slice(0, 120)
 
 /** The last `max` bytes of a stream, with a note on top when the start was dropped. */
@@ -124,6 +140,7 @@ export function createBox(deps: StationDeps): { run(r: BoxRun): Promise<BoxResul
       name: appName,
       image: c.image,
       appFolder: c.folder,
+      ...gitMount(c.folder),
       network: c.network,
       user: appUser,
       limits,
@@ -188,6 +205,7 @@ export function createBox(deps: StationDeps): { run(r: BoxRun): Promise<BoxResul
         name,
         image: passed.imageId,
         appFolder: folder,
+        ...gitMount(folder),
         network,
         user: hostUser(),
         limits: { memoryMb: profile.container.memoryMb, pids: profile.container.pids, cpus: profile.container.cpus, tmpMb: profile.container.tmpMb },

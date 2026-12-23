@@ -8,7 +8,7 @@
 // doesn't answer, and (for the proxy) when out/main/factoryProxy.js is missing: run `npm run build` first. The first run
 // builds the sandbox image if the daemon doesn't have it (minutes). It removes everything it made.
 import { execFileSync } from 'node:child_process'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -17,7 +17,7 @@ import { ForemanDb } from '../src/main/db'
 import { FactoryService, STUB_STATIONS } from '../src/main/factory'
 import { FactoryEgress, ensureEgressNetwork, launchProxy, parseLedgerLine, readFactoryProxyBundle, type EgressRun, type LedgerLine } from '../src/main/factoryEgress'
 import { FACTORY_CLAUDE_CODE_VERSION } from '../src/main/factoryImage'
-import { FactorySandbox, PROBE_CHECKS, WORK_PROXY_ENV, ensureInternalNetwork, hostUser, realAppFolder, workOrderRunArgs, workProxyEnv } from '../src/main/factorySandbox'
+import { FactorySandbox, PROBE_CHECKS, WORK_PROXY_ENV, ensureInternalNetwork, gitFolderOf, hostUser, realAppFolder, workOrderRunArgs, workProxyEnv } from '../src/main/factorySandbox'
 import type { ProxyConfig } from '../src/main/factoryProxy/proxy'
 import { waitFor } from './helpers'
 
@@ -442,11 +442,12 @@ echo "AGAIN $(curl -s --noproxy proxy --max-time 20 -o /dev/null -w '%{http_code
       const suffix = w.internal.slice('foreman-factory-it'.length)
       let n = 0
       const real = await realAppFolder(await mkdtemp(path.join(os.tmpdir(), 'foreman-factory-it-img-')))
-      const run = async (command: string, o: { readOnly?: boolean; input?: string; env?: Record<string, string> } = {}): Promise<string> => {
+      const run = async (command: string, o: { readOnly?: boolean; input?: string; env?: Record<string, string>; folder?: string } = {}): Promise<string> => {
         const args = workOrderRunArgs({
           name: `foreman-factory-it-work${suffix}-${++n}`,
           image: w.imageId,
-          appFolder: real,
+          appFolder: o.folder ?? real,
+          ...(o.folder ? { gitFolder: gitFolderOf(o.folder) } : {}),
           network: w.internal,
           user: hostUser(),
           limits: { memoryMb: 2048, pids: 512, cpus: 2, tmpMb: 512 },
@@ -476,6 +477,19 @@ echo "AGAIN $(curl -s --noproxy proxy --max-time 20 -o /dev/null -w '%{http_code
         expect(await run('cat', { input: 'sent on stdin' })).toBe('sent on stdin')
         expect(await run('touch /work/x && echo WROTE || echo REFUSED', { readOnly: true })).toMatch(/REFUSED/)
         expect(await run('touch /work/x && echo WROTE || echo REFUSED')).toMatch(/WROTE/)
+        // The app folder's own .git is read-only in the box (the host's git reads its config), and the rest of the folder is not.
+        const repo = await realAppFolder(await mkdtemp(path.join(os.tmpdir(), 'foreman-factory-it-git-')))
+        try {
+          await mkdir(path.join(repo, '.git'))
+          await writeFile(path.join(repo, '.git', 'config'), '[core]\n\tbare = false\n')
+          const out = await run("printf '[include]\\n path = //attacker/share/cfg\\n' >> /work/.git/config && echo WROTE || echo REFUSED; mkdir /work/.git/hooks && echo WROTE || echo REFUSED; rm -rf /work/.git && echo WROTE || echo REFUSED; touch /work/x && echo FREE", { folder: repo })
+          expect(out.match(/REFUSED/g)).toHaveLength(3)
+          expect(out).not.toContain('WROTE')
+          expect(out).toContain('FREE')
+          expect(await readFile(path.join(repo, '.git', 'config'), 'utf8')).not.toContain('attacker')
+        } finally {
+          await rm(repo, { recursive: true, force: true })
+        }
         // Both modes' environments pass the probe's env-clean rule from inside the container.
         for (const mode of ['subscription', 'api'] as const) {
           const out = await run(`env | grep -E -i 'TOKEN|KEY|ANTHROPIC' | sort`, { env: workProxyEnv(mode) })

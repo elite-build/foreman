@@ -1,7 +1,7 @@
 // Main side of the plan: gathers what a publish dry run needs from the records and from the one commit object in the app folder
 // (docs/research/software-factory-impl.md §5.8). Nothing here pushes, fetches or calls GitHub, and nothing is written.
 import { execFile } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import type { FactoryApp, FactoryEvent, FactoryOrder } from '../shared/factory'
@@ -58,6 +58,44 @@ export function hardenedGitEnv(): Record<string, string> {
   }
 }
 
+const CONFIG_FILES = ['config', 'config.worktree']
+const MAX_CONFIG_BYTES = 1024 * 1024
+// A section that pulls in another file, or a value that is a network path (a UNC share on Windows, where git would open it and send
+// this computer's credentials to the host named in it).
+const INCLUDE_SECTION = /\[\s*include(?:if)?\s*(?:\]|")/i
+const NETWORK_VALUE = /=\s*"?(?:\\{2,}|\/{2})/
+
+/**
+ * Why git must not read this folder's repository config, or undefined. Git reads `<folder>/.git/config` and follows `include.path`
+ * and `includeIf` into any file, and there is no option that turns that off; the folder is the agent's to write (its box keeps `.git`
+ * read-only, but a folder that had none could be given one). So an include, or any value that starts with `\\` or `//`, is refused before
+ * any host git starts. Nothing is read from a folder with no `.git`.
+ */
+export function gitConfigProblem(folder: string): string | undefined {
+  for (const name of CONFIG_FILES) {
+    const file = path.join(folder, '.git', name)
+    let size: number
+    try {
+      const st = lstatSync(file)
+      if (!st.isFile()) return `The app folder’s .git/${name} is not a plain file, so the factory won’t run git in it.`
+      size = st.size
+    } catch {
+      continue
+    }
+    if (size > MAX_CONFIG_BYTES) return `The app folder’s .git/${name} is too large to check, so the factory won’t run git in it.`
+    const text = readFileSync(file, 'utf8')
+    if (INCLUDE_SECTION.test(text)) return `The app folder’s .git/${name} includes another config file, which git would follow, so the factory won’t run git in it.`
+    if (NETWORK_VALUE.test(text)) return `The app folder’s .git/${name} names a network path (\\ or //), which git could open, so the factory won’t run git in it.`
+  }
+  return undefined
+}
+
+/** Throws the reason, if there is one: call before any host git reads an app folder's repository. */
+export function assertGitConfigSafe(folder: string): void {
+  const problem = gitConfigProblem(folder)
+  if (problem) throw new Error(problem)
+}
+
 /** The options before the subcommand: no hooks, no fsmonitor, no replace refs. */
 export function hardenedGitOptions(): string[] {
   return ['-c', `core.hooksPath=${emptyParts().dir}`, '-c', 'core.fsmonitor=false', '--no-replace-objects']
@@ -87,7 +125,7 @@ export interface CommitInfo {
   subject: string
 }
 
-/** Reads the verified commit from the app folder, with a git that runs no hook and reads no config from that folder. */
+/** Reads the verified commit from the app folder, with a git that runs no hook and never reads a folder config that includes a file. */
 export class HardenedGit {
   constructor(
     private readonly folder: string,
@@ -96,6 +134,7 @@ export class HardenedGit {
 
   private async run(args: string[]): Promise<string> {
     if (!allowedGitArgs(args)) throw new Error(`git ${args[0] ?? ''} is not one of the reads the factory allows.`)
+    assertGitConfigSafe(this.folder)
     return this.runner([...hardenedGitOptions(), ...args], this.folder, hardenedGitEnv())
   }
 

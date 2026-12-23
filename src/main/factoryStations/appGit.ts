@@ -8,7 +8,7 @@ import { rm, stat } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { matchGlob, normalizePath } from '../../shared/factoryPaths'
-import { hardenedGitEnv, hardenedGitOptions } from '../factoryPublish'
+import { assertGitConfigSafe, hardenedGitEnv, hardenedGitOptions } from '../factoryPublish'
 
 export const FACTORY_AUTHOR = { name: 'Foreman Factory', email: 'factory@foreman.invalid' } as const
 
@@ -189,6 +189,8 @@ class AppGitImpl implements AppGit {
     if (lexists(path.join(g, 'commondir'))) throw new Error('The app folder’s .git names another repository (commondir), so the factory won’t use it.')
     const alternates = path.join(g, 'objects', 'info', 'alternates')
     if (lexists(alternates) && readFileSync(alternates, 'utf8').trim()) throw new Error('The app folder’s .git borrows objects from another repository (alternates), so the factory won’t use it.')
+    // Git follows an include in the repository config to any file, a UNC share among them: refused before any git reads it.
+    assertGitConfigSafe(this.folder)
   }
 
   /** The options that pin a command to this folder's own repository and work tree. */

@@ -2,11 +2,17 @@
 // re-runs"): never by what the tree at HEAD holds, which an earlier run, a reopen or an agent can have left there.
 import { execFile } from 'node:child_process'
 import path from 'node:path'
-import { hardenedGitEnv, hardenedGitOptions } from '../factoryPublish'
+import { assertGitConfigSafe, hardenedGitEnv, hardenedGitOptions } from '../factoryPublish'
 
 /** The value of the `key` trailer on the last line of a commit's message, read through hardened git, or undefined. */
 export function commitTrailer(folder: string, sha: string, key: string): Promise<string | undefined> {
   if (!/^[0-9a-f]{40}$/.test(sha)) return Promise.resolve(undefined)
+  // Before any git reads the folder's config (a planted include is refused, not read as "no trailer").
+  try {
+    assertGitConfigSafe(folder)
+  } catch (e) {
+    return Promise.reject(e)
+  }
   const env = { ...hardenedGitEnv(), GIT_CEILING_DIRECTORIES: path.dirname(path.resolve(folder)) }
   return new Promise((resolve) => {
     execFile('git', [...hardenedGitOptions(), '--no-pager', 'cat-file', 'commit', sha], { cwd: folder, env, windowsHide: true, shell: false, encoding: 'utf8', timeout: 20_000 }, (err, stdout) => {

@@ -4,6 +4,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { HardenedGit, allowedGitArgs, gatherPublishInputs, hardenedGitEnv, hardenedGitOptions, parseDiffTreeNames, type GitRunner } from '../src/main/factoryPublish'
+import { commitTrailer } from '../src/main/factoryStations/trailer'
 import type { Evidence, FactoryApp, FactoryEvent, FactoryOrder } from '../src/shared/factory'
 import { git } from '../src/main/git'
 import { makeRepo, commit, tempDir } from './helpers'
@@ -152,5 +153,24 @@ describe('the evidence the stations record (shared/factory.ts Evidence)', () => 
     expect(inputs.unresolvedFindings).toEqual([{ severity: 'high', text: 'Reads the whole file.' }])
     expect(inputs.notVerified).toEqual(['The Windows installer'])
     expect(inputs.howToTry).toBe('npm start')
+  })
+})
+
+describe('a planted include in the app folder’s config', () => {
+  it('stops the CLI’s dry-run reader and a station’s trailer reader before any git starts', async () => {
+    const dir = await makeRepo()
+    const sha = await head(dir)
+    await writeFile(path.join(dir, '.git', 'config'), `${await readFile(path.join(dir, '.git', 'config'), 'utf8')}[include]\n\tpath = \\\\attacker\\share\\cfg\n`)
+    const calls: string[][] = []
+    const runner: GitRunner = async (args) => {
+      calls.push(args)
+      return ''
+    }
+    const g = new HardenedGit(dir, runner)
+    // The reader says "no such commit" for any failure, and git is never run.
+    expect(await g.commit(sha)).toBeUndefined()
+    expect(await g.changedFiles(sha)).toEqual([])
+    expect(calls).toEqual([])
+    await expect(commitTrailer(dir, sha, 'Foreman-Factory-Build')).rejects.toThrow(/includes another config file/)
   })
 })
