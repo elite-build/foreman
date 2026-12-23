@@ -13,7 +13,7 @@ FROM ubuntu:26.04
 
 ENV LANG=C.UTF-8
 ARG DEBIAN_FRONTEND=noninteractive
-ARG NODE_MAJOR=24
+ARG NODE_VERSION=24.24.0
 ARG CLAUDE_CODE_VERSION=2.1.354
 ARG PLAYWRIGHT_VERSION=1.66.1
 ARG ELECTRON_VERSION=45.0.0
@@ -28,9 +28,9 @@ RUN apt-get update && \
       fonts-liberation fonts-noto-color-emoji && \
     rm -rf /var/lib/apt/lists/*
 
-# Node from nodejs.org, the latest of the major, checked against its SHASUMS.
+# Node from nodejs.org at the pinned version (the image tag is this file's hash, so one tag is one Node), checked against its SHASUMS.
 RUN case "$(dpkg --print-architecture)" in amd64) arch=x64 ;; arm64) arch=arm64 ;; *) echo "No Node build for $(dpkg --print-architecture)" >&2; exit 1 ;; esac && \
-    base="https://nodejs.org/dist/latest-v${NODE_MAJOR}.x" && \
+    base="https://nodejs.org/dist/v${NODE_VERSION}" && \
     curl -fsSL "$base/SHASUMS256.txt" | grep "linux-${arch}.tar.xz\$" > /tmp/node.sha && \
     file="$(awk '{print $2}' /tmp/node.sha)" && \
     curl -fsSL "$base/$file" -o "/tmp/$file" && \

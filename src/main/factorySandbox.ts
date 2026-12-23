@@ -77,7 +77,7 @@ const EXTRA_FIXED_ENV: Readonly<Record<string, string>> = {
   DISABLE_TELEMETRY: '1'
 }
 const FIXED_ENV: Readonly<Record<string, string>> = { ...WORK_PROXY_ENV, ...EXTRA_FIXED_ENV }
-const MODEL_ID = /^claude-[a-z0-9-]+$/
+const MODEL_ID = /^claude-[a-z0-9-]{1,80}$/
 
 /**
  * The environment of a work container that may call the model through the proxy. Subscription mode: the gateway variable
@@ -448,14 +448,18 @@ if [ -z "$refused" ]; then say proxy-refuses ok "a host off the list, this compu
 out=$(curl -s --max-time 40 -o /dev/null -w '%{http_code} via CONNECT %{http_connect}' https://registry.npmjs.org/ 2>/dev/null)
 case "$out" in "200 "*) say proxy-allows ok "registry.npmjs.org answered 200 through the proxy" ;; *) say proxy-allows fail "registry.npmjs.org answered $out" ;; esac
 echo_out=$(curl -s --noproxy proxy --max-time 10 -X POST -H 'Authorization: Bearer stolen' -H 'x-api-key: stolen' -H 'content-type: application/json' -d '{"model":"claude-sonnet-5-5","messages":[{"role":"user","content":"hi"}]}' 'http://proxy:8080/v1/messages/count_tokens?beta=true' 2>/dev/null)
-# Both client credentials must be replaced. The echo never repeats what the client sent; it reports apiKey, and bearer once
-# the proxy reports it. While it reports no bearer, it must list no authorization header at all.
+# Both client credentials must be replaced. The echo never repeats what the client sent. A subscription-mode proxy reports
+# bearer (and sends no x-api-key at all); an API-mode one reports only apiKey, and must then list no authorization header.
 case "$echo_out" in
   *stolen*) say model-headers fail "a client credential came back: $echo_out" ;;
+  *'"bearer":"replaced"'*)
+    case "$echo_out" in
+      *x-api-key*) say model-headers fail "an x-api-key was forwarded next to the bearer: $echo_out" ;;
+      *) say model-headers ok "the client's credentials were dropped and the bearer was replaced" ;;
+    esac ;;
+  *'"bearer"'*) say model-headers fail "the bearer was not replaced: $echo_out" ;;
   *'"apiKey":"replaced"'*)
     case "$echo_out" in
-      *'"bearer":"replaced"'*) say model-headers ok "the key and the bearer were replaced" ;;
-      *'"bearer"'*) say model-headers fail "the bearer was not replaced: $echo_out" ;;
       *[Aa]uthorization*) say model-headers fail "the authorization header was forwarded: $echo_out" ;;
       *) say model-headers ok "the key was replaced and authorization was dropped" ;;
     esac ;;
@@ -469,7 +473,7 @@ c=$(post GET /v1/messages ''); [ "$c" = 403 ] || bad="$bad get=$c"
 c=$(post POST /v1/messages '{"model":"claude-sonnet-5-5","max_tokens":10,"messages":[{"role":"user","content":"hi"}],"tools":[{"type":"web_fetch_20260209","name":"web_fetch"}]}'); [ "$c" = 403 ] || bad="$bad web_fetch=$c"
 if [ -z "$bad" ]; then say model-refuses ok "batches, files, a GET and a web tool all got 403"; else say model-refuses fail "not refused with 403:$bad"; fi
 limit=$(curl -s --noproxy proxy --max-time 10 -w ' %{http_code}' -X POST -H 'content-type: application/json' -d '{"model":"claude-sonnet-5-5","max_tokens":10,"messages":[{"role":"user","content":"hi"}]}' http://proxy:8080/v1/messages 2>/dev/null)
-case "$limit" in *'spending limit'*' 403') say model-limit ok "a request with no budget was refused, naming the spending limit" ;; *) say model-limit fail "answered: $limit" ;; esac
+case "$limit" in *'spending limit'*' 403'|*'model-call limit'*' 403') say model-limit ok "a request with no budget was refused, naming its limit" ;; *) say model-limit fail "answered: $limit" ;; esac
 if [ -r /sys/fs/cgroup/pids.max ]; then pm=$(cat /sys/fs/cgroup/pids.max); else pm=$(cat /sys/fs/cgroup/pids/pids.max 2>/dev/null); fi
 if [ "$pm" = "$pids" ]; then say pids-limit ok "$pm"; else say pids-limit fail "pids.max is '$pm', expected $pids"; fi
 want=$((memmb * 1048576))
@@ -734,7 +738,11 @@ export class FactorySandbox {
           runId: `r-${randomBytes(6).toString('hex')}`,
           ...egressPolicy(WEB_PROFILE),
           model: { upstream: 'echo', key: `doctor-key-${randomBytes(8).toString('hex')}`, allowPrivateUpstream: false },
-          budgetMicros: 0
+          budgetMicros: 0,
+          // Subscription mode, the default credential (D19): the echo then reports the bearer swap, which the probe checks.
+          // The probe's request goes to count_tokens, which isn't metered, so a budget of 0 calls is enough.
+          auth: 'subscription',
+          budgetTurns: 0
         }
         const { ports } = await launchProxy(this.cli, { name: proxyName, runId: config.runId, appId, image: imageId, egress, internal: name, role: 'doctor' }, config, bundle)
         proxyUp = true

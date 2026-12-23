@@ -380,8 +380,9 @@ export function forwardHeaders(raw: readonly string[], key: string, auth: 'subsc
   out['content-type'] ??= 'application/json'
   out['anthropic-version'] ??= '2023-06-01'
   if (auth === 'subscription') {
-    const parts = beta.flatMap((b) => b.split(',')).map((b) => b.trim()).filter(Boolean)
-    if (!parts.includes(OAUTH_BETA)) parts.push(OAUTH_BETA)
+    // The client's own copies (any case, repeated) are dropped, so the oauth beta goes exactly once.
+    const parts = beta.flatMap((b) => b.split(',')).map((b) => b.trim()).filter((b) => b && b.toLowerCase() !== OAUTH_BETA)
+    parts.push(OAUTH_BETA)
     out['anthropic-beta'] = parts.join(',')
     out.authorization = `Bearer ${key}`
     return out

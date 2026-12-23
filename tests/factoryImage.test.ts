@@ -31,7 +31,9 @@ describe('the factory image’s Dockerfile (D23)', () => {
     for (const pkg of ['git', 'curl', 'iproute2', 'netcat-openbsd', 'xvfb', 'xauth', 'libgtk-3-0t64', 'libnss3', 'libgbm1', 'libasound2t64']) expect(apt, pkg).toMatch(new RegExp(`\\b${pkg}\\b`))
     const node = instructions().find((l) => /nodejs\.org/.test(l)) as string
     expect(node).toMatch(/sha256sum -c/)
-    expect(dockerfileArgs().NODE_MAJOR).toBe('24')
+    // One exact Node 24 release, not the latest of the major: the tag is the file's hash, so one tag must be one build.
+    expect(dockerfileArgs().NODE_VERSION).toMatch(/^24\.\d+\.\d+$/)
+    expect(FACTORY_DOCKERFILE).not.toMatch(/latest-v/)
     expect(FACTORY_DOCKERFILE).toMatch(/playwright install chromium/)
     expect(FACTORY_DOCKERFILE).toMatch(/electron_config_cache=\/opt\/electron-cache/)
   })

@@ -918,12 +918,13 @@ export class FactoryService {
       this.tx(() => {
         this.db.appendFactoryEvent({ appId: app.id, orderId: order.id, kind: 'discarded', data: { reopenWhen: text }, at })
         if (LINE_ENDED.includes(order.position.status)) {
-          const next: FactoryOrder = { ...order, discarded: true, reopenWhen: text, updatedAt: at }
+          // A usage-limit pause ends with the order: nothing re-arms or reports a reset for a discarded one.
+          const next: FactoryOrder = { ...order, discarded: true, reopenWhen: text, pausedFor: undefined, updatedAt: at }
           this.db.putFactoryOrder(next)
           this.db.putFactoryApp({ ...app, updatedAt: at }, '', appPhase(app.position, orders.map((o) => (o.id === order.id ? next : o))))
           this.pending.add(app.id)
         } else {
-          this.apply(app.id, order.id, { kind: 'stop', reason: 'Discarded by you.' }, { patch: { discarded: true, reopenWhen: text } })
+          this.apply(app.id, order.id, { kind: 'stop', reason: 'Discarded by you.' }, { patch: { discarded: true, reopenWhen: text, pausedFor: undefined } })
         }
       })
       this.cancelTimer(app.id, order.id)

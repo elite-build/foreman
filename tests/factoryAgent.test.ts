@@ -51,17 +51,20 @@ describe('agentCommand', () => {
     }
   })
   it('write: edits only, no shell, web or subagents', () => {
-    expect(agentCommand({ ...base, tools: 'write' }).slice(11)).toEqual([
+    expect(agentCommand({ ...base, tools: 'write' }).slice(11, -3)).toEqual([
       '--allowedTools', 'Read,Glob,Grep,Write,Edit', '--disallowedTools', 'Bash,WebFetch,WebSearch,Task', '--permission-mode', 'acceptEdits'
     ])
   })
   it('read: reads only', () => {
-    expect(agentCommand({ ...base, tools: 'read' }).slice(11)).toEqual([
+    expect(agentCommand({ ...base, tools: 'read' }).slice(11, -3)).toEqual([
       '--allowedTools', 'Read,Glob,Grep', '--disallowedTools', 'Bash,Write,Edit,WebFetch,WebSearch,Task'
     ])
   })
   it('shell: bypass permissions inside the sealed box, still no web', () => {
-    expect(agentCommand({ ...base, tools: 'shell' }).slice(11)).toEqual(['--permission-mode', 'bypassPermissions', '--disallowedTools', 'WebFetch,WebSearch'])
+    expect(agentCommand({ ...base, tools: 'shell' }).slice(11, -3)).toEqual(['--permission-mode', 'bypassPermissions', '--disallowedTools', 'WebFetch,WebSearch'])
+  })
+  it('loads nothing from the app folder: no project settings or hooks, no CLAUDE.md, no .mcp.json', () => {
+    for (const tools of ['write', 'read', 'shell'] as const) expect(agentCommand({ ...base, tools }).slice(-3)).toEqual(['--setting-sources', 'user', '--strict-mcp-config'])
   })
 })
 

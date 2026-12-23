@@ -164,6 +164,14 @@ describe('parseResults: Playwright JSON', () => {
     expect(r.tests[0]).toMatchObject({ outcome: 'failed', flaky: true })
   })
 
+  it('never counts a test declared to fail (test.fail()) as passed, though Playwright calls it expected', () => {
+    const declared = { title: 'S1: a', ok: true, file: 'S1.spec.ts', tests: [{ projectName: 'web', status: 'expected', expectedStatus: 'failed', results: [{ status: 'failed', error: { message: 'Error: expect(x).toBe(y)' } }] }] }
+    const kept = { title: 'S2: b', ok: true, file: 'S2.spec.ts', tests: [{ projectName: 'web', status: 'expected', expectedStatus: 'passed', results: [{ status: 'passed' }] }] }
+    const r = parseResults(report([declared, kept], { expected: 2, unexpected: 0, flaky: 0, skipped: 0 }), 'playwright-json')
+    expect(r.tests.map((t) => [t.scenario, t.outcome])).toEqual([['S1', 'neutral'], ['S2', 'passed']])
+    expect(scenarioResults(r, ['S1']).find((s) => s.id === 'S1')?.outcome).toBe('failed')
+  })
+
   it('treats a timeout of the whole test as an error, not an assertion', () => {
     const r = parseResults(report([spec('S1: a', 'unexpected', [{ status: 'timedOut', error: { message: 'Test timeout of 30000ms exceeded.' } }])], { expected: 0, unexpected: 1, flaky: 0, skipped: 0 }), 'playwright-json')
     expect(r.tests[0]).toMatchObject({ outcome: 'failed', failure: 'error' })

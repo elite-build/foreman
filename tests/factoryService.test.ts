@@ -14,6 +14,7 @@ import {
   foldLine,
   needsYou,
   type AppStation,
+  type FactoryApp,
   type FactoryEvent,
   type LinePosition,
   type LineEvent,
@@ -1611,5 +1612,24 @@ describe('a month-1 app', () => {
     await waitFor(() => atApprove(orderPos(r, app.id, 1)))
     const order = r.svc.orders(app.id)[0]
     expect(Object.keys(r.svc.orderPacket(order.id).packet).sort()).toEqual(['appId', 'kind', 'line', 'profile', 'scenarios', 'seq', 'title'])
+  })
+
+  // The web profile went to version 2 in month 2 (K1), so a new app's packet hashes differently (APP_PACKET_HASH above). An
+  // app month 1 stored, pinned to version 1 and waiting with month 1's hash, must keep that exact hash and be approvable by it.
+  it('pinned to the web profile v1 keeps month 1’s exact packet hash, and is approved by it', async () => {
+    const MONTH_1_HASH = '9e80260e7da6e72ded6d7cfdf50796880b702e11b01076a7057f43797ff7d92c'
+    const r = await rig()
+    const app = await start(r)
+    await waitFor(() => atApprove(r.svc.app(app.id)?.position))
+    const now = r.svc.app(app.id)!
+    // The row as month 1 wrote it: the v1 pin, and the hash month 1 put on the waiting approval.
+    const stored: FactoryApp = { ...now, profile: { name: 'web', version: 1, fingerprint: 'f'.repeat(64) }, position: { ...now.position, packetHash: MONTH_1_HASH } }
+    r.db.putFactoryApp(stored, '', appPhase(stored.position, r.svc.orders(app.id)))
+    expect(r.svc.appPacket(app.id).packet.profile).toEqual({ name: 'web', version: 1 })
+    expect(r.svc.appPacket(app.id).hash).toBe(MONTH_1_HASH)
+    await r.svc.approve({ appId: app.id }, MONTH_1_HASH)
+    await waitFor(() => expect(r.svc.app(app.id)?.position.status).toBe('done'))
+    // The pin stays v1: nothing re-pins a stored app to the profile of the day.
+    expect(r.svc.app(app.id)?.profile).toMatchObject({ name: 'web', version: 1 })
   })
 })

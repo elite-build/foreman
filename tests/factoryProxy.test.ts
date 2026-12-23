@@ -765,6 +765,7 @@ describe('forwardHeaders in subscription mode', () => {
   it('adds the oauth beta once, after the client’s betas', () => {
     expect(forwardHeaders(['anthropic-beta', 'a-1, b-2', 'Anthropic-Beta', 'c-3'], TOKEN, 'subscription')['anthropic-beta']).toBe(`a-1,b-2,c-3,${OAUTH_BETA}`)
     expect(forwardHeaders(['anthropic-beta', `a-1,${OAUTH_BETA}`], TOKEN, 'subscription')['anthropic-beta']).toBe(`a-1,${OAUTH_BETA}`)
+    expect(forwardHeaders(['anthropic-beta', `${OAUTH_BETA},a-1`, 'anthropic-beta', `${OAUTH_BETA.toUpperCase()}, ${OAUTH_BETA}`], TOKEN, 'subscription')['anthropic-beta']).toBe(`a-1,${OAUTH_BETA}`)
   })
   it('leaves API mode as month 1 had it', () => {
     expect(forwardHeaders(['Authorization', 'Bearer stolen'], KEY)).toEqual({ 'content-type': 'application/json', 'anthropic-version': '2023-06-01', 'x-api-key': KEY })

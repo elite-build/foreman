@@ -566,6 +566,22 @@ describe('discard', () => {
     await waitFor(() => atApprove(orderOf(r, app, 1).position))
     expect(r.svc.events(app.id, order.id).find((e) => e.kind === 'resume')?.data).toMatchObject({ via: 'cli', undiscarded: true })
   })
+
+  it('ends a usage-limit pause: the reset timer is cancelled and the order keeps no pausedFor', async () => {
+    const timers: { run: () => void; cancelled: boolean }[] = []
+    const now = Date.parse('2030-01-01T12:00:00Z')
+    const r = await rig({
+      stations: stubs({ spec: async () => ({ outcome: 'usage-limit', resetsAt: '2030-01-01T14:00:00Z' }) }),
+      host: { now: () => now, timer: (run) => { const t = { run, cancelled: false }; timers.push(t); return () => void (t.cancelled = true) } }
+    })
+    const app = await start(r)
+    await approveApp(r, app)
+    await waitFor(() => expect(orderOf(r, app, 1).pausedFor).toMatchObject({ usageLimit: true, resetsAt: '2030-01-01T14:00:00.000Z' }))
+    await r.svc.discard({ appId: app.id, orderId: orderOf(r, app, 1).id }, 'Later')
+    expect(orderOf(r, app, 1)).toMatchObject({ discarded: true, position: { status: 'stopped' } })
+    expect(orderOf(r, app, 1).pausedFor).toBeUndefined()
+    expect(timers.length > 0 && timers.every((t) => t.cancelled)).toBe(true)
+  })
 })
 
 describe('review notes', () => {

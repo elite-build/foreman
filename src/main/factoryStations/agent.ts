@@ -12,6 +12,8 @@ const SCOPE_FLAGS: Record<Scope, string[]> = {
   shell: ['--permission-mode', 'bypassPermissions', '--disallowedTools', 'WebFetch,WebSearch']
 }
 
+const ISOLATION_FLAGS = ['--setting-sources', 'user', '--strict-mcp-config']
+
 /** The command for one run. */
 export function agentCommand(a: Pick<AgentRun, 'model' | 'maxTurns' | 'persona' | 'tools'>): string[] {
   return [
@@ -26,7 +28,11 @@ export function agentCommand(a: Pick<AgentRun, 'model' | 'maxTurns' | 'persona' 
     String(a.maxTurns),
     '--append-system-prompt',
     a.persona,
-    ...SCOPE_FLAGS[a.tools]
+    ...SCOPE_FLAGS[a.tools],
+    // The folder is the agents' to write, so nothing in it is loaded: no project or local settings (their hooks run commands,
+    // their permissions widen the scope) and no CLAUDE.md (an earlier agent's words, read as instructions outside any data
+    // block), and no MCP server from a .mcp.json. Only the user settings, in HOME's empty tmpfs, are read.
+    ...ISOLATION_FLAGS
   ]
 }
 

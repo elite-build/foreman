@@ -876,6 +876,10 @@ describe('A1: interactive, read-only, the host user, and the subscription enviro
   it.skipIf(spawnSync('sh', ['-c', 'true']).status !== 0)('the doctor’s bearer check judges canned echo replies', () => {
     expect(echoCheck('{"type":"foreman-echo","forwarded":["content-type"],"apiKey":"replaced"}')).toBe('model-headers ok')
     expect(echoCheck('{"type":"foreman-echo","forwarded":["authorization","content-type"],"apiKey":"replaced","bearer":"replaced"}')).toBe('model-headers ok')
+    // What a subscription-mode proxy (the doctor's) really answers: no x-api-key, so apiKey is missing, and the bearer replaced.
+    expect(echoCheck('{"type":"foreman-echo","forwarded":["content-type","anthropic-version","anthropic-beta","authorization"],"apiKey":"missing","bearer":"replaced"}')).toBe('model-headers ok')
+    expect(echoCheck('{"type":"foreman-echo","forwarded":["authorization","x-api-key"],"apiKey":"missing","bearer":"replaced"}')).toBe('model-headers fail')
+    expect(echoCheck('{"type":"foreman-echo","forwarded":["authorization"],"apiKey":"missing","bearer":"missing"}')).toBe('model-headers fail')
     expect(echoCheck('{"type":"foreman-echo","forwarded":["authorization"],"apiKey":"replaced"}')).toBe('model-headers fail')
     expect(echoCheck('{"type":"foreman-echo","forwarded":["authorization"],"apiKey":"replaced","bearer":"missing"}')).toBe('model-headers fail')
     expect(echoCheck('{"type":"foreman-echo","forwarded":[],"apiKey":"stolen"}')).toBe('model-headers fail')

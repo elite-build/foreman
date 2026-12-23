@@ -174,6 +174,13 @@ describe('scenarios and the scorecard', () => {
     // The last results win: a later run replaces an earlier one.
     const log = new Log().add(0, 'fail', { station: 'verify', results: [{ outcome: 'failed' }] }).add(1, 'pass', { station: 'verify', results: [{ outcome: 'passed' }] })
     expect(scenarioTally(log.events)).toMatchObject({ passed: 1, failed: 0 })
+    // A run Verify failed or held: its passed results don't stand, so the order is never verified.
+    expect(scenarioTally(verify(['passed', 'passed'], 'fail'))).toEqual({ passed: 0, partly: 0, failed: 2, recorded: true })
+    expect(scenarioTally(verify(['passed', 'partly'], 'hold'))).toEqual({ passed: 0, partly: 1, failed: 1, recorded: true })
+    expect(scorecardOf([orderRecord(orderOf({ id: 'o1', seq: 1 }), verify(['passed'], 'fail'))]).verified).toBe(0)
+    // The last run's results, or none: an earlier try's don't carry over.
+    const none = new Log().add(0, 'pass', { station: 'verify', results: [{ outcome: 'passed' }] }).add(1, 'fail', { station: 'verify' })
+    expect(scenarioTally(none.events)).toEqual({ passed: 0, partly: 0, failed: 0, recorded: false })
   })
 
   const orders = [orderOf({ id: 'o1', seq: 1 }), orderOf({ id: 'o2', seq: 2 }), orderOf({ id: 'o3', seq: 3 }), orderOf({ id: 'o4', seq: 4, position: { station: 'build', status: 'blocked', tries: {} } })]

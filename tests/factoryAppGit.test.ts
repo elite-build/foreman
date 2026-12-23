@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, readFileSync } from 'node:fs'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { existsSync, readFileSync, symlinkSync } from 'node:fs'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { createAppGit } from '../src/main/factoryStations/appGit'
@@ -190,6 +190,74 @@ exit 0
     await g.readAt(next, 'a.txt')
     expect(readFileSync(path.join(mark, 'marker.txt'), 'utf8')).toBe('')
     expect(await g.head()).toBe(next)
+  })
+
+  it('commits only what status shows: an ignored file is neither listed nor committed', async () => {
+    const { dir, g, sha: first } = await repo({ 'a.txt': 'a', '.gitignore': 'slipped.txt\n' })
+    await put(dir, { 'slipped.txt': 'past the scope check', 'seen.txt': 's' })
+    const listed = (await g.status()).map((e) => e.path)
+    expect(listed).toEqual(['seen.txt'])
+    const sha = await g.commitAll('Two', 'Foreman-Factory-Build: o1/1')
+    expect((await g.lsTree(sha)).map((f) => f.path)).not.toContain('slipped.txt')
+    // The commit changed exactly the paths status listed.
+    expect(await g.diffNames(first, sha)).toEqual(listed)
+  })
+
+  it('stays on the app folder when its .git points elsewhere', async () => {
+    const { dir, g, sha } = await repo({ 'a.txt': 'a' })
+    const outside = await tempDir('factory-outside-')
+    await put(outside, { 'secret.txt': 'host file' })
+    // A planted core.worktree: plain git would now read and write the outside folder.
+    plain(dir, ['config', 'core.worktree', outside.replace(/\\/g, '/')])
+    expect(plain(dir, ['status', '--porcelain'])).toContain('secret.txt')
+    expect((await g.status()).map((e) => e.path)).not.toContain('secret.txt')
+    await put(dir, { 'a.txt': 'changed' })
+    const next = await g.commitAll('Two', 'Foreman-Factory-Build: o1/1')
+    expect(await g.diffNames(sha, next)).toEqual(['a.txt'])
+    await g.restore(sha, ['a.txt', 'gone.txt'])
+    expect(existsSync(path.join(outside, 'a.txt'))).toBe(false)
+    expect(await readFile(path.join(outside, 'secret.txt'), 'utf8')).toBe('host file')
+
+    // commondir and alternates name another repository's refs or objects: refused.
+    await writeFile(path.join(dir, '.git', 'commondir'), outside)
+    await expect(g.status()).rejects.toThrow('commondir')
+    await rm(path.join(dir, '.git', 'commondir'))
+    await mkdir(path.join(dir, '.git', 'objects', 'info'), { recursive: true })
+    await writeFile(path.join(dir, '.git', 'objects', 'info', 'alternates'), `${outside}\n`)
+    await expect(g.mirrorCommit(next, path.join(outside, 'mirror.git'))).rejects.toThrow('alternates')
+    await rm(path.join(dir, '.git', 'objects', 'info', 'alternates'))
+
+    // A `.git` file naming another repository is refused, by init too.
+    const other = await repo({ 'b.txt': 'b' })
+    await rm(path.join(other.dir, '.git'), { recursive: true, force: true })
+    await writeFile(path.join(other.dir, '.git'), `gitdir: ${path.join(dir, '.git')}\n`)
+    await expect(other.g.status()).rejects.toThrow('not a plain folder')
+    await expect(other.g.init()).rejects.toThrow('not a plain folder')
+    await expect(other.g.commitAll('x', 'Foreman-Factory-Build: o1/1')).rejects.toThrow('not a plain folder')
+  })
+
+  it('never removes through a linked folder, and exports and mirrors only to a folder of its own outside the app', async () => {
+    const { dir, g, sha } = await repo({ 'a.txt': 'a' })
+    const outside = await tempDir('factory-outside-')
+    await put(outside, { 'victim.txt': 'keep me', 'deep/victim.txt': 'keep me' })
+    symlinkSync(outside, path.join(dir, 'link'), 'junction')
+    await g.restore(sha, ['link/victim.txt', 'link/deep'])
+    expect(await readFile(path.join(outside, 'victim.txt'), 'utf8')).toBe('keep me')
+    expect(await readFile(path.join(outside, 'deep/victim.txt'), 'utf8')).toBe('keep me')
+    await g.cleanPaths()
+    expect(await readFile(path.join(outside, 'victim.txt'), 'utf8')).toBe('keep me')
+    await rm(path.join(dir, 'link'), { recursive: false, force: true }).catch(() => undefined)
+
+    await expect(g.exportTo(sha, path.join(dir, 'export'))).rejects.toThrow('outside the app folder')
+    await expect(g.exportTo(sha, path.dirname(dir))).rejects.toThrow('outside the app folder')
+    await expect(g.exportTo(sha, outside)).rejects.toThrow('new or empty')
+    await expect(g.mirrorCommit(sha, path.join(dir, '.git'))).rejects.toThrow('outside the app folder')
+    await expect(g.mirrorCommit(sha, outside)).rejects.toThrow('bare repository')
+    expect(await readFile(path.join(outside, 'victim.txt'), 'utf8')).toBe('keep me')
+    const empty = path.join(outside, 'empty')
+    await mkdir(empty)
+    await g.exportTo(sha, empty)
+    expect(await readFile(path.join(empty, 'a.txt'), 'utf8')).toBe('a')
   })
 
   it('refuses a path that climbs out and anything but a full commit id', async () => {

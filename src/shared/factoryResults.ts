@@ -210,6 +210,10 @@ function fromPlaywright(root: Record<string, unknown>): ParsedResults {
         let outcome = outcomeOf(status || str(last?.status))
         const flaky = status === 'flaky'
         if (flaky) outcome = 'failed'
+        // `expected` means the test did what it was declared to do. Declared to fail (`test.fail()`) or be skipped, that is no
+        // pass of the behaviour it names.
+        const declared = str(t.expectedStatus)
+        if (outcome === 'passed' && declared !== undefined && declared !== 'passed') outcome = 'neutral'
         const err = results.map((r) => str(isObj(r.error) ? r.error.message : undefined) ?? arr(r.errors).filter(isObj).map((e) => str(e.message) ?? '').join('\n')).find(Boolean)
         const message = outcome === 'failed' ? cut(err ?? (flaky ? 'The test failed and then passed on a retry.' : '')) : ''
         const name = specTitles.filter(Boolean).join(' > ') || '(unnamed test)'

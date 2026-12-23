@@ -147,16 +147,24 @@ export interface RecordOptions {
   now?: string
 }
 
-/** The scenario results Verify last recorded in `events`, counted. Anything that isn't a passed result is not a pass. */
+/**
+ * The scenario results of Verify's last run in `events`, counted. Anything that isn't a passed result is not a pass, and
+ * neither is a passed result of a run Verify failed or held (a frozen path changed, say): what it showed doesn't stand. A
+ * last run with no results recorded none, whatever an earlier try recorded.
+ */
 export function scenarioTally(events: FactoryEvent[]): ScenarioTally {
   let results: unknown[] | undefined
+  let stood = false
   for (const e of events) {
-    if ((e.kind === 'pass' || e.kind === 'fail' || e.kind === 'hold') && e.data.station === 'verify' && Array.isArray(e.data.results)) results = e.data.results
+    if ((e.kind === 'pass' || e.kind === 'fail' || e.kind === 'hold') && e.data.station === 'verify') {
+      results = Array.isArray(e.data.results) ? e.data.results : undefined
+      stood = e.kind === 'pass'
+    }
   }
   const tally: ScenarioTally = { passed: 0, partly: 0, failed: 0, recorded: results !== undefined }
   for (const r of results ?? []) {
     const outcome = isRecord(r) ? r.outcome : undefined
-    if (outcome === 'passed') tally.passed++
+    if (outcome === 'passed' && stood) tally.passed++
     else if (outcome === 'partly') tally.partly++
     else tally.failed++
   }
