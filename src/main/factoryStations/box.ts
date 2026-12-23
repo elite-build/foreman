@@ -1,8 +1,8 @@
 // The sealed work container a station's command runs in (docs/research/software-factory-impl-2.md §4.1). One call is one
 // `docker run --rm -i` on the app's internal network, from the image the doctor tested, with an egress proxy of its own for
 // the run when it needs one. The proxy is always stopped (and its meter settled) in `finally`, whatever happened.
-import { randomBytes } from 'node:crypto'
-import { lstatSync } from 'node:fs'
+import { createHash, randomBytes } from 'node:crypto'
+import { lstatSync, readFileSync, readdirSync, readlinkSync } from 'node:fs'
 import path from 'node:path'
 import { Readable } from 'node:stream'
 import type { ProxyHandle } from '../factoryEgress'
@@ -26,6 +26,10 @@ const short = (id: string): string => id.replace(/[^a-z0-9]/gi, '').toLowerCase(
  * The folder's `.git`, to be mounted read-only over it: an agent in the box can't plant a config that the host's git then reads (an
  * include of a UNC path would send this computer's Windows credentials). Foreman makes every commit on the host. A `.git` that is
  * a link or a file is refused; a folder with none gets no mount (the host's git refuses a planted one, appGit.ts).
+ *
+ * The mount is not the whole answer: on a case-insensitive disk (Docker Desktop on Windows and macOS) `/work/.GIT`, or the short
+ * name `GIT~1`, reaches the same folder through the writable mount of the app folder. So the host's git checks the whole `.git`
+ * before it starts (gitRepoProblem), and a writable run fails if its `.git` changed (`gitSnapshot`).
  */
 function gitMount(folder: string): { gitFolder?: string } {
   let st
@@ -37,6 +41,40 @@ function gitMount(folder: string): { gitFolder?: string } {
   if (st.isSymbolicLink() || !st.isDirectory()) throw new Error('The app folder’s .git is not a plain folder (a link, or a file naming another repository), so the factory won’t run in it.')
   return { gitFolder: gitFolderOf(folder) }
 }
+
+/** Every entry of a `.git` (links not followed) with its content's hash: what a run must leave exactly as it was. */
+function gitSnapshot(gitFolder: string): Map<string, string> {
+  const out = new Map<string, string>()
+  const walk = (dir: string, rel: string): void => {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, e.name)
+      const r = rel ? `${rel}/${e.name}` : e.name
+      if (e.isSymbolicLink()) out.set(r, `link ${readlinkSync(full)}`)
+      else if (e.isDirectory()) {
+        out.set(r, 'dir')
+        walk(full, r)
+      } else out.set(r, createHash('sha256').update(readFileSync(full)).digest('hex'))
+    }
+  }
+  walk(gitFolder, '')
+  return out
+}
+
+/** The first path of `.git` that differs from the snapshot, or undefined. */
+function gitChanged(gitFolder: string, before: Map<string, string>): string | undefined {
+  let after: Map<string, string>
+  try {
+    after = gitSnapshot(gitFolder)
+  } catch {
+    return '.git'
+  }
+  for (const [p, h] of after) if (before.get(p) !== h) return p
+  for (const p of before.keys()) if (!after.has(p)) return p
+  return undefined
+}
+
+const gitChangedError = (p: string): Error =>
+  new Error(`The run changed the app folder’s .git (${p === '.git' ? 'the folder itself' : p}), which the box must never write, so the factory stopped. Put the repository back as Foreman left it before running it again.`)
 const label = (v: string): string => v.replace(/[\r\n\0]/g, ' ').slice(0, 120)
 
 /** The last `max` bytes of a stream, with a note on top when the start was dropped. */
@@ -184,6 +222,19 @@ export function createBox(deps: StationDeps): { run(r: BoxRun): Promise<BoxResul
     // 1. The app's internal network (the proxy joins it as `proxy`).
     await ensureInternalNetwork(deps.cli, network, r.app.id)
 
+    // The folder's .git as it is before a run that can write the folder (the judged app's container always can): see gitMount.
+    const gitFolder = gitMount(folder).gitFolder
+    const before = gitFolder !== undefined && (!r.readOnly || r.judge) ? gitSnapshot(gitFolder) : undefined
+    /** Removes the run's containers, then fails the run if its .git is not as it was. */
+    const unchanged = async <T>(result: T): Promise<T> => {
+      if (!before || gitFolder === undefined) return result
+      await deps.cli.run(['rm', '-f', name]).catch(() => undefined)
+      if (r.judge) await deps.cli.run(['rm', '-f', `${name}-app`]).catch(() => undefined)
+      const changed = gitChanged(gitFolder, before)
+      if (changed) throw gitChangedError(changed)
+      return result
+    }
+
     let handle: ProxyHandle | null = null
     let failure: unknown
     try {
@@ -194,7 +245,7 @@ export function createBox(deps: StationDeps): { run(r: BoxRun): Promise<BoxResul
       // An acceptance run: the app in one container, the judge in another (docs/research/software-factory-impl-2.md D39).
       if (r.judge) {
         if (r.proxy !== 'none') throw new Error('A judged run reaches nothing outside: its proxy must be none.')
-        return await runJudged(r, r.judge, { name, image: passed.imageId, folder, network, profile })
+        return await unchanged(await runJudged(r, r.judge, { name, image: passed.imageId, folder, network, profile }))
       }
 
       // 3. The sealed arguments. The proxy's variables come last, so nothing a profile or a station sets can replace them.
@@ -222,7 +273,7 @@ export function createBox(deps: StationDeps): { run(r: BoxRun): Promise<BoxResul
         ...(r.readOnly ? { readOnly: true } : {})
       })
 
-      return await execute(args, r, [name])
+      return await unchanged(await execute(args, r, [name]))
     } catch (e) {
       failure = e
       throw e

@@ -1,3 +1,5 @@
+import { mkdir, rm, writeFile } from 'node:fs/promises'
+import path from 'node:path'
 import { PassThrough, Writable } from 'node:stream'
 import { describe, expect, it, vi } from 'vitest'
 import type { DockerChild, DockerCli } from '../src/main/cloud/dockerProvider'
@@ -144,6 +146,37 @@ describe('the box runner', () => {
     expect(flag(a, '--network')).toEqual(['foreman-factory-a1b2c3d4'])
     expect(flag(a, '--label')).toEqual(expect.arrayContaining(['foreman.factory.app=' + APP_ID, 'foreman.factory.order=o-1', 'foreman.factory.role=work', 'foreman.factory.station=build']))
     expect(sealProblems(a.slice(0, a.indexOf(IMAGE_ID) + 1))).toEqual([])
+  })
+
+  it('fails a writable run that changed the folder’s .git (which /work/.GIT reaches on a case-insensitive disk), after removing its container', async () => {
+    for (const change of ['config', 'added', 'removed'] as const) {
+      const r = rig()
+      const run = await boxRun()
+      const git = path.join(run.app.folder, '.git')
+      await mkdir(path.join(git, 'objects'), { recursive: true })
+      await writeFile(path.join(git, 'config'), '[core]\n\tbare = false\n')
+      await writeFile(path.join(git, 'HEAD'), 'ref: refs/heads/main\n')
+      const p = createBox(r.deps).run(run)
+      await started(r)
+      expect(flag(r.runs[0], '--mount').some((m) => m.endsWith('target=/work/.git,readonly'))).toBe(true)
+      if (change === 'config') await writeFile(path.join(git, 'config'), '[core]\n\tbare = false\n[include]\n\tpath = //attacker/share/x\n')
+      if (change === 'added') await writeFile(path.join(git, 'objects', 'info'), 'x')
+      if (change === 'removed') await rm(path.join(git, 'HEAD'))
+      r.finish(0, 'done')
+      await expect(p).rejects.toThrow(new RegExp(`changed the app folder’s \\.git \\((${change === 'added' ? 'objects/info' : change === 'removed' ? 'HEAD' : 'config'})\\)`))
+      expect(r.events.indexOf('run rm')).toBeGreaterThan(r.events.indexOf('start'))
+    }
+  })
+
+  it('passes a run that left the .git as it was', async () => {
+    const r = rig()
+    const run = await boxRun()
+    await mkdir(path.join(run.app.folder, '.git'))
+    await writeFile(path.join(run.app.folder, '.git', 'config'), '[core]\n')
+    const p = createBox(r.deps).run(run)
+    await started(r)
+    r.finish(0, 'ok')
+    expect((await p).stdout).toBe('ok')
   })
 
   it('puts xvfb-run -a in front of the command when the station wants a display', async () => {
