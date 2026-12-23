@@ -1,5 +1,79 @@
-// The Pull request station (docs/research/software-factory-impl-2.md §2.4). Until its slice lands it behaves as month 1's stub.
-import { STUB_STATIONS, type StationRunner } from '../factory'
+// The Pull request station (docs/research/software-factory-impl-2.md §4.7, O6). It assembles the pull request packet and its
+// evidence for the exact verified commit and hands it to the kit's publisher, which is a dry run unless the app has opted in.
+// The body comes from shared/factoryPublish.ts, which makes every agent-written word inert. Nothing here closes or
+// edits a pull request, and nothing here reads the app folder's current head: the plan holds the verified sha and no other.
+import type { FactoryEvent } from '../../shared/factory'
+import { publishBlockers, publishPlan, publishPlanText } from '../../shared/factoryPublish'
+import { STUB_STATIONS, sha256Hex, type StationResult, type StationRunner } from '../factory'
+import { gatherPublishInputs, publishText, type HardenedGit } from '../factoryPublish'
 import type { StationKit } from './kit'
 
-export const pullRequestStation = (_kit: StationKit): StationRunner => STUB_STATIONS.order['pull-request']
+/** Lesson 6, worded for GitHub's real behaviour: a draft may or may not start CI. */
+export const CI_NOTE =
+  "Whether CI runs on a draft depends on the repository's workflows: many skip drafts, and a `push` to the `factory/*` branch may start others. There is no CI receipt until the required checks have run on this head."
+export const NOT_PUBLISHED_NOTE = 'Not published: publishing is off for this app.'
+const REOPEN = 'Resume the work order once the cause is dealt with.'
+const BASE = 'main'
+// A dry run needs a plan, and the plan wants a repository and an account; when publishing is off there are none, so these
+// stand in. They only show in the dry run's text, and the publisher is not called then.
+const PLACEHOLDER = { upstream: 'owner/app', forkOwner: 'factory' } as const
+
+/** The kit, with the one read the station needs that the kit's frozen type doesn't list: a work order's line events (Verify's and Review's passes). */
+export type PullRequestKit = StationKit & { events?(appId: string, orderId: string): FactoryEvent[] }
+
+const hold = (reason: string): StationResult => ({ outcome: 'hold', reason, reopenWhen: REOPEN })
+
+export const pullRequestStation = (kit: StationKit): StationRunner => {
+  const k = kit as PullRequestKit
+  return async (ctx) => {
+    if (ctx.order === undefined) return STUB_STATIONS.order['pull-request'](ctx)
+    const { app, order } = ctx
+    const halted = kit.halted()
+    if (halted !== null) return hold(`The factory is halted${halted ? `: ${halted}` : ''}.`)
+    if (!k.events) return hold('The pull request cannot be assembled: this station cannot read the work order’s recorded evidence.')
+
+    const publishing = kit.publishing(app.id)
+    if (publishing.armed && (!publishing.repo || !publishing.account)) {
+      return hold('Publishing is on for this app, but its repository or gh account is missing: run `factory publishing on` again.')
+    }
+    const upstream = publishing.armed ? publishing.repo : PLACEHOLDER.upstream
+    const forkOwner = publishing.armed ? publishing.account : PLACEHOLDER.forkOwner
+
+    // Only the verified commit is looked at. The folder's own head is never read: a later commit isn't what was verified.
+    const git = kit.git(app.folder)
+    const folderGit = {
+      commit: async (sha: string) => ((await git.isAncestor(sha, sha).catch(() => false)) ? { sha, tree: '', parents: 0, subject: '' } : undefined),
+      changedFiles: (sha: string) => git.diffNames(order.baseline?.commit, sha).catch(() => [] as string[])
+    } as unknown as HardenedGit
+    const inputs = await gatherPublishInputs(
+      app,
+      order,
+      k.events(app.id, order.id),
+      { ...(upstream ? { upstream } : {}), ...(forkOwner ? { forkOwner } : {}), base: BASE },
+      folderGit
+    )
+    const blockers = publishBlockers(inputs)
+    if (blockers.length) return hold(`Nothing can be published yet: ${blockers.join(' ')}`)
+
+    const plan = publishPlan(inputs)
+    const hash = sha256Hex(publishPlanText(plan))
+    const evidence = { ciReceipt: { head: plan.commit, runs: [], note: CI_NOTE } }
+    const artifacts = [{ name: 'pull-request.md', text: publishText(plan, hash) }]
+    const dry: StationResult = { outcome: 'pass', note: NOT_PUBLISHED_NOTE, evidence, order: { publish: { planHash: hash, dryRun: true } }, artifacts }
+
+    if (!publishing.armed) return dry
+    try {
+      const done = await kit.publisher.publish(plan, hash, ctx.signal)
+      if ('dryRun' in done) return dry
+      return {
+        outcome: 'pass',
+        note: `Published as a draft pull request: ${done.url}`,
+        evidence,
+        order: { publish: { planHash: hash, url: done.url, head: done.head, dryRun: false } },
+        artifacts
+      }
+    } catch (err) {
+      return hold(`Publishing failed: ${err instanceof Error ? err.message : String(err)}`)
+    }
+  }
+}
