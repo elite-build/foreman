@@ -1237,7 +1237,8 @@ describe('the plan’s usage limit pauses a line and the timer resumes it (D21)'
 
   it('a usage-limit ledger line aborts the station and pauses the line with no try', async () => {
     const t = fakeTimers()
-    const r = await rig({ host: { timer: t.timer }, stations: stations({ app: shapeOf('One'), order: { build: aborts } }) })
+    const now = Date.parse('2026-12-23T13:00:00.000Z')
+    const r = await rig({ now: () => now, host: { timer: t.timer }, stations: stations({ app: shapeOf('One'), order: { build: aborts } }) })
     const app = await toBuild(r)
     const order = r.svc.orders(app.id)[0]
     await waitFor(() => expect(r.svc.events(app.id, order.id).some((e) => e.kind === 'station-start' && e.data.station === 'build')).toBe(true))
