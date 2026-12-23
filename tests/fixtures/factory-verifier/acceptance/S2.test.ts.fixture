@@ -1,0 +1,5 @@
+// S2: logging in still works
+const { login } = require('../../../src/auth.js')
+test('S2: logging in still works', () => {
+  expect(login('admin', 'secret')).toBe(true)
+})

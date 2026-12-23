@@ -1,0 +1,2 @@
+// Not built yet: it answers, but not with the total.
+exports.total = () => 0
