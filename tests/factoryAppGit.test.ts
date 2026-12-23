@@ -287,7 +287,15 @@ describe('a planted config include in the app folder’s .git (the Windows crede
     ['an uppercase, spaced section', '[ INCLUDE ]\n\tpath = x\n'],
     ['a value that is a UNC path', '[core]\n\thooksPath = \\\\attacker\\share\n'],
     ['a value that is a double-slash path', '[core]\n\tsshCommand = //attacker/share/ssh\n'],
-    ['a quoted UNC path', '[credential]\n\thelper = "\\\\attacker\\share\\h"\n']
+    ['a quoted UNC path', '[credential]\n\thelper = "\\\\attacker\\share\\h"\n'],
+    // What git reads once it has undone quotes, escapes and continuations: each is `\\attacker\share` or `//attacker/share` to git.
+    ['a UNC path after an empty quoted string', '[core]\n\texcludesFile = ""\\\\\\\\attacker\\\\share\n'],
+    ['a UNC path after a line continuation', '[core]\n\texcludesFile = \\\n\\\\\\\\attacker\\\\share\n'],
+    ['a double slash split by a continuation', '[core]\n\tattributesFile = /\\\n/attacker/share\n'],
+    ['a double slash split by quotes', '[core]\n\texcludesFile = "/"/attacker/share\n'],
+    ['mixed slashes', '[core]\n\texcludesFile = /\\\\attacker/share\n'],
+    ['an NT path', '[core]\n\texcludesFile = \\\\??\\\\UNC\\\\attacker\\\\share\n'],
+    ['a file git cannot read', '[core\n\tx = y\n']
   ]
 
   it.each(plants)('refuses %s before git reads anything, and says nothing of the path', async (_name, text) => {

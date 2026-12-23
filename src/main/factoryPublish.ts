@@ -1,7 +1,7 @@
 // Main side of the plan: gathers what a publish dry run needs from the records and from the one commit object in the app folder
 // (docs/research/software-factory-impl.md §5.8). Nothing here pushes, fetches or calls GitHub, and nothing is written.
-import { execFile } from 'node:child_process'
-import { lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { execFile, execFileSync } from 'node:child_process'
+import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import type { FactoryApp, FactoryEvent, FactoryOrder } from '../shared/factory'
@@ -60,16 +60,40 @@ export function hardenedGitEnv(): Record<string, string> {
 
 const CONFIG_FILES = ['config', 'config.worktree']
 const MAX_CONFIG_BYTES = 1024 * 1024
-// A section that pulls in another file, or a value that is a network path (a UNC share on Windows, where git would open it and send
-// this computer's credentials to the host named in it).
-const INCLUDE_SECTION = /\[\s*include(?:if)?\s*(?:\]|")/i
-const NETWORK_VALUE = /=\s*"?(?:\\{2,}|\/{2})/
+// A key that pulls in another file: git follows `include.path` and `includeIf.<condition>.path`, and nothing else.
+const INCLUDE_KEY = /^include(?:if\..*)?\.path$/s
+// A value that is a network path once git has read it (quotes, escapes and line continuations undone): two slashes of either kind
+// (`\\host`, `//host`, `/\host` are all UNC on Windows, where git would open it and send this computer's credentials to that host),
+// or an NT path (`\??\UNC\host`).
+const NETWORK_VALUE = /^\s*(?:[\\/]{2}|[\\/]\?\?[\\/])/
+// The texts already read and found safe: the answer depends on the text alone, so git isn't started again for the same one.
+const safeConfigs = new Map<string, string>()
+
+/** The entries of one config file as git itself reads it (no include followed), or undefined when git can't read it. */
+function parsedConfig(file: string): [string, string][] | undefined {
+  const { dir } = emptyParts()
+  try {
+    // From an empty folder and with the hardened environment: `--file` reads that file alone, and no repository is found around it.
+    const out = execFileSync('git', ['config', '--file', file, '--no-includes', '--list', '-z'], { cwd: dir, env: hardenedGitEnv(), windowsHide: true, shell: false, encoding: 'utf8', timeout: 20_000, stdio: ['ignore', 'pipe', 'ignore'] })
+    return out
+      .split('\0')
+      .filter(Boolean)
+      .map((e) => {
+        const nl = e.indexOf('\n')
+        return nl < 0 ? [e, ''] : [e.slice(0, nl), e.slice(nl + 1)]
+      })
+  } catch {
+    return undefined
+  }
+}
 
 /**
  * Why git must not read this folder's repository config, or undefined. Git reads `<folder>/.git/config` and follows `include.path`
- * and `includeIf` into any file, and there is no option that turns that off; the folder is the agent's to write (its box keeps `.git`
- * read-only, but a folder that had none could be given one). So an include, or any value that starts with `\\` or `//`, is refused before
- * any host git starts. Nothing is read from a folder with no `.git`.
+ * and `includeIf` into any file, and there is no option that turns that off. The folder is the agent's to write, and so is its `.git`:
+ * the box mounts it read-only, but on a case-insensitive disk (Windows, macOS) `/work/.GIT` or its short name reaches the same folder
+ * through the writable mount. So the config is read the way git reads it (`git config --file … --no-includes`, from an empty folder),
+ * and an include, any value that is a network path, or a file git can't read is refused before any host git starts in the folder.
+ * Nothing is read from a folder with no `.git`.
  */
 export function gitConfigProblem(folder: string): string | undefined {
   for (const name of CONFIG_FILES) {
@@ -84,15 +108,64 @@ export function gitConfigProblem(folder: string): string | undefined {
     }
     if (size > MAX_CONFIG_BYTES) return `The app folder’s .git/${name} is too large to check, so the factory won’t run git in it.`
     const text = readFileSync(file, 'utf8')
-    if (INCLUDE_SECTION.test(text)) return `The app folder’s .git/${name} includes another config file, which git would follow, so the factory won’t run git in it.`
-    if (NETWORK_VALUE.test(text)) return `The app folder’s .git/${name} names a network path (\\ or //), which git could open, so the factory won’t run git in it.`
+    if (safeConfigs.get(file) === text) continue
+    const entries = parsedConfig(file)
+    if (!entries) return `The app folder’s .git/${name} is not a config git can read, so the factory won’t run git in it.`
+    if (entries.some(([key]) => INCLUDE_KEY.test(key.toLowerCase()))) return `The app folder’s .git/${name} includes another config file, which git would follow, so the factory won’t run git in it.`
+    if (entries.some(([, value]) => NETWORK_VALUE.test(value))) return `The app folder’s .git/${name} names a network path (\\ or //), which git could open, so the factory won’t run git in it.`
+    // Checked again on the next call: the file could have changed while git read it.
+    if (readFileSync(file, 'utf8') === text) safeConfigs.set(file, text)
   }
   return undefined
 }
 
+/**
+ * Why host git must not start in this folder's repository, or undefined. Its `.git` must be the folder's own: a real directory (not a
+ * link, not a `gitdir:` file naming another repository, which can be a network path), with no link anywhere inside, no `commondir`
+ * (another repository's refs and config) and no alternates (another repository's objects), and a config git may read
+ * (`gitConfigProblem`). Every host git on an app folder (AppGit, the publish reader, the trailer reader) checks this first.
+ */
+export function gitRepoProblem(folder: string): string | undefined {
+  const g = path.join(folder, '.git')
+  let st
+  try {
+    st = lstatSync(g)
+  } catch {
+    return undefined
+  }
+  if (st.isSymbolicLink() || !st.isDirectory()) return 'The app folder’s .git is not a plain folder (a link, or a file naming another repository), so the factory won’t use it.'
+  // A real repository holds no link (or junction) anywhere inside .git; one there (logs, refs/heads, an objects folder) would have
+  // git read or write its reflog, refs or objects on another path.
+  const walk = (dir: string): string | undefined => {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      const rel = path.relative(g, path.join(dir, e.name)).replace(/\\/g, '/')
+      if (e.isSymbolicLink()) return `The app folder’s .git/${rel} is a link, so the factory won’t use it.`
+      if (e.isDirectory()) {
+        const inner = walk(path.join(dir, e.name))
+        if (inner) return inner
+      }
+    }
+    return undefined
+  }
+  const link = walk(g)
+  if (link) return link
+  const exists = (p: string): boolean => {
+    try {
+      lstatSync(p)
+      return true
+    } catch {
+      return false
+    }
+  }
+  if (exists(path.join(g, 'commondir'))) return 'The app folder’s .git names another repository (commondir), so the factory won’t use it.'
+  const alternates = path.join(g, 'objects', 'info', 'alternates')
+  if (exists(alternates) && readFileSync(alternates, 'utf8').trim()) return 'The app folder’s .git borrows objects from another repository (alternates), so the factory won’t use it.'
+  return gitConfigProblem(folder)
+}
+
 /** Throws the reason, if there is one: call before any host git reads an app folder's repository. */
-export function assertGitConfigSafe(folder: string): void {
-  const problem = gitConfigProblem(folder)
+export function assertGitRepoSafe(folder: string): void {
+  const problem = gitRepoProblem(folder)
   if (problem) throw new Error(problem)
 }
 
@@ -134,7 +207,7 @@ export class HardenedGit {
 
   private async run(args: string[]): Promise<string> {
     if (!allowedGitArgs(args)) throw new Error(`git ${args[0] ?? ''} is not one of the reads the factory allows.`)
-    assertGitConfigSafe(this.folder)
+    assertGitRepoSafe(this.folder)
     return this.runner([...hardenedGitOptions(), ...args], this.folder, hardenedGitEnv())
   }
 

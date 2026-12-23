@@ -160,7 +160,7 @@ describe('a planted include in the app folder’s config', () => {
   it('stops the CLI’s dry-run reader and a station’s trailer reader before any git starts', async () => {
     const dir = await makeRepo()
     const sha = await head(dir)
-    await writeFile(path.join(dir, '.git', 'config'), `${await readFile(path.join(dir, '.git', 'config'), 'utf8')}[include]\n\tpath = \\\\attacker\\share\\cfg\n`)
+    await writeFile(path.join(dir, '.git', 'config'), `${await readFile(path.join(dir, '.git', 'config'), 'utf8')}[include]\n\tpath = "\\\\\\\\attacker\\\\share\\\\cfg"\n`)
     const calls: string[][] = []
     const runner: GitRunner = async (args) => {
       calls.push(args)
@@ -172,5 +172,37 @@ describe('a planted include in the app folder’s config', () => {
     expect(await g.changedFiles(sha)).toEqual([])
     expect(calls).toEqual([])
     await expect(commitTrailer(dir, sha, 'Foreman-Factory-Build')).rejects.toThrow(/includes another config file/)
+  })
+
+  // Each names another path git would open (a network share, on Windows), and the box can write .git through another case of its name.
+  it.each([
+    ['a commondir', async (dir: string) => writeFile(path.join(dir, '.git', 'commondir'), '//attacker/share/repo\n'), /commondir/],
+    ['alternates', async (dir: string) => writeFile(path.join(dir, '.git', 'objects', 'info', 'alternates'), '//attacker/share/objects\n'), /alternates/]
+  ] as const)('%s stops both readers before any git starts', async (_name, plant, reason) => {
+    const dir = await makeRepo()
+    const sha = await head(dir)
+    await mkdir(path.join(dir, '.git', 'objects', 'info'), { recursive: true })
+    await plant(dir)
+    const calls: string[][] = []
+    const g = new HardenedGit(dir, async (args) => {
+      calls.push(args)
+      return ''
+    })
+    expect(await g.commit(sha)).toBeUndefined()
+    expect(calls).toEqual([])
+    await expect(commitTrailer(dir, sha, 'Foreman-Factory-Build')).rejects.toThrow(reason)
+  })
+
+  it('a .git that is a file naming another repository stops both readers', async () => {
+    const dir = await tempDir('factory-gitfile-')
+    await writeFile(path.join(dir, '.git'), 'gitdir: //attacker/share/repo\n')
+    const calls: string[][] = []
+    const g = new HardenedGit(dir, async (args) => {
+      calls.push(args)
+      return ''
+    })
+    expect(await g.commit('a'.repeat(40))).toBeUndefined()
+    expect(calls).toEqual([])
+    await expect(commitTrailer(dir, 'a'.repeat(40), 'Foreman-Factory-Build')).rejects.toThrow(/not a plain folder/)
   })
 })

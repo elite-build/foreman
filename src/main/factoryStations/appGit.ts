@@ -3,12 +3,12 @@
 // factoryPublish.ts (empty hooks folder, no fsmonitor, no replace refs, empty global config), and the folder's own filter
 // and textconv drivers switched off. The commit identity is set on each command; no config file is ever written.
 import { execFile } from 'node:child_process'
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs'
 import { rm, stat } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { matchGlob, normalizePath } from '../../shared/factoryPaths'
-import { assertGitConfigSafe, hardenedGitEnv, hardenedGitOptions } from '../factoryPublish'
+import { assertGitRepoSafe, hardenedGitEnv, hardenedGitOptions } from '../factoryPublish'
 
 export const FACTORY_AUTHOR = { name: 'Foreman Factory', email: 'factory@foreman.invalid' } as const
 
@@ -152,6 +152,36 @@ function realOrPlanned(p: string): string {
   }
 }
 
+// The commands that look through the work tree for untracked files: on their way, git reads any `sub/.git` it meets (a `gitdir:`
+// file is followed to the path it names, which can be a network share) and treats the folder as another repository.
+const WALKS_TREE = new Set(['status', 'add', 'ls-files', 'commit'])
+
+/**
+ * The folder (below the top) that holds a `.git`, or undefined: a repository the agent made one folder down (or a `gitdir:` file naming one
+ * elsewhere). Matched without regard to case, as Windows and macOS disks find it; links are not followed.
+ */
+function nestedGit(folder: string): string | undefined {
+  const pending: string[] = ['']
+  while (pending.length) {
+    const rel = pending.pop() as string
+    let entries
+    try {
+      entries = readdirSync(path.join(folder, rel), { withFileTypes: true })
+    } catch {
+      continue
+    }
+    for (const e of entries) {
+      const child = rel ? `${rel}/${e.name}` : e.name
+      if (e.name.toLowerCase() === '.git') {
+        if (rel) return rel
+        continue
+      }
+      if (e.isDirectory()) pending.push(child)
+    }
+  }
+  return undefined
+}
+
 const within = (parent: string, child: string): boolean => {
   const rel = path.relative(parent, child)
   return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel))
@@ -169,35 +199,12 @@ class AppGitImpl implements AppGit {
   }
 
   /**
-   * The folder's `.git` is the agent's to write, so it must still be this folder's own repository: a real directory (not a
-   * link, not a `gitdir:` file naming another repository), with no `commondir` (another repository's refs and config) and no
-   * alternates (another repository's objects, which a fetch would carry into a mirror). The explicit --git-dir and --work-tree
+   * The folder's `.git` is the agent's to write, so it must still be this folder's own repository (`gitRepoProblem`: a real
+   * directory with no link inside, no `commondir`, no alternates and a config git may read). The explicit --git-dir and --work-tree
    * then keep a planted `core.worktree` from pointing the commands at a folder outside.
    */
   private checkRepo(): void {
-    const g = this.gitDir
-    let st
-    try {
-      st = lstatSync(g)
-    } catch {
-      return
-    }
-    if (st.isSymbolicLink() || !st.isDirectory()) throw new Error('The app folder’s .git is not a plain folder (a link, or a file naming another repository), so the factory won’t use it.')
-    // A real repository holds no link (or junction) anywhere inside .git; one there (logs, refs/heads, an objects folder)
-    // would have git write its reflog, refs or objects on a host path.
-    const walk = (dir: string): void => {
-      for (const e of readdirSync(dir, { withFileTypes: true })) {
-        const rel = path.relative(g, path.join(dir, e.name)).replace(/\\/g, '/')
-        if (e.isSymbolicLink()) throw new Error(`The app folder’s .git/${rel} is a link, so the factory won’t use it.`)
-        if (e.isDirectory()) walk(path.join(dir, e.name))
-      }
-    }
-    walk(g)
-    if (lexists(path.join(g, 'commondir'))) throw new Error('The app folder’s .git names another repository (commondir), so the factory won’t use it.')
-    const alternates = path.join(g, 'objects', 'info', 'alternates')
-    if (lexists(alternates) && readFileSync(alternates, 'utf8').trim()) throw new Error('The app folder’s .git borrows objects from another repository (alternates), so the factory won’t use it.')
-    // Git follows an include in the repository config to any file, a UNC share among them: refused before any git reads it.
-    assertGitConfigSafe(this.folder)
+    assertGitRepoSafe(this.folder)
   }
 
   /** The options that pin a command to this folder's own repository and work tree. */
@@ -242,6 +249,10 @@ class AppGitImpl implements AppGit {
     const own = !o.gitDir && sub !== 'init' && path.resolve(cwd) === this.folder
     if (own) {
       this.checkRepo()
+      if (WALKS_TREE.has(sub)) {
+        const inner = nestedGit(this.folder)
+        if (inner) throw new Error(`The app folder holds another git repository (${inner}): the factory commits files, not repositories, so it won’t run git there. Remove it and run it again.`)
+      }
       pre.push(...this.repoOptions())
       env.GIT_COMMON_DIR = this.gitDir
     }
@@ -283,23 +294,26 @@ class AppGitImpl implements AppGit {
     // Not --force: an ignored file would then be committed while `status()`, which every scope check reads, never lists it.
     // What is committed is what status shows: tracked files (ignored or not) and untracked files that aren't ignored.
     // A repository inside the folder is never committed: once it is a gitlink in the index, the next add starts a git inside it
-    // (which no option here turns off), and that git runs the filters its own config names. A new one is taken out again.
-    await this.refuseNested(false)
+    // (which no option here turns off), and that git runs the filters its own config names. `run` refuses a folder that holds one;
+    // a gitlink an earlier commit left in the index is dropped before the add, and one the add made anyway is taken out and refused.
+    await this.dropGitlinks()
     await this.guarded('add', ['--all', '--', '.'])
-    await this.refuseNested(true)
+    const added = await this.dropGitlinks()
+    if (added.length) {
+      const shown = added.slice(0, 3).join(', ') + (added.length > 3 ? ` and ${added.length - 3} more` : '')
+      throw new Error(`The app folder holds another git repository (${shown}): the factory commits files, not repositories, so it won’t commit. Remove its .git and run it again.`)
+    }
     await this.guarded('commit', ['--quiet', '--allow-empty', '--no-verify', '--no-gpg-sign', '--no-edit', '--cleanup=verbatim', '-m', full], { identity: true })
     return (await this.head()) as string
   }
 
-  /** Throws when the index holds a gitlink (another repository inside the folder); `unstage` takes them out of the index first. */
-  private async refuseNested(unstage: boolean): Promise<void> {
-    // --stage reads the index alone: nothing in the folder, and no git is started inside a gitlink.
+  /** Takes every gitlink out of the index (not the folder), and says which there were. */
+  private async dropGitlinks(): Promise<string[]> {
+    // --stage reads the index alone, and `rm --cached --force` writes it alone: no git is started inside a gitlink.
     const out = (await this.run('ls-files', ['--stage', '-z'])).stdout
     const links = out.split('\0').filter((l) => l.startsWith('160000 ')).map((l) => l.slice(l.indexOf('\t') + 1))
-    if (!links.length) return
-    if (unstage) await this.run('rm', ['-q', '--cached', '--force', '--', ...links])
-    const shown = links.slice(0, 3).join(', ') + (links.length > 3 ? ` and ${links.length - 3} more` : '')
-    throw new Error(`The app folder holds another git repository (${shown}): the factory commits files, not repositories, so it won’t commit. Remove its .git and run it again.`)
+    if (links.length) await this.run('rm', ['-q', '--cached', '--force', '--', ...links])
+    return links
   }
 
   async head(): Promise<string | undefined> {
