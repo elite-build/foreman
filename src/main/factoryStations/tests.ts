@@ -6,14 +6,17 @@
 //
 // Crash-safe: B carries the trailer `Foreman-Factory-Tests: <orderId>` and a marker file that names the order and lists the
 // withheld blobs. A re-run that finds the marker at HEAD makes no second commit; it rebuilds the pass from B.
-import { createHash } from 'node:crypto'
-import { copyFile, lstat, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { lstat, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { FactoryOrder } from '../../shared/factory'
 import { frozenSet, normalizePath, outOfScope } from '../../shared/factoryPaths'
 import { parseResults, redBaselineProblems, scenarioOf, scenarioResults, type ParsedResults } from '../../shared/factoryResults'
-import { STUB_STATIONS, type StationContext, type StationResult, type StationRunner } from '../factory'
+import { RESULTS_BYTES, acceptanceCommand, acceptanceOrderDir, looksWithheld, orderTarget, ownResults, withheldTestPath } from '../../shared/factoryVerify'
+import { type StationContext, type StationResult, type StationRunner } from '../factory'
+import { writeInside } from './fsSafe'
+import { scriptsHash } from './pins'
 import { buildPrompt, PERSONAS, STATION_LIMITS, type DataBlock } from './prompts'
+import { changedSince } from './scope'
 import { FACTORY_MODELS, type AgentResult, type StationKit } from './kit'
 
 /** Each scenario needs this many withheld variations (the design asks for 2-3). */
@@ -24,7 +27,8 @@ const INSTALL_MS = 10 * 60_000
 const RUN_MS = 15 * 60_000
 
 export const testsTrailer = (orderId: string): string => `Foreman-Factory-Tests: ${orderId}`
-export const ordersDir = (seq: number): string => `acceptance/orders/${seq}`
+export { scriptsHash }
+export const ordersDir = acceptanceOrderDir
 /** The record B carries: which order it is for and the withheld blobs, so a re-run can pass without a second commit. */
 export const testsMarker = (seq: number): string => `${ordersDir(seq)}/.tests.json`
 const withheldDir = (seq: number): string => `${ordersDir(seq)}/.withheld`
@@ -32,19 +36,6 @@ const withheldDir = (seq: number): string => `${ordersDir(seq)}/.withheld`
 interface Marker {
   order: string
   withheld: { id: string; scenario: string; blob: string }[]
-}
-
-/** A hash of `package.json#scripts` (keys sorted), or of `{}` when there is none. Build may not change a script (§4.5). */
-export function scriptsHash(packageJson: string | undefined): string {
-  let scripts: Record<string, unknown> = {}
-  try {
-    const s = (JSON.parse(packageJson ?? '{}') as { scripts?: unknown }).scripts
-    if (s && typeof s === 'object' && !Array.isArray(s)) scripts = s as Record<string, unknown>
-  } catch {
-    // not JSON: nothing to hash but the empty set
-  }
-  const sorted = Object.fromEntries(Object.keys(scripts).sort().map((k) => [k, scripts[k]]))
-  return createHash('sha256').update(JSON.stringify(sorted)).digest('hex')
 }
 
 const tail = (s: string, n = 1500): string => (s.length > n ? `…${s.slice(-n)}` : s).trim()
@@ -110,11 +101,11 @@ function agentFail(r: AgentResult): StationResult {
 }
 
 export const testsStation = (kit: StationKit): StationRunner => {
-  // An order Spec never pinned (no packetCommit: a month-1 order, or one the stub Spec passed) behaves as the month-1 stub.
-  const stub = STUB_STATIONS.order.tests
   return async (ctx) => {
     const { app, order } = ctx
-    if (!order?.packetCommit || !order.spec?.scenarios) return stub(ctx)
+    if (!order) return fail('The Tests station needs a work order.')
+    // Without Spec's pin there is nothing to write tests from: hold, never pass.
+    if (!order.packetCommit || !order.spec?.scenarios) return { outcome: 'hold', reason: 'Tests needs the commit Spec pinned and the order’s scenarios, and this order has not both.', reopenWhen: 'Spec has passed for this order.' }
     const seq = order.seq
     const git = kit.git(app.folder)
     const profile = kit.profile(app)
@@ -155,12 +146,16 @@ export const testsStation = (kit: StationKit): StationRunner => {
       if (agent.stop === 'usage-limit') return { outcome: 'usage-limit', ...(agent.resetsAt ? { resetsAt: agent.resetsAt } : {}) }
       if (agent.stop !== 'done') return agentFail(agent)
 
-      // D18: the diff, not the permissions. Anything outside this order's folder is removed, and the station fails.
-      const changed = (await git.status()).map((e) => e.path)
-      const strays = outOfScope(changed, [`${dir}/**`])
-      if (strays.length) {
-        await git.restore(head, strays)
-        return fail(`The test writer changed files outside ${dir}/: ${strays.slice(0, 8).join(', ')}. They were removed.`)
+      // D18: the diff, not the permissions: the paths of the commits the run added count as well as the uncommitted ones.
+      const changed = await changedSince(git, head)
+      const strays = outOfScope(changed.paths, [`${dir}/**`])
+      if (strays.length || changed.moved || changed.rewritten) {
+        if (strays.length) await git.restore(head, strays)
+        return fail(
+          changed.moved || changed.rewritten
+            ? `The test writer committed to the app folder, which only Foreman does.${strays.length ? ` It also changed files outside ${dir}/: ${strays.slice(0, 8).join(', ')}.` : ''}`
+            : `The test writer changed files outside ${dir}/: ${strays.slice(0, 8).join(', ')}. They were removed.`
+        )
       }
 
       // The withheld variations: read, checked, stored and deleted before anything else can see them.
@@ -210,6 +205,11 @@ export const testsStation = (kit: StationKit): StationRunner => {
         await git.cleanPaths([`${dir}/**`])
         return fail(problems.join(' '))
       }
+      const clash = visible.filter((f) => looksWithheld(f))
+      if (clash.length) {
+        await git.cleanPaths([`${dir}/**`])
+        return fail(`A visible test is named like a withheld variation (${clash.slice(0, 4).join(', ')}); visible tests are S<k>.test.ts.`)
+      }
       const ids = new Set(withheld.map((w) => w.id))
       if (ids.size !== withheld.length) {
         await git.cleanPaths([`${dir}/**`])
@@ -220,16 +220,20 @@ export const testsStation = (kit: StationKit): StationRunner => {
       const sc = await kit.scratch(app.id, `tests-${seq}`)
       scratch.push(sc)
       await git.exportTo(head, sc.dir)
-      for (const f of visible) {
-        const to = path.join(sc.dir, dir, f)
-        await mkdir(path.dirname(to), { recursive: true })
-        await copyFile(path.join(app.folder, dir, f), to)
+      try {
+        for (const f of visible) await writeInside(sc.dir, `${dir}/${f}`, await readPlain(path.join(app.folder, dir, f)))
+      } catch (e) {
+        await git.cleanPaths([`${dir}/**`])
+        return fail(`A visible test could not be copied for the baseline run: ${e instanceof Error ? e.message : String(e)}.`)
       }
       for (const w of withheld) {
         const text = kit.blobs.get(w.blob)
         if (text === undefined) return fail('A withheld variation could not be stored.')
-        await mkdir(path.join(sc.dir, dir), { recursive: true })
-        await writeFile(path.join(sc.dir, dir, w.name), text)
+        try {
+          await writeInside(sc.dir, withheldTestPath(seq, w.id), text)
+        } catch (e) {
+          return fail(`A withheld variation could not be placed: ${e instanceof Error ? e.message : String(e)}.`)
+        }
       }
       const base = { app, order, station: 'tests', folder: sc.dir, ...(profile.display ? { display: true } : {}), env: profile.env, signal: ctx.signal }
       if (profile.install) {
@@ -237,13 +241,12 @@ export const testsStation = (kit: StationKit): StationRunner => {
         if (inst.aborted) return fail('The test run was stopped.')
         if (inst.timedOut || inst.code !== 0) return fail(`Installing the app's packages failed: ${tail(`${inst.stderr}\n${inst.stdout}`)}`)
       }
-      const run = await kit.box.run({ ...base, command: ['sh', '-c', `${acceptance.command} ${dir}/`], proxy: 'none', timeoutMs: RUN_MS, maxOutputBytes: 16 * 1024 * 1024 })
+      const run = await kit.box.run({ ...base, command: ['sh', '-c', acceptanceCommand(acceptance.command, [orderTarget(seq)])], proxy: 'none', timeoutMs: RUN_MS, maxOutputBytes: RESULTS_BYTES })
       if (run.aborted) return fail('The test run was stopped.')
       if (run.timedOut) return fail('The tests did not finish on the baseline in time.')
       // A red baseline exits non-zero, so the exit code says nothing: the results file does.
       const parsed = parseResults(run.stdout, acceptance.results)
-      const prefix = `${dir}/`
-      const own: ParsedResults = { ...parsed, tests: parsed.tests.filter((t) => !t.file || `${t.file.replace(/\\/g, '/')}`.includes(`/${prefix}`) || t.file.replace(/\\/g, '/').startsWith(prefix)) }
+      const own: ParsedResults = ownResults(parsed, seq)
       const red = redBaselineProblems(own, scenarios.map((s) => ({ id: s.id, kind: s.kind })))
       // A "keep" scenario's variations must pass too (redBaselineProblems checks only its visible tests).
       if (own.ok) {

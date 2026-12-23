@@ -1,18 +1,20 @@
 // The station registry and kit the software factory's wave-1 slices build against (src/main/factoryStations/,
 // docs/research/software-factory-impl-2.md §2.4–2.5): the stubs behave as month 1, the kit's seams answer, the migration's
 // tables work and the pinned models are priced.
-import { stat, writeFile } from 'node:fs/promises'
+import { execFileSync } from 'node:child_process'
+import { mkdir, readdir, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
 import { afterEach, describe, expect, it } from 'vitest'
 import { ForemanDb, SCHEMA_VERSION } from '../src/main/db'
-import { FactoryService, STATION_WRITES, STUB_STATIONS, type StationContext, type StationRunners } from '../src/main/factory'
+import { FactoryService, STATION_WRITES, type StationContext } from '../src/main/factory'
 import { PRICES } from '../src/main/factoryProxy/proxy'
 import { makeStations } from '../src/main/factoryStations'
 import { FACTORY_MODELS, HALTED_SETTING, createStationKit, publishingSetting, type StationKit } from '../src/main/factoryStations/kit'
 import { ORDER_LINE, type FactoryApp, type FactoryOrder, type OrderStation } from '../src/shared/factory'
-import { WEB_PROFILE } from '../src/shared/factoryProfiles'
-import { tempDir, waitFor } from './helpers'
+import { WEB_PROFILE, type TargetProfile } from '../src/shared/factoryProfiles'
+import { ProfileUnavailable } from '../src/main/factoryStations/profile'
+import { makeRepo, tempDir, waitFor } from './helpers'
 
 const opened: ForemanDb[] = []
 afterEach(() => {
@@ -47,43 +49,140 @@ describe('makeStations', () => {
     expect(ORDER_LINE.stations.filter((s) => ORDER_LINE.who[s] !== 'person').sort()).toEqual(Object.keys(stations.order).sort())
   })
 
-  it('behaves as month 1’s stubs until a slice replaces a station', async () => {
+  it('wires every real station: none of them passes what it was never given', async () => {
     const { kit } = await kitRig()
     const stations = makeStations(kit)
-    const order = { seq: 1 } as FactoryOrder
-    expect(await stations.app.shape(ctxOf())).toEqual(await STUB_STATIONS.app.shape(ctxOf()))
-    expect(await stations.app.shape(ctxOf())).toMatchObject({ outcome: 'pass', target: 'web', orders: [{ title: 'First work order (stub)' }] })
-    expect(await stations.app.setup(ctxOf())).toEqual({ outcome: 'pass' })
-    for (const station of ['spec', 'tests', 'build', 'verify', 'review'] as const) {
-      expect(await stations.order[station](ctxOf({ order })), station).toEqual({ outcome: 'pass' })
-    }
-    expect(await stations.order['pull-request'](ctxOf({ order }))).toEqual({ outcome: 'pass', note: 'Not published: nothing leaves this computer in this version.' })
+    const bare = ctxOf({ order: { id: 'o1', seq: 1, appId: 'a1', spec: { title: 'T', scenarios: [] }, position: { status: 'running', station: 'spec', tries: {} } } as unknown as FactoryOrder })
+    const results: [string, string][] = []
+    for (const [name, run] of Object.entries(stations.app)) results.push([`app.${name}`, (await run(ctxOf())).outcome])
+    for (const [name, run] of Object.entries(stations.order)) results.push([`order.${name}`, (await run(bare)).outcome])
+    // Not one of them is the month-1 stub: with no plan, no shape, no pin, no baseline, no candidate and no verified commit, each holds or fails.
+    for (const [name, outcome] of results) expect(['hold', 'fail'], name).toContain(outcome)
+    expect(results).toHaveLength(8)
+    // And without an order the order stations fail, as the stubs never did.
+    for (const [name, run] of Object.entries(stations.order)) expect((await run(ctxOf())).outcome, name).toBe('fail')
   })
 
-  it('drives a whole line to the same record as the default stubs do', async () => {
-    const run = async (stations?: (kit: StationKit) => StationRunners) => {
-      const dir = await tempDir('foreman-factory-line-')
-      const db = new ForemanDb(path.join(dir, 'foreman.db'))
-      opened.push(db)
-      const kit = createStationKit({ db: () => db, cli: {} as never, sandbox: {} as never, egress: {} as never, secrets: {} as never, dataDir: dir, demo: () => false })
-      const svc = new FactoryService({ db: () => db, enabled: () => true, ...(stations ? { stations: stations(kit) } : {}) })
-      const plan = path.join(dir, 'plan.md')
-      await import('node:fs/promises').then((fs) => fs.writeFile(plan, '# Acme\n'))
-      const created = await svc.create({ folder: path.join(dir, 'acme'), plan })
-      await waitFor(() => expect(svc.app(created.id)?.position.status).toBe('waiting'))
-      await svc.approve({ appId: created.id }, svc.appPacket(created.id).hash)
-      await waitFor(() => expect(svc.orders(created.id)[0]?.position).toMatchObject({ status: 'waiting', station: 'approve' }))
-      const order = svc.orders(created.id)[0]
-      await svc.approve({ appId: created.id, orderId: order.id }, svc.orderPacket(order.id).hash)
-      await waitFor(() => expect(svc.orders(created.id)[0].position.status).toBe('done'))
-      const shape = (events: ReturnType<FactoryService['events']>) => events.map((e) => [e.orderId === null ? 'app' : 'order', e.kind, e.data.station])
-      return { app: shape(svc.events(created.id, null)), order: shape(svc.events(created.id, order.id)), appHash: svc.appPacket(created.id).hash.length, phase: svc.app(created.id)?.position }
-    }
-    const plain = await run()
-    const wired = await run(makeStations)
-    expect(wired).toEqual(plain)
-    expect(wired.order.map((e) => e[1])).toContain('pass')
+  it('holds a station whose app is pinned to a profile version this build lacks, whichever station asked', async () => {
+    const { kit } = await kitRig()
+    const stations = makeStations(kit)
+    const pinned = app({ profile: { name: 'web', version: 1, fingerprint: 'x' } })
+    const shape = { files: { spec: 'a', features: 'b', target: 'c', changes: 'd' }, questions: [], planCoverage: [] }
+    const res = await stations.app.setup(ctxOf({ app: { ...pinned, shape } as FactoryApp }))
+    expect(res).toMatchObject({ outcome: 'hold', reason: expect.stringContaining('version 1'), reopenWhen: expect.any(String) })
+    const order = { id: 'o1', seq: 1, spec: { title: 'T', scenarios: [{ id: 'S1', kind: 'new', text: 't' }] }, packetCommit: 'a'.repeat(40) } as unknown as FactoryOrder
+    expect(await stations.order.tests(ctxOf({ app: pinned, order }))).toMatchObject({ outcome: 'hold' })
   })
+
+  it('runs a whole app line and one work order end to end on the real stations, ending done with the verified commit the reviewed one', async () => {
+    const root = await tempDir('foreman-factory-e2e-')
+    const dataDir = path.join(root, 'data')
+    await mkdir(dataDir)
+    const db = new ForemanDb(path.join(dataDir, 'foreman.db'))
+    opened.push(db)
+    const appFolder = path.join(root, 'acme')
+    const profile: TargetProfile = { ...WEB_PROFILE, install: 'INSTALL', checks: [{ name: 'types', command: 'CHECK-types' }], realInterface: null, acceptance: { dir: 'acceptance', command: 'ACCEPT', results: 'vitest-json' as const } }
+    const write = async (dir: string, files: Record<string, string>) => {
+      for (const [name, text] of Object.entries(files)) {
+        await mkdir(path.dirname(path.join(dir, name)), { recursive: true })
+        await writeFile(path.join(dir, name), text)
+      }
+    }
+    const calls: string[] = []
+    // The fake agent writes what each persona would: the four Shape files, the spec, the tests and variations, the app code. The reviewer finds nothing.
+    const agent: StationKit['agent'] = {
+      async run(a) {
+        calls.push(a.station)
+        const dir = a.box.app.folder
+        const seq = a.box.order?.seq ?? 1
+        if (a.station === 'shape') {
+          await write(dir, {
+            'factory/spec.md': '# Acme\n\nThe greeting says hello to the person.\n',
+            'factory/features.md': '## WO-1: Greeting\n- S1 [new] The page says hello\n',
+            'factory/target.md': 'Target: web\n\nA browser app is enough.\n',
+            'factory/changes.md': '## Changes\nNothing dropped.\n\n## Questions\n### Q1: Keep it in the browser?\nRecommended: Yes\n\nEstimate: 400 turns\n'
+          })
+        } else if (a.station === 'spec') {
+          await write(dir, { [`factory/orders/${seq}/spec.md`]: '# Greeting\n\nThe page says hello.\n', [`factory/orders/${seq}/scenarios.md`]: '- S1 [new] The page says hello\n' })
+        } else if (a.station === 'tests') {
+          const d = `acceptance/orders/${seq}`
+          await write(dir, {
+            [`${d}/S1.test.ts`]: '// S1: the page says hello\n',
+            [`${d}/.withheld/S1.v1.test.ts`]: '// S1 variation 1\n',
+            [`${d}/.withheld/S1.v2.test.ts`]: '// S1 variation 2\n'
+          })
+        } else if (a.station === 'build') {
+          await write(dir, { 'src/greeting.ts': "export const greeting = () => 'hello'\n" })
+        } else if (a.station === 'review') {
+          return { stop: 'done', turns: 2, finalText: 'Looks right.\n```json\n{ "findings": [ { "severity": "info", "text": "Fine." } ] }\n```\n' }
+        }
+        return { stop: 'done', turns: 2, finalText: 'done' }
+      }
+    }
+    // The fake box runs no container: it answers each command the stations send, and reads the scratch copy it is given.
+    // The acceptance tests are red until the app has src/greeting.ts.
+    const boxRuns: string[] = []
+    const box: StationKit['box'] = {
+      async run(r) {
+        const cmd = r.command[2] ?? ''
+        boxRuns.push(`${r.station}:${cmd}`)
+        if (!cmd.startsWith('ACCEPT')) return { code: 0, stdout: '', stderr: '', timedOut: false, aborted: false }
+        const built = await stat(path.join(r.folder as string, 'src/greeting.ts')).then(() => true, () => false)
+        const dir = path.join(r.folder as string, 'acceptance/orders/1')
+        const names = (await readdir(dir)).filter((n) => n.endsWith('.test.ts'))
+        const testResults = names.map((n) => ({
+          name: `/work/acceptance/orders/1/${n}`,
+          status: built ? 'passed' : 'failed',
+          assertionResults: [{ ancestorTitles: [], title: 'S1: the page says hello', status: built ? 'passed' : 'failed', failureMessages: built ? [] : ['AssertionError: expected undefined to be "hello"'] }]
+        }))
+        const failed = built ? 0 : names.length
+        return { code: built ? 0 : 1, stdout: JSON.stringify({ numTotalTests: names.length, numFailedTests: failed, success: built, testResults }), stderr: '', timedOut: false, aborted: false }
+      }
+    }
+    const real = createStationKit({ db: () => db, cli: {} as never, sandbox: {} as never, egress: {} as never, secrets: {} as never, dataDir, demo: () => false })
+    const kit: StationKit = {
+      ...real,
+      agent,
+      box,
+      profile: () => profile,
+      starter: () => [
+        { path: 'package.json', text: '{ "name": "acme", "scripts": { "test": "vitest run" } }\n' },
+        { path: 'src/index.ts', text: 'export {}\n' },
+        { path: 'acceptance/harness/setup.ts', text: 'export {}\n' }
+      ]
+    }
+    const svc = new FactoryService({ db: () => db, enabled: () => true, stations: makeStations(kit) })
+    const plan = path.join(root, 'plan.md')
+    await writeFile(plan, '# Acme\n\n## Features\n- **Greeting** - says hello\n')
+    const created = await svc.create({ folder: appFolder, plan })
+    await waitFor(() => expect(svc.app(created.id)?.position.status, JSON.stringify(svc.events(created.id, null).slice(-2))).toBe('waiting'), { timeout: 20_000 })
+    await svc.answer(created.id, { acceptRecommended: true })
+    await svc.approve({ appId: created.id }, svc.appPacket(created.id).hash)
+    await waitFor(() => expect(svc.orders(created.id)[0]?.position, JSON.stringify(svc.events(created.id, null).slice(-2))).toMatchObject({ status: 'waiting', station: 'approve' }), { timeout: 20_000 })
+    const order = svc.orders(created.id)[0]
+    await svc.approve({ appId: created.id, orderId: order.id }, svc.orderPacket(order.id).hash)
+    await waitFor(() => expect(svc.orders(created.id)[0].position.status, JSON.stringify(svc.events(created.id, order.id).slice(-3))).toBe('done'), { timeout: 60_000 })
+
+    const done = svc.orders(created.id)[0]
+    expect(done.verifiedCommit).toMatch(/^[0-9a-f]{40}$/)
+    expect(done.reviewedCommit).toBe(done.verifiedCommit)
+    expect(done.candidateCommit).toBe(done.verifiedCommit)
+    expect(done.baseline?.withheld.map((w) => w.id).sort()).toEqual(['S1.v1', 'S1.v2'])
+    // Foreman made every commit, and the withheld variations are in no commit and not in the folder.
+    const log = execFileSync('git', ['log', '--format=%an|%s'], { cwd: appFolder, encoding: 'utf8' }).trim().split('\n')
+    expect(log.every((l) => l.startsWith('Foreman Factory|'))).toBe(true)
+    expect((await readdir(path.join(appFolder, 'acceptance/orders/1'), { recursive: true })).join('/')).not.toContain('.withheld')
+    expect(execFileSync('git', ['ls-tree', '-r', '--name-only', done.verifiedCommit as string], { cwd: appFolder, encoding: 'utf8' })).not.toMatch(/S1\.v\d/)
+    // Every station ran for real, in order, and the pull request is a dry run for the verified commit.
+    expect(calls).toEqual(['shape', 'spec', 'tests', 'build', 'review'])
+    expect(boxRuns.some((r) => r.startsWith('verify:ACCEPT'))).toBe(true)
+    expect(done.publish).toMatchObject({ dryRun: true })
+    const pass = (station: string) => svc.events(created.id, order.id).filter((e) => e.kind === 'pass' && e.data.station === station).pop()
+    expect(pass('verify')?.data.commit).toBe(done.verifiedCommit)
+    expect(pass('review')?.data.commit).toBe(done.verifiedCommit)
+    expect(pass('verify')?.data.notVerified).toEqual(['Production deploy'])
+    expect(svc.app(created.id)?.position.status).toBe('done')
+  }, 90_000)
 })
 
 describe('the writes each station may make', () => {
@@ -198,7 +297,39 @@ describe('createStationKit', () => {
     const { kit } = await kitRig()
     expect(kit.profile(app())).toBe(WEB_PROFILE)
     expect(kit.profile(app({ target: 'auto' }))).toBe(WEB_PROFILE)
-    expect(kit.profile(app({ profile: { name: 'web', version: 1, fingerprint: 'x' } }))).toBe(WEB_PROFILE)
+    expect(kit.profile(app({ profile: { name: 'web', version: WEB_PROFILE.version, fingerprint: 'x' } }))).toBe(WEB_PROFILE)
+    expect(kit.profile(app({ target: 'electron' })).name).toBe('electron')
+  })
+
+  it('resolves the profile an app pinned exactly, and refuses a version this build lacks rather than running another', async () => {
+    const { kit } = await kitRig()
+    expect(() => kit.profile(app({ profile: { name: 'web', version: 1, fingerprint: 'x' } }))).toThrow(ProfileUnavailable)
+    expect(() => kit.profile(app({ profile: { name: 'web', version: 1, fingerprint: 'x' } }))).toThrow(/version 1.*only has v2/)
+    expect(() => kit.profile(app({ profile: { name: 'ruby', version: 1, fingerprint: 'x' } }))).toThrow(/no such profile/)
+  })
+
+  it('reads the factory’s events, an order’s or the app line’s, and writes none', async () => {
+    const { kit, db } = await kitRig()
+    const add = (orderId: string | null, kind: 'start' | 'pass') => db.appendFactoryEvent({ appId: 'a1', orderId, kind, data: { station: 'verify' }, at: '2026-12-23T00:00:00.000Z' })
+    add(null, 'start')
+    add('o1', 'pass')
+    add('o2', 'pass')
+    expect(kit.events('a1', 'o1').map((x) => [x.orderId, x.kind])).toEqual([['o1', 'pass']])
+    expect(kit.events('a1', null).map((x) => x.kind)).toEqual(['start'])
+    expect(kit.events('other', 'o1')).toEqual([])
+  })
+
+  it('confines an export and a mirror to the factory’s data folder', async () => {
+    const { kit, dir } = await kitRig()
+    const folder = await makeRepo()
+    const git = kit.git(folder)
+    const head = (await git.head()) as string
+    const outside = await tempDir('foreman-factory-outside-')
+    await expect(git.exportTo(head, path.join(outside, 'x'))).rejects.toThrow(/data folder/)
+    await expect(git.mirrorCommit(head, path.join(outside, 'mirror.git'))).rejects.toThrow(/data folder/)
+    await expect(stat(path.join(outside, 'x'))).rejects.toMatchObject({ code: 'ENOENT' })
+    await git.exportTo(head, path.join(dir, 'factory-scratch', 'ok'))
+    expect((await stat(path.join(dir, 'factory-scratch', 'ok', 'README.md'))).isFile()).toBe(true)
   })
 
   it('makes scratch folders under Foreman’s own folder, never an app’s, and removes them', async () => {

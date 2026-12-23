@@ -2,12 +2,13 @@
 // back before a try, an early fail when the builder edits one, no withheld text in the prompt, max-turns as a fail, a usage
 // limit as a pause with no try, and one commit for a recovered run.
 import { createHash } from 'node:crypto'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { StationContext } from '../src/main/factory'
 import { createAppGit } from '../src/main/factoryStations/appGit'
 import { buildStation } from '../src/main/factoryStations/build'
+import { scriptsHash } from '../src/main/factoryStations/pins'
 import type { AgentResult, AgentRun, StationKit } from '../src/main/factoryStations/kit'
 import type { FactoryApp, FactoryOrder } from '../src/shared/factory'
 import { WEB_PROFILE } from '../src/shared/factoryProfiles'
@@ -55,7 +56,7 @@ async function rig(agent: (a: AgentRun, dir: string) => Promise<Partial<AgentRes
   const baseline = {
     commit: B,
     frozen: [{ path: 'acceptance/orders/1/S1.test.ts', blob: (await git.blobAt(B, 'acceptance/orders/1/S1.test.ts')) as string }],
-    scripts: 'x',
+    scripts: scriptsHash(PKG),
     withheld: [{ id: 'S1.v1', scenario: 'S1', blob: withheldBlob }]
   }
   const order = { id: 'order-1', seq: 1, spec: { title: 'Totals', scenarios: [{ id: 'S1', kind: 'new', text: 'Adding numbers gives their sum.' }] }, baseline } as unknown as FactoryOrder
@@ -174,10 +175,45 @@ describe('build station', () => {
     expect(r.runs).toHaveLength(1)
   })
 
-  it('behaves as the stub for an order with no baseline', async () => {
+  it('holds, never passes, an order with no baseline, and fails without an order', async () => {
     const r = await rig(() => ({}))
     const order = { ...r.ctx().order, baseline: undefined } as FactoryOrder
-    expect(await r.station(r.ctx({ order }))).toEqual({ outcome: 'pass' })
+    expect(await r.station(r.ctx({ order }))).toMatchObject({ outcome: 'hold', reopenWhen: expect.any(String) })
+    expect(await r.station(r.ctx({ order: undefined }))).toMatchObject({ outcome: 'fail' })
     expect(r.runs).toHaveLength(0)
+  })
+
+  it('checks the diff from the head before the run to the head after it, so a builder that commits a frozen change itself is caught', async () => {
+    let commitIt = true
+    const r = await rig(async (_a, dir) => {
+      await fixTotal(dir)
+      if (commitIt) {
+        await put(dir, { 'acceptance/orders/1/S1.test.ts': 'it("S1: adds", () => {})\n' })
+        await createAppGit(dir).commitAll('weaken', 'Foreman-Factory-Build: sneaky')
+      }
+    })
+    const res = await r.station(r.ctx())
+    expect(res).toMatchObject({ outcome: 'fail', reason: expect.stringContaining('acceptance/orders/1/S1.test.ts') })
+    // The next try puts it back as B has it, so its candidate does not differ from B there.
+    commitIt = false
+    const again = await r.station(r.ctx({ attempt: 2 }))
+    expect(again.outcome).toBe('pass')
+    expect(await r.git.diffNames(r.B, (again as { commit: string }).commit)).toEqual(['src/total.ts'])
+  })
+
+  it('accepts a builder that commits its own non-frozen work, and fails one that rewrites the history', async () => {
+    const own = await rig(async (_a, dir) => {
+      await fixTotal(dir)
+      await createAppGit(dir).commitAll('mine', 'Foreman-Factory-Build: own')
+    })
+    expect((await own.station(own.ctx())).outcome).toBe('pass')
+    const rewrite = await rig(async (_a, dir) => {
+      await fixTotal(dir)
+      await rm(path.join(dir, '.git'), { recursive: true, force: true })
+      const g = createAppGit(dir)
+      await g.init()
+      await g.commitAll('new root', 'Foreman-Factory-Build: root')
+    })
+    expect(await rewrite.station(rewrite.ctx())).toMatchObject({ outcome: 'fail', reason: expect.stringContaining('history') })
   })
 })

@@ -1,12 +1,13 @@
 // The Verify station (docs/research/software-factory-impl-2.md §4.5): its pure rules, and the station itself on fakes (a
 // fake git, a fake box, a fake scratch). Every row of the §4.5 table, the pins, dependencies, frozen paths, "partly" and
 // `notVerified`, and that nothing runs outside a scratch folder.
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { StationContext, StationResult } from '../src/main/factory'
 import type { AppGit } from '../src/main/factoryStations/appGit'
+import { scriptsHash } from '../src/main/factoryStations/pins'
 import type { BoxResult, BoxRun, StationKit } from '../src/main/factoryStations/kit'
 import { verifyStation } from '../src/main/factoryStations/verify'
 import { evidenceProblems, type FactoryApp, type FactoryOrder, type TestOutcome } from '../src/shared/factory'
@@ -214,11 +215,16 @@ const WITHHELD = [
 ]
 const FILES = {
   'acceptance/orders/1/S1.test.ts': 'S1: a report loads',
-  'acceptance/orders/1/S2.test.ts': 'S2: login still works',
-  'acceptance/orders/1/.withheld/S1.v1.test.ts': 'S1: a report loads',
-  'acceptance/orders/1/.withheld/S1.v2.test.ts': 'S1: a report loads',
-  'acceptance/orders/1/.withheld/S2.v1.test.ts': 'S2: login still works'
+  'acceptance/orders/1/S2.test.ts': 'S2: login still works'
 }
+// Where the withheld variations go in a scratch copy: beside the visible tests (the same place Tests puts them).
+const WFILES = {
+  'acceptance/orders/1/S1.v1.test.ts': 'S1: a report loads',
+  'acceptance/orders/1/S1.v2.test.ts': 'S1: a report loads',
+  'acceptance/orders/1/S2.v1.test.ts': 'S2: login still works'
+}
+const FILE_TEXT: Record<string, string> = { ...FILES, ...WFILES }
+const SCRIPTS_PIN = scriptsHash('{"scripts":{"test":"vitest"}}')
 const profile: TargetProfile = {
   ...WEB_PROFILE,
   checks: [{ name: 'types', command: 'CHECK-types' }, { name: 'unit', command: 'CHECK-unit' }],
@@ -238,6 +244,8 @@ interface World {
   order?: Partial<FactoryOrder>
   blobs?: Record<string, string | undefined>
   profile?: Partial<TargetProfile>
+  // Runs after a commit is exported, to change the scratch copy the way a hostile commit's tree could.
+  exported?: (dir: string, sha: string) => Promise<void>
 }
 
 const tmp: string[] = []
@@ -255,11 +263,11 @@ const vitestJson = (files: string[], status: Partial<Record<string, Status>>): s
       assertionResults: [
         {
           ancestorTitles: [],
-          fullName: FILES[name as keyof typeof FILES],
-          title: FILES[name as keyof typeof FILES],
+          fullName: FILE_TEXT[name],
+          title: FILE_TEXT[name],
           status: st,
           duration: 1,
-          failureMessages: st === 'failed' ? [`AssertionError: expected 1 to be 2 ${name.includes('withheld') ? SECRET : 'visible-detail'}`] : []
+          failureMessages: st === 'failed' ? [`AssertionError: expected 1 to be 2 ${name in WFILES ? SECRET : 'visible-detail'}`] : []
         }
       ]
     }
@@ -318,6 +326,7 @@ async function rig(w: World = {}) {
         await mkdir(path.dirname(path.join(dir, f)), { recursive: true })
         await writeFile(path.join(dir, f), text)
       }
+      await w.exported?.(dir, sha)
     }
   } as unknown as AppGit
   const blobs: Record<string, string | undefined> = { w1: `${SECRET} 1`, w2: `${SECRET} 2`, w3: `${SECRET} 3`, ...w.blobs }
@@ -332,8 +341,8 @@ async function rig(w: World = {}) {
       if (cmd.startsWith('ACCEPT')) {
         // The withheld files are in the scratch folder, with their text, when the box runs.
         const quoted = [...cmd.matchAll(/'([^']*)'/g)].map((m) => m[1])
-        const files = (quoted.length === 1 && quoted[0] === 'acceptance/orders/1' ? Object.keys(FILES) : quoted).filter((f) => f in FILES)
-        expect(await readFile(path.join(r.folder!, 'acceptance/orders/1/.withheld/S1.v1.test.ts'), 'utf8')).toContain(SECRET)
+        const files = (quoted.length === 1 && quoted[0] === 'acceptance/orders/1/' ? Object.keys(FILE_TEXT) : quoted).filter((f) => f in FILE_TEXT)
+        expect(await readFile(path.join(r.folder!, 'acceptance/orders/1/S1.v1.test.ts'), 'utf8')).toContain(SECRET)
         const status = w.acceptance?.({ sha: sha!, n: next(`${sha}:acc`), files }) ?? {}
         return typeof status === 'string' ? done(0, status) : done(0, vitestJson(files, status))
       }
@@ -360,7 +369,7 @@ async function rig(w: World = {}) {
     seq: 1,
     spec: SPEC,
     packetCommit: P,
-    baseline: { commit: B, frozen: Object.keys(FILES).filter((f) => !f.includes('withheld')).map((p) => ({ path: p, blob: blobOf(B, p)! })).concat([{ path: 'vitest.config.ts', blob: 'blob:cfg' }]), scripts: 'h', withheld: WITHHELD },
+    baseline: { commit: B, frozen: Object.keys(FILES).map((p) => ({ path: p, blob: blobOf(B, p)! })).concat([{ path: 'vitest.config.ts', blob: 'blob:cfg' }]), scripts: SCRIPTS_PIN, withheld: WITHHELD },
     candidateCommit: C,
     dependencies: [],
     ...w.order
@@ -398,7 +407,7 @@ describe('Verify station: a pass', () => {
     expect(res.artifacts!.map((a) => a.name).sort()).toEqual(['verify-1-acceptance.txt', 'verify-1-types.log', 'verify-1-unit.log'])
     expect(JSON.stringify(res)).not.toContain(SECRET)
     // The run order: install, then the checks cheapest first, then acceptance
-    expect(r.runs.map((x) => x.run.command[2])).toEqual(['INSTALL', 'CHECK-types', 'CHECK-unit', "ACCEPT 'acceptance/orders/1'"])
+    expect(r.runs.map((x) => x.run.command[2])).toEqual(['INSTALL', 'CHECK-types', 'CHECK-unit', "ACCEPT 'acceptance/orders/1/'"])
   })
 
   it('works only in scratch folders: never the app folder, each the candidate’s export, all disposed', async () => {
@@ -526,10 +535,29 @@ describe('Verify station: dependencies', () => {
   })
 })
 
+describe('Verify station: links in the exported folder', () => {
+  it('never writes the withheld tests through a link the candidate put where they go', async () => {
+    const outside = await mkdtemp(path.join(os.tmpdir(), 'factory-verify-outside-'))
+    tmp.push(outside)
+    const r = await rig({
+      exported: async (dir, sha) => {
+        if (sha !== C) return
+        await rm(path.join(dir, 'acceptance/orders/1'), { recursive: true })
+        await symlink(outside, path.join(dir, 'acceptance/orders/1'), 'junction')
+      }
+    })
+    const res = await r.run()
+    expect(res).toMatchObject({ outcome: 'fail', reason: expect.stringMatching(/link/) })
+    expect(await readdir(outside)).toEqual([])
+    expect(r.runs).toEqual([])
+    expect(r.disposed.sort()).toEqual([...r.created].sort())
+  })
+})
+
 describe('Verify station: a red scenario', () => {
   // S1 is `new`, S2 is `keep`. The first acceptance run on C is n = 0; reruns are 1 to 3. On the base, the reruns are 0 to 2.
   const S1 = 'acceptance/orders/1/S1.test.ts'
-  const S1v = 'acceptance/orders/1/.withheld/S1.v1.test.ts'
+  const S1v = 'acceptance/orders/1/S1.v1.test.ts'
   const S2 = 'acceptance/orders/1/S2.test.ts'
 
   it('new, red on all three reruns: a failure, and the base is never run', async () => {
@@ -585,7 +613,7 @@ describe('Verify station: a red scenario', () => {
     expect(JSON.stringify(res)).not.toContain(SECRET)
     expect(ev(res)?.results?.find((x) => x.id === 'S1')).toMatchObject({ outcome: 'failed', variations: { total: 2, passed: 1 } })
     // the variation's file is part of the reruns
-    expect(accRuns(r, C)[1].run.command[2]).toContain('.withheld/S1.v1.test.ts')
+    expect(accRuns(r, C)[1].run.command[2]).toContain('orders/1/S1.v1.test.ts')
   })
   it('a skipped test is red, never a pass', async () => {
     const r = await rig({ acceptance: ({ sha }) => (sha === C ? { [S1]: 'skipped' } : {}) })
@@ -597,7 +625,7 @@ describe('Verify station: a red scenario', () => {
       const res = await r.run()
       expect(res.outcome, raw).not.toBe('pass')
       // with no known files, the reruns take the order’s whole folder
-      expect(accRuns(r, C)[1].run.command[2]).toBe("ACCEPT 'acceptance/orders/1'")
+      expect(accRuns(r, C)[1].run.command[2]).toBe("ACCEPT 'acceptance/orders/1/'")
     }
   })
   it('a variation missing from the results is red', async () => {

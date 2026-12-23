@@ -3,10 +3,10 @@
 // the run when it needs one. The proxy is always stopped (and its meter settled) in `finally`, whatever happened.
 import { randomBytes } from 'node:crypto'
 import { Readable } from 'node:stream'
-import { BUILT_IN_PROFILES, WEB_PROFILE } from '../../shared/factoryProfiles'
 import type { ProxyHandle } from '../factoryEgress'
 import { FactoryKeyStore } from '../factoryEgress'
 import { WORK_PROXY_ENV, ensureInternalNetwork, hostUser, realAppFolder, workOrderRunArgs, workProxyEnv } from '../factorySandbox'
+import { resolveProfile } from './profile'
 import type { BoxResult, BoxRun, StationDeps } from './kit'
 
 const DEFAULT_OUTPUT_BYTES = 1024 * 1024
@@ -61,7 +61,7 @@ export function createBox(deps: StationDeps): { run(r: BoxRun): Promise<BoxResul
     if (r.signal.aborted) return { code: null, stdout: '', stderr: '', timedOut: false, aborted: true }
     const passed = deps.sandbox.pass()
     if (!passed) throw new Error('Run `foreman factory doctor` first: work containers run the image the doctor tested.')
-    const profile = BUILT_IN_PROFILES.find((p) => p.name === (r.app.profile?.name ?? r.app.target)) ?? WEB_PROFILE
+    const profile = resolveProfile(r.app)
     const folder = await realAppFolder(r.folder ?? r.app.folder)
     const network = `foreman-factory-${short(r.app.id)}`
     const name = `foreman-factory-${short(r.app.id)}-${randomBytes(4).toString('hex')}`

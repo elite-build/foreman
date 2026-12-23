@@ -146,7 +146,11 @@ const within = (parent: string, child: string): boolean => {
 }
 
 class AppGitImpl implements AppGit {
-  constructor(readonly folder: string) {}
+  constructor(
+    readonly folder: string,
+    // When set, `exportTo` and `mirrorCommit` write only below this folder (the factory's data folder).
+    private readonly confineTo?: string
+  ) {}
 
   private get gitDir(): string {
     return path.join(this.folder, '.git')
@@ -210,6 +214,7 @@ class AppGitImpl implements AppGit {
     const real = realOrPlanned(dir)
     const app = realOrPlanned(this.folder)
     if (within(app, real) || within(real, app)) throw new Error(`The ${what} must be outside the app folder, and not hold it.`)
+    if (this.confineTo !== undefined && !within(realOrPlanned(this.confineTo), real)) throw new Error(`The ${what} must be inside the factory’s data folder.`)
     return real
   }
 
@@ -398,6 +403,6 @@ export function factoryIdentityOptions(): string[] {
   return ['-c', `user.name=${FACTORY_AUTHOR.name}`, '-c', `user.email=${FACTORY_AUTHOR.email}`, '-c', 'commit.gpgsign=false']
 }
 
-export function createAppGit(folder: string): AppGit {
-  return new AppGitImpl(path.resolve(folder))
+export function createAppGit(folder: string, confineTo?: string): AppGit {
+  return new AppGitImpl(path.resolve(folder), confineTo)
 }

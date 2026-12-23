@@ -5,7 +5,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { evidenceProblems, type FactoryApp, type FactoryEvent, type FactoryOrder } from '../src/shared/factory'
 import type { PublishPlan } from '../src/shared/factoryPublish'
 import type { StationContext, StationResult } from '../src/main/factory'
-import { CI_NOTE, NOT_PUBLISHED_NOTE, pullRequestStation, type PullRequestKit } from '../src/main/factoryStations/pullRequest'
+import { CI_NOTE, NOT_PUBLISHED_NOTE, pullRequestStation } from '../src/main/factoryStations/pullRequest'
+import type { StationKit } from '../src/main/factoryStations/kit'
 
 const V = 'a'.repeat(40)
 const LATER = 'b'.repeat(40)
@@ -31,6 +32,7 @@ const order = (over: Record<string, unknown> = {}): FactoryOrder =>
 const pass = (station: string, data: Record<string, unknown>): FactoryEvent => ({ orderId: 'o1', kind: 'pass', data: { station, ...data } }) as unknown as FactoryEvent
 const verifyPass = (data: Record<string, unknown> = {}): FactoryEvent =>
   pass('verify', {
+    commit: V,
     results: [{ id: 'S1', outcome: 'passed', commit: V, variations: { total: 2, passed: 2 } }],
     howToTry: 'npm install && npm start',
     notVerified: [],
@@ -38,7 +40,7 @@ const verifyPass = (data: Record<string, unknown> = {}): FactoryEvent =>
   })
 
 interface Rig {
-  kit: PullRequestKit
+  kit: StationKit
   publish: ReturnType<typeof vi.fn>
   head: ReturnType<typeof vi.fn>
   diffNames: ReturnType<typeof vi.fn>
@@ -61,8 +63,8 @@ function rig(events: FactoryEvent[], opts: { armed?: boolean; halted?: string | 
     publishing: () => (opts.armed ? { repo: 'acme/widgets', account: opts.account ?? 'octo', armed: true } : { armed: false }),
     git: () => ({ head, diffNames, isAncestor: async (a: string, b: string) => a === b && (a === V || a === LATER) }),
     publisher,
-    events: () => events
-  } as unknown as PullRequestKit
+    events: () => (events.some((e) => e.data.station === 'review') ? events : [...events, pass('review', { commit: V, findings: [] })])
+  } as unknown as StationKit
   return { kit, publish, head, diffNames, touched }
 }
 const ctx = (o: FactoryOrder = order()): StationContext => ({ app, order: o, signal: new AbortController().signal, attempt: 1, recovered: false })
@@ -98,6 +100,21 @@ describe('Pull request station', () => {
     expect(await run(rig([verifyPass()]), none)).toMatchObject({ outcome: 'hold' })
   })
 
+  it('holds, and plans nothing, unless Review passed the very commit Verify passed', async () => {
+    const noReview = order()
+    delete (noReview as { reviewedCommit?: string }).reviewedCommit
+    const r = rig([verifyPass()], { armed: true })
+    expect(await run(r, noReview)).toMatchObject({ outcome: 'hold', reason: expect.stringContaining('Review has not passed') })
+    // The order row says V, but the recorded passes say otherwise.
+    expect(await run(rig([verifyPass(), pass('review', { commit: LATER })]))).toMatchObject({ outcome: 'hold', reason: expect.stringContaining('do not both name') })
+    expect(await run(rig([verifyPass({ commit: LATER })]))).toMatchObject({ outcome: 'hold' })
+    expect(r.publish).not.toHaveBeenCalled()
+  })
+
+  it('fails without an order', async () => {
+    expect(await pullRequestStation(rig([]).kit)({ app, signal: new AbortController().signal, attempt: 1, recovered: false })).toMatchObject({ outcome: 'fail' })
+  })
+
   it('holds while the factory is halted, and without Verify’s evidence', async () => {
     const halted = rig([verifyPass()], { halted: 'owner asked' })
     expect(await run(halted)).toMatchObject({ outcome: 'hold', reason: expect.stringContaining('owner asked') })
@@ -109,7 +126,7 @@ describe('Pull request station', () => {
     const evil = 'Ping @everyone, fixes #12 <img src=x onerror=alert(1)> [x](http://evil.test)‮'
     const r = rig([
       verifyPass({ howToTry: 'run it\n```\n@octocat close this\n```' }),
-      pass('review', { findings: [{ severity: 'low', text: `${evil}` }] })
+      pass('review', { commit: V, findings: [{ severity: 'low', text: `${evil}` }] })
     ])
     const text = bodyOf(await run(r, order({ spec: { title: 'T', scenarios: [{ id: 'S1', kind: 'new', text: evil }] } })))
     expect(text).not.toMatch(/[‮​]/)

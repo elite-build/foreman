@@ -4,7 +4,7 @@
 // edits a pull request, and nothing here reads the app folder's current head: the plan holds the verified sha and no other.
 import type { FactoryEvent } from '../../shared/factory'
 import { publishBlockers, publishPlan, publishPlanText } from '../../shared/factoryPublish'
-import { STUB_STATIONS, sha256Hex, type StationResult, type StationRunner } from '../factory'
+import { sha256Hex, type StationResult, type StationRunner } from '../factory'
 import { gatherPublishInputs, publishText, type HardenedGit } from '../factoryPublish'
 import type { StationKit } from './kit'
 
@@ -18,19 +18,31 @@ const BASE = 'main'
 // stand in. They only show in the dry run's text, and the publisher is not called then.
 const PLACEHOLDER = { upstream: 'owner/app', forkOwner: 'factory' } as const
 
-/** The kit, with the one read the station needs that the kit's frozen type doesn't list: a work order's line events (Verify's and Review's passes). */
-export type PullRequestKit = StationKit & { events?(appId: string, orderId: string): FactoryEvent[] }
+/** The commit the last pass of a station recorded in the order's events, or undefined. */
+const passedCommit = (events: FactoryEvent[], station: string): string | undefined => {
+  const pass = events.filter((e) => e.kind === 'pass' && e.data.station === station).pop()
+  return typeof pass?.data.commit === 'string' ? pass.data.commit : undefined
+}
 
 const hold = (reason: string): StationResult => ({ outcome: 'hold', reason, reopenWhen: REOPEN })
 
 export const pullRequestStation = (kit: StationKit): StationRunner => {
-  const k = kit as PullRequestKit
   return async (ctx) => {
-    if (ctx.order === undefined) return STUB_STATIONS.order['pull-request'](ctx)
+    if (ctx.order === undefined) return { outcome: 'fail', reason: 'The Pull request station needs a work order.' }
     const { app, order } = ctx
     const halted = kit.halted()
     if (halted !== null) return hold(`The factory is halted${halted ? `: ${halted}` : ''}.`)
-    if (!k.events) return hold('The pull request cannot be assembled: this station cannot read the work order’s recorded evidence.')
+
+    // Verify's and Review's records, from the events. Nothing is published unless Review looked at the very commit Verify passed.
+    const events = kit.events(app.id, order.id)
+    const verified = order.verifiedCommit
+    const reviewed = order.reviewedCommit
+    if (!verified) return hold('Verify has not recorded a commit it passed for this work order.')
+    if (!reviewed) return hold('Review has not passed this work order, so there is nothing reviewed to publish.')
+    if (reviewed !== verified) return hold(`Review looked at ${reviewed.slice(0, 12)} but Verify passed ${verified.slice(0, 12)}. Any difference cancels the evidence.`)
+    if (passedCommit(events, 'verify') !== verified || passedCommit(events, 'review') !== reviewed) {
+      return hold('The recorded passes of Verify and Review do not both name the verified commit.')
+    }
 
     const publishing = kit.publishing(app.id)
     if (publishing.armed && (!publishing.repo || !publishing.account)) {
@@ -48,7 +60,7 @@ export const pullRequestStation = (kit: StationKit): StationRunner => {
     const inputs = await gatherPublishInputs(
       app,
       order,
-      k.events(app.id, order.id),
+      events,
       { ...(upstream ? { upstream } : {}), ...(forkOwner ? { forkOwner } : {}), base: BASE },
       folderGit
     )

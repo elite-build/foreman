@@ -371,3 +371,51 @@ export function acceptancePath(file: string | undefined): string | undefined {
   if (at < 0) return undefined
   return normalizePath(norm.slice(norm.startsWith('acceptance/') ? 0 : at + 1))
 }
+
+// ---- what Tests (O2) and Verify (O4) both do, written once so the two can't drift apart ----
+
+/** The folder of an order's acceptance tests. */
+export const acceptanceOrderDir = (seq: number): string => `acceptance/orders/${seq}`
+
+/** The scripts pin: `package.json#scripts` as one canonical text, keys sorted. Tests hashes it into `baseline.scripts`; Build and Verify compare it. A package.json that can't be read never equals one that can. */
+export function scriptsPinText(packageJsonText: string | undefined): string {
+  if (packageJsonText === undefined) return '{}'
+  let scripts: Record<string, unknown> = {}
+  try {
+    const v: unknown = JSON.parse(packageJsonText)
+    if (typeof v !== 'object' || v === null || Array.isArray(v)) return '\0not an object'
+    const s = (v as { scripts?: unknown }).scripts
+    if (s && typeof s === 'object' && !Array.isArray(s)) scripts = s as Record<string, unknown>
+  } catch {
+    return '\0not json'
+  }
+  return JSON.stringify(Object.fromEntries(Object.keys(scripts).sort().map((k) => [k, scripts[k]])))
+}
+
+/** Where a withheld variation goes in a scratch copy, in both stations: beside the order's visible tests, as `S<k>.v<j>.test.ts`. */
+export const withheldTestPath = (seq: number, id: string): string => `${acceptanceOrderDir(seq)}/${id}.test.ts`
+
+/** Whether a visible test of an order is named like a withheld variation (it would be overwritten by one, so Tests refuses it). */
+export const looksWithheld = (file: string): boolean => WITHHELD_FILE.test(file)
+
+const shellQuote = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`
+
+/** The acceptance command, in both stations: the profile's command and the files or folders it is pointed at (a folder ends in `/`, so order 1 never matches order 10). */
+export const acceptanceCommand = (command: string, targets: readonly string[]): string => `${command} ${targets.map(shellQuote).join(' ')}`
+export const orderTarget = (seq: number): string => `${acceptanceOrderDir(seq)}/`
+
+/** How much of the results file the box keeps: one JSON document, which a tail that dropped its start would not parse. */
+export const RESULTS_BYTES = 32 * 1024 * 1024
+
+/** The results of one order only: the tests whose file is under its folder (a result with no file can't be placed, so it stays and is counted). */
+export function ownResults<T extends { tests: { file?: string }[] }>(parsed: T, seq: number): T {
+  const dir = `${acceptanceOrderDir(seq)}/`
+  return {
+    ...parsed,
+    tests: parsed.tests.filter((t) => {
+      if (!t.file) return true
+      const f = t.file.replace(/\\/g, '/')
+      return f.startsWith(dir) || f.includes(`/${dir}`)
+    })
+  }
+}

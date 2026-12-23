@@ -9,6 +9,7 @@ import { parseFeatures, parseScenarios } from '../../shared/factoryShape'
 import type { StationContext, StationResult, StationRunner } from '../factory'
 import { FACTORY_MODELS, type StationKit } from './kit'
 import { PERSONAS, STATION_LIMITS, buildPrompt, type DataBlock } from './prompts'
+import { changedSince } from './scope'
 
 const PACKAGE_SPEC = /^(?:@[a-z0-9][\w.-]*\/)?[a-z0-9][\w.-]*(?:@[^\s,]+)?$/i
 const DEPENDENCIES_LINE = /^\s*(?:[-*+]\s*)?(?:\*\*|__)?\s*dependenc(?:y|ies)\s*(?:\*\*|__)?\s*:\s*(?:\*\*|__)?\s*(.*)$/i
@@ -101,9 +102,10 @@ export const specStation = (kit: StationKit): StationRunner =>
     })
 
     // D18: the diff decides what was allowed, not the flags. A stray path fails the station and is removed.
-    const stray = await removeStray(git, head, own)
+    const { stray, committed } = await removeStray(git, head, own)
     if (run.stop === 'usage-limit') return { outcome: 'usage-limit', ...(run.resetsAt ? { resetsAt: run.resetsAt } : {}) }
     if (run.stop === 'aborted') return { outcome: 'fail', reason: 'Spec was stopped.' }
+    if (committed) return { outcome: 'fail', reason: 'Spec’s agent committed to the app folder, which only Foreman does.' }
     if (stray.length) return { outcome: 'fail', reason: `Spec wrote outside its two files: ${stray.slice(0, 8).join(', ')}. Only ${own.join(' and ')} may change. The extra paths were removed.` }
     if (run.stop === 'max-turns') return { outcome: 'fail', reason: `Spec ran out of turns (${limits.turns}) before it finished.` }
     if (run.stop === 'timeout') return { outcome: 'fail', reason: `Spec ran out of time (${limits.minutes} minutes) before it finished.` }
@@ -133,19 +135,17 @@ function passed(kit: StationKit, order: FactoryOrder, checked: Checked, specText
   }
 }
 
-/** Paths changed outside `own`: untracked ones are deleted, tracked ones put back as they were at `head`. */
-async function removeStray(git: ReturnType<StationKit['git']>, head: string, own: readonly string[]): Promise<string[]> {
+/** Paths changed outside `own`, by the diff from `head` (commits the run added count too): untracked ones are deleted, tracked ones put back as they were at `head`. */
+async function removeStray(git: ReturnType<StationKit['git']>, head: string, own: readonly string[]): Promise<{ stray: string[]; committed: boolean }> {
   const entries = await git.status()
-  const stray = outOfScope(
-    entries.map((e) => e.path),
-    own
-  )
+  const changed = await changedSince(git, head)
+  const stray = outOfScope(changed.paths, own)
   for (const p of stray) {
     const code = entries.find((e) => e.path === p)?.code ?? ''
     if (code === '??') await git.cleanPaths([p])
     else await git.restore(head, [p])
   }
-  return stray
+  return { stray, committed: changed.moved !== undefined || changed.rewritten }
 }
 
 function promptFor(kit: StationKit, ctx: StationContext, order: FactoryOrder, paths: ReturnType<typeof specPaths>, prevSpec?: string, prevScenarios?: string): string {

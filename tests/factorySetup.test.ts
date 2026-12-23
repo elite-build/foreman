@@ -176,9 +176,9 @@ describe('the Setup station', () => {
     expect(await r.station(r.ctx())).toMatchObject({ outcome: 'fail', reason: expect.stringContaining('not stored') })
   })
 
-  it('passes a month-1 app with no Shape output as the stub did', async () => {
+  it('holds, and writes nothing, for an app with no Shape output', async () => {
     const r = await rig()
     const noShape = { ...r.app, shape: undefined } as FactoryApp
-    expect(await r.station({ ...r.ctx(), app: noShape })).toEqual({ outcome: 'pass' })
+    expect(await r.station({ ...r.ctx(), app: noShape })).toMatchObject({ outcome: 'hold', reopenWhen: expect.stringContaining('Shape') })
   })
 })

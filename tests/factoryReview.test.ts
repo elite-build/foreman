@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { StationContext } from '../src/main/factory'
 import { diffBetween, parseFindings, reviewStation } from '../src/main/factoryStations/review'
 import type { AgentResult, AgentRun, StationKit } from '../src/main/factoryStations/kit'
-import type { Evidence, FactoryApp, FactoryOrder } from '../src/shared/factory'
+import type { Evidence, FactoryApp, FactoryEvent, FactoryOrder } from '../src/shared/factory'
 
 const B = 'b'.repeat(40)
 const C = 'c'.repeat(40)
@@ -29,7 +29,10 @@ const order = (over: Partial<FactoryOrder> = {}): FactoryOrder =>
 const block = (findings: unknown) => 'Looked at it.\n```json\n' + JSON.stringify({ findings }) + '\n```\n'
 const done = (finalText: string): AgentResult => ({ stop: 'done', finalText, turns: 3 })
 
-function rig(result: AgentResult | (() => AgentResult) = done(block([])), over: { files?: Record<string, Record<string, string>>; ancestor?: boolean } = {}) {
+const CLEAN: Evidence = { results: [{ id: 'S1', outcome: 'passed', commit: C, variations: { total: 2, passed: 2 } }] }
+const verifyEvents = (evidence: Evidence, commit = C): FactoryEvent[] => [{ seq: 1, appId: 'a1', orderId: 'o1', kind: 'pass', data: { station: 'verify', commit, ...evidence }, at: '' }]
+
+function rig(result: AgentResult | (() => AgentResult) = done(block([])), over: { files?: Record<string, Record<string, string>>; ancestor?: boolean; events?: FactoryEvent[] } = {}) {
   const runs: AgentRun[] = []
   const disposed = vi.fn()
   const exported: string[] = []
@@ -38,6 +41,7 @@ function rig(result: AgentResult | (() => AgentResult) = done(block([])), over: 
     [C]: { 'src/a.ts': 'one\nTWO\nthree\n', 'src/new.ts': 'export {}\n', 'factory/orders/1/spec.md': 'The spec text' }
   }
   const kit = {
+    events: () => over.events ?? verifyEvents(CLEAN),
     git: () => ({
       isAncestor: async () => over.ancestor ?? true,
       diffNames: async () => ['src/a.ts', 'src/new.ts'],
@@ -82,14 +86,26 @@ describe('Review station', () => {
 
   it('can’t turn a Verify fail into a pass, whatever the reviewer says', async () => {
     const bad: Evidence = { results: [{ id: 'S1', outcome: 'failed', commit: C, variations: { total: 2, passed: 1 } }] }
-    const r = rig(done(block([])))
-    const res = await reviewStation(r.kit, () => bad)(ctx(order()))
+    const r = rig(done(block([])), { events: verifyEvents(bad) })
+    const res = await reviewStation(r.kit)(ctx(order()))
     expect(res.outcome).toBe('hold')
     expect(r.runs).toHaveLength(0)
-    const redCheck = await reviewStation(rig().kit, () => ({ checks: [{ name: 'typecheck', outcome: 'failed', ms: 1 }] }))(ctx(order()))
+    const redCheck = await reviewStation(rig(done(block([])), { events: verifyEvents({ ...CLEAN, checks: [{ name: 'typecheck', outcome: 'failed', ms: 1 }] }) }).kit)(ctx(order()))
     expect(redCheck.outcome).toBe('hold')
-    const frozen = await reviewStation(rig().kit, () => ({ frozen: { ok: false, violations: ['x'] } }))(ctx(order()))
+    const frozen = await reviewStation(rig(done(block([])), { events: verifyEvents({ ...CLEAN, frozen: { ok: false, violations: ['x'] } }) }).kit)(ctx(order()))
     expect(frozen.outcome).toBe('hold')
+  })
+
+  it('reads Verify’s record from the events, and holds without one, or on another commit’s, or with no results', async () => {
+    const hold = async (events: FactoryEvent[]) => {
+      const r = rig(done(block([])), { events })
+      expect((await reviewStation(r.kit)(ctx(order()))).outcome).toBe('hold')
+      expect(r.runs).toHaveLength(0)
+    }
+    await hold([])
+    await hold(verifyEvents(CLEAN, 'd'.repeat(40)))
+    await hold(verifyEvents({}))
+    await hold(verifyEvents({ results: [{ id: 'S1', outcome: 'passed', commit: 'd'.repeat(40), variations: { total: 2, passed: 2 } }] }))
   })
 
   it('holds when the candidate is not the commit Verify passed, or the line has no baseline', async () => {
@@ -98,17 +114,16 @@ describe('Review station', () => {
     expect((await reviewStation(r.kit)(ctx(order({ verifiedCommit: undefined })))).outcome).toBe('hold')
     expect((await reviewStation(r.kit)(ctx(order({ baseline: undefined })))).outcome).toBe('hold')
     expect((await reviewStation(r.kit)(ctx(order({ candidateCommit: undefined })))).outcome).toBe('hold')
-    expect((await reviewStation(r.kit)(ctx(undefined))).outcome).toBe('hold')
-    // Month 1's stub line (nothing built, nothing verified) keeps its stub pass, with no commit to publish.
-    expect(await reviewStation(r.kit)(ctx(order({ candidateCommit: undefined, baseline: undefined, verifiedCommit: undefined })))).toEqual({ outcome: 'pass' })
+    expect((await reviewStation(r.kit)(ctx(undefined))).outcome).toBe('fail')
+    // Nothing built and nothing verified is never a pass.
+    expect((await reviewStation(r.kit)(ctx(order({ candidateCommit: undefined, baseline: undefined, verifiedCommit: undefined })))).outcome).toBe('hold')
     expect((await reviewStation(rig(done(block([])), { ancestor: false }).kit)(ctx(order()))).outcome).toBe('hold')
     expect(r.runs).toHaveLength(0)
   })
 
   it('never puts the builder’s words in the prompt, and fences the spec, diff and evidence as data', async () => {
     const r = rig()
-    const evidence: Evidence = { results: [{ id: 'S1', outcome: 'passed', commit: C, variations: { total: 2, passed: 2 } }] }
-    await reviewStation(r.kit, () => evidence)(ctx(order(), BUILDER_SAYS))
+    await reviewStation(r.kit)(ctx(order(), BUILDER_SAYS))
     const prompt = r.runs[0].prompt
     expect(prompt).not.toContain('BUILDER-VERDICT')
     expect(prompt).toContain('The spec text')

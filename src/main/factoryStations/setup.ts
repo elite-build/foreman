@@ -5,7 +5,7 @@
 import { execFile } from 'node:child_process'
 import { mkdir, readdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { STUB_STATIONS, type StationContext, type StationResult, type StationRunner } from '../factory'
+import { type StationContext, type StationResult, type StationRunner } from '../factory'
 import type { CheckRun } from '../../shared/factory'
 import { normalizePath } from '../../shared/factoryPaths'
 import { SHAPE_FILES } from '../../shared/factoryShape'
@@ -45,8 +45,8 @@ async function writeAll(dir: string, files: { path: string; text: string }[]): P
 
 export const setupStation = (kit: StationKit): StationRunner => async (ctx: StationContext): Promise<StationResult> => {
   const { app } = ctx
-  // A month-1 app has no Shape output (its Shape was the stub): there is nothing approved to set up.
-  if (!app.shape) return STUB_STATIONS.app.setup(ctx)
+  // Nothing approved, nothing to set up: an app without Shape's output waits for Shape; it never passes empty-handed.
+  if (!app.shape) return { outcome: 'hold', reason: 'Setup needs the four files Shape wrote and a person approved, and this app has none.', reopenWhen: 'Shape has passed and its files are approved.' }
   const profile = kit.profile(app)
   const stopped = (): StationResult => ({ outcome: 'fail', reason: 'Setup was stopped before it finished.' })
 

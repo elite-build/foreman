@@ -3,7 +3,7 @@
 // only hold the change back: its best answer is a pass that carries C, and a pass is possible only when Verify's evidence is
 // clean, the diff was seen whole and no finding is above low. It can't turn a Verify fail into a pass.
 import type { StationRunner } from '../factory'
-import type { Evidence, FactoryOrder } from '../../shared/factory'
+import type { Evidence, FactoryEvent } from '../../shared/factory'
 import type { AppGit, StationKit } from './kit'
 import { FACTORY_MODELS } from './kit'
 import { PERSONAS, STATION_LIMITS, buildPrompt, type DataBlock } from './prompts'
@@ -91,8 +91,10 @@ export function parseFindings(text: string): { findings: Finding[] } | { problem
 }
 
 /** Why Verify's evidence is not a clean pass, or undefined. Review can never lift this. */
-function evidenceProblem(e: Evidence | undefined): string | undefined {
-  if (!e) return undefined
+function evidenceProblem(e: Evidence, candidate: string): string | undefined {
+  if (!e.results?.length) return 'Verify’s evidence records no scenario results.'
+  const other = e.results.filter((r) => r.commit !== candidate).map((r) => r.id)
+  if (other.length) return `Verify’s evidence for ${other.join(', ')} is for another commit than the candidate.`
   const bad = (e.results ?? []).filter((r) => r.outcome === 'failed').map((r) => r.id)
   if (bad.length) return `Verify’s evidence shows failed scenarios (${bad.join(', ')}).`
   const red = (e.checks ?? []).filter((c) => c.outcome === 'failed').map((c) => c.name)
@@ -103,25 +105,31 @@ function evidenceProblem(e: Evidence | undefined): string | undefined {
 
 const HOLD = (reason: string, reopenWhen: string) => ({ outcome: 'hold' as const, reason, reopenWhen })
 
-/**
- * `evidenceOf` supplies Verify's recorded evidence for the order. The frozen kit has no way to read an order's events, so
- * the registry (which never changes) passes none and the prompt then says so; wiring it is a one-line change where the
- * service builds the stations.
- */
+/** What Verify's last pass recorded for the order, from the factory's events: its evidence keys and the commit it passed. */
+export function verifyRecord(events: FactoryEvent[], orderId: string): { evidence: Evidence; commit?: string } | undefined {
+  const pass = events.filter((e) => e.orderId === orderId && e.kind === 'pass' && e.data.station === 'verify').pop()
+  if (!pass) return undefined
+  const { station: _station, note: _note, commit, packet: _packet, ...rest } = pass.data
+  return { evidence: rest as Evidence, ...(typeof commit === 'string' ? { commit } : {}) }
+}
+
 export const reviewStation =
-  (kit: StationKit, evidenceOf?: (order: FactoryOrder) => Evidence | undefined): StationRunner =>
+  (kit: StationKit): StationRunner =>
   async (ctx) => {
     const { app, order } = ctx
-    const candidate = order?.candidateCommit
-    const base = order?.baseline?.commit
-    // An order that nothing built (no candidate, no baseline) is month 1's stub line, which factoryStations.test.ts keeps
-    // running: the pass carries no commit, so the pull request's reviewed-equals-verified check still refuses to publish it.
-    if (order && !candidate && !base && !order.verifiedCommit) return { outcome: 'pass' }
-    if (!order || !candidate || !base) return HOLD('Review needs the baseline and the candidate commit, and this order has not both.', 'Build and Verify have recorded a candidate.')
+    if (!order) return { outcome: 'fail', reason: 'The Review station needs a work order.' }
+    const candidate = order.candidateCommit
+    const base = order.baseline?.commit
+    // No candidate or baseline: nothing was built, so there is nothing to review and nothing to pass.
+    if (!candidate || !base) return HOLD('Review needs the baseline and the candidate commit, and this order has not both.', 'Build and Verify have recorded a candidate.')
     // Its pass counts only for the commit Verify passed.
     if (order.verifiedCommit !== candidate) return HOLD('The candidate is not the commit Verify passed.', 'Verify has passed the current candidate.')
-    const evidence = evidenceOf?.(order)
-    const blocked = evidenceProblem(evidence)
+    // Verify's own record, read from the events: Review can't be run on a Verify that left none.
+    const verified = verifyRecord(kit.events(app.id, order.id), order.id)
+    if (!verified) return HOLD('There is no record of Verify’s pass for this order.', 'Verify passes and records its evidence.')
+    if (verified.commit !== candidate) return HOLD('Verify’s recorded pass is for a different commit than the candidate.', 'Verify has passed the current candidate.')
+    const evidence = verified.evidence
+    const blocked = evidenceProblem(evidence, candidate)
     if (blocked) return HOLD(`${blocked} Review can only hold work back, never promote it.`, 'Verify passes with a clean record.')
 
     const git = kit.git(app.folder)
@@ -136,7 +144,7 @@ export const reviewStation =
     data.push({ label: `diff ${base.slice(0, 8)}..${candidate.slice(0, 8)}`, text: diff.text })
     data.push({
       label: 'evidence.json',
-      text: evidence ? JSON.stringify(evidence, null, 2) : 'Verify’s recorded evidence is not available to this review.'
+      text: JSON.stringify(evidence, null, 2)
     })
 
     const scratch = await kit.scratch(app.id, `review-${order.seq}`)

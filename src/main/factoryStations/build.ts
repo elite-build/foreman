@@ -4,27 +4,17 @@
 // the withheld variations: the prompt holds the scenarios and the last feedback, and the feedback is scrubbed of any withheld text.
 import { createHash } from 'node:crypto'
 import { frozenSet, frozenViolations, isFrozen } from '../../shared/factoryPaths'
-import { STUB_STATIONS, type StationContext, type StationResult, type StationRunner } from '../factory'
+import { type StationContext, type StationResult, type StationRunner } from '../factory'
 import type { FactoryApp, FactoryOrder } from '../../shared/factory'
 import type { AppGit } from './appGit'
 import { FACTORY_MODELS, type StationKit } from './kit'
+import { scriptsHash } from './pins'
 import { PERSONAS, STATION_LIMITS, buildPrompt } from './prompts'
+import { changedSince } from './scope'
 
 type Baseline = NonNullable<FactoryOrder['baseline']>
 
 const sha256 = (text: string): string => createHash('sha256').update(text, 'utf8').digest('hex')
-
-/** The scripts of a package.json text, as one comparable string; undefined when there is no file, null when it isn't JSON. */
-function scriptsOf(text: string | undefined): string | null | undefined {
-  if (text === undefined) return undefined
-  try {
-    const scripts = (JSON.parse(text) as { scripts?: unknown } | null)?.scripts
-    const sorted = scripts && typeof scripts === 'object' ? Object.fromEntries(Object.entries(scripts as Record<string, unknown>).sort(([a], [b]) => a.localeCompare(b))) : {}
-    return JSON.stringify(sorted)
-  } catch {
-    return null
-  }
-}
 
 /** The feedback with every line of withheld test text taken out (it should never hold any; this is the second lock). */
 function scrub(feedback: string, withheld: string[]): string {
@@ -55,9 +45,8 @@ async function violationsIn(git: AppGit, baseline: Baseline, candidate: string, 
   for (const p of frozenViolations(await git.diffNames(baseline.commit, candidate), frozen)) {
     if ((await git.blobAt(candidate, p)) !== was.get(p)) bad.push(p)
   }
-  const before = scriptsOf(await git.readAt(baseline.commit, 'package.json'))
-  const after = scriptsOf(await git.readAt(candidate, 'package.json'))
-  if (before !== after && !bad.includes('package.json')) bad.push('package.json#scripts')
+  // The one scripts pin Tests recorded in the baseline, the same hash Verify compares.
+  if (scriptsHash(await git.readAt(candidate, 'package.json')) !== baseline.scripts && !bad.includes('package.json')) bad.push('package.json#scripts')
   return bad
 }
 
@@ -84,8 +73,9 @@ export const buildStation =
   async (ctx: StationContext): Promise<StationResult> => {
     const { app, order } = ctx
     const baseline = order?.baseline
-    // An order Tests never gave a baseline (month 1's) has nothing to hold the builder to: it flows as the stub did.
-    if (!order || !baseline) return STUB_STATIONS.order.build(ctx)
+    if (!order) return { outcome: 'fail', reason: 'The Build station needs a work order.' }
+    // With no baseline there are no frozen tests to hold the builder to, and nothing to build against: hold, never pass.
+    if (!baseline) return { outcome: 'hold', reason: 'Build needs the baseline Tests committed, and this order has none.', reopenWhen: 'Tests has passed for this order.' }
 
     const git = kit.git(app.folder)
     const profile = kit.profile(app as FactoryApp)
@@ -128,6 +118,13 @@ export const buildStation =
     if (run.stop === 'timeout') return { outcome: 'fail', reason: `The builder ran past ${limits.minutes} minutes without finishing. Its changes are kept for the next try.` }
     if (run.stop === 'error') return { outcome: 'fail', reason: `The builder stopped with an error: ${run.error ?? 'unknown'}` }
 
+    // The builder has a shell and can commit itself, so the folder's status alone says nothing: a history that no longer builds on
+    // the head before the run can't be built on. What it changed is judged below on the diff from B to the candidate, which
+    // holds every commit it made as well as its uncommitted work (a frozen path that is not B's blob fails, however it got there).
+    const changed = await changedSince(git, head)
+    if (changed.rewritten) {
+      return { outcome: 'fail', reason: 'The builder rewrote the app’s history, so there is no candidate to verify. Foreman commits; the builder only changes files.' }
+    }
     // 3. Commit what it did, once.
     const commit = await git.commitAll(`Build for work order ${order.seq}`, `Foreman-Factory-Build: ${order.id}/${ctx.attempt}`)
     kit.blobs.put(marker(commit))

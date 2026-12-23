@@ -4,8 +4,8 @@
 // behind it (box.ts, agent.ts, appGit.ts, publisher.ts, ../factoryStarters.ts) are replaced whole by their slices.
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import path from 'node:path'
-import type { FactoryApp, FactoryOrder } from '../../shared/factory'
-import { BUILT_IN_PROFILES, WEB_PROFILE, type TargetProfile } from '../../shared/factoryProfiles'
+import type { FactoryApp, FactoryEvent, FactoryOrder } from '../../shared/factory'
+import type { TargetProfile } from '../../shared/factoryProfiles'
 import type { PublishPlan } from '../../shared/factoryPublish'
 import type { DockerCli } from '../cloud/dockerProvider'
 import type { ForemanDb } from '../db'
@@ -16,6 +16,7 @@ import type { SecretStore } from '../secrets'
 import { createAgent } from './agent'
 import { createAppGit, type AppGit } from './appGit'
 import { createBox } from './box'
+import { resolveProfile } from './profile'
 import { createPublisher } from './publisher'
 
 export type { AppGit } from './appGit'
@@ -71,7 +72,10 @@ export interface StationKit {
   agent: { run(a: AgentRun): Promise<AgentResult> }
   git(folder: string): AppGit
   blobs: { put(text: string): string; get(sha: string): string | undefined }
+  // The app's pinned `{ name, version }`, exactly; throws ProfileUnavailable (the registry holds the station) when this build lacks it.
   profile(app: FactoryApp): TargetProfile
+  // A read-only view of the factory's events: an order's (appId, orderId) or the app line's (orderId null). Stations read each other's records here.
+  events(appId: string, orderId: string | null): FactoryEvent[]
   starter(id: string): { path: string; text: string }[]
   scratch(appId: string, label: string): Promise<{ dir: string; dispose(): Promise<void> }>
   // The app's publishing opt-in (`factory publishing on`): the repository and the gh account, and whether it is armed.
@@ -111,9 +115,11 @@ export function createStationKit(deps: StationDeps): StationKit {
   return {
     box,
     agent: createAgent(deps, box),
-    git: (folder) => createAppGit(folder),
+    // An export or a mirror goes only under the factory's own data folder.
+    git: (folder) => createAppGit(folder, deps.dataDir),
     blobs: { put: (text) => deps.db().putFactoryBlob(text), get: (sha) => deps.db().factoryBlob(sha) },
-    profile: (app) => BUILT_IN_PROFILES.find((p) => p.name === (app.profile?.name ?? app.target)) ?? WEB_PROFILE,
+    profile: (app) => resolveProfile(app),
+    events: (appId, orderId) => deps.db().factoryEvents(appId, { orderId }),
     starter: (id) => starterFiles(id),
     // Foreman's own scratch folders, under its data folder and never inside an app's (D30).
     async scratch(appId, label) {

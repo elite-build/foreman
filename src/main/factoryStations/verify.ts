@@ -2,37 +2,38 @@
 // scratch folder it owns (D30). No agent runs here. It checks the pins, the frozen set and the dependencies on the diff, then
 // runs the install, the checks, the acceptance tests with the withheld variations added, and the real interface in the box;
 // `verifyDecision` (src/shared/factoryVerify.ts) says what the results mean. Nothing is ever run in the app's own folder.
-import { mkdir, writeFile } from 'node:fs/promises'
-import path from 'node:path'
 import type { TestOutcome } from '../../shared/factory'
 import { frozenSet } from '../../shared/factoryPaths'
 import { parseResults, scenarioResults, type ParsedResults } from '../../shared/factoryResults'
 import {
   RERUNS,
+  RESULTS_BYTES,
+  acceptanceCommand,
   acceptancePath,
+  orderTarget,
+  ownResults,
+  withheldTestPath,
   dependencyFacts,
   frozenReport,
   howToTry,
   pinProblems,
   scenarioOutcome,
-  scriptsText,
   staticDecision,
   verifyDecision,
   type CheckFacts,
   type ScenarioFacts
 } from '../../shared/factoryVerify'
 import type { StationResult, StationRunner } from '../factory'
+import { UnsafePath, writeInside } from './fsSafe'
 import type { BoxResult, StationKit } from './kit'
+import { scriptsHash } from './pins'
 
 const INSTALL_MS = 10 * 60_000
 const CHECK_MS = 10 * 60_000
 const ACCEPTANCE_MS = 15 * 60_000
-// A results file is one JSON document: a tail that dropped its start would not parse, so the box keeps a lot of it.
-const RESULTS_BYTES = 32 * 1024 * 1024
 const LOG_IN_EVIDENCE = 2000
 const LOG_ARTIFACT = 64 * 1024
 
-const quote = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`
 const tail = (s: string, n: number): string => (s.length > n ? s.slice(s.length - n) : s)
 const outputOf = (r: BoxResult): string => [r.stdout, r.stderr].filter(Boolean).join(r.stdout && r.stderr ? '\n' : '')
 const green = (r: BoxResult): TestOutcome => (r.code === 0 && !r.timedOut && !r.aborted ? 'passed' : 'failed')
@@ -82,8 +83,8 @@ export const verifyStation =
       frozen: frozenSet(profile),
       baselineFrozen: baseline.frozen,
       blobAtCandidate,
-      // Compared as text against B itself, the trusted pin: a hash recorded elsewhere can only add false alarms.
-      scriptsChanged: scriptsText(basePkg) !== scriptsText(candPkg)
+      // The one scripts pin Tests recorded in the baseline (the same hash Build compares).
+      scriptsChanged: scriptsHash(candPkg) !== baseline.scripts
     })
     const dependencies = dependencyFacts(basePkg, candPkg, order.dependencies ?? [])
     const trial = howToTry(profile, candidate)
@@ -94,7 +95,9 @@ export const verifyStation =
     // Everything that runs does so in scratch folders (D30), disposed whatever happens.
     const folders: { dispose(): Promise<void> }[] = []
     try {
-      const withheld = baseline.withheld.map((w, i) => ({ ...w, file: withheldFile(order.seq, w, baseline.withheld, i), text: kit.blobs.get(w.blob) }))
+      const withheld = baseline.withheld.map((w) => ({ ...w, file: withheldTestPath(order.seq, w.id), text: kit.blobs.get(w.blob) }))
+      const odd = withheld.filter((w) => !/^S\d{1,3}\.v\d{1,3}$/.test(w.id))
+      if (odd.length) return { outcome: 'hold', reason: `The baseline names a withheld variation Verify can’t place (${odd[0].id.slice(0, 40)}).`, reopenWhen: 'Tests runs again and records its variations', evidence: { ...evidence, frozen, dependencies, howToTry: trial } }
       const lost = withheld.filter((w) => w.text === undefined)
       if (lost.length) {
         return {
@@ -109,16 +112,10 @@ export const verifyStation =
         const s = await kit.scratch(app.id, `verify-${order.seq}-${label}`)
         folders.push(s)
         await git.exportTo(sha, s.dir)
-        await writeWithheld(s.dir, withheld)
+        // Written without following a link: a candidate that holds one where the tests go can't aim the write elsewhere.
+        for (const w of withheld) await writeInside(s.dir, w.file, w.text ?? '')
         const failed = profile.install ? await exec(s.dir, profile.install, 'packages', INSTALL_MS) : undefined
         return { dir: s.dir, ...(failed && green(failed) !== 'passed' ? { failed } : {}) }
-      }
-      const writeWithheld = async (dir: string, files: { file: string; text?: string }[]): Promise<void> => {
-        for (const w of files) {
-          const at = path.join(dir, ...w.file.split('/'))
-          await mkdir(path.dirname(at), { recursive: true })
-          await writeFile(at, w.text ?? '')
-        }
       }
       const exec = (dir: string, command: string, proxy: 'packages' | 'none', timeoutMs: number, display = false, maxOutputBytes?: number): Promise<BoxResult> =>
         kit.box.run({
@@ -162,14 +159,15 @@ export const verifyStation =
         text: s.text,
         expectedVariations: baseline.withheld.filter((w) => w.scenario === s.id).length
       }))
-      const orderDir = `acceptance/orders/${order.seq}`
+      const orderDir = orderTarget(order.seq)
       let parsed: ParsedResults | undefined
       const acc = profile.acceptance
       const expected = scenarios.map((s) => s.id)
+      const ownParsed = (p: ParsedResults): ParsedResults => ownResults(p, order.seq)
       const roll = (p: ParsedResults | undefined) => new Map(scenarioResults(p?.ok ? p : { tests: [] }, expected).map((r) => [r.id, r]))
       if (acc) {
-        const r = await exec(cand.dir, `${acc.command} ${quote(orderDir)}`, 'none', ACCEPTANCE_MS, profile.display, RESULTS_BYTES)
-        parsed = parseResults(r.stdout, acc.results)
+        const r = await exec(cand.dir, acceptanceCommand(acc.command, [orderDir]), 'none', ACCEPTANCE_MS, profile.display, RESULTS_BYTES)
+        parsed = ownParsed(parseResults(r.stdout, acc.results))
         const stop = stopped()
         if (stop) return stop
         const byId = roll(parsed)
@@ -202,8 +200,8 @@ export const verifyStation =
       if (acc && red.length) {
         const target = rerunTarget(red, withheld, orderDir, parsed)
         const rerun = async (dir: string, which: ScenarioFacts[]): Promise<Map<string, TestOutcome>> => {
-          const r = await exec(dir, `${acc.command} ${target}`, 'none', ACCEPTANCE_MS, profile.display, RESULTS_BYTES)
-          const byId = roll(parseResults(r.stdout, acc.results))
+          const r = await exec(dir, acceptanceCommand(acc.command, target), 'none', ACCEPTANCE_MS, profile.display, RESULTS_BYTES)
+          const byId = roll(ownParsed(parseResults(r.stdout, acc.results)))
           return new Map(which.map((s) => [s.id, scenarioOutcome(byId.get(s.id), s.expectedVariations)]))
         }
         for (const s of red) s.reruns = { candidate: [], base: [] }
@@ -241,6 +239,10 @@ export const verifyStation =
         artifacts: logs,
         ...(decision.partly.length ? { note: `Partly verified: ${decision.partly.join(', ')} (the tests ran smaller than the scenario asks).` } : {})
       }
+    } catch (e) {
+      // The candidate holds a link where Verify puts the withheld tests: nothing was written through it, and nothing more runs.
+      if (e instanceof UnsafePath) return { outcome: 'fail', reason: `The candidate can’t be verified: ${e.message}. A link where the acceptance tests go would let a write land outside the scratch copy.`, evidence: { ...evidence, frozen, dependencies, howToTry: trial } }
+      throw e
     } finally {
       for (const f of folders) await f.dispose().catch(() => undefined)
     }
@@ -254,24 +256,18 @@ function decided(d: ReturnType<typeof verifyDecision>): StationResult {
   return { outcome: 'hold', reason: d.reason, reopenWhen: d.reopenWhen, evidence: d.evidence }
 }
 
-/** Where a withheld variation goes in the scratch folder: beside the visible tests, in `.withheld/`, named `S<k>.v<j>.test.ts`. */
-function withheldFile(seq: number, w: { id: string; scenario: string }, all: { id: string; scenario: string }[], index: number): string {
-  const name = /^S\d{1,3}\.v\d{1,3}$/.test(w.id) ? w.id : `${w.scenario}.v${all.slice(0, index).filter((x) => x.scenario === w.scenario).length + 1}`
-  return `acceptance/orders/${seq}/.withheld/${name}.test.ts`
-}
-
 /** What a rerun is pointed at: the red scenarios' files when every one is known, else the order's whole folder. */
-function rerunTarget(red: ScenarioFacts[], withheld: { scenario: string; file: string }[], orderDir: string, parsed: ParsedResults | undefined): string {
+function rerunTarget(red: ScenarioFacts[], withheld: { scenario: string; file: string }[], orderDir: string, parsed: ParsedResults | undefined): string[] {
   const files = new Set<string>()
   for (const s of red) {
     const tests = [...(s.result?.visible ?? []), ...(s.result?.variations ?? [])]
-    if (!parsed?.ok || tests.length === 0) return quote(orderDir)
+    if (!parsed?.ok || tests.length === 0) return [orderDir]
     for (const t of tests) {
       const f = acceptancePath(t.file)
-      if (!f) return quote(orderDir)
+      if (!f) return [orderDir]
       files.add(f)
     }
     for (const w of withheld) if (w.scenario === s.id) files.add(w.file)
   }
-  return [...files].map(quote).join(' ')
+  return [...files]
 }

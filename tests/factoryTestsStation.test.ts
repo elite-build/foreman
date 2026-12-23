@@ -199,11 +199,28 @@ describe('Tests station', () => {
     expect(left.filter((e) => e.isFile())).toEqual([])
   })
 
-  it('is the month-1 stub for an order Spec never pinned', async () => {
+  it('holds, never passes, an order Spec never pinned, and fails without an order', async () => {
     const r = await rig()
     const unpinned = { ...r.order, packetCommit: undefined } as FactoryOrder
-    expect(await testsStation(r.kit)({ ...r.ctx(), order: unpinned })).toEqual({ outcome: 'pass' })
+    expect(await testsStation(r.kit)({ ...r.ctx(), order: unpinned })).toMatchObject({ outcome: 'hold', reopenWhen: expect.stringContaining('Spec') })
+    expect(await testsStation(r.kit)({ ...r.ctx(), order: undefined })).toMatchObject({ outcome: 'fail' })
     expect(r.agentRuns).toHaveLength(0)
+  })
+
+  it('refuses a visible test named like a withheld variation, which a variation would overwrite', async () => {
+    const r = await rig({
+      scenarios: [scenario('S1', 'new')],
+      files: {
+        'acceptance/orders/1/S1.test.ts': '// visible\n',
+        'acceptance/orders/1/S1.v1.test.ts': '// disguised as a variation\n',
+        'acceptance/orders/1/.withheld/S1.v1.test.ts': `// ${SECRET}\n`,
+        'acceptance/orders/1/.withheld/S1.v2.test.ts': `// ${SECRET}\n`
+      }
+    })
+    const res = await testsStation(r.kit)(r.ctx())
+    expect(res).toMatchObject({ outcome: 'fail', reason: expect.stringContaining('named like a withheld variation') })
+    expect(await r.git.head()).toBe(r.base)
+    expect(r.boxRuns).toHaveLength(0)
   })
 
   it('tells an error from an assertion: a "new" scenario that breaks instead of asserting fails', async () => {
