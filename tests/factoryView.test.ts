@@ -6,9 +6,10 @@ import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { ForemanDb } from '../src/main/db'
 import { FactoryService } from '../src/main/factory'
-import { factoryDetail, factoryOverview } from '../src/main/factoryView'
+import { factoryDetail, factoryLine, factoryOverview } from '../src/main/factoryView'
+import { ELECTRON_PROFILE } from '../src/shared/factoryProfiles'
 import type { FactoryOrder } from '../src/shared/factory'
-import { countNeedsYou, nextCommand, shellWord } from '../src/shared/factoryView'
+import { countNeedsYou, nextCommand, publishCommand, publishDryRunCommand, shellWord } from '../src/shared/factoryView'
 import { tempDir } from './helpers'
 
 const dbs: ForemanDb[] = []
@@ -130,5 +131,84 @@ describe('the next command', () => {
     const app = (needsYou?: string) => ({ needsYou }) as never
     const order = (needsYou: string | undefined, discarded = false) => ({ needsYou, discarded }) as never
     expect(countNeedsYou([{ app: app('a'), orders: [order('b'), order('c', true), order(undefined)] }])).toBe(2)
+  })
+})
+
+describe('approval 2, records and the line', () => {
+  const at = '2026-12-23T10:00:00.000Z'
+  const verifyPass = (data: Record<string, unknown>) => ({ kind: 'pass' as const, data: { station: 'verify', ...data }, at })
+
+  it('carries the verify evidence, with partly as partly and the commands to publish', async () => {
+    const { db, factory, app, order } = await rig()
+    db.putFactoryOrder({ ...order, position: { ...order.position, station: 'pull-request', status: 'waiting' }, publish: { planHash: 'd'.repeat(64), dryRun: true } })
+    db.appendFactoryEvent({ appId: app.id, orderId: order.id, ...verifyPass({
+      results: [
+        { id: 'S1', outcome: 'passed', commit: 'a'.repeat(40), variations: { total: 3, passed: 3 } },
+        { id: 'S2', outcome: 'partly', commit: 'a'.repeat(40), variations: { total: 2, passed: 2 }, size: { asked: '50,000 rows', tested: '10,000 rows' }, detail: 'Partly verified.' }
+      ],
+      checks: [{ name: 'types', outcome: 'passed', ms: 1 }, { name: 'e2e', outcome: 'skipped', ms: 0 }],
+      howToTry: 'npm start',
+      notVerified: ['Code signing']
+    }) })
+    db.appendFactoryEvent({ appId: app.id, orderId: order.id, kind: 'pass', data: { station: 'review', findings: [{ severity: 'medium', file: 'src/a.ts', line: 4, text: 'The name is not escaped.' }] }, at })
+    const { detail } = factoryDetail(factory, true, { appId: app.id, orderId: order.id })
+    const pr = detail?.pullRequest
+    expect(pr?.results.map((r) => [r.id, r.outcome, r.text])).toEqual([['S1', 'passed', 'It greets Ada by name.'], ['S2', 'partly', undefined]])
+    expect(pr?.results[1].size).toEqual({ asked: '50,000 rows', tested: '10,000 rows' })
+    expect(pr?.checks).toEqual([{ name: 'types', outcome: 'passed' }, { name: 'e2e', outcome: 'skipped' }])
+    expect(pr?.findings).toEqual([{ severity: 'medium', file: 'src/a.ts', line: 4, text: 'The name is not escaped.' }])
+    expect(pr?.howToTry).toBe('npm start')
+    expect(pr?.notVerified).toEqual(['Code signing'])
+    expect(pr?.pullRequest).toEqual({ dryRun: true })
+    expect(pr?.commands).toEqual({ dryRun: publishDryRunCommand('acme app/1'), publish: publishCommand('acme app/1', 'd'.repeat(64)) })
+    expect(pr?.commands.dryRun).toBe('foreman factory publish "acme app/1" --dry-run')
+    expect(detail?.record?.scenarios).toMatchObject({ recorded: true, partly: 1 })
+  })
+
+  it('has no pull request section before Verify has recorded anything, and no publish command before a plan', async () => {
+    const { db, factory, app, order } = await rig()
+    expect(factoryDetail(factory, true, { appId: app.id, orderId: order.id }).detail?.pullRequest).toBeUndefined()
+    db.appendFactoryEvent({ appId: app.id, orderId: order.id, ...verifyPass({ results: [] }) })
+    const pr = factoryDetail(factory, true, { appId: app.id, orderId: order.id }).detail?.pullRequest
+    expect(pr?.commands.publish).toBeUndefined()
+    expect(pr?.results).toEqual([])
+  })
+
+  it('lists the target’s own notVerified list for Electron when the evidence has none', async () => {
+    const { db, factory, app, order } = await rig()
+    db.putFactoryApp({ ...app, profile: { name: 'electron', version: 1, fingerprint: 'f'.repeat(64) } }, '', 'building')
+    db.appendFactoryEvent({ appId: app.id, orderId: order.id, ...verifyPass({ results: [] }) })
+    const pr = factoryDetail(factory, true, { appId: app.id, orderId: order.id }).detail?.pullRequest
+    expect(pr?.notVerified).toEqual(ELECTRON_PROFILE.notVerified)
+    expect(pr?.notVerified.length).toBeGreaterThan(3)
+  })
+
+  it('never counts a partly verified order as passed or fully verified in the scorecard', async () => {
+    const { db, factory, app, order } = await rig()
+    db.appendFactoryEvent({ appId: app.id, orderId: order.id, ...verifyPass({
+      results: [
+        { id: 'S1', outcome: 'passed', commit: 'a'.repeat(40), variations: { total: 1, passed: 1 } },
+        { id: 'S2', outcome: 'partly', commit: 'a'.repeat(40), variations: { total: 1, passed: 1 } }
+      ]
+    }) })
+    const { scorecard, records, line } = factoryDetail(factory, true, { appId: app.id })
+    expect(scorecard?.verified).toBe(0)
+    expect(scorecard?.partlyVerified).toBe(1)
+    expect(scorecard?.scenarios).toEqual({ passed: 1, partly: 1, failed: 0 })
+    expect(records).toHaveLength(1)
+    expect(line?.stations.map((s) => s.station)).toEqual(['spec', 'approve', 'tests', 'build', 'verify', 'review', 'pull-request'])
+  })
+
+  it('describes the line: pinned models and limits for agents, none for a person or Foreman', () => {
+    const line = factoryLine({ line: { name: 'default', version: 1 } })
+    const by = Object.fromEntries(line.stations.map((s) => [s.station, s]))
+    expect(by.build).toMatchObject({ who: 'agent', access: 'shell', sealed: true })
+    expect(by.build.model).toBeTruthy()
+    expect(by.build.turns).toBeGreaterThan(0)
+    expect(by.review.access).toBe('read')
+    expect(by.approve).toEqual({ station: 'approve', who: 'person', sealed: false })
+    expect(by.verify).toMatchObject({ who: 'foreman', sealed: true })
+    expect(by['pull-request']).toMatchObject({ who: 'foreman', sealed: false })
+    expect(line.frozen).toContain('acceptance/**')
   })
 })

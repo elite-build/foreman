@@ -1,12 +1,15 @@
 // The Factory page (docs/research/software-factory-impl-2.md §5.2), the first, minimal screen: what needs you, then the
 // floor, a board of the work orders by station. It only reads (D38): what a person could do is shown as a command to copy.
 import { Factory, X } from 'lucide-react'
-import type { FactoryAppView } from '../../../../shared/factoryView'
+import { useEffect, useState } from 'react'
+import type { FactoryAppView, FactoryDetail } from '../../../../shared/factoryView'
 import { useT } from '../../i18n'
-import { closeFactory, useStore } from '../../store'
-import { ActionRow, Callout, IconButton, Spinner, Status, Tag } from '../../ui'
+import { api, closeFactory, useStore } from '../../store'
+import { ActionRow, Callout, IconButton, Select, Spinner, Status, Tab, TabList, TabPanel, Tabs, Tag } from '../../ui'
 import { CopyCommand } from './CopyCommand'
 import { FactoryBoard } from './FactoryBoard'
+import { FactoryLine } from './FactoryLine'
+import { FactoryRecords } from './FactoryRecords'
 import { OrderPage } from './OrderStrip'
 import { STATION_WORD, STATUS_TONE, STATUS_WORD, shownStatus } from './words'
 import '../../styles/factory.css'
@@ -30,6 +33,52 @@ function asks(apps: readonly FactoryAppView[]): Ask[] {
   return out
 }
 
+type Page = 'board' | 'records' | 'line'
+
+/** The records, scorecard and line of one app, asked again whenever the factory changes. */
+function AppPages({ apps, selectedId, page }: { apps: readonly FactoryAppView[]; selectedId: string | null | undefined; page: 'records' | 'line' }) {
+  const t = useT()
+  const factory = useStore((s) => s.factory)
+  const [picked, setPicked] = useState<string | null>(null)
+  const view = apps.find((a) => a.app.id === (picked ?? selectedId)) ?? apps[0]
+  const appId = view?.app.id
+  const [loaded, setLoaded] = useState<FactoryDetail | null>(null)
+  useEffect(() => {
+    if (!appId) return
+    let live = true
+    api
+      .factoryDetail({ appId })
+      .then((d) => {
+        if (live) setLoaded(d)
+      })
+      .catch(() => undefined)
+    return () => {
+      live = false
+    }
+  }, [appId, factory])
+  if (!view) return <p className="faint">{t('factory.apps.empty')}</p>
+  const ready = loaded?.app?.app.id === view.app.id ? loaded : null
+  return (
+    <div className="factory-section">
+      <div className="factory-floor-head">
+        <Select
+          label={t('factory.records.app')}
+          value={view.app.id}
+          options={apps.map((a) => ({ value: a.app.id, label: a.app.name }))}
+          onChange={setPicked}
+        />
+      </div>
+      {!ready ? (
+        <Spinner label={t('factory.loading')} />
+      ) : page === 'line' && ready.line ? (
+        <FactoryLine line={ready.line} />
+      ) : page === 'records' && ready.records && ready.scorecard ? (
+        <FactoryRecords appId={view.app.id} appName={view.app.name} records={ready.records} scorecard={ready.scorecard} />
+      ) : null}
+    </div>
+  )
+}
+
 export function FactoryView() {
   const t = useT()
   const flows = useStore((s) => Boolean(s.snapshot?.settings.flows))
@@ -37,6 +86,7 @@ export function FactoryView() {
   const route = useStore((s) => s.factoryView)
   const apps = factory?.apps ?? []
   const waiting = asks(apps)
+  const [page, setPage] = useState<Page>('board')
   return (
     <div className="factory-view">
       <header className="titlebar drag factory-head">
@@ -87,7 +137,26 @@ export function FactoryView() {
                 </ul>
               )}
             </section>
-            {route?.appId && route.orderId ? <OrderPage appId={route.appId} orderId={route.orderId} /> : <FactoryBoard apps={apps} selectedId={route?.appId} />}
+            {route?.appId && route.orderId ? (
+              <OrderPage appId={route.appId} orderId={route.orderId} />
+            ) : (
+              <Tabs value={page} onChange={(v) => setPage(v as Page)}>
+                <TabList label={t('factory.pages.label')}>
+                  <Tab value="board">{t('factory.pages.board')}</Tab>
+                  <Tab value="records">{t('factory.pages.records')}</Tab>
+                  <Tab value="line">{t('factory.pages.line')}</Tab>
+                </TabList>
+                <TabPanel value="board" className="factory-packet-panel">
+                  <FactoryBoard apps={apps} selectedId={route?.appId} />
+                </TabPanel>
+                <TabPanel value="records" className="factory-packet-panel">
+                  <AppPages apps={apps} selectedId={route?.appId} page="records" />
+                </TabPanel>
+                <TabPanel value="line" className="factory-packet-panel">
+                  <AppPages apps={apps} selectedId={route?.appId} page="line" />
+                </TabPanel>
+              </Tabs>
+            )}
           </>
         )}
       </div>

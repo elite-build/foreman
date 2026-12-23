@@ -8,7 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FactoryList } from '../src/renderer/src/components/factory/FactoryList'
 import { FactoryView } from '../src/renderer/src/components/factory/FactoryView'
 import { sidebarModes } from '../src/renderer/src/sidebarModes'
-import type { FactoryAppView, FactoryDetail, FactoryOrderDetail, FactoryOrderView, FactoryOverview } from '../src/shared/factoryView'
+import type { FactoryAppView, FactoryDetail, FactoryLineView, FactoryOrderDetail, FactoryOrderView, FactoryOverview, FactoryPullRequestView } from '../src/shared/factoryView'
+import type { OrderRecord, Scorecard } from '../src/shared/factoryRecords'
 import { countNeedsYou } from '../src/shared/factoryView'
 import { fakeApi, fakeState, resetFake, storeModule } from './rendererStore'
 
@@ -407,5 +408,242 @@ describe('a work order’s page', () => {
     cleanup()
     open({ enabled: true, app: app(), detail: null })
     expect(await screen.findByText('This work order is no longer there.')).toBeTruthy()
+  })
+})
+
+describe('approval 2: the pull request document', () => {
+  const sha = 'a'.repeat(40)
+  const record = (over: Partial<OrderRecord> = {}): OrderRecord => ({
+    orderId: 'o1',
+    seq: 1,
+    title: 'Greet people by name',
+    outcome: 'dry-run',
+    at: { station: 'pull-request', status: 'waiting' },
+    commits: { packet: 'b'.repeat(40), baseline: 'c'.repeat(40), candidates: [sha], verified: sha, reviewed: sha },
+    stations: [
+      { station: 'build', who: 'agent', model: 'claude-sonnet-5-5', runs: 2, fails: 1, holds: 0, turns: 40, tokens: { input: 1000, output: 500, write5m: 0, write1h: 0, read: 0 }, micros: 0, cents: 12, ms: 600_000, waitedMs: 0 },
+      { station: 'approve', who: 'person', runs: 1, fails: 0, holds: 0, turns: 0, tokens: { input: 0, output: 0, write5m: 0, write1h: 0, read: 0 }, micros: 0, cents: 0, ms: 0, waitedMs: 120_000 }
+    ],
+    totals: { turns: 40, tokens: { input: 1000, output: 500, write5m: 0, write1h: 0, read: 0 }, micros: 0, cents: 12, runMs: 600_000, runs: 3, fails: 1 },
+    wallMs: 7_500_000,
+    interventions: [{ at: '2026-12-23T10:00:00.000Z', kind: 'approve', station: 'approve', afterMs: 120_000 }],
+    counts: { answers: 0, approvals: 1, sendBacks: 0, resumes: 0, pauses: 0, budgetRaises: 0, halts: 0, reopens: 0, discards: 0, needed: 1, extraAsks: 0 },
+    usageLimitPauses: [],
+    scenarios: { passed: 1, partly: 1, failed: 0, recorded: true },
+    notVerified: [],
+    review: {},
+    ...over
+  })
+  const ELECTRON_LIST = ['The Windows installer (NSIS or Squirrel)', 'Code signing', 'Auto-update']
+  const pr = (over: Partial<FactoryPullRequestView> = {}): FactoryPullRequestView => ({
+    howToTry: 'Run npm start, then choose Export CSV.',
+    target: 'electron',
+    results: [
+      { id: 'S1', text: 'It greets Ada by name.', outcome: 'passed', variations: { passed: 3, total: 3 } },
+      { id: 'S2', text: 'A 50,000-row report exports.', outcome: 'partly', variations: { passed: 2, total: 2 }, size: { asked: '50,000 rows', tested: '10,000 rows' } },
+      { id: 'S3', text: 'Quotes are escaped.', outcome: 'failed', variations: { passed: 0, total: 2 } }
+    ],
+    checks: [
+      { name: 'types', outcome: 'passed' },
+      { name: 'e2e', outcome: 'skipped' }
+    ],
+    findings: [{ severity: 'medium', file: 'src/export.ts', line: 41, text: 'The file name uses the title as it is.' }],
+    notVerified: ELECTRON_LIST,
+    verified: sha,
+    reviewed: sha,
+    pullRequest: { dryRun: true },
+    commands: { dryRun: 'foreman factory publish acme/1 --dry-run', publish: `foreman factory publish acme/1 --plan ${'d'.repeat(64)}` },
+    ...over
+  })
+  const open = (p: FactoryPullRequestView | undefined) => {
+    const o = order({ station: 'pull-request', status: 'waiting', needsYou: undefined, command: undefined, turnLimit: 100, turnsUsed: 40 })
+    const d: FactoryDetail = {
+      enabled: true,
+      app: app({}, [o]),
+      detail: { order: o, scenarios: [], packet: { hash: 'b'.repeat(64), files: [], dependencies: ['csv-stringify'] }, ...(p ? { pullRequest: p } : {}), record: record() }
+    }
+    fakeApi.factoryDetail = vi.fn(async () => d)
+    fakeState.factoryView = { appId: 'a1', orderId: 'o1' }
+    fakeState.factory = overview([d.app as FactoryAppView])
+    return render(<FactoryView />)
+  }
+  const result = (id: string) => screen.getByText(id, { selector: '.mono' }).closest('li') as HTMLElement
+
+  it('shows a partly verified scenario as partly, never as passed', async () => {
+    open(pr())
+    const doc = await screen.findByRole('region', { name: 'Pull request for acme/1' })
+    const s2 = result('S2')
+    expect(within(s2).getByText('Partly verified')).toBeTruthy()
+    expect(within(s2).queryByText('Passed')).toBeNull()
+    expect(within(s2).getByText('Asked for 50,000 rows; tested at 10,000 rows')).toBeTruthy()
+    expect(within(s2).getByText('Partly verified is not counted as passed.')).toBeTruthy()
+    expect(within(result('S1')).getByText('Passed')).toBeTruthy()
+    expect(within(result('S3')).getByText('Failed')).toBeTruthy()
+    // A skipped check is not a pass either.
+    expect(within(doc).getByText('Skipped, not counted as passed')).toBeTruthy()
+  })
+
+  it('lists what was not verified for Electron, and says how to try it and what to read', async () => {
+    open(pr())
+    const doc = await screen.findByRole('region', { name: 'Pull request for acme/1' })
+    expect(within(doc).getByText('Nobody checked these for the electron target. Try them yourself before you rely on them.')).toBeTruthy()
+    for (const item of ELECTRON_LIST) expect(within(doc).getByText(item)).toBeTruthy()
+    expect(within(doc).getByText('Run npm start, then choose Export CSV.')).toBeTruthy()
+    expect(within(doc).getByText('The file name uses the title as it is.')).toBeTruthy()
+    expect(within(doc).getByText('src/export.ts:41, pointed out by the review')).toBeTruthy()
+    expect(within(doc).getByText('Dependency csv-stringify')).toBeTruthy()
+    expect(within(doc).getByRole('meter', { name: 'Turns of acme/1' }).getAttribute('aria-valuetext')).toBe('40 of 100 turns')
+    // The record: the verified commit is the short sha.
+    expect(within(doc).getAllByText('aaaaaaa').length).toBeGreaterThan(0)
+  })
+
+  it('shows the dry run and publish commands to copy, and calls no Api that changes anything', async () => {
+    const user = userEvent.setup()
+    open(pr())
+    await screen.findByRole('region', { name: 'Pull request for acme/1' })
+    expect(screen.getByText('Dry run only: nothing was pushed')).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Copy the command for acme/1 dry run' }))
+    expect(await navigator.clipboard.readText()).toBe('foreman factory publish acme/1 --dry-run')
+    await user.click(screen.getByRole('button', { name: 'Copy the command for acme/1 publish' }))
+    expect(await navigator.clipboard.readText()).toBe(`foreman factory publish acme/1 --plan ${'d'.repeat(64)}`)
+    expect(Object.keys(fakeApi)).toEqual(['factoryDetail'])
+  })
+
+  it('offers only the dry run until a plan exists, and shows nothing before Verify recorded evidence', async () => {
+    open(pr({ commands: { dryRun: 'foreman factory publish acme/1 --dry-run' } }))
+    await screen.findByRole('region', { name: 'Pull request for acme/1' })
+    expect(screen.getByText(/Run the dry run first/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Copy the command for acme/1 publish' })).toBeNull()
+    cleanup()
+    open(undefined)
+    expect(await screen.findByRole('list', { name: 'Stations of acme/1' })).toBeTruthy()
+    expect(screen.queryByRole('region', { name: /Pull request for/ })).toBeNull()
+  })
+
+  it('says so when Verify recorded no scenario results, and counts none as passed', async () => {
+    open(pr({ results: [], notVerified: [] }))
+    expect(await screen.findByText('Verify recorded no scenario results. Nothing here counts as passed.')).toBeTruthy()
+    expect(screen.getByText('Nothing was recorded as skipped.')).toBeTruthy()
+  })
+})
+
+describe('the line and its crew', () => {
+  const line = (): FactoryLineView => ({
+    name: 'default',
+    version: 1,
+    frozen: ['acceptance/**'],
+    stations: [
+      { station: 'spec', who: 'agent', model: 'claude-sonnet-5-5', access: 'write', turns: 30, minutes: 15, tries: 3, sealed: true },
+      { station: 'approve', who: 'person', sealed: false },
+      { station: 'build', who: 'agent', model: 'claude-sonnet-5-5', access: 'shell', turns: 150, minutes: 60, tries: 3, sealed: true },
+      { station: 'verify', who: 'foreman', tries: 3, sealed: true },
+      { station: 'review', who: 'agent', model: 'claude-opus-5-5', access: 'read', turns: 30, minutes: 15, tries: 3, sealed: true }
+    ]
+  })
+  it('is a table with a caption and headers: station, who, model, what it may do, limits, sealed box', async () => {
+    const user = userEvent.setup()
+    fakeApi.factoryDetail = vi.fn(async () => ({ enabled: true, app: app({}, [order()]), detail: null, line: line() }) as FactoryDetail)
+    render(<FactoryView />)
+    await user.click(screen.getByRole('tab', { name: 'Line and crew' }))
+    const table = await screen.findByRole('table', { name: /The line default, version 1/ })
+    const heads = within(table).getAllByRole('columnheader').map((h) => h.textContent)
+    expect(heads).toEqual(['Station', 'Who works it', 'Model', 'What it may do', 'Limits', 'Sealed box'])
+    const rows = within(table).getAllByRole('row')
+    expect(rows).toHaveLength(6)
+    const build = rows.find((r) => within(r).queryByRole('rowheader', { name: 'Build' })) as HTMLElement
+    expect(build.textContent).toContain('Software engineer')
+    expect(build.textContent).toContain('claude-sonnet-5-5')
+    expect(build.textContent).toContain('Writes files and runs commands')
+    expect(build.textContent).toContain('150 model calls, 60 min, 3 tries')
+    const approve = rows.find((r) => within(r).queryByRole('rowheader', { name: 'Approve' })) as HTMLElement
+    expect(approve.textContent).toContain('You')
+    expect(approve.textContent).toContain('No, runs outside the box')
+    expect(screen.getByText(/The line is fixed in this version/)).toBeTruthy()
+    expect(Object.keys(fakeApi)).toEqual(['factoryDetail'])
+  })
+})
+
+describe('records and the scorecard', () => {
+  const rec = (over: Partial<OrderRecord> = {}): OrderRecord => ({
+    orderId: 'o1',
+    seq: 1,
+    title: 'Greet people by name',
+    outcome: 'dry-run',
+    at: { station: 'pull-request', status: 'waiting' },
+    commits: { candidates: [] },
+    stations: [],
+    totals: { turns: 40, tokens: { input: 1000, output: 500, write5m: 0, write1h: 0, read: 0 }, micros: 0, cents: 120, runMs: 600_000, runs: 3, fails: 1 },
+    wallMs: 7_500_000,
+    interventions: [],
+    counts: { answers: 0, approvals: 1, sendBacks: 0, resumes: 0, pauses: 0, budgetRaises: 0, halts: 0, reopens: 0, discards: 0, needed: 1, extraAsks: 0 },
+    usageLimitPauses: [],
+    scenarios: { passed: 1, partly: 1, failed: 0, recorded: true },
+    notVerified: [],
+    review: {},
+    ...over
+  })
+  const card = (over: Partial<Scorecard> = {}): Scorecard => ({
+    orders: 3,
+    discarded: 0,
+    reachedPr: 2,
+    published: 0,
+    merged: 0,
+    acceptedWithoutEdits: 0,
+    edited: 0,
+    acceptanceUnknown: 2,
+    verified: 1,
+    partlyVerified: 1,
+    scenarios: { passed: 4, partly: 2, failed: 0 },
+    tries: 5,
+    failedTries: 1,
+    turns: 80,
+    tokens: 3000,
+    cents: 250,
+    runMs: 1_200_000,
+    interventions: { answers: 0, approvals: 2, sendBacks: 0, resumes: 0, budgetRaises: 0, halts: 0, reopens: 0, discards: 0, needed: 2, extraAsks: 0 },
+    usageLimit: { pauses: 0, waitedMs: 0 },
+    review: { minutes: 0, orders: 0 },
+    ...over
+  })
+  const openRecords = async (scorecard = card()) => {
+    const user = userEvent.setup()
+    const second = rec({ orderId: 'o2', seq: 2, title: 'Filter by date', outcome: 'running', scenarios: { passed: 0, partly: 0, failed: 0, recorded: false } })
+    fakeApi.factoryDetail = vi.fn(async () => ({ enabled: true, app: app({}, [order()]), detail: null, records: [rec(), second], scorecard }) as FactoryDetail)
+    render(<FactoryView />)
+    await user.click(screen.getByRole('tab', { name: 'Records' }))
+    return user
+  }
+
+  it('lists each work order in a table with a caption and headers, partly said as partly', async () => {
+    await openRecords()
+    const table = await screen.findByRole('table', { name: /Work orders of acme/ })
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Work order', 'Outcome', 'Scenarios', 'Tokens', 'Time', 'Times you were needed'])
+    const first = within(table).getByRole('rowheader', { name: /Greet people by name/ }).closest('tr') as HTMLElement
+    expect(first.textContent).toContain('1 passed, 1 partly verified, 0 failed')
+    expect(first.textContent).toContain('Dry run, nothing pushed')
+    const second = within(table).getByRole('rowheader', { name: /Filter by date/ }).closest('tr') as HTMLElement
+    expect(second.textContent).toContain('None recorded')
+  })
+
+  it('keeps partly verified out of fully verified and out of passed in the scorecard', async () => {
+    const user = await openRecords()
+    await user.click(await screen.findByRole('tab', { name: 'Scorecard' }))
+    const table = await screen.findByRole('table', { name: /Scorecard of acme/ })
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Measure', 'Value'])
+    const value = (label: string): string => (within(table).getByRole('rowheader', { name: label }).closest('tr') as HTMLElement).querySelector('td')?.textContent ?? ''
+    // One order fully verified of three; the partly verified one is its own row, not added to it.
+    expect(value('Fully verified')).toBe('1 of 3')
+    expect(value('Partly verified (never counted as passed)')).toBe('1')
+    expect(value('Scenarios')).toBe('4 passed, 2 partly verified, 0 failed')
+    expect(screen.getByText(/never counted as passed or as fully verified/)).toBeTruthy()
+    expect(Object.keys(fakeApi)).toEqual(['factoryDetail'])
+  })
+
+  it('opens an order’s record with the times you were needed, and the order from it', async () => {
+    const user = await openRecords()
+    await user.click(await screen.findByRole('button', { name: /1 Greet people by name: stations/ }))
+    expect(await screen.findAllByText('You were needed 1 times')).toBeTruthy()
+    await user.click(screen.getAllByRole('button', { name: 'Open the work order' })[0])
+    expect(spy('openFactory')).toHaveBeenCalledWith({ appId: 'a1', orderId: 'o1' })
   })
 })

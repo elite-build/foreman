@@ -13,6 +13,7 @@ import { api, openFactory, useStore } from '../../store'
 import { Button, CardButton, Callout, Spinner, Status, type StatusTone, Tag } from '../../ui'
 import { Budget } from './FactoryBoard'
 import { OrderPacket } from './OrderPacket'
+import { PullRequestDoc } from './PullRequestDoc'
 import { STATION_WORD, STATUS_TONE, STATUS_WORD, shownStatus } from './words'
 import '../../styles/factory.css'
 
@@ -130,6 +131,7 @@ export function OrderPage({ appId, orderId }: { appId: string; orderId: string }
         </span>
       </div>
       <OrderStrip order={order} />
+      <PullRequestDoc app={app} detail={detail} />
       <OrderPacket app={app} detail={detail} />
     </div>
   )

@@ -2,7 +2,8 @@
 // factory's stored records. It carries the CLI's own rows plus the command a person would run next, and only the
 // *count* of withheld variations (their text never leaves main). Pure, so main, the renderer and the tests share it.
 import type { FactoryAppRow, FactoryOrderRow } from './cli/factory'
-import type { FactoryScenario } from './factory'
+import type { FactoryScenario, OrderStation, TestOutcome } from './factory'
+import type { OrderRecord, Scorecard } from './factoryRecords'
 
 export interface FactoryOrderView extends FactoryOrderRow {
   // The work order was discarded: it no longer holds the line, and it asks nothing of anyone.
@@ -53,11 +54,71 @@ export interface FactoryOverview {
   needsYou: number
 }
 
+/** One scenario's result as Verify recorded it. `partly` is its own outcome: it never reads as passed. */
+export interface FactoryScenarioResultView {
+  id: string
+  // The order's own scenario text, as the spec states it.
+  text?: string
+  outcome: 'passed' | 'partly' | 'failed'
+  // Variations that passed of those run: counts only, never their text.
+  variations: { passed: number; total: number }
+  size?: { asked: string; tested: string }
+  detail?: string
+}
+
+/** What approval 2 reads (mock 06 A): the evidence Verify and Review recorded, and the commands a person could run next. */
+export interface FactoryPullRequestView {
+  howToTry?: string
+  // The target's name, e.g. `electron`.
+  target?: string
+  results: FactoryScenarioResultView[]
+  checks: { name: string; outcome: TestOutcome }[]
+  // What Review reported, as it reported it.
+  findings: { severity: 'high' | 'medium' | 'low' | 'info'; file?: string; line?: number; text: string }[]
+  // Verify's own list, or else the target's (the D24 list for Electron): what nobody checked.
+  notVerified: string[]
+  // The commit Verify passed, and the one Review read.
+  verified?: string
+  reviewed?: string
+  // A pull request exists once the order reached one; `dryRun` is true until something was pushed.
+  pullRequest?: { url?: string; dryRun: boolean }
+  // What CI reported after the push, when Foreman recorded it.
+  ciNote?: string
+  commands: { dryRun: string; publish?: string }
+}
+
 export interface FactoryOrderDetail {
   order: FactoryOrderView
   // The scenarios as the order's spec states them, not the withheld variations.
   scenarios: FactoryScenario[]
   packet: FactoryOrderPacketView
+  // Present once Verify has recorded evidence.
+  pullRequest?: FactoryPullRequestView
+  record?: OrderRecord
+}
+
+/** One station of the line as the table of the line and its crew shows it (mock 07 A). */
+export interface FactoryStationView {
+  station: OrderStation
+  who: 'agent' | 'person' | 'foreman'
+  // The pinned model id, for an agent station.
+  model?: string
+  // What an agent may do: write files, only read, or write and run commands.
+  access?: 'write' | 'read' | 'shell'
+  turns?: number
+  minutes?: number
+  // How many times a station may be tried before the order is blocked (agent and Foreman stations).
+  tries?: number
+  // Runs in the sealed container.
+  sealed: boolean
+}
+
+export interface FactoryLineView {
+  name: string
+  version: number
+  stations: FactoryStationView[]
+  // Paths no agent may change.
+  frozen: string[]
 }
 
 /** What `factoryDetail` answers: one app, and one of its work orders when asked; nulls while Flows is off or when it is gone. */
@@ -65,6 +126,10 @@ export interface FactoryDetail {
   enabled: boolean
   app: FactoryAppView | null
   detail: FactoryOrderDetail | null
+  // With an app and no order: the line and its crew, every order's record and the app's scorecard.
+  line?: FactoryLineView
+  records?: OrderRecord[]
+  scorecard?: Scorecard
 }
 
 export const EMPTY_FACTORY_OVERVIEW: FactoryOverview = { enabled: false, apps: [], needsYou: 0 }
@@ -114,4 +179,12 @@ export function approveCommand(ref: string, hash: string): string {
 }
 export function sendBackCommand(ref: string): string {
   return `foreman factory send-back ${shellWord(ref)}`
+}
+
+/** The commands that publish: the dry run, which prints the plan and its hash, and the push of exactly that plan. */
+export function publishDryRunCommand(ref: string): string {
+  return `foreman factory publish ${shellWord(ref)} --dry-run`
+}
+export function publishCommand(ref: string, planHash: string): string {
+  return `foreman factory publish ${shellWord(ref)} --plan ${planHash}`
 }
