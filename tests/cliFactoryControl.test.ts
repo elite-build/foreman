@@ -158,7 +158,15 @@ describe('the factory control policy', () => {
 
   it('serves halt to an agent turn, with no opt-in, and the other controls under the act tier', () => {
     expect(tierCheck('factory-halt', 'act', { v: 2, method: 'factory-halt', params: {}, caller }, agent(false))).toBeNull()
-    for (const method of ['factory-answer', 'factory-send-back', 'factory-pause', 'factory-resume', 'factory-discard']) expect(tierCheck(method, 'act', { v: 2, method, params: {}, caller }, agent(false)), method).toBeNull()
+    for (const method of ['factory-answer', 'factory-send-back', 'factory-pause', 'factory-discard']) expect(tierCheck(method, 'act', { v: 2, method, params: {}, caller }, agent(false)), method).toBeNull()
+  })
+
+  it('wants the repository’s opt-in before an agent resumes the line or a work order, and refuses a capped turn', async () => {
+    expect(tierCheck('factory-resume', 'act', { v: 2, method: 'factory-resume', params: {}, caller }, agent(false))).toMatchObject({ code: 'refused', error: expect.stringContaining('Let agents start workspaces and queue messages') })
+    expect(tierCheck('factory-resume', 'act', { v: 2, method: 'factory-resume', params: {}, caller }, agent(true))).toBeNull()
+    expect(tierCheck('factory-resume', 'act', { v: 2, method: 'factory-resume', params: {} }, stubHost())).toBeNull()
+    const r = await rig()
+    expect(await failure(r.call('factory-resume', { target: 'x' }, ctxOf('k', { cap: {} as never })))).toMatchObject({ code: 'refused', message: expect.stringContaining('can’t be resumed from this turn') })
   })
 
   it('wants the repository’s opt-in before an agent adds a work order', async () => {

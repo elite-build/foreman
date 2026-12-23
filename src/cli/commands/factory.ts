@@ -14,7 +14,7 @@ import { factoryRecordsRunners } from './factoryRecords'
 import { readSecret } from './input'
 
 const newApp: Run = async (ctx) => {
-  noMoreWords(ctx, 1, 'foreman factory new <folder> --plan <file> [--target web|auto] [--limit <usd>] [--turns <n>] [--line default]')
+  noMoreWords(ctx, 1, `foreman factory new <folder> --plan <file> [--target ${TARGET_CHOICES.join('|')}] [--limit <usd>] [--turns <n>] [--line default]`)
   const [folder] = ctx.args
   if (!folder) throw usageError('Name the app’s folder: foreman factory new <folder> --plan <file>')
   const plan = str(ctx.opts.plan)

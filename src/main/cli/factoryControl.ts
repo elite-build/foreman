@@ -55,6 +55,10 @@ function answersParam(p: Record<string, unknown>): Record<string, string> | unde
 export const CAPPED_ORDER_REFUSAL =
   'A work order can’t be added from this turn: it was started through an outside agent’s access, and adding work to the factory is the user’s to approve. Ask the user to add it.'
 
+/** Refused from a capped turn: a resumed line or work order starts agent work on its own. */
+export const CAPPED_RESUME_REFUSAL =
+  'This can’t be resumed from this turn: it was started through an outside agent’s access, and restarting factory work is the user’s to approve. Ask the user to resume it.'
+
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`
 
 const answer: MethodDef = {
@@ -100,8 +104,10 @@ const pause: MethodDef = {
 
 const resume: MethodDef = {
   tier: 'act',
-  async handle(host, params): Promise<FactoryControlResult> {
+  async handle(host, params, ctx: CliContext): Promise<FactoryControlResult> {
     const factory = await factoryOn(host)
+    // Resuming restarts agent work on its own, as adding a work order does (policy.ts): not from a capped turn.
+    if (ctx.cap) throw refused(CAPPED_RESUME_REFUSAL)
     const { app, order } = findTarget(factory, textParam(paramsObject(params), 'target'))
     const done = await wrap(() => factory.resume({ appId: app.id, ...(order ? { orderId: order.id } : {}) }))
     const { result, order: first } = rowsOf(factory, app.id, done.orderIds[0])

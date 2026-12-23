@@ -194,7 +194,7 @@ describe('factory targets and line show', () => {
   it('lists the profiles, shows one, and says which are there when one is not', async () => {
     const r = await rig()
     const list = await r.call<FactoryTargetsResult>('factory-targets')
-    expect(list.targets.map((t) => t.name)).toEqual(['web'])
+    expect(list.targets.map((t) => t.name)).toEqual(['web', 'electron', 'api'])
     expect(list.text).toContain('TARGET')
     const web = await r.call<FactoryTargetShowResult>('factory-target-show', { profile: 'web' })
     expect(web.target.name).toBe('web')

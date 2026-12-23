@@ -161,7 +161,7 @@ describe('FactoryService.create', () => {
       ['relative folder', { folder: 'acme', plan: r.plan }, 'invalid', 'absolute'],
       ['relative plan', { folder: folder('x5'), plan: 'plan.md' }, 'invalid', 'absolute'],
       ['comma', { folder: folder('a,b'), plan: r.plan }, 'invalid', 'comma'],
-      ['target', { folder: folder('x6'), plan: r.plan, target: 'ios' }, 'invalid', 'web, auto'],
+      ['target', { folder: folder('x6'), plan: r.plan, target: 'ios' }, 'invalid', 'web, electron, api, auto'],
       ['line', { folder: folder('x7'), plan: r.plan, line: 'fast' }, 'invalid', 'default'],
       ['limit 0', { folder: folder('x8'), plan: r.plan, limitCents: 0 }, 'invalid', 'limit'],
       ['limit over the max', { folder: folder('x9'), plan: r.plan, limitCents: 1_000_001 }, 'invalid', 'limit']

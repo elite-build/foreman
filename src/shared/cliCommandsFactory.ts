@@ -42,7 +42,7 @@ export const FACTORY_CORE_COMMANDS: CommandSpec[] = [
     path: ['factory', 'new'],
     group: 'work',
     summary: 'Start a software factory app in a folder from a plan',
-    usage: 'foreman factory new <folder> --plan <file> [--target web|auto] [--limit <usd>] [--turns <n>] [--line default]',
+    usage: `foreman factory new <folder> --plan <file> [--target ${TARGET_CHOICES.join('|')}] [--limit <usd>] [--turns <n>] [--line default]`,
     args: [{ name: 'folder', required: true, help: 'The app’s folder: missing, empty, or holding only the plan' }],
     options: {
       plan: { type: 'string', value: '<file>', help: 'The plan, a text file; it is read as data and never changed' },

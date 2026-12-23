@@ -726,7 +726,7 @@ Lists each command with its hash and whether it is approved, asks, then approves
 Start a software factory app in a folder from a plan
 
 Usage:
-  foreman factory new <folder> --plan <file> [--target web|auto] [--limit <usd>] [--turns <n>] [--line default]
+  foreman factory new <folder> --plan <file> [--target web|electron|api|auto] [--limit <usd>] [--turns <n>] [--line default]
 
 Arguments:
   <folder>               The app’s folder: missing, empty, or holding only the plan
