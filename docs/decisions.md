@@ -34,6 +34,18 @@ A heading with the date and the decision as a statement, then four short paragra
 
 Don't delete or rewrite an entry that no longer holds. Add a new entry, and put `**Superseded** by <new entry's heading>.` as the old entry's first line.
 
+## 2026-12-23: The software factory runs repository code only in a sealed container, with the model key held by a proxy and publishing from a fork account
+
+**Narrows** 2026-11-17 (an AI employee has what a workspace's agent has, and no limits) for factory work orders only.
+
+**Decision.** A factory work order's steps run in a container with no host mounts but the app's folder, no Docker socket, no Foreman pipe and an internal network. Its only way out is an egress proxy that allows listed hosts, holds the API key, refuses server tools and keeps a hard spending limit. Publishing pushes the verified commit to the factory account's fork and opens a draft PR there; that account can't merge upstream.
+
+**Why.** The factory runs code an agent wrote, unattended. Removing tokens from the environment didn't stop `gh` (it used the keyring) or git (it used the credential manager).
+
+**Turned down.** Running on the host like a workspace's agent, and a write-but-can't-merge role, which GitHub doesn't offer.
+
+**Revisit when.** Docker isn't available on most people's machines, or a runtime with the same isolation needs no container.
+
 ## 2026-12-21: The rail shows one space, headed by a switcher; an organization no longer borrows a repository's icon
 
 **Supersedes** 2026-12-01 (the list's title as the space switcher) and the part of 2026-12-14 that kept the other spaces as tiles on the rail.
@@ -345,6 +357,8 @@ A row says what its workspace is for, not what it is called: its first chat's ti
 **Narrowed** by 2026-11-19: In a project, parts that change the repository take turns, and only its publisher publishes (a project's runs share one workspace, and only its publishing part pushes or opens a pull request).
 
 **Narrowed** by 2026-11-19: An AI employee's run leaves the person's own Claude Code setup out.
+
+**Narrowed** by 2026-12-23: The software factory runs repository code only in a sealed container, with the model key held by a proxy and publishing from a fork account.
 
 **Decision.** Every employee gets a shell by default (Edit turns it off), every MCP server a workspace's agent has, Never ask when unattended, no refused paths, and no limits: no runs a day, minutes, cost threshold, lanes, organization cap, failure pause, hand-off depth or counts, or trigger floor. Kept: the memory repository's rules, held Slack and Linear posts, a chain's 20 runs, the event guards and a trigger's own overlap.
 
