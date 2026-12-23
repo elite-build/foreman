@@ -108,15 +108,15 @@ const doctor: Run = async (ctx) => {
 }
 
 const publish: Run = async (ctx) => {
-  const usage = 'foreman factory publish <order> --dry-run --upstream <owner/name> --fork-owner <login> [--base <branch>]'
+  const usage = 'foreman factory publish <order> (--dry-run | --plan <hash>) [--base <branch>]'
   noMoreWords(ctx, 1, usage)
   if (!ctx.args[0]) throw usageError(`Name a work order: ${usage}`)
-  const upstream = str(ctx.opts.upstream)
-  if (!upstream) throw usageError('Give the upstream repository: --upstream <owner/name>')
-  const forkOwner = str(ctx.opts['fork-owner'])
-  if (!forkOwner) throw usageError('Give the factory account’s login: --fork-owner <login>')
+  const dryRun = ctx.opts['dry-run'] === true
+  const plan = str(ctx.opts.plan)
+  if (dryRun && plan) throw usageError('Give --dry-run or --plan <hash>, not both.')
+  if (!dryRun && !plan) throw usageError('Give --dry-run to see the plan, or --plan <hash> to publish it.', usage)
   const base = str(ctx.opts.base)
-  const result = await ctx.send<FactoryPublishResult>('factory-publish', { order: ctx.args[0], dryRun: ctx.opts['dry-run'] === true, upstream, forkOwner, ...(base ? { base } : {}) })
+  const result = await ctx.send<FactoryPublishResult>('factory-publish', { order: ctx.args[0], dryRun, ...(plan ? { plan } : {}), ...(base ? { base } : {}) })
   printText(ctx, result)
   // Blockers are listed in full, and the exit code says the plan can't be used.
   if (result.blockers.length) process.exitCode = 7

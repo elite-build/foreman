@@ -112,13 +112,37 @@ export interface FactoryKeyResult {
   setAt?: string
   text: string
 }
-/** `foreman factory publish --dry-run`: what would be pushed and opened, or why it can't be. It sends nothing. */
+/**
+ * `foreman factory publish`: with --dry-run, what would be pushed and opened, or why it can't be (nothing is sent). Without
+ * it, the same plan is pushed and opened as a draft pull request when its hash is the one given with --plan.
+ */
 export interface FactoryPublishResult {
-  dryRun: true
+  dryRun: boolean
   plan?: PublishPlan
   // sha256 of the plan's canonical text; present with a plan
   hash?: string
   blockers: string[]
+  // Present after a real publish: the draft pull request and the exact commit pushed.
+  published?: { url: string; head: string }
   text: string
 }
-export const PUBLISH_OFF = 'Publishing is off in this version: only --dry-run is available, and nothing leaves this computer.'
+/** `foreman factory publishing on|off|status`. */
+export interface FactoryPublishingResult {
+  app: string
+  // Whether the app has an opt-in at all, and whether it can publish now (opted in, not halted, no halt since).
+  optedIn: boolean
+  armed: boolean
+  repo?: string
+  account?: string
+  text: string
+}
+/** `foreman factory ci-receipt <order>`. */
+export interface FactoryCiReceiptResult {
+  head: string
+  mergeSha?: string
+  state?: string
+  url?: string
+  runs: { id: number; job: string; conclusion: string }[]
+  text: string
+}
+export const PUBLISH_NEEDS_PLAN = 'Publishing for real needs the plan it was shown: run with --dry-run, read the plan, then give its hash with --plan <hash>.'

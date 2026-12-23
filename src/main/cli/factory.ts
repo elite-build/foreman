@@ -19,7 +19,7 @@ import type {
   FactoryWaitOutcome,
   FactoryWaitResult
 } from '../../shared/cli/factory'
-import { PUBLISH_OFF } from '../../shared/cli/factory'
+import { PUBLISH_NEEDS_PLAN } from '../../shared/cli/factory'
 import { FactoryError, holdAsk, type FactoryHold, type FactoryService } from '../factory'
 import { factoryKeyProblem } from '../factoryEgress'
 import { publishDryRun } from '../factoryPublish'
@@ -388,16 +388,31 @@ const publish: MethodDef = {
   async handle(host, params): Promise<FactoryPublishResult> {
     const factory = await factoryOn(host)
     const p = paramsObject(params)
-    // Only a dry run exists: nothing here pushes, fetches or calls GitHub.
-    if (!flagParam(p, 'dryRun')) throw refused(PUBLISH_OFF)
-    const upstream = textParam(p, 'upstream')
-    const forkOwner = textParam(p, 'forkOwner')
+    const dryRun = flagParam(p, 'dryRun')
+    const given = textParam(p, 'plan', { optional: true })
+    // A real publish names the plan it was shown, so what is pushed is what was read.
+    if (!dryRun && !given) throw refused(PUBLISH_NEEDS_PLAN)
     const base = textParam(p, 'base', { optional: true }) ?? 'main'
     const { app, order } = findTarget(factory, textParam(p, 'order'))
     if (!order) throw invalid('Name a work order as <app>/<n>, for example acme/1.')
+    const publishing = host.factoryPublishing
+    const record = publishing?.record(app.id)
+    if (!dryRun && !publishing) throw new CliCodedError('not-supported', 'This Foreman cannot publish.')
     // Reads rows and one commit object, outside the service's queue; nothing is written.
-    const run = await publishDryRun(app, order, factory.events(app.id, order.id), { upstream, forkOwner, base })
-    return { dryRun: true, ...(run.plan ? { plan: run.plan } : {}), ...(run.hash ? { hash: run.hash } : {}), blockers: run.blockers, text: run.text }
+    const run = await publishDryRun(app, order, factory.events(app.id, order.id), { ...(record ? { optIn: { repo: record.repo, account: record.account } } : {}), base })
+    const result = { dryRun, ...(run.plan ? { plan: run.plan } : {}), ...(run.hash ? { hash: run.hash } : {}), blockers: run.blockers, text: run.text }
+    if (dryRun || !run.plan || !run.hash || !publishing) return result
+    if (given !== run.hash) throw refused('The plan has changed since the one you named.', 'Run the command with --dry-run again and read the new plan.')
+    const armed = publishing.armedNow(app.id)
+    if (!armed.armed) throw refused(armed.why)
+    if (publishing.halted() !== null) throw refused('The factory is halted.')
+    try {
+      const done = await publishing.publish(run.plan, run.hash)
+      return { ...result, published: done, text: `Published ${run.plan.commit.slice(0, 12)} as ${run.plan.branch} to ${run.plan.repo}, as a draft pull request: ${done.url}
+Foreman never merges it: that is yours to do.` }
+    } catch (err) {
+      throw refused(err instanceof Error ? err.message : String(err))
+    }
   }
 }
 

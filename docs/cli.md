@@ -10,7 +10,7 @@ The `foreman` command drives the running Foreman app from a terminal: start work
 foreman · drives the running Foreman app
 
 Work           run, wait, send, cancel, resume-at, checks, status, report, review, decide, ask,
-               new, approvals, approve, deny, stopped, factory (26 commands: foreman help factory)
+               new, approvals, approve, deny, stopped, factory (30 commands: foreman help factory)
 Workspaces     export, import, ws (22 commands: foreman help ws)
 Chats          tabs, tab new|set|close|reopen|fork, chat, queue, rewind, resume-now, mcp, slash,
                search
@@ -1038,39 +1038,39 @@ The software factory is experimental: every factory command answers “The facto
 ### foreman factory publish
 
 ```text
-Plan, as a dry run, the fork push and draft pull request for a work order
+Plan (--dry-run) or push a work order’s verified commit and open a draft pull request in the app’s repository
 
 Usage:
-  foreman factory publish <order> --dry-run --upstream <owner/name> --fork-owner <login> [--base <branch>]
+  foreman factory publish <order> (--dry-run | --plan <hash>) [--base <branch>]
 
 Arguments:
-  <order>                      A work order as <app>/<n> (acme/2)
+  <order>              A work order as <app>/<n> (acme/2)
 
 Options:
-      --dry-run                Print the plan and push nothing (the only mode in this version)
-      --upstream <owner/name>  The GitHub repository the pull request is for
-      --fork-owner <login>     The factory account that owns the fork the branch goes to
-      --base <branch>          The branch the pull request targets (default: main)
+      --dry-run        Print the plan and push nothing
+      --plan <hash>    The hash of the plan --dry-run printed: publish exactly that
+      --base <branch>  The branch the pull request targets (default: main)
 
 Common options:
-      --json                   Print the result as JSON (FOREMAN_JSON=1 does the same)
-  -q, --quiet                  Hide progress lines and notes
-  -y, --yes                    Answer yes to confirmations
-  -h, --help                   Show this command’s help
+      --json           Print the result as JSON (FOREMAN_JSON=1 does the same)
+  -q, --quiet          Hide progress lines and notes
+  -y, --yes            Answer yes to confirmations
+  -h, --help           Show this command’s help
 
 Examples:
-  foreman factory publish acme/1 --dry-run --upstream acme/widgets --fork-owner acme-factory
-  foreman factory publish acme/1 --dry-run --upstream acme/widgets --fork-owner acme-factory --json
+  foreman factory publish acme/1 --dry-run
+  foreman factory publish acme/1 --plan 3f9c…e1 --json
 
 Exit codes:
-  0  A plan with no blocker
+  0  A plan with no blocker, or published
   2  An option is missing or isn’t usable
-  7  Not a dry run (publishing is off), the factory is off, or the plan has blockers
+  7  Refused (publishing is off, the plan changed, the factory is halted or off), or the plan has blockers
   8  No such work order
   Every code: foreman help exit-codes
 
-Plans pushing the work order's verified commit to the factory account's fork of --upstream, and the draft pull request that would follow. It reads the one commit object from the app folder with a git that runs no hook and reads no config from that folder, then prints: the exact git and gh arguments (the body goes to gh on standard input, with --body-file -), the title and body, and a last line "Plan: <hash>", the sha256 of the plan. It writes nothing and uses no network. The upstream is never read from the app folder: give it. The fork owner must not be the upstream's owner.
-Without --dry-run the command refuses: publishing is off in this version. Exit codes: 0 a plan with no blocker, 2 a missing option, 7 not a dry run or blockers (all listed), 8 no such work order. With --json: { dryRun, plan?, hash?, blockers, text }. Never from an agent turn.
+Plans pushing the work order's verified commit to the app's own GitHub repository, and the draft pull request that would follow. The repository and the gh account come from the app's opt-in (`foreman factory publishing on`), never from the app folder. With --dry-run it reads the one commit object from the app folder with a git that runs no hook and reads no config from that folder, then prints: the exact git and gh arguments (the body goes to gh on standard input, with --body-file -), the title and body, and a last line "Plan: <hash>", the sha256 of the plan. It writes nothing and uses no network.
+Without --dry-run it publishes the same plan, and only when --plan <hash> is that plan's hash: the exact verified commit is pushed from a mirror Foreman keeps in its data folder, as the opted-in gh account (it refuses when gh's active account is another one), to a factory/* branch only, and a draft pull request is opened with a body made from the records. It needs publishing to be on for the app and the factory not halted, and the kill switch is checked again just before the push. Foreman never merges: the pull request is yours to review and merge. Whether CI runs on a draft depends on the repository's workflows.
+Exit codes: 0 a plan with no blocker, or published; 2 a missing option; 7 refused (publishing is off, the plan changed, the factory is halted or off) or blockers (all listed); 8 no such work order. With --json: { dryRun, plan?, hash?, blockers, published?, text }. Never from an agent turn.
 The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). In this version no agent runs: every station is a stub, and nothing leaves this computer.
 ```
 
@@ -1525,6 +1525,131 @@ Examples:
   foreman factory line show --json
 
 The app's own line (Shape, your approval, Setup) is shown with the work orders' line. The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). In this version no agent runs: every station is a stub, and nothing leaves this computer.
+```
+
+### foreman factory publishing on
+
+```text
+Let an app publish its verified work to a GitHub repository, as a gh account, as draft pull requests
+
+Usage:
+  foreman factory publishing on <app> --repo <owner/name> --account <login>
+
+Arguments:
+  <app>                    An app’s id (or its first four characters or more), its name or its folder (`foreman factory status` lists them)
+
+Options:
+      --repo <owner/name>  The GitHub repository to push factory/* branches to and open draft pull requests in
+      --account <login>    The gh account that pushes; it must be gh’s active account when publishing
+
+Common options:
+      --json               Print the result as JSON (FOREMAN_JSON=1 does the same)
+  -q, --quiet              Hide progress lines and notes
+  -y, --yes                Answer yes to confirmations
+  -h, --help               Show this command’s help
+
+Examples:
+  foreman factory publishing on acme --repo acme/widgets --account acme-owner
+
+Exit codes:
+  2  A missing or unusable option
+  7  The factory is off
+  8  No such app
+  Every code: foreman help exit-codes
+
+Turns publishing on for one app: after this, `foreman factory publish` may push that app's verified commits to <owner/name> as the gh account <login>, and open draft pull requests there. Nothing is read from the app folder: the repository and the account are the ones you give here, and Foreman stores them. Foreman uses that account's token only in its own process, never in a container, and refuses if gh's active account is another one. It pushes only to factory/* branches and never merges.
+What you take on, compared with a separate factory account: GitHub can't stop Foreman from merging, since the account that pushes could (only Foreman's code stops it); your account is the last pusher, so a protected branch that needs a review from someone other than the last pusher will need a second reviewer; a same-repository branch runs workflows with the repository's secrets, so keep secrets out of workflows triggered by factory/* branches; and pushes appear as you.
+Using the kill switch (`foreman factory halt`) turns publishing off for every app, and `unhalt` does not turn it back on: run this command again. Exit codes: 0 done, 2 a missing or unusable option, 7 the factory is off, 8 no such app. Never from an agent turn.
+The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). In this version no agent runs: every station is a stub, and nothing leaves this computer.
+```
+
+### foreman factory publishing off
+
+```text
+Turn publishing off for an app
+
+Usage:
+  foreman factory publishing off <app>
+
+Arguments:
+  <app>        An app’s id (or its first four characters or more), its name or its folder (`foreman factory status` lists them)
+
+Common options:
+      --json   Print the result as JSON (FOREMAN_JSON=1 does the same)
+  -q, --quiet  Hide progress lines and notes
+  -y, --yes    Answer yes to confirmations
+  -h, --help   Show this command’s help
+
+Examples:
+  foreman factory publishing off acme
+
+Exit codes:
+  7  The factory is off
+  8  No such app
+  Every code: foreman help exit-codes
+
+Turns publishing off for the app. The repository and account stay recorded, so a dry run still shows its plan; `foreman factory publishing on` turns it on again. Branches already pushed and pull requests already opened are not touched.
+The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). In this version no agent runs: every station is a stub, and nothing leaves this computer.
+```
+
+### foreman factory publishing status
+
+```text
+Show where each app publishes, and whether it can now
+
+Usage:
+  foreman factory publishing status [<app>]
+
+Arguments:
+  <app>        An app (all apps when left out) (optional)
+
+Common options:
+      --json   Print the result as JSON (FOREMAN_JSON=1 does the same)
+  -q, --quiet  Hide progress lines and notes
+  -y, --yes    Answer yes to confirmations
+  -h, --help   Show this command’s help
+
+Examples:
+  foreman factory publishing status
+  foreman factory publishing status acme --json
+
+Exit codes:
+  7  The factory is off
+  8  No such app
+  Every code: foreman help exit-codes
+
+Says, for one app or for every app, the repository and gh account publishing is set up for and whether it can publish now. It is off when the factory is halted, or was halted after publishing was turned on.
+The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). In this version no agent runs: every station is a stub, and nothing leaves this computer.
+```
+
+### foreman factory ci-receipt
+
+```text
+Read the checks of the draft pull request opened for a work order
+
+Usage:
+  foreman factory ci-receipt <order>
+
+Arguments:
+  <order>      A work order as <app>/<n> (acme/2)
+
+Common options:
+      --json   Print the result as JSON (FOREMAN_JSON=1 does the same)
+  -q, --quiet  Hide progress lines and notes
+  -y, --yes    Answer yes to confirmations
+  -h, --help   Show this command’s help
+
+Examples:
+  foreman factory ci-receipt acme/1
+
+Exit codes:
+  7  The factory is off, nothing was published, or gh could not read it
+  8  No such work order
+  Every code: foreman help exit-codes
+
+Reads the draft pull request Foreman opened for a work order, with gh, and prints its head commit, state, merge commit and checks. It changes nothing on GitHub. A draft pull request has CI only if the repository's workflows run on drafts: GitHub starts `pull_request` workflows for a draft unless the workflow skips it, and a push to the factory/* branch may start others, so there may be no checks to show.
+Exit codes: 0 read, 7 nothing was published or gh could not read it, 8 no such work order.
+The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). In this version no agent runs: every station is a stub, and nothing leaves this computer.
 ```
 
 ## Workspaces

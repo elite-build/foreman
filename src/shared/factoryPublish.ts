@@ -1,8 +1,9 @@
 import { stable } from './flows'
 import { ORDER_STATIONS, usdText, type Evidence, type FactoryScenario, type LineStatus, type OrderStation, type ScenarioCheck } from './factory'
 
-// F5: what a dry run of the fork publisher would do. Pure: no git, no network, no clock. Main gathers the inputs from the
-// records and the app folder's one commit object; the upstream repository only ever comes from `--upstream` (D15).
+// What publishing would do, to the app's own repository (D36). Pure: no git, no network, no clock. Main gathers the inputs
+// from the records, the app's publishing opt-in and the app folder's one commit object; the repository and the gh account
+// only ever come from the opt-in (`factory publishing on`), never from the app folder.
 
 export type ScenarioOutcome = ScenarioCheck['outcome']
 // What Verify recorded for a scenario (the evidence type, shared/factory.ts): the plan reads these four fields of it.
@@ -42,8 +43,10 @@ export interface PublishInputs {
   changedFiles: string[]
   // How to run it, written by Foreman from the records (for example the setup and start commands it verified).
   howToTry?: string
-  upstream?: string
-  forkOwner?: string
+  // The repository and gh account this plan is for, and the app's opt-in they must equal.
+  repo?: string
+  account?: string
+  optIn?: { repo: string; account: string }
   base: string
   line: { name: string; version: number }
   profile: { name: string; version: number } | null
@@ -51,13 +54,16 @@ export interface PublishInputs {
 
 export interface PublishPlan {
   order: string
+  appId: string
   commit: string
-  upstream: string
-  fork: string
+  // The opted-in repository (owner/name) and the gh account that pushes and opens the pull request.
+  repo: string
+  account: string
   remoteUrl: string
   branch: string
   refspec: string
   // git arguments
+  // The lease is empty here (the branch must not exist yet); the publisher swaps in the sha it last pushed, if any.
   push: string[]
   // gh arguments, exactly as they would run. `body` is not among them: it goes to gh on standard input (`--body-file -`),
   // because a long body can exceed Windows' 32K command line. It is still part of the plan, so the hash covers it.
@@ -68,6 +74,9 @@ const SHA = /^[0-9a-f]{40}$/
 const LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/
 const REPO = /^[A-Za-z0-9._-]{1,100}$/
 const BASE = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/
+
+/** Whether the text is a GitHub login. */
+export const isGithubLogin = (text: string): boolean => LOGIN.test(text)
 
 /** 'acme/widgets' gives its two parts, or undefined when it isn't a GitHub owner and repository name. */
 export function parseUpstream(text: string): { owner: string; repo: string } | undefined {
@@ -91,6 +100,9 @@ function refSafe(name: string): boolean {
     !name.split('/').some((p) => p.startsWith('.') || p.endsWith('.lock'))
   )
 }
+
+/** Whether a branch name is safe as a git ref and as a command argument. */
+export const isRefSafe = (name: string): boolean => refSafe(name)
 
 /** 'factory/<slug>-<seq>', safe as a git ref. */
 export function factoryBranch(appName: string, seq: number): string {
@@ -137,7 +149,8 @@ export function publishBlockers(i: PublishInputs): string[] {
   if (sha && stationIndex(o.station) < stationIndex('pull-request')) {
     out.push(`The work order is at ${o.station}, before Pull request: it hasn't passed Verify and Review yet.`)
   }
-  if (o.reviewedCommit && sha && o.reviewedCommit !== sha) {
+  if (!o.reviewedCommit) out.push('Review has not recorded a commit it passed for this work order, so nothing reviewed can be published.')
+  else if (sha && o.reviewedCommit !== sha) {
     out.push(
       `The evidence doesn't match: Review looked at ${o.reviewedCommit.slice(0, 12)} but Verify recorded ${sha.slice(0, 12)}. Any difference cancels the evidence.`
     )
@@ -167,13 +180,16 @@ export function publishBlockers(i: PublishInputs): string[] {
   }
   if (!i.howToTry?.trim()) out.push('There is no record of how to try the change, so the pull request could not say.')
 
-  if (!i.upstream) out.push('The upstream repository is missing: pass --upstream <owner/name>. Foreman never reads it from the app folder.')
-  else if (!parseUpstream(i.upstream)) out.push(`"${i.upstream}" is not an upstream repository in the form owner/name.`)
-  if (!i.forkOwner) out.push("The factory account's login is missing: pass --fork-owner <login>.")
-  else if (!LOGIN.test(i.forkOwner)) out.push(`"${i.forkOwner}" is not a GitHub login.`)
-  const up = i.upstream ? parseUpstream(i.upstream) : undefined
-  if (up && i.forkOwner && up.owner.toLowerCase() === i.forkOwner.toLowerCase()) {
-    out.push("The fork owner is the upstream's owner. The factory pushes only to its own account's fork, never to your repository.")
+  if (!i.optIn) out.push('Publishing is not turned on for this app: run `foreman factory publishing on <app> --repo <owner/name> --account <login>`.')
+  if (!i.repo) out.push('The repository is missing: it comes from the publishing opt-in of the app.')
+  else if (!parseUpstream(i.repo)) out.push(`"${i.repo}" is not a repository in the form owner/name.`)
+  if (!i.account) out.push('The gh account is missing: it comes from the publishing opt-in of the app.')
+  else if (!LOGIN.test(i.account)) out.push(`"${i.account}" is not a GitHub login.`)
+  if (i.optIn && i.repo && i.optIn.repo.toLowerCase() !== i.repo.toLowerCase()) out.push(`The repository ${i.repo} isn't the one this app opted in to (${i.optIn.repo}).`)
+  if (i.optIn && i.account && i.optIn.account.toLowerCase() !== i.account.toLowerCase()) out.push(`The account ${i.account} isn't the one this app opted in with (${i.optIn.account}).`)
+  if (Number.isSafeInteger(o.seq) && o.seq >= 1) {
+    const branch = factoryBranch(i.app.name, o.seq)
+    if (!branch.startsWith('factory/') || branch === i.base || !refSafe(branch)) out.push(`The branch ${branch} must be under factory/ and isn't the base.`)
   }
   if (!i.base || !refSafe(i.base)) out.push(`"${i.base}" is not a usable base branch name.`)
   return out
@@ -250,7 +266,11 @@ function body(i: PublishInputs, sha: string): string {
   L.push(`- Tries per station: ${tries.length ? tries.join(', ') : 'none recorded'}`)
   L.push(`- Line: ${inert(i.line.name)} v${i.line.version}`)
   L.push(`- Profile: ${i.profile ? `${inert(i.profile.name)} v${i.profile.version}` : 'none'}`)
-  L.push('', "Opened from the factory's fork by its own account, which can't merge here.")
+  L.push(
+    '',
+    "Opened as a draft from the app's own repository by Foreman, with your gh account. Foreman never merges: that is yours to do.",
+    "Whether CI runs on a draft depends on the repository's workflows: many skip drafts, and a `push` to this `factory/*` branch may start others. There is no CI receipt until the required checks have run on this head."
+  )
   return L.join('\n')
 }
 
@@ -259,34 +279,34 @@ export function publishPlan(i: PublishInputs): PublishPlan {
   const blockers = publishBlockers(i)
   if (blockers.length) throw new Error(blockers.join(' '))
   const sha = i.order.verifiedCommit as string
-  const upstream = i.upstream as string
-  const up = parseUpstream(upstream) as { owner: string; repo: string }
-  const forkOwner = i.forkOwner as string
+  const repo = i.repo as string
+  const account = i.account as string
   const branch = factoryBranch(i.app.name, i.order.seq)
-  const fork = `${forkOwner}/${up.repo}`
-  const remoteUrl = `https://github.com/${fork}.git`
+  const remoteUrl = `https://github.com/${repo}.git`
   const refspec = `${sha}:refs/heads/${branch}`
   const push = ['push', '--no-verify', '--porcelain', `--force-with-lease=refs/heads/${branch}:`, remoteUrl, refspec]
   const title = oneLine(i.order.title)
-  const head = `${forkOwner}:${branch}`
+  // The same repository: the head is the branch itself.
+  const head = branch
   const text = body(i, sha)
   return {
     order: `${i.app.name}/${i.order.seq}`,
+    appId: i.app.id,
     commit: sha,
-    upstream,
-    fork,
+    repo,
+    account,
     remoteUrl,
     branch,
     refspec,
     push,
     pr: {
-      repo: upstream,
+      repo,
       base: i.base,
       head,
       title,
       body: text,
       draft: true,
-      args: ['pr', 'create', '--repo', upstream, '--base', i.base, '--head', head, '--title', title, '--body-file', '-', '--draft']
+      args: ['pr', 'create', '--repo', repo, '--base', i.base, '--head', head, '--title', title, '--body-file', '-', '--draft']
     }
   }
 }

@@ -1,0 +1,415 @@
+// Publishing to the app's own repository (P2, docs/research/software-factory-impl-2.md §4.7): a local bare repository is the
+// "remote", a recording fake stands in for gh, and real git does the mirror and the push. Nothing real is pushed and GitHub is
+// never called.
+import { execFile } from 'node:child_process'
+import { existsSync, readFileSync } from 'node:fs'
+import { mkdir, writeFile } from 'node:fs/promises'
+import path from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import type { FactoryApp } from '../src/shared/factory'
+import { publishPlan, publishPlanText, type PublishInputs, type PublishPlan } from '../src/shared/factoryPublish'
+import { ForemanDb } from '../src/main/db'
+import { sha256Hex } from '../src/main/factory'
+import { hardenedGitEnv } from '../src/main/factoryPublish'
+import { FactoryPublishing, allowedGh, allowedPush, publishedKey, publishingKey, type Exec, type ExecResult } from '../src/main/factoryPublishing'
+import { credentialHelperEnv } from '../src/main/github'
+import { git } from '../src/main/git'
+import { tempDir } from './helpers'
+
+const dbs: ForemanDb[] = []
+afterEach(() => {
+  for (const db of dbs.splice(0)) db.close()
+})
+
+const TOKEN = 'ghp_SECRETTOKEN1234567890'
+const APP_ID = 'a1b2c3d4-0000-0000-0000-000000000000'
+const PR_URL = 'https://github.com/acme/widgets/pull/7'
+const identity = ['-c', 'user.name=T', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false']
+
+interface Call {
+  command: 'git' | 'gh'
+  args: string[]
+  env: Record<string, string>
+  stdin?: string
+  cwd: string
+}
+
+const runGit = (args: string[], cwd: string, env: Record<string, string> = hardenedGitEnv()): Promise<ExecResult> =>
+  new Promise((resolve, reject) =>
+    execFile('git', args, { cwd, env, windowsHide: true, encoding: 'utf8', maxBuffer: 1 << 24 }, (err, stdout, stderr) => {
+      if (!err) return resolve({ code: 0, stdout, stderr })
+      const code = (err as { code?: unknown }).code
+      if (typeof code === 'number') return resolve({ code, stdout, stderr })
+      reject(err)
+    })
+  )
+
+async function rig(over: { active?: string | undefined; prFails?: boolean } = {}) {
+  const base = await tempDir('foreman-factory-publishing-')
+  const dataDir = path.join(base, 'data')
+  const folder = path.join(base, 'acme')
+  const remote = path.join(base, 'remote.git')
+  const decoy = path.join(base, 'decoy.git')
+  await mkdir(dataDir, { recursive: true })
+  await mkdir(folder, { recursive: true })
+  await git(base, ['init', '-q', '--bare', remote])
+  await git(base, ['init', '-q', '--bare', decoy])
+  await git(folder, ['init', '-q', '-b', 'main'])
+  await writeFile(path.join(folder, 'README.md'), 'hello\n')
+  await git(folder, ['add', '-A'])
+  await git(folder, [...identity, 'commit', '-q', '-m', 'First'])
+  const sha = (await git(folder, ['rev-parse', 'HEAD'])).stdout.trim()
+
+  const db = new ForemanDb(path.join(base, 'foreman.db'))
+  dbs.push(db)
+  const app = { id: APP_ID, name: 'acme', folder, createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' } as unknown as FactoryApp
+  db.putFactoryApp(app, folder, 'building', '# Acme\n')
+
+  const calls: Call[] = []
+  let active: string | undefined = 'active' in over ? over.active : 'owner'
+  let prFails = over.prFails === true
+  const exec: Exec = async (command, args, o) => {
+    calls.push({ command, args, env: o.env, cwd: o.cwd, ...(o.stdin !== undefined ? { stdin: o.stdin } : {}) })
+    if (command === 'git') return runGit(args, o.cwd, o.env)
+    if (prFails) return { code: 1, stdout: '', stderr: `HTTP 502 for token ${TOKEN}` }
+    return { code: 0, stdout: `${PR_URL}\n`, stderr: '' }
+  }
+  const publishing = new FactoryPublishing({
+    db: () => db,
+    dataDir,
+    exec,
+    githubEnv: async () => ({ GH_TOKEN: TOKEN, ...credentialHelperEnv() }),
+    activeAccount: async () => active,
+    remoteUrl: () => remote,
+    now: () => Date.parse('2026-12-23T12:00:00.000Z')
+  })
+
+  const inputsFor = (commit: string): PublishInputs => ({
+    app: { name: 'acme', id: APP_ID },
+    order: {
+      seq: 1,
+      title: 'Add a counter',
+      scenarios: [{ id: 'S1', kind: 'new', text: 'The counter goes up.' }],
+      tries: {},
+      spentCents: 12,
+      approvedPacket: 'f'.repeat(64),
+      verifiedCommit: commit,
+      reviewedCommit: commit,
+      status: 'running',
+      station: 'pull-request'
+    },
+    commit: { sha: commit, tree: 'c'.repeat(40), parents: 0, subject: 'First' },
+    results: [{ id: 'S1', outcome: 'passed', commit }],
+    unresolvedFindings: [],
+    notVerified: [],
+    changedFiles: ['README.md'],
+    howToTry: 'npm start',
+    repo: 'acme/widgets',
+    account: 'owner',
+    optIn: { repo: 'acme/widgets', account: 'owner' },
+    base: 'main',
+    line: { name: 'order', version: 1 },
+    profile: null
+  })
+  const planFor = (commit: string): { plan: PublishPlan; hash: string } => {
+    const plan = publishPlan(inputsFor(commit))
+    return { plan, hash: sha256Hex(publishPlanText(plan)) }
+  }
+  const commitMore = async (name: string): Promise<string> => {
+    await writeFile(path.join(folder, name), `${name}\n`)
+    await git(folder, ['add', '-A'])
+    await git(folder, [...identity, 'commit', '-q', '-m', name])
+    return (await git(folder, ['rev-parse', 'HEAD'])).stdout.trim()
+  }
+  const remoteRef = async (repo = remote): Promise<string> => (await git(repo, ['rev-parse', '--verify', '-q', 'refs/heads/factory/acme-1'], { allowFail: true })).stdout.trim()
+  return {
+    base, dataDir, folder, remote, decoy, db, app, sha, calls, publishing, planFor, commitMore, remoteRef,
+    setActive: (v: string | undefined) => void (active = v),
+    setPrFails: (v: boolean) => void (prFails = v),
+    on: () => publishing.optIn(app, 'acme/widgets', 'owner')
+  }
+}
+
+describe('the opt-in', () => {
+  it('stores the repository and account, derives armed, and turns off without forgetting them', async () => {
+    const r = await rig()
+    expect(r.publishing.armedNow(APP_ID)).toMatchObject({ armed: false })
+    expect(r.publishing.record(APP_ID)).toBeUndefined()
+    r.on()
+    expect(r.publishing.record(APP_ID)).toEqual({ repo: 'acme/widgets', account: 'owner', armed: true, armedAt: '2026-12-23T12:00:00.000Z' })
+    expect(r.publishing.armedNow(APP_ID)).toEqual({ armed: true })
+    r.publishing.optOut(r.app)
+    expect(r.publishing.record(APP_ID)).toEqual({ repo: 'acme/widgets', account: 'owner', armed: false })
+    expect(r.publishing.armedNow(APP_ID)).toMatchObject({ armed: false, why: expect.stringContaining('turned off') })
+  })
+
+  it('refuses a repository or login that is not one', async () => {
+    const r = await rig()
+    expect(() => r.publishing.optIn(r.app, 'widgets', 'owner')).toThrow(/owner\/name/)
+    expect(() => r.publishing.optIn(r.app, 'acme/widgets', 'bad login')).toThrow(/not a GitHub login/)
+    expect(() => r.publishing.optIn(r.app, 'acme/widgets', 'env:SECRET')).toThrow(/not a GitHub login/)
+  })
+
+  it('is disarmed by a halt, and stays so after unhalt, until the owner opts in again', async () => {
+    const r = await rig()
+    r.on()
+    r.db.putFactorySetting('halted', { reason: 'stop', at: '2026-12-23T12:00:01.000Z' })
+    expect(r.publishing.armedNow(APP_ID)).toMatchObject({ armed: false, why: expect.stringContaining('halted: stop') })
+    // Every live app records the halt (main/factory.ts), and `unhalt` clears the switch but not that record.
+    r.db.appendFactoryEvent({ appId: APP_ID, orderId: null, kind: 'halted', data: { reason: 'stop' }, at: '2026-12-23T12:00:01.000Z' })
+    r.db.putFactorySetting('halted', null)
+    expect(r.publishing.armedNow(APP_ID)).toMatchObject({ armed: false, why: expect.stringContaining('kill switch was used') })
+    r.db.putFactorySetting(publishingKey(APP_ID), { repo: 'acme/widgets', account: 'owner', armed: true, armedAt: '2026-12-23T12:00:02.000Z' })
+    expect(r.publishing.armedNow(APP_ID)).toEqual({ armed: true })
+  })
+})
+
+describe('publish', () => {
+  it('pushes exactly the verified sha to a factory branch, as the named account, and opens a draft PR with the body on stdin', async () => {
+    const r = await rig()
+    r.on()
+    const { plan, hash } = r.planFor(r.sha)
+    // A later commit in the app folder is not what was verified, and must not be pushed.
+    const later = await r.commitMore('later.txt')
+    const out = await r.publishing.publish(plan, hash)
+    expect(out).toEqual({ url: PR_URL, head: r.sha })
+    expect(await r.remoteRef()).toBe(r.sha)
+    expect(await r.remoteRef()).not.toBe(later)
+    // The mirror is Foreman's, in its data folder; the app folder was never the push's cwd.
+    const [push, pr] = r.calls
+    expect(push.cwd.startsWith(r.dataDir)).toBe(true)
+    expect(push.cwd).toContain(path.join('factory', 'mirrors'))
+    expect(push.args).toEqual(expect.arrayContaining(['push', '--no-verify', '--porcelain', `--force-with-lease=refs/heads/factory/acme-1:`, `${r.sha}:refs/heads/factory/acme-1`]))
+    expect(push.args.join(' ')).toMatch(/core\.hooksPath=/)
+    expect(push.env.GH_TOKEN).toBe(TOKEN)
+    expect(push.env.GIT_TERMINAL_PROMPT).toBe('0')
+    expect(pr.command).toBe('gh')
+    expect(pr.args).toEqual(plan.pr.args)
+    expect(pr.args).toEqual(expect.arrayContaining(['--draft', '--body-file', '-', '--head', 'factory/acme-1', '--repo', 'acme/widgets']))
+    expect(pr.stdin).toBe(plan.pr.body)
+    expect(pr.args).not.toContain(plan.pr.body)
+    // The token is in no argv, no stored record and no stdin.
+    for (const c of r.calls) expect(JSON.stringify([c.args, c.stdin])).not.toContain(TOKEN)
+    expect(JSON.stringify(r.db.factorySetting(publishedKey(APP_ID, 'factory/acme-1')))).not.toContain(TOKEN)
+    expect(r.publishing.published(APP_ID, 'factory/acme-1')).toMatchObject({ head: r.sha, url: PR_URL, planHash: hash })
+  })
+
+  it('answers a second publish of the same head with the same pull request, running nothing', async () => {
+    const r = await rig()
+    r.on()
+    const { plan, hash } = r.planFor(r.sha)
+    await r.publishing.publish(plan, hash)
+    const n = r.calls.length
+    expect(await r.publishing.publish(plan, hash)).toEqual({ url: PR_URL, head: r.sha })
+    expect(r.calls.length).toBe(n)
+  })
+
+  it('refuses when gh’s active account is another one, or none, and never falls back', async () => {
+    const r = await rig({ active: 'someone-else' })
+    r.on()
+    const { plan, hash } = r.planFor(r.sha)
+    await expect(r.publishing.publish(plan, hash)).rejects.toThrow(/active account is someone-else, but this app publishes as owner/)
+    r.setActive(undefined)
+    await expect(r.publishing.publish(plan, hash)).rejects.toThrow(/not signed in/)
+    expect(r.calls).toEqual([])
+    expect(await r.remoteRef()).toBe('')
+  })
+
+  it('refuses a plan whose hash does not match, or that is for another repository or account', async () => {
+    const r = await rig()
+    r.on()
+    const { plan, hash } = r.planFor(r.sha)
+    await expect(r.publishing.publish(plan, 'f'.repeat(64))).rejects.toThrow(/does not match its hash/)
+    const other = { ...plan, repo: 'acme/other' }
+    await expect(r.publishing.publish(other, sha256Hex(publishPlanText(other)))).rejects.toThrow(/isn't what this app opted in to/)
+    const branch = { ...plan, branch: 'main', refspec: `${r.sha}:refs/heads/main` }
+    await expect(r.publishing.publish(branch, sha256Hex(publishPlanText(branch)))).rejects.toThrow(/must be under factory\//)
+    expect(hash).toMatch(/^[0-9a-f]{64}$/)
+    expect(r.calls).toEqual([])
+  })
+
+  it('refuses without an opt-in, after opting out, and while halted', async () => {
+    const r = await rig()
+    const { plan, hash } = r.planFor(r.sha)
+    await expect(r.publishing.publish(plan, hash)).rejects.toThrow(/not turned on/)
+    r.on()
+    r.publishing.optOut(r.app)
+    await expect(r.publishing.publish(plan, hash)).rejects.toThrow(/turned off/)
+    r.on()
+    r.db.putFactorySetting('halted', { reason: 'enough', at: '2026-12-23T11:00:00.000Z' })
+    await expect(r.publishing.publish(plan, hash)).rejects.toThrow(/halted: enough/)
+    expect(r.calls).toEqual([])
+    expect(await r.remoteRef()).toBe('')
+  })
+
+  it('checks the kill switch again right before the push', async () => {
+    const r = await rig()
+    r.on()
+    const { plan, hash } = r.planFor(r.sha)
+    // The halt lands while the publish is already under way (after its first check, before the push).
+    const halting = new FactoryPublishing({
+      db: () => r.db,
+      dataDir: r.dataDir,
+      exec: async (c, a, o) => {
+        r.calls.push({ command: c, args: a, env: o.env, cwd: o.cwd })
+        return { code: 0, stdout: '', stderr: '' }
+      },
+      githubEnv: async () => {
+        r.db.putFactorySetting('halted', { reason: 'late', at: '2026-12-23T12:30:00.000Z' })
+        return { GH_TOKEN: TOKEN }
+      },
+      activeAccount: async () => 'owner',
+      remoteUrl: () => r.remote
+    })
+    await expect(halting.publish(plan, hash)).rejects.toThrow(/halted: late/)
+    expect(r.calls).toEqual([])
+    expect(await r.remoteRef()).toBe('')
+  })
+
+  it('ignores a planted url.insteadOf, hook and fsmonitor in the app folder', async () => {
+    const r = await rig()
+    r.on()
+    // The app folder's own config would send the push to the decoy, and its hooks would run.
+    await git(r.folder, ['config', `url.${r.decoy}.insteadOf`, r.remote])
+    await git(r.folder, ['config', 'core.fsmonitor', `node -e "require('fs').writeFileSync('${path.join(r.base, 'fsmonitor-ran').replace(/\\/g, '/')}','x')"`])
+    const marker = path.join(r.base, 'hook-ran')
+    await mkdir(path.join(r.folder, '.git', 'hooks'), { recursive: true })
+    for (const hook of ['pre-push', 'reference-transaction', 'post-checkout']) {
+      await writeFile(path.join(r.folder, '.git', 'hooks', hook), `#!/bin/sh\necho ran > "${marker.replace(/\\/g, '/')}"\n`, { mode: 0o755 })
+    }
+    const { plan, hash } = r.planFor(r.sha)
+    await r.publishing.publish(plan, hash)
+    expect(await r.remoteRef()).toBe(r.sha)
+    expect(await r.remoteRef(r.decoy)).toBe('')
+    expect(existsSync(marker)).toBe(false)
+    expect(existsSync(path.join(r.base, 'fsmonitor-ran'))).toBe(false)
+  })
+
+  it('leases the push to the last sha it pushed: a branch that moved on the remote is not overwritten', async () => {
+    const r = await rig()
+    r.on()
+    const first = r.planFor(r.sha)
+    await r.publishing.publish(first.plan, first.hash)
+    const second = await r.commitMore('two.txt')
+    const next = r.planFor(second)
+    await r.publishing.publish(next.plan, next.hash)
+    expect(await r.remoteRef()).toBe(second)
+    const push = r.calls.filter((c) => c.command === 'git').pop() as Call
+    expect(push.args).toContain(`--force-with-lease=refs/heads/factory/acme-1:${r.sha}`)
+    // The same pull request, not a second one.
+    expect(r.calls.filter((c) => c.command === 'gh')).toHaveLength(1)
+
+    // Someone else moves the branch: the lease no longer holds, and nothing is overwritten.
+    const clone = path.join(r.base, 'clone')
+    await git(r.base, ['clone', '-q', r.remote, clone])
+    await git(clone, ['checkout', '-q', '-b', 'tmp', 'origin/factory/acme-1'])
+    await writeFile(path.join(clone, 'theirs.txt'), 'x')
+    await git(clone, ['add', '-A'])
+    await git(clone, [...identity, 'commit', '-q', '-m', 'theirs'])
+    const theirs = (await git(clone, ['rev-parse', 'HEAD'])).stdout.trim()
+    await git(clone, ['push', '-q', 'origin', 'tmp:factory/acme-1'])
+    const third = await r.commitMore('three.txt')
+    const last = r.planFor(third)
+    await expect(r.publishing.publish(last.plan, last.hash)).rejects.toThrow(/push to acme\/widgets failed/)
+    expect(await r.remoteRef()).toBe(theirs)
+  })
+
+  it('says the branch was pushed when the pull request could not be opened, redacts the token, and retries cleanly', async () => {
+    const r = await rig({ prFails: true })
+    r.on()
+    const { plan, hash } = r.planFor(r.sha)
+    const err = await r.publishing.publish(plan, hash).then(
+      () => undefined,
+      (e: Error) => e
+    )
+    expect(err?.message).toMatch(/was pushed, but the draft pull request could not be opened/)
+    expect(err?.message).not.toContain(TOKEN)
+    expect(err?.message).toContain('***')
+    expect(await r.remoteRef()).toBe(r.sha)
+    r.setPrFails(false)
+    expect(await r.publishing.publish(plan, hash)).toEqual({ url: PR_URL, head: r.sha })
+  })
+
+  it('under the exact env of the push, git has only gh’s credential helper for github.com', async () => {
+    const r = await rig()
+    r.on()
+    const { plan, hash } = r.planFor(r.sha)
+    await r.publishing.publish(plan, hash)
+    const push = r.calls[0]
+    const own = await runGit(['config', '--get-all', 'credential.https://github.com.helper'], push.cwd, push.env)
+    expect(own.stdout.split('\n').filter(Boolean)).toEqual(['!gh auth git-credential'])
+  })
+})
+
+describe('the CI receipt', () => {
+  it('reads head, merge commit and checks with gh pr view, and writes nothing', async () => {
+    const r = await rig()
+    r.on()
+    const { plan, hash } = r.planFor(r.sha)
+    await r.publishing.publish(plan, hash)
+    const view: Exec = async (command, args, o) => {
+      r.calls.push({ command, args, env: o.env, cwd: o.cwd })
+      return {
+        code: 0,
+        stderr: '',
+        stdout: JSON.stringify({ headRefOid: r.sha, mergeCommit: null, state: 'OPEN', url: PR_URL, statusCheckRollup: [{ name: 'Tests', conclusion: 'SUCCESS', databaseId: 9 }, { context: 'lint', state: 'PENDING' }] })
+      }
+    }
+    const reader = new FactoryPublishing({ db: () => r.db, dataDir: r.dataDir, exec: view, githubEnv: async () => ({ GH_TOKEN: TOKEN }), activeAccount: async () => 'owner' })
+    const receipt = await reader.ciReceipt(APP_ID, 'factory/acme-1')
+    expect(receipt).toEqual({ head: r.sha, state: 'OPEN', url: PR_URL, runs: [{ id: 9, job: 'Tests', conclusion: 'success' }, { id: 2, job: 'lint', conclusion: 'pending' }] })
+    const call = r.calls[r.calls.length - 1]
+    expect(call.args.slice(0, 2)).toEqual(['pr', 'view'])
+    await expect(reader.ciReceipt(APP_ID, 'factory/acme-9')).rejects.toThrow(/Nothing was published/)
+  })
+})
+
+describe('no code path can merge', () => {
+  it('allows only git push of one sha to a factory branch, gh pr create --draft with the body on stdin, and gh pr view', () => {
+    const sha = 'a'.repeat(40)
+    const push = ['-c', 'core.hooksPath=/x', '--git-dir=/m.git', 'push', '--no-verify', '--porcelain', `--force-with-lease=refs/heads/factory/a-1:${sha}`, 'https://github.com/o/r.git', `${sha}:refs/heads/factory/a-1`]
+    expect(allowedPush(push)).toBe(true)
+    expect(allowedPush(push.map((a) => a.replace(/factory\/a-1/g, 'main')))).toBe(false)
+    expect(allowedPush(push.filter((a) => a !== '--no-verify'))).toBe(false)
+    expect(allowedPush(push.map((a) => (a.startsWith('--force-with-lease') ? '--force' : a)))).toBe(false)
+    expect(allowedPush([...push, '--delete'])).toBe(false)
+    expect(allowedPush(['push', '--no-verify', '--porcelain', '--force', 'u', `${sha}:refs/heads/factory/a-1`])).toBe(false)
+    expect(allowedPush(['fetch', 'origin'])).toBe(false)
+    expect(allowedPush(['-c', 'alias.x=!rm', 'push', ...push.slice(push.indexOf('push') + 1)])).toBe(false)
+
+    const create = ['pr', 'create', '--repo', 'o/r', '--base', 'main', '--head', 'factory/a-1', '--title', 't', '--body-file', '-', '--draft']
+    expect(allowedGh(create)).toBe(true)
+    expect(allowedGh(create.filter((a) => a !== '--draft'))).toBe(false)
+    expect(allowedGh([...create, '--body', 'x'])).toBe(false)
+    expect(allowedGh(['pr', 'view', 'u', '--json', 'state'])).toBe(true)
+    for (const bad of [['pr', 'merge', '7', '--squash'], ['pr', 'ready', '7'], ['pr', 'close', '7'], ['pr', 'edit', '7'], ['pr', 'review', '7'], ['api', '-X', 'PUT', 'repos/o/r/pulls/7/merge'], ['repo', 'delete', 'o/r'], ['pr', 'create', '--web']]) {
+      expect(allowedGh(bad), bad.join(' ')).toBe(false)
+    }
+  })
+
+  it('has no merge command or API call in the publisher’s or the publishing service’s source', () => {
+    for (const file of ['src/main/factoryPublishing.ts', 'src/main/factoryStations/publisher.ts']) {
+      const text = readFileSync(path.join(__dirname, '..', file), 'utf8')
+      // Words in comments and in the names of fields read from gh (mergeCommit) are not commands.
+      const code = text.replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '')
+      expect(code, file).not.toMatch(/(['"`])merge\1/)
+      expect(code, file).not.toMatch(/pr\s+merge|merge-pr|auto-?merge|enablePullRequestAutoMerge|\/merge\b|\bpulls\b|\bgraphql\b/i)
+      expect(code, file).not.toMatch(/['"`]api['"`]/)
+    }
+  })
+
+  it('refuses a merge even if a caller asked for one: the runner only starts what the allowlist names', async () => {
+    const r = await rig()
+    r.on()
+    const { plan, hash } = r.planFor(r.sha)
+    // A plan whose gh arguments were swapped for a merge is refused, and its own hash would not match anyway.
+    const evil = { ...plan, pr: { ...plan.pr, args: ['pr', 'merge', '7', '--squash'] } }
+    await expect(r.publishing.publish(evil, hash)).rejects.toThrow()
+    await expect(r.publishing.publish(evil, sha256Hex(publishPlanText(evil)))).rejects.toThrow(/not one of the commands publishing may run/)
+    for (const c of r.calls) {
+      expect(c.args).not.toContain('merge')
+      expect(c.args).not.toContain('api')
+    }
+    expect(existsSync(path.join(r.dataDir, 'factory'))).toBe(true)
+  })
+})

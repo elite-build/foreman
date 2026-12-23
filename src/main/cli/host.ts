@@ -14,6 +14,7 @@ import type { ServiceState } from '../service'
 import type { FactoryService } from '../factory'
 import type { FactorySandbox } from '../factorySandbox'
 import type { FactoryKeyStore } from '../factoryEgress'
+import type { FactoryPublishing } from '../factoryPublishing'
 import type { UpdateOutcome } from '../serviceUpdate'
 
 export interface CliHost {
@@ -95,6 +96,8 @@ export interface CliHost {
   factorySandbox?: FactorySandbox
   // Where the factory's model API key is kept (an app secret), for `foreman factory key`.
   factoryKey?: FactoryKeyStore
+  // Per-app publishing to the app's own repository (src/main/factoryPublishing.ts), for `foreman factory publishing` and `publish`.
+  factoryPublishing?: FactoryPublishing
 }
 
 export interface ServiceHost {

@@ -32,8 +32,9 @@ function inputs(over: Partial<PublishInputs> = {}): PublishInputs {
     notVerified: ['Behaviour on a phone screen'],
     changedFiles: ['src/cart.ts', 'package.json', 'db/migrations/002.sql', 'src/auth/login.ts'],
     howToTry: 'Run `npm start`, open /cart.',
-    upstream: 'acme/shop',
-    forkOwner: 'factory-bot',
+    repo: 'acme/shop',
+    account: 'owner-login',
+    optIn: { repo: 'acme/shop', account: 'owner-login' },
     base: 'main',
     line: { name: 'order', version: 1 },
     profile: { name: 'web', version: 3 },
@@ -46,13 +47,13 @@ const withOrder = (o: Partial<PublishInputs['order']>): PublishInputs => {
 }
 
 describe('publishPlan', () => {
-  it('pushes exactly the verified sha to the factory fork and opens a draft PR against the given upstream', () => {
+  it('pushes exactly the verified sha to the opted-in repository and opens a draft PR from the same repository', () => {
     const p = publishPlan(inputs())
     expect(p.commit).toBe(SHA)
     expect(p.branch).toBe('factory/acme-shop-2')
     expect(p.refspec).toBe(`${SHA}:refs/heads/factory/acme-shop-2`)
-    expect(p.fork).toBe('factory-bot/shop')
-    expect(p.remoteUrl).toBe('https://github.com/factory-bot/shop.git')
+    expect(p).toMatchObject({ repo: 'acme/shop', account: 'owner-login', appId: 'id-1' })
+    expect(p.remoteUrl).toBe('https://github.com/acme/shop.git')
     expect(p.push).toEqual([
       'push',
       '--no-verify',
@@ -61,7 +62,7 @@ describe('publishPlan', () => {
       p.remoteUrl,
       p.refspec
     ])
-    expect(p.pr).toMatchObject({ repo: 'acme/shop', base: 'main', head: 'factory-bot:factory/acme-shop-2', title: 'Add a cart page', draft: true })
+    expect(p.pr).toMatchObject({ repo: 'acme/shop', base: 'main', head: 'factory/acme-shop-2', title: 'Add a cart page', draft: true })
     expect(p.pr.args).toEqual(expect.arrayContaining(['--repo', 'acme/shop', '--base', 'main', '--head', p.pr.head, '--draft']))
     // The arguments are exactly what would run: the body is read from standard input, never passed as an argument.
     const at = p.pr.args.indexOf('--body-file')
@@ -91,7 +92,9 @@ describe('publishPlan', () => {
     expect(b).toContain('`build` 2, `tests` 1')
     expect(b).toContain('`order` v1')
     expect(b).toContain('`web` v3')
-    expect(b).toContain("Opened from the factory's fork by its own account, which can't merge here.")
+    expect(b).toContain('Foreman never merges')
+    expect(b).toContain("Whether CI runs on a draft depends on the repository's workflows")
+    expect(b).not.toContain('fork')
   })
 
   it('says cost is unknown rather than $0, and lists unresolved findings and unverified items as none', () => {
@@ -102,7 +105,7 @@ describe('publishPlan', () => {
     expect(b).toContain('Nothing was recorded as skipped.')
   })
 
-  it('is deterministic and its text changes with the commit, base, title and fork owner', () => {
+  it('is deterministic and its text changes with the commit, base, title and account', () => {
     const t = (i: PublishInputs): string => publishPlanText(publishPlan(i))
     expect(t(inputs())).toBe(t(inputs()))
     const withSha = (sha: string): PublishInputs => {
@@ -114,19 +117,21 @@ describe('publishPlan', () => {
       t(withSha(OTHER)),
       t(inputs({ base: 'develop' })),
       t(withOrder({ title: 'Another title' })),
-      t(inputs({ forkOwner: 'other-bot' })),
+      t(inputs({ account: 'other-login', optIn: { repo: 'acme/shop', account: 'other-login' } })),
       // The body goes to gh on standard input, not in its arguments, and the hash still covers it.
       t(inputs({ howToTry: 'npm ci && npm start' }))
     ])
     expect(texts.size).toBe(6)
   })
 
-  it('treats a missing reviewed commit as nothing to compare', () => {
-    expect(publishBlockers(withOrder({ reviewedCommit: undefined }))).toEqual([])
+  it('refuses a missing reviewed commit, and one that differs from the verified commit', () => {
+    expect(publishBlockers(withOrder({ reviewedCommit: undefined })).join(' ')).toMatch(/Review has not recorded a commit/)
+    expect(publishBlockers(withOrder({ reviewedCommit: OTHER })).join(' ')).toMatch(/evidence doesn't match/)
+    expect(() => publishPlan(withOrder({ reviewedCommit: undefined }))).toThrow(/Review has not recorded/)
   })
 
   it('throws with every blocker when it cannot plan', () => {
-    expect(() => publishPlan(inputs({ upstream: undefined, forkOwner: undefined }))).toThrow(/--upstream[\s\S]*--fork-owner/)
+    expect(() => publishPlan(inputs({ repo: undefined, account: undefined, optIn: undefined }))).toThrow(/not turned on[\s\S]*repository is missing[\s\S]*account is missing/)
   })
 })
 
@@ -192,24 +197,36 @@ describe('publishBlockers', () => {
     expect(publishBlockers(inputs({ howToTry: '  ' })).join(' ')).toMatch(/how to try/)
   })
 
-  it('refuses a missing or malformed upstream, fork owner and base', () => {
-    expect(publishBlockers(inputs({ upstream: undefined })).join(' ')).toMatch(/--upstream/)
-    expect(publishBlockers(inputs({ upstream: 'shop' })).join(' ')).toMatch(/owner\/name/)
-    expect(publishBlockers(inputs({ upstream: 'https://github.com/acme/shop' })).join(' ')).toMatch(/owner\/name/)
-    expect(publishBlockers(inputs({ forkOwner: undefined })).join(' ')).toMatch(/--fork-owner/)
-    expect(publishBlockers(inputs({ forkOwner: 'bad login' })).join(' ')).toMatch(/not a GitHub login/)
+  it('refuses a missing or malformed repository, account and base', () => {
+    expect(publishBlockers(inputs({ optIn: undefined })).join(' ')).toMatch(/not turned on for this app/)
+    expect(publishBlockers(inputs({ repo: undefined })).join(' ')).toMatch(/repository is missing/)
+    expect(publishBlockers(inputs({ repo: 'shop' })).join(' ')).toMatch(/owner\/name/)
+    expect(publishBlockers(inputs({ repo: 'https://github.com/acme/shop' })).join(' ')).toMatch(/owner\/name/)
+    expect(publishBlockers(inputs({ account: undefined })).join(' ')).toMatch(/account is missing/)
+    expect(publishBlockers(inputs({ account: 'bad login' })).join(' ')).toMatch(/not a GitHub login/)
     for (const base of ['', '--upload-pack=x', '-x', 'a..b', 'x.lock', '/main', '+main', 'main:x', 'main@{1}', 'ma in', 'main\n', 'main\u0000',
       'refs/heads/main', 'HEAD', 'a/.b', 'a//b', 'main/'])
       expect(publishBlockers(inputs({ base })).join(' ')).toMatch(/usable base branch/)
   })
 
-  it('refuses a fork owner equal to the upstream owner, whatever the case', () => {
-    expect(publishBlockers(inputs({ forkOwner: 'acme' })).join(' ')).toMatch(/never to your repository/)
-    expect(publishBlockers(inputs({ forkOwner: 'ACME' })).join(' ')).toMatch(/never to your repository/)
+  it('has no fork rules: an owner publishing to their own repository is the point', () => {
+    expect(publishBlockers(inputs({ account: 'acme', optIn: { repo: 'acme/shop', account: 'acme' } }))).toEqual([])
+    expect(publishBlockers(inputs()).join(' ')).not.toMatch(/fork/i)
+  })
+
+  it('refuses a repository or account other than the opted-in one, whatever the case for the same one', () => {
+    expect(publishBlockers(inputs({ repo: 'acme/other' })).join(' ')).toMatch(/isn't the one this app opted in to/)
+    expect(publishBlockers(inputs({ account: 'someone-else' })).join(' ')).toMatch(/isn't the one this app opted in with/)
+    expect(publishBlockers(inputs({ repo: 'ACME/Shop' }))).toEqual([])
+  })
+
+  it('refuses a branch that is not under factory/ or is the base', () => {
+    expect(publishBlockers(inputs({ base: 'factory/acme-shop-2' })).join(' ')).toMatch(/must be under factory\/ and isn't the base/)
+    expect(factoryBranch('Acme Shop', 2).startsWith('factory/')).toBe(true)
   })
 
   it('reports every blocker at once', () => {
-    const b = publishBlockers({ ...withOrder({ verifiedCommit: undefined, approvedPacket: undefined }), upstream: undefined, forkOwner: undefined })
+    const b = publishBlockers({ ...withOrder({ verifiedCommit: undefined, approvedPacket: undefined }), repo: undefined, account: undefined, optIn: undefined })
     expect(b.length).toBeGreaterThanOrEqual(4)
   })
 })

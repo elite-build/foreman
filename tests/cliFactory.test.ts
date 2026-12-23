@@ -14,6 +14,7 @@ import { parseCommandArgs } from '../src/cli/registry'
 import { FACTORY_METHODS, FACTORY_OFF, appRefOf, appRow, findTarget, orderRow, wrap } from '../src/main/cli/factory'
 import { FACTORY_CONTROL_METHODS } from '../src/main/cli/factoryControl'
 import { FACTORY_PUBLISHING_METHODS } from '../src/main/cli/factoryPublishing'
+import { FactoryPublishing } from '../src/main/factoryPublishing'
 import type { CliContext } from '../src/main/cli/methods'
 import { CliCodedError, tierCheck, type CliHost } from '../src/main/cliServer'
 import { ForemanDb } from '../src/main/db'
@@ -60,12 +61,13 @@ async function rig(over: { flows?: boolean; stations?: StationRunners; noFactory
   const settings = { ...defaultSettings(), flows: over.flows !== false }
   const vault = new Map<string, string>()
   const factoryKey = new FactoryKeyStore({ appSecret: (n) => vault.get(n), setAppSecret: (n, v) => void (v === null ? vault.delete(n) : vault.set(n, v)) })
-  const host = stubHost({ state: () => ({ repos: [], workspaces: [], sessions: [], settings }), ...(over.noFactory ? {} : { factory }), ...(over.noKeyStore ? {} : { factoryKey }), ...(over.sandbox ? { factorySandbox: over.sandbox as FactorySandbox } : {}) })
+  const publishing = new FactoryPublishing({ db: () => db, dataDir: base })
+  const host = stubHost({ state: () => ({ repos: [], workspaces: [], sessions: [], settings }), factoryPublishing: publishing, ...(over.noFactory ? {} : { factory }), ...(over.noKeyStore ? {} : { factoryKey }), ...(over.sandbox ? { factorySandbox: over.sandbox as FactorySandbox } : {}) })
   const plan = path.join(base, 'plan.md')
   await writeFile(plan, '# Acme\n\nSay hello.\n')
   const call = async <T>(method: string, params?: unknown, ctx: CliContext = ctxOf()): Promise<T> => (await FACTORY_METHODS[method].handle(host, params, ctx)) as T
   const create = (name = 'acme') => call<FactoryNewResult>('factory-new', { folder: path.join(base, name), plan })
-  return { base, db, factory, host, plan, call, create, vault }
+  return { base, db, factory, host, plan, call, create, vault, publishing }
 }
 
 const failure = async (p: Promise<unknown>): Promise<CliCodedError> => {
@@ -583,11 +585,11 @@ describe('factory new --turns', () => {
 })
 
 describe('the command groups', () => {
-  it('are in the registries and empty until their slices add commands: the core table and the whole one agree', () => {
-    // The control and records groups have their own table tests (tests/cliFactoryControl.test.ts, cliFactoryRecords.test.ts).
-    expect(FACTORY_PUBLISHING_COMMANDS).toEqual([])
-    expect(FACTORY_COMMANDS).toEqual([...FACTORY_CORE_COMMANDS, ...FACTORY_CONTROL_COMMANDS, ...FACTORY_RECORDS_COMMANDS])
-    for (const group of [FACTORY_PUBLISHING_METHODS, factoryPublishingRunners]) expect(group).toEqual({})
+  it('are in the registries: the core table and the whole one agree', () => {
+    // The control, records and publishing groups have their own table tests (tests/cliFactoryControl.test.ts, cliFactoryRecords.test.ts, cliFactoryPublishing.test.ts).
+    expect(FACTORY_PUBLISHING_COMMANDS.length).toBeGreaterThan(0)
+    expect(FACTORY_COMMANDS).toEqual([...FACTORY_CORE_COMMANDS, ...FACTORY_CONTROL_COMMANDS, ...FACTORY_RECORDS_COMMANDS, ...FACTORY_PUBLISHING_COMMANDS])
+    for (const group of [FACTORY_PUBLISHING_METHODS, factoryPublishingRunners]) expect(Object.keys(group).length).toBeGreaterThan(0)
     // Every core command has a runner and a method, so a group added later changes nothing about them.
     for (const c of FACTORY_CORE_COMMANDS) {
       expect(factoryRunners[commandName(c)], commandName(c)).toBeTypeOf('function')
@@ -874,8 +876,9 @@ describe('the factory key runners in subscription mode', () => {
   })
 })
 
-describe('factory publish (a dry run)', () => {
-  const FORK = { upstream: 'acme/widgets', forkOwner: 'acme-factory' }
+describe('factory publish (the plan, and the real push’s refusals)', () => {
+  // The app's opt-in: its repository and gh account come from here, never from the command's words.
+  const optIn = (r: Awaited<ReturnType<typeof rig>>): void => void r.publishing.optIn(r.factory.apps()[0], 'acme/widgets', 'acme-owner')
 
   /** An app whose work order passes every station, Verify and Review recording the commit `verifyCommit` gives once the repository exists. */
   async function published(over: { verifyCommit?: () => string | undefined; reviewCommit?: () => string | undefined } = {}) {
@@ -935,33 +938,31 @@ describe('factory publish (a dry run)', () => {
 
   const eventCount = (r: Awaited<ReturnType<typeof rig>>): number => r.db.factoryEvents(r.factory.apps()[0].id, {}).length
 
-  it('refuses without --dry-run, with exit 7 and the words of the design, before it looks at anything', async () => {
+  it('refuses a real publish without the plan’s hash, with exit 7, before it looks at anything', async () => {
     const r = await rig()
-    const err = await failure(r.call('factory-publish', { order: 'nothing/9', ...FORK }))
-    expect(err).toMatchObject({ code: 'refused', message: 'Publishing is off in this version: only --dry-run is available, and nothing leaves this computer.' })
+    const err = await failure(r.call('factory-publish', { order: 'nothing/9' }))
+    expect(err).toMatchObject({ code: 'refused', message: 'Publishing for real needs the plan it was shown: run with --dry-run, read the plan, then give its hash with --plan <hash>.' })
     expect(ERROR_EXIT[err.code]).toBe(7)
-    expect(await failure(r.call('factory-publish', { order: 'nothing/9', dryRun: false, ...FORK }))).toMatchObject({ code: 'refused' })
+    expect(await failure(r.call('factory-publish', { order: 'nothing/9', dryRun: false }))).toMatchObject({ code: 'refused' })
   })
 
   it('answers exit 8 for no such order or app, 2 for a missing option or an app without a work order, and 7 while the factory is off', async () => {
     const r = await rig()
     await r.create()
-    const unknown = await failure(r.call('factory-publish', { order: 'acme/9', dryRun: true, ...FORK }))
+    const unknown = await failure(r.call('factory-publish', { order: 'acme/9', dryRun: true }))
     expect(ERROR_EXIT[unknown.code]).toBe(8)
-    expect(ERROR_EXIT[(await failure(r.call('factory-publish', { order: 'zzz/1', dryRun: true, ...FORK }))).code]).toBe(8)
-    for (const missing of [{ upstream: FORK.upstream }, { forkOwner: FORK.forkOwner }]) {
-      expect(ERROR_EXIT[(await failure(r.call('factory-publish', { order: 'acme/1', dryRun: true, ...missing }))).code]).toBe(2)
-    }
-    expect(ERROR_EXIT[(await failure(r.call('factory-publish', { order: 'acme', dryRun: true, ...FORK }))).code]).toBe(2)
+    expect(ERROR_EXIT[(await failure(r.call('factory-publish', { order: 'zzz/1', dryRun: true }))).code]).toBe(8)
+    expect(ERROR_EXIT[(await failure(r.call('factory-publish', { order: 'acme', dryRun: true }))).code]).toBe(2)
     const off = await rig({ flows: false })
-    expect(ERROR_EXIT[(await failure(off.call('factory-publish', { order: 'acme/1', dryRun: true, ...FORK }))).code]).toBe(7)
+    expect(ERROR_EXIT[(await failure(off.call('factory-publish', { order: 'acme/1', dryRun: true }))).code]).toBe(7)
   })
 
   it('lists every blocker for a stub order, which has no verified commit, and writes nothing', async () => {
     const { r } = await published()
     await finishLine(r)
+    optIn(r)
     const before = eventCount(r)
-    const out = await r.call<FactoryPublishResult>('factory-publish', { order: 'acme/1', dryRun: true, ...FORK })
+    const out = await r.call<FactoryPublishResult>('factory-publish', { order: 'acme/1', dryRun: true })
     expect(out.dryRun).toBe(true)
     expect(out.plan).toBeUndefined()
     expect(out.hash).toBeUndefined()
@@ -972,13 +973,49 @@ describe('factory publish (a dry run)', () => {
     expect(eventCount(r)).toBe(before)
   })
 
-  it('refuses a fork owner that is the upstream owner and a bad base, without a plan', async () => {
+  it('blocks while the app has not opted in, and on a bad base, without a plan', async () => {
     const { r } = await published()
     await finishLine(r)
-    const same = await r.call<FactoryPublishResult>('factory-publish', { order: 'acme/1', dryRun: true, upstream: 'acme/widgets', forkOwner: 'ACME' })
-    expect(same.blockers.join('\n')).toContain("The fork owner is the upstream's owner")
-    const base = await r.call<FactoryPublishResult>('factory-publish', { order: 'acme/1', dryRun: true, ...FORK, base: '--force' })
+    const none = await r.call<FactoryPublishResult>('factory-publish', { order: 'acme/1', dryRun: true })
+    expect(none.blockers.join('\n')).toContain('Publishing is not turned on for this app')
+    optIn(r)
+    const base = await r.call<FactoryPublishResult>('factory-publish', { order: 'acme/1', dryRun: true, base: '--force' })
     expect(base.blockers.join('\n')).toContain('not a usable base branch')
+  })
+
+  it('refuses a real publish for a plan that is not the one named, and while publishing is off or the factory halted', async () => {
+    let sha = ''
+    const { r, folder } = await published({ verifyCommit: () => sha })
+    sha = await repoAt(folder)
+    await finishLine(r)
+    optIn(r)
+    const plan = await r.call<FactoryPublishResult>('factory-publish', { order: 'acme/1', dryRun: true })
+    const wrong = await failure(r.call('factory-publish', { order: 'acme/1', plan: 'f'.repeat(64) }))
+    expect(wrong).toMatchObject({ code: 'refused', message: 'The plan has changed since the one you named.' })
+    r.publishing.optOut(r.factory.apps()[0])
+    expect(await failure(r.call('factory-publish', { order: 'acme/1', plan: plan.hash }))).toMatchObject({ code: 'refused', message: expect.stringContaining('turned off') })
+    optIn(r)
+    await r.factory.halt('stop')
+    expect(await failure(r.call('factory-publish', { order: 'acme/1', plan: plan.hash }))).toMatchObject({ code: 'refused', message: expect.stringContaining('halted') })
+  })
+
+  it('publishes the named plan through the service and prints the draft pull request', async () => {
+    let sha = ''
+    const { r, folder } = await published({ verifyCommit: () => sha })
+    sha = await repoAt(folder)
+    await finishLine(r)
+    optIn(r)
+    const plan = await r.call<FactoryPublishResult>('factory-publish', { order: 'acme/1', dryRun: true })
+    const seen: PublishPlan[] = []
+    vi.spyOn(r.publishing, 'publish').mockImplementation(async (p) => {
+      seen.push(p)
+      return { url: 'https://github.com/acme/widgets/pull/3', head: p.commit }
+    })
+    const done = await r.call<FactoryPublishResult>('factory-publish', { order: 'acme/1', plan: plan.hash })
+    expect(done).toMatchObject({ dryRun: false, published: { url: 'https://github.com/acme/widgets/pull/3', head: sha } })
+    expect(done.text).toContain('Foreman never merges')
+    expect(seen).toHaveLength(1)
+    expect(seen[0]).toMatchObject({ repo: 'acme/widgets', account: 'acme-owner', branch: 'factory/acme-1' })
   })
 
   it('keeps the verified and reviewed commit on the order and in the pass events, and plans a push from them', async () => {
@@ -992,18 +1029,19 @@ describe('factory publish (a dry run)', () => {
     const events = r.factory.events(app.id, order.id)
     expect(events.find((e) => e.kind === 'pass' && e.data.station === 'verify')?.data).toMatchObject({ commit: sha, howToTry: expect.any(String) })
     expect(events.find((e) => e.kind === 'pass' && e.data.station === 'review')?.data).toMatchObject({ commit: sha })
+    optIn(r)
     const before = eventCount(r)
 
-    const out = await r.call<FactoryPublishResult>('factory-publish', { order: 'acme/1', dryRun: true, ...FORK })
+    const out = await r.call<FactoryPublishResult>('factory-publish', { order: 'acme/1', dryRun: true })
     expect(out.blockers).toEqual([])
-    expect(out.plan).toMatchObject({ commit: sha, upstream: 'acme/widgets', fork: 'acme-factory/widgets', branch: 'factory/acme-1', remoteUrl: 'https://github.com/acme-factory/widgets.git' })
+    expect(out.plan).toMatchObject({ commit: sha, repo: 'acme/widgets', account: 'acme-owner', branch: 'factory/acme-1', remoteUrl: 'https://github.com/acme/widgets.git' })
     expect(out.hash).toBe(createHash('sha256').update(publishPlanText(out.plan as PublishPlan)).digest('hex'))
     expect(out.plan?.pr.base).toBe('main')
     expect(out.plan?.pr.body).toContain('src/auth.ts')
     expect(out.plan?.pr.body).toContain('Naming could be clearer')
-    expect(out.text).toContain(`Push ${sha.slice(0, 12)} to https://github.com/acme-factory/widgets.git as factory/acme-1`)
+    expect(out.text).toContain(`Push ${sha.slice(0, 12)} to https://github.com/acme/widgets.git as factory/acme-1`)
     expect(out.text).toContain('git push --no-verify --porcelain')
-    expect(out.text).toContain('gh pr create --repo acme/widgets --base main --head acme-factory:factory/acme-1 --title')
+    expect(out.text).toContain('gh pr create --repo acme/widgets --base main --head factory/acme-1 --title')
     expect(out.text).toContain('--body-file -')
     expect(out.text).not.toMatch(/--body(?!-file)/)
     // The gh line printed is the plan's own arguments, the ones the hash covers.
@@ -1012,8 +1050,8 @@ describe('factory publish (a dry run)', () => {
     expect(out.text.trim().split('\n').pop()).toBe(`Plan: ${out.hash}`)
     expect(out.hash).toMatch(/^[0-9a-f]{64}$/)
     // The same inputs give the same hash, and another base gives another. Nothing was written.
-    expect((await r.call<FactoryPublishResult>('factory-publish', { order: 'acme/1', dryRun: true, ...FORK })).hash).toBe(out.hash)
-    expect((await r.call<FactoryPublishResult>('factory-publish', { order: 'acme/1', dryRun: true, ...FORK, base: 'develop' })).hash).not.toBe(out.hash)
+    expect((await r.call<FactoryPublishResult>('factory-publish', { order: 'acme/1', dryRun: true })).hash).toBe(out.hash)
+    expect((await r.call<FactoryPublishResult>('factory-publish', { order: 'acme/1', dryRun: true, base: 'develop' })).hash).not.toBe(out.hash)
     expect(Object.keys(out).sort()).toEqual(['blockers', 'dryRun', 'hash', 'plan', 'text'])
     expect(eventCount(r)).toBe(before)
   })
@@ -1024,13 +1062,15 @@ describe('factory publish (a dry run)', () => {
     const drift = await published({ verifyCommit: () => sha, reviewCommit: () => other })
     sha = await repoAt(drift.folder)
     await finishLine(drift.r)
-    const a = await drift.r.call<FactoryPublishResult>('factory-publish', { order: 'acme/1', dryRun: true, ...FORK })
+    optIn(drift.r)
+    const a = await drift.r.call<FactoryPublishResult>('factory-publish', { order: 'acme/1', dryRun: true })
     expect(a.plan).toBeUndefined()
     expect(a.blockers.join('\n')).toContain("The evidence doesn't match")
 
     const missing = await published({ verifyCommit: () => other })
     await finishLine(missing.r)
-    const b = await missing.r.call<FactoryPublishResult>('factory-publish', { order: 'acme/1', dryRun: true, ...FORK })
+    optIn(missing.r)
+    const b = await missing.r.call<FactoryPublishResult>('factory-publish', { order: 'acme/1', dryRun: true })
     expect(b.blockers.join('\n')).toContain(`The verified commit ${other.slice(0, 12)} isn't in the app folder.`)
   })
 
@@ -1092,32 +1132,35 @@ describe('factory publish (a dry run)', () => {
 
   it('runs the command: sends the options, prints the text, and exits 7 on blockers and 0 on a plan', async () => {
     const answer = (blockers: string[]) => ({ 'factory-publish': { dryRun: true, blockers, text: blockers.length ? 'Nothing can be published yet:\n- x' : 'Plan: abc', ...(blockers.length ? {} : { hash: 'abc' }) } })
-    const ok = await runLine(['factory', 'publish', 'acme/1', '--dry-run', '--upstream', 'acme/widgets', '--fork-owner', 'acme-factory'], answer([]))
+    const ok = await runLine(['factory', 'publish', 'acme/1', '--dry-run'], answer([]))
     await ok.done
-    expect(ok.sent).toEqual([['factory-publish', { order: 'acme/1', dryRun: true, upstream: 'acme/widgets', forkOwner: 'acme-factory' }]])
+    expect(ok.sent).toEqual([['factory-publish', { order: 'acme/1', dryRun: true }]])
     expect(ok.out).toEqual(['Plan: abc'])
     expect(process.exitCode).toBeUndefined()
-    const blocked = await runLine(['factory', 'publish', 'acme/1', '--dry-run', '--upstream', 'acme/widgets', '--fork-owner', 'acme-factory', '--base', 'develop', '--json'], answer(['x']))
+    const blocked = await runLine(['factory', 'publish', 'acme/1', '--dry-run', '--base', 'develop', '--json'], answer(['x']))
     await blocked.done
     expect(blocked.sent[0][1]).toMatchObject({ base: 'develop' })
     expect(JSON.parse(blocked.out[0])).toMatchObject({ dryRun: true, blockers: ['x'] })
     expect(process.exitCode).toBe(7)
     process.exitCode = undefined
-    // Without --dry-run the command still asks the app, which refuses with exit 7.
-    const off = await runLine(['factory', 'publish', 'acme/1', '--upstream', 'acme/widgets', '--fork-owner', 'acme-factory'], answer([]))
-    await off.done
-    expect(off.sent[0][1]).toMatchObject({ dryRun: false })
+    // A real publish sends the plan's hash, and nothing else about where.
+    const real = await runLine(['factory', 'publish', 'acme/1', '--plan', 'abc'], answer([]))
+    await real.done
+    expect(real.sent).toEqual([['factory-publish', { order: 'acme/1', dryRun: false, plan: 'abc' }]])
   })
 
-  it('treats a missing order, upstream or fork owner as a usage error (exit 2) and sends nothing', async () => {
+  it('treats a missing order, a missing --dry-run or --plan, and both together as a usage error (exit 2) and sends nothing', async () => {
     for (const line of [
-      ['factory', 'publish', '--dry-run', '--upstream', 'a/b', '--fork-owner', 'c'],
-      ['factory', 'publish', 'acme/1', '--dry-run', '--fork-owner', 'c'],
-      ['factory', 'publish', 'acme/1', '--dry-run', '--upstream', 'a/b']
+      ['factory', 'publish', '--dry-run'],
+      ['factory', 'publish', 'acme/1'],
+      ['factory', 'publish', 'acme/1', '--dry-run', '--plan', 'abc']
     ]) {
       const { err, sent } = await usageFailure(line)
       expect(err.exitCode, line.join(' ')).toBe(2)
       expect(sent).toEqual([])
     }
+    // The fork options are gone.
+    const gone = await usageFailure(['factory', 'publish', 'acme/1', '--dry-run', '--fork-owner', 'c'])
+    expect(gone.err.exitCode).toBe(2)
   })
 })

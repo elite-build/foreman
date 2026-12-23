@@ -1,4 +1,4 @@
-// F5, main side: gathers what a publish dry run needs from the records and from the one commit object in the app folder
+// Main side of the plan: gathers what a publish dry run needs from the records and from the one commit object in the app folder
 // (docs/research/software-factory-impl.md §5.8). Nothing here pushes, fetches or calls GitHub, and nothing is written.
 import { execFile } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
@@ -157,8 +157,8 @@ function resultsOf(data: Record<string, unknown> | undefined): ScenarioResult[] 
 }
 
 export interface PublishOptions {
-  upstream?: string
-  forkOwner?: string
+  // What the app opted in to (`factory publishing on`): the plan is for exactly this repository and account.
+  optIn?: { repo: string; account: string }
   base: string
 }
 
@@ -193,8 +193,7 @@ export async function gatherPublishInputs(app: FactoryApp, order: FactoryOrder, 
     notVerified,
     changedFiles,
     ...(howToTry ? { howToTry } : {}),
-    ...(opts.upstream ? { upstream: opts.upstream } : {}),
-    ...(opts.forkOwner ? { forkOwner: opts.forkOwner } : {}),
+    ...(opts.optIn ? { repo: opts.optIn.repo, account: opts.optIn.account, optIn: opts.optIn } : {}),
     base: opts.base,
     line: { name: app.line.name, version: app.line.version },
     profile: app.profile ? { name: app.profile.name, version: app.profile.version } : null

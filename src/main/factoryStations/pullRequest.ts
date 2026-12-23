@@ -16,7 +16,7 @@ const REOPEN = 'Resume the work order once the cause is dealt with.'
 const BASE = 'main'
 // A dry run needs a plan, and the plan wants a repository and an account; when publishing is off there are none, so these
 // stand in. They only show in the dry run's text, and the publisher is not called then.
-const PLACEHOLDER = { upstream: 'owner/app', forkOwner: 'factory' } as const
+const PLACEHOLDER = { repo: 'owner/app', account: 'factory' } as const
 
 /** The commit the last pass of a station recorded in the order's events, or undefined. */
 const passedCommit = (events: FactoryEvent[], station: string): string | undefined => {
@@ -48,8 +48,8 @@ export const pullRequestStation = (kit: StationKit): StationRunner => {
     if (publishing.armed && (!publishing.repo || !publishing.account)) {
       return hold('Publishing is on for this app, but its repository or gh account is missing: run `factory publishing on` again.')
     }
-    const upstream = publishing.armed ? publishing.repo : PLACEHOLDER.upstream
-    const forkOwner = publishing.armed ? publishing.account : PLACEHOLDER.forkOwner
+    // The opt-in's repository and account when there is one (armed or not, so a dry run shows the real target).
+    const optIn = publishing.repo && publishing.account ? { repo: publishing.repo, account: publishing.account } : PLACEHOLDER
 
     // Only the verified commit is looked at. The folder's own head is never read: a later commit isn't what was verified.
     const git = kit.git(app.folder)
@@ -61,7 +61,7 @@ export const pullRequestStation = (kit: StationKit): StationRunner => {
       app,
       order,
       events,
-      { ...(upstream ? { upstream } : {}), ...(forkOwner ? { forkOwner } : {}), base: BASE },
+      { optIn, base: BASE },
       folderGit
     )
     const blockers = publishBlockers(inputs)

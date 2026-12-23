@@ -143,6 +143,7 @@ import { ProjectService } from './projects'
 import { FactoryService, MODEL_NOT_READY } from './factory'
 import { factoryDetail, factoryOverview } from './factoryView'
 import { FactoryEgress, FactoryKeyStore } from './factoryEgress'
+import { FactoryPublishing } from './factoryPublishing'
 import { FactorySandbox } from './factorySandbox'
 import { makeStations } from './factoryStations'
 import { createStationKit } from './factoryStations/kit'
@@ -425,6 +426,8 @@ export class Core {
   // The egress proxy a work order's model and npm traffic goes through, and where its model key is kept (docs/research/software-factory-impl.md §5).
   readonly factoryEgress: FactoryEgress
   readonly factoryKey: FactoryKeyStore
+  // Per-app publishing to the app's own repository (an opt-in per app), for `foreman factory publishing` and `publish`.
+  readonly factoryPublishing: FactoryPublishing
   // The proxy's built bundle (out/main/factoryProxy.js); set by index.ts, which knows where the build is. Null: not built.
   factoryProxyBundle: () => string | null = () => null
   // Set by index.ts in the dev demo only (never in a packaged build): the factory's line is frozen, its doctor answers with a
@@ -1089,6 +1092,7 @@ export class Core {
     })
     this.factorySandbox = new FactorySandbox(dockerCli, { bundle: () => this.factoryProxyBundle(), demo: () => this.demoMode })
     this.factoryKey = new FactoryKeyStore(secrets)
+    this.factoryPublishing = new FactoryPublishing({ db: () => store.db, dataDir: store.dir })
     this.factoryEgress = new FactoryEgress({
       cli: dockerCli,
       image: () => this.factorySandbox.pass()?.imageId ?? null,

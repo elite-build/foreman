@@ -32,8 +32,9 @@ Work orders do not start until this has passed on the current Docker daemon sinc
 Exit codes: 0 every check passed, 1 a check failed or Docker isn't usable. With --json: { items: [{ name, status, detail, fix? }], text }.
 ${FACTORY_OFF_NOTE}`
 
-const PUBLISH_DETAILS = `Plans pushing the work order's verified commit to the factory account's fork of --upstream, and the draft pull request that would follow. It reads the one commit object from the app folder with a git that runs no hook and reads no config from that folder, then prints: the exact git and gh arguments (the body goes to gh on standard input, with --body-file -), the title and body, and a last line "Plan: <hash>", the sha256 of the plan. It writes nothing and uses no network. The upstream is never read from the app folder: give it. The fork owner must not be the upstream's owner.
-Without --dry-run the command refuses: publishing is off in this version. Exit codes: 0 a plan with no blocker, 2 a missing option, 7 not a dry run or blockers (all listed), 8 no such work order. With --json: { dryRun, plan?, hash?, blockers, text }. Never from an agent turn.
+const PUBLISH_DETAILS = `Plans pushing the work order's verified commit to the app's own GitHub repository, and the draft pull request that would follow. The repository and the gh account come from the app's opt-in (\`foreman factory publishing on\`), never from the app folder. With --dry-run it reads the one commit object from the app folder with a git that runs no hook and reads no config from that folder, then prints: the exact git and gh arguments (the body goes to gh on standard input, with --body-file -), the title and body, and a last line "Plan: <hash>", the sha256 of the plan. It writes nothing and uses no network.
+Without --dry-run it publishes the same plan, and only when --plan <hash> is that plan's hash: the exact verified commit is pushed from a mirror Foreman keeps in its data folder, as the opted-in gh account (it refuses when gh's active account is another one), to a factory/* branch only, and a draft pull request is opened with a body made from the records. It needs publishing to be on for the app and the factory not halted, and the kill switch is checked again just before the push. Foreman never merges: the pull request is yours to review and merge. Whether CI runs on a draft depends on the repository's workflows.
+Exit codes: 0 a plan with no blocker, or published; 2 a missing option; 7 refused (publishing is off, the plan changed, the factory is halted or off) or blockers (all listed); 8 no such work order. With --json: { dryRun, plan?, hash?, blockers, published?, text }. Never from an agent turn.
 ${FACTORY_OFF_NOTE}`
 
 /** Month 1's commands; the table test (tests/cliFactory.test.ts) pins these. Each later group has its own file and test. */
@@ -193,20 +194,19 @@ ${FACTORY_OFF_NOTE}`,
   {
     path: ['factory', 'publish'],
     group: 'work',
-    summary: 'Plan, as a dry run, the fork push and draft pull request for a work order',
-    usage: 'foreman factory publish <order> --dry-run --upstream <owner/name> --fork-owner <login> [--base <branch>]',
+    summary: 'Plan (--dry-run) or push a work order’s verified commit and open a draft pull request in the app’s repository',
+    usage: 'foreman factory publish <order> (--dry-run | --plan <hash>) [--base <branch>]',
     args: [{ name: 'order', required: true, help: 'A work order as <app>/<n> (acme/2)' }],
     options: {
-      'dry-run': { type: 'boolean', help: 'Print the plan and push nothing (the only mode in this version)' },
-      upstream: { type: 'string', value: '<owner/name>', help: 'The GitHub repository the pull request is for' },
-      'fork-owner': { type: 'string', value: '<login>', help: 'The factory account that owns the fork the branch goes to' },
+      'dry-run': { type: 'boolean', help: 'Print the plan and push nothing' },
+      plan: { type: 'string', value: '<hash>', help: 'The hash of the plan --dry-run printed: publish exactly that' },
       base: { type: 'string', value: '<branch>', help: 'The branch the pull request targets', default: 'main' }
     },
-    examples: ['foreman factory publish acme/1 --dry-run --upstream acme/widgets --fork-owner acme-factory', 'foreman factory publish acme/1 --dry-run --upstream acme/widgets --fork-owner acme-factory --json'],
+    examples: ['foreman factory publish acme/1 --dry-run', 'foreman factory publish acme/1 --plan 3f9c…e1 --json'],
     exitCodes: {
-      0: 'A plan with no blocker',
+      0: 'A plan with no blocker, or published',
       2: 'An option is missing or isn’t usable',
-      7: 'Not a dry run (publishing is off), the factory is off, or the plan has blockers',
+      7: 'Refused (publishing is off, the plan changed, the factory is halted or off), or the plan has blockers',
       8: 'No such work order'
     },
     details: PUBLISH_DETAILS,
