@@ -109,10 +109,81 @@ export const WEB_PROFILE: TargetProfile = {
   outOfScope: ['Production deploy']
 }
 
-export const BUILT_IN_PROFILES: readonly TargetProfile[] = [WEB_PROFILE]
+/**
+ * The Electron desktop app profile (plan sections 3.5 and 5.1, D24). Everything runs in the Linux container: the checks, the build
+ * and the scenarios, which launch the built app under xvfb-run with Playwright's `_electron`. The factory never packages for
+ * Windows (electron-builder hooks would run agent code on the host); what the container can't check is listed in notVerified.
+ */
+export const ELECTRON_PROFILE: TargetProfile = {
+  name: 'electron',
+  version: 1,
+  summary: 'An Electron desktop app: electron-vite (main, preload, renderer), React, TypeScript, Vitest and Playwright `_electron`, built and tested on Linux in a container under xvfb.',
+  runsOn: 'linux-container',
+  starter: { stack: ['Electron', 'electron-vite', 'React', 'TypeScript', 'Vitest', 'Playwright _electron', 'ESLint'], id: 'electron' },
+  checks: [
+    { name: 'types', command: 'npm run typecheck' },
+    { name: 'lint', command: 'npm run lint' },
+    { name: 'unit', command: 'npm test' },
+    { name: 'build', command: 'npm run build' }
+  ],
+  realInterface: { kind: 'electron', command: 'npx playwright test' },
+  tryIt: 'recording',
+  network: { allow: ['api.anthropic.com', 'registry.npmjs.org'] },
+  container: { image: 'node', memoryMb: 4096, pids: 1024, cpus: 2, tmpMb: 2048 },
+  install: 'npm ci --ignore-scripts --no-audit --no-fund',
+  display: true,
+  env: { CI: '1', ELECTRON_DISABLE_SECURITY_WARNINGS: '1' },
+  acceptance: {
+    dir: 'acceptance',
+    command: 'npx playwright test --config acceptance/harness/playwright.config.ts --reporter=json',
+    results: 'playwright-json'
+  },
+  frozen: ['eslint.config.mjs', 'vitest.config.ts', 'playwright.config.ts', 'tsconfig.json'],
+  notVerified: [
+    'The Windows installer (NSIS or Squirrel)',
+    'Code signing',
+    'Auto-update',
+    'Windows-only native modules',
+    'Windows paths and shell integration',
+    'GPU rendering and tray behaviour'
+  ],
+  outOfScope: ['Packaging or releasing an installer', 'Production deploy']
+}
 
-/** What `factory new --target` takes in month 1. */
-export const TARGET_CHOICES = ['web', 'auto'] as const
+/** The API service profile (plan section 3.5): a Hono service on Node, checked and exercised over HTTP on 127.0.0.1 in the container. */
+export const API_PROFILE: TargetProfile = {
+  name: 'api',
+  version: 1,
+  summary: 'An HTTP API service: TypeScript, Hono on Node, Postgres (PGlite in development), Drizzle and Vitest, built and tested in a Linux container.',
+  runsOn: 'linux-container',
+  starter: { stack: ['TypeScript', 'Hono', 'Drizzle', 'PGlite', 'Vitest', 'ESLint'], id: 'api' },
+  checks: [
+    { name: 'types', command: 'npm run typecheck' },
+    { name: 'lint', command: 'npm run lint' },
+    { name: 'unit', command: 'npm test' },
+    { name: 'build', command: 'npm run build' }
+  ],
+  realInterface: { kind: 'http', command: 'npm run e2e' },
+  tryIt: 'url',
+  network: { allow: ['api.anthropic.com', 'registry.npmjs.org'] },
+  container: { image: 'node', memoryMb: 4096, pids: 512, cpus: 2, tmpMb: 1024 },
+  install: 'npm ci --ignore-scripts --no-audit --no-fund',
+  display: false,
+  env: { CI: '1' },
+  acceptance: {
+    dir: 'acceptance',
+    command: 'npx vitest run --config acceptance/harness/vitest.config.ts --reporter=json',
+    results: 'vitest-json'
+  },
+  frozen: ['eslint.config.mjs', 'vitest.config.ts', 'tsconfig.json', 'tsconfig.build.json'],
+  notVerified: ['Production deploy'],
+  outOfScope: ['Production deploy']
+}
+
+export const BUILT_IN_PROFILES: readonly TargetProfile[] = [WEB_PROFILE, ELECTRON_PROFILE, API_PROFILE]
+
+/** What `factory new --target` takes. `auto` lets Shape choose. */
+export const TARGET_CHOICES = ['web', 'electron', 'api', 'auto'] as const
 
 /** Checks a profile read from a file. Problems are plain lines of the form `<path>: <message>`. */
 export function validateTargetProfile(raw: unknown): { profile: TargetProfile; problems: [] } | { problems: string[] } {

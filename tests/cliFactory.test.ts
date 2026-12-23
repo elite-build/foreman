@@ -320,6 +320,19 @@ describe('the factory runners', () => {
     expect(r.out).toEqual(['Started.'])
   })
 
+  it('factory new takes the electron and api targets, and says which targets exist when given another', async () => {
+    const base = await tempDir('foreman-cli-factory-cwd-')
+    await writeFile(path.join(base, 'plan.md'), 'plan')
+    for (const target of ['electron', 'api', 'web']) {
+      const r = await runLine(['factory', 'new', 'acme', '--plan', 'plan.md', '--target', target], { 'factory-new': { id: 'abc', text: 'Started.' } }, base)
+      await r.done
+      expect(r.sent).toEqual([['factory-new', { folder: path.join(base, 'acme'), plan: path.join(base, 'plan.md'), target }]])
+    }
+    const { err, sent } = await usageFailure(['factory', 'new', 'acme', '--plan', 'plan.md', '--target', 'ios'], base)
+    expect(err.message).toContain('web or electron or api or auto')
+    expect(sent).toEqual([])
+  })
+
   it('factory new with --json prints the result with its id at the top level', async () => {
     const base = await tempDir('foreman-cli-factory-cwd-')
     await writeFile(path.join(base, 'plan.md'), 'plan')

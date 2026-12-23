@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
+import { dockerfileArgs } from '../src/main/factoryImage'
 import { starterFiles, starterIds } from '../src/main/factoryStarters'
-import { BUILT_IN_PROFILES, WEB_PROFILE } from '../src/shared/factoryProfiles'
+import { API_PROFILE, BUILT_IN_PROFILES, ELECTRON_PROFILE, WEB_PROFILE } from '../src/shared/factoryProfiles'
 
 const byPath = (id: string) => new Map(starterFiles(id).map((f) => [f.path, f.text]))
 const json = (id: string, path: string) => JSON.parse(byPath(id).get(path) ?? 'null') as Record<string, any>
@@ -8,8 +9,9 @@ const json = (id: string, path: string) => JSON.parse(byPath(id).get(path) ?? 'n
 describe('starters', () => {
   it('has a starter for every built-in profile that names one', () => {
     const named = BUILT_IN_PROFILES.map((p) => p.starter.id).filter((id): id is string => !!id)
-    expect(named).toEqual(['web'])
+    expect(named).toEqual(['web', 'electron', 'api'])
     for (const id of named) expect(starterIds()).toContain(id)
+    expect(starterIds()).toEqual(['api', 'electron', 'web'])
   })
 
   it('throws for a starter that does not exist', () => {
@@ -18,8 +20,20 @@ describe('starters', () => {
     expect(() => starterFiles('we')).toThrow()
   })
 
+  it('renames the stylesheet of the web starter', () => {
+    const paths = starterFiles('web').map((f) => f.path)
+    expect(paths).toContain('src/app/globals.css')
+    expect(byPath('web').get('src/app/globals.css')).toContain('tailwindcss')
+  })
+})
+
+describe.each([
+  ['web', WEB_PROFILE],
+  ['electron', ELECTRON_PROFILE],
+  ['api', API_PROFILE]
+] as const)('the %s starter', (id, profile) => {
   it('lists plain relative paths, sorted, with the dotfile renamed', () => {
-    const files = starterFiles('web')
+    const files = starterFiles(id)
     const paths = files.map((f) => f.path)
     expect(paths).toEqual([...paths].sort())
     expect(new Set(paths).size).toBe(paths.length)
@@ -29,24 +43,24 @@ describe('starters', () => {
     }
     expect(paths).toContain('.gitignore')
     expect(paths).not.toContain('_gitignore')
-    expect(paths).toContain('src/app/globals.css')
     expect(paths.filter((p) => p.endsWith('.txt'))).toEqual([])
-    expect(byPath('web').get('src/app/globals.css')).toContain('tailwindcss')
-    expect(byPath('web').get('.gitignore')).toContain('node_modules/')
+    expect(byPath(id).get('.gitignore')).toContain('node_modules/')
   })
 
   it("has every script its profile's checks run", () => {
-    const scripts = json('web', 'package.json').scripts as Record<string, string>
-    for (const c of WEB_PROFILE.checks) {
+    const scripts = json(id, 'package.json').scripts as Record<string, string>
+    for (const c of profile.checks) {
       const m = /^npm (?:run )?(\w+)$/.exec(c.command)
       expect(m, c.command).not.toBeNull()
       expect(scripts[m![1]!], c.command).toBeTruthy()
     }
+    const real = /^npm run (\w+)$/.exec(profile.realInterface?.command ?? '')
+    if (real) expect(scripts[real[1]!], profile.realInterface?.command).toBeTruthy()
   })
 
   it('pins every dependency to an exact version and ships a lockfile that agrees', () => {
-    const pkg = json('web', 'package.json')
-    const lock = json('web', 'package-lock.json')
+    const pkg = json(id, 'package.json')
+    const lock = json(id, 'package-lock.json')
     const all: Record<string, string> = { ...pkg.dependencies, ...pkg.devDependencies }
     expect(Object.keys(all).length).toBeGreaterThan(0)
     for (const [name, version] of Object.entries(all)) {
@@ -62,27 +76,79 @@ describe('starters', () => {
   })
 
   it('installs without scripts and has no install-time hooks of its own', () => {
-    expect(WEB_PROFILE.install).toBe('npm ci --ignore-scripts --no-audit --no-fund')
-    const scripts = json('web', 'package.json').scripts as Record<string, string>
+    expect(profile.install).toBe('npm ci --ignore-scripts --no-audit --no-fund')
+    const scripts = json(id, 'package.json').scripts as Record<string, string>
     for (const name of ['preinstall', 'install', 'postinstall', 'prepare']) expect(scripts[name]).toBeUndefined()
   })
 
-  it('has the acceptance harness, a sample, a unit test and a smoke test the profile points at', () => {
-    const paths = new Set(starterFiles('web').map((f) => f.path))
-    for (const p of ['acceptance/harness/playwright.config.ts', 'acceptance/harness/server.ts', 'acceptance/sample.test.ts', 'e2e/smoke.spec.ts', 'tests/unit/notes.test.ts']) {
-      expect(paths.has(p), p).toBe(true)
-    }
-    expect(WEB_PROFILE.acceptance?.command).toContain('acceptance/harness/playwright.config.ts')
-    expect(WEB_PROFILE.acceptance?.results).toBe('playwright-json')
+  it('has the acceptance harness, a sample and a unit test the profile points at', () => {
+    const paths = new Set(starterFiles(id).map((f) => f.path))
+    expect(paths.has('acceptance/sample.test.ts')).toBe(true)
+    expect([...paths].some((p) => /^tests\/unit\/.+\.test\.ts$/.test(p))).toBe(true)
+    expect([...paths].some((p) => /^e2e\/.+\.(spec|test)\.ts$/.test(p))).toBe(true)
+    const config = /--config (\S+)/.exec(profile.acceptance?.command ?? '')?.[1]
+    expect(config, profile.acceptance?.command).toBeTruthy()
+    expect(paths.has(config!), config).toBe(true)
+    expect(profile.acceptance?.dir).toBe('acceptance')
   })
 
   it('has every path the profile freezes', () => {
-    const paths = new Set(starterFiles('web').map((f) => f.path))
-    for (const p of WEB_PROFILE.frozen) expect(paths.has(p), p).toBe(true)
+    const paths = new Set(starterFiles(id).map((f) => f.path))
+    for (const p of profile.frozen) expect(paths.has(p), p).toBe(true)
   })
 
   it('is strict TypeScript and carries no secret', () => {
-    expect(json('web', 'tsconfig.json').compilerOptions.strict).toBe(true)
-    for (const f of starterFiles('web')) expect(f.text, f.path).not.toMatch(/sk-ant-|BEGIN [A-Z ]*PRIVATE KEY|ghp_/)
+    expect(json(id, 'tsconfig.json').compilerOptions.strict).toBe(true)
+    for (const f of starterFiles(id)) expect(f.text, f.path).not.toMatch(/sk-ant-|BEGIN [A-Z ]*PRIVATE KEY|ghp_/)
+  })
+
+  it('mentions no iOS', () => {
+    for (const f of starterFiles(id)) expect(f.text, f.path).not.toMatch(/\bios\b|xcuitest|xcode/i)
+  })
+})
+
+describe('the electron starter', () => {
+  it('is an electron-vite app with a sandboxed, isolated window and a preload bridge', () => {
+    const paths = new Set(starterFiles('electron').map((f) => f.path))
+    for (const p of ['electron.vite.config.ts', 'src/main/index.ts', 'src/preload/index.ts', 'src/renderer/index.html', 'src/renderer/src/App.tsx', 'acceptance/harness/launch.ts']) {
+      expect(paths.has(p), p).toBe(true)
+    }
+    const main = byPath('electron').get('src/main/index.ts') ?? ''
+    expect(main).toMatch(/sandbox: true/)
+    expect(main).toMatch(/contextIsolation: true/)
+    expect(main).toMatch(/nodeIntegration: false/)
+    expect(json('electron', 'package.json').main).toBe('out/main/index.js')
+  })
+
+  it('pins Electron and Playwright to the versions of the factory image', () => {
+    const dev = json('electron', 'package.json').devDependencies
+    expect(dev.electron).toBe(dockerfileArgs().ELECTRON_VERSION)
+    expect(dev['@playwright/test']).toBe(dockerfileArgs().PLAYWRIGHT_VERSION)
+  })
+
+  it('puts the container flags in the harness only, never in the app', () => {
+    const files = byPath('electron')
+    const launch = files.get('acceptance/harness/launch.ts') ?? ''
+    for (const flag of ['--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage']) {
+      expect(launch, flag).toContain(flag)
+      for (const [path, text] of files) if (path.startsWith('src/')) expect(text, path).not.toContain(flag)
+    }
+    expect(launch).toContain('_electron')
+    expect(launch).toContain('recordVideo')
+  })
+
+  it('has no packager or installer step', () => {
+    expect(JSON.stringify(json('electron', 'package.json'))).not.toMatch(/electron-builder|electron-packager|electron-forge/)
+    expect(Object.keys(json('electron', 'package-lock.json').packages).some((k) => /electron-(builder|packager|forge)/.test(k))).toBe(false)
+  })
+})
+
+describe('the api starter', () => {
+  it('serves on 127.0.0.1 and has the harness its profile runs', () => {
+    const files = byPath('api')
+    expect(files.get('src/server.ts')).toContain("hostname: '127.0.0.1'")
+    for (const p of ['acceptance/harness/server.ts', 'acceptance/harness/vitest.config.ts', 'e2e/smoke.test.ts', 'e2e/vitest.config.ts', 'tsconfig.build.json']) expect(files.has(p), p).toBe(true)
+    expect(json('api', 'package.json').scripts.e2e).toContain('e2e/vitest.config.ts')
+    expect(json('api', 'package.json').scripts.build).toContain('tsconfig.build.json')
   })
 })

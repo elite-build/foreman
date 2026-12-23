@@ -733,7 +733,7 @@ Arguments:
 
 Options:
       --plan <file>      The plan, a text file; it is read as data and never changed
-      --target <target>  What kind of app to build (one of: web, auto) (default: web)
+      --target <target>  What kind of app to build (one of: web, electron, api, auto) (default: web)
       --limit <usd>      Spending limit for the whole app, in US dollars (API-key mode) (default: 25)
       --turns <n>        Limit for the whole app, in model calls (subscription mode; the default is 1500)
       --line <name>      The line of stations each work order follows (one of: default) (default: default)

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { BUILT_IN_PROFILES, TARGET_CHOICES, WEB_PROFILE, profileFingerprintText, validateTargetProfile } from '../src/shared/factoryProfiles'
+import { API_PROFILE, BUILT_IN_PROFILES, ELECTRON_PROFILE, TARGET_CHOICES, WEB_PROFILE, profileFingerprintText, validateTargetProfile } from '../src/shared/factoryProfiles'
 
 const clone = (): Record<string, any> => JSON.parse(JSON.stringify(WEB_PROFILE))
 
@@ -9,11 +9,41 @@ function problemsOf(raw: unknown): string[] {
 }
 
 describe('target profiles', () => {
-  it('validates the web profile and lists it', () => {
+  it('validates the web profile and lists it with the others', () => {
     const r = validateTargetProfile(clone())
     expect(r).toEqual({ profile: WEB_PROFILE, problems: [] })
-    expect(BUILT_IN_PROFILES).toEqual([WEB_PROFILE])
-    expect(TARGET_CHOICES).toEqual(['web', 'auto'])
+    expect(BUILT_IN_PROFILES).toEqual([WEB_PROFILE, ELECTRON_PROFILE, API_PROFILE])
+    expect(TARGET_CHOICES).toEqual(['web', 'electron', 'api', 'auto'])
+    expect(JSON.stringify(BUILT_IN_PROFILES) + TARGET_CHOICES.join()).not.toMatch(/ios|xcuitest|mac-runner/i)
+  })
+
+  it('validates every built-in profile, and each one is named by a target choice', () => {
+    for (const p of BUILT_IN_PROFILES) {
+      expect(validateTargetProfile(JSON.parse(JSON.stringify(p))), p.name).toEqual({ profile: p, problems: [] })
+      expect(TARGET_CHOICES as readonly string[]).toContain(p.name)
+      expect(p.starter.id).toBe(p.name)
+      expect(p.runsOn).toBe('linux-container')
+      expect(p.container.image).toBe('node')
+      expect(p.install).toBe('npm ci --ignore-scripts --no-audit --no-fund')
+      expect(p.checks.map((c) => c.name)).toEqual(['types', 'lint', 'unit', 'build'])
+      expect(p.network.allow).toEqual(['api.anthropic.com', 'registry.npmjs.org'])
+    }
+    expect(new Set(BUILT_IN_PROFILES.map((p) => p.name)).size).toBe(BUILT_IN_PROFILES.length)
+  })
+
+  it('has the electron profile run under xvfb with _electron, and list what the container cannot check (D24)', () => {
+    expect(ELECTRON_PROFILE).toMatchObject({ name: 'electron', version: 1, display: true, tryIt: 'recording', realInterface: { kind: 'electron' } })
+    expect(ELECTRON_PROFILE.acceptance?.results).toBe('playwright-json')
+    const listed = ELECTRON_PROFILE.notVerified.join('\n')
+    for (const word of ['installer', 'signing', 'update', 'native modules', 'paths', 'GPU', 'tray']) expect(listed, word).toMatch(new RegExp(word, 'i'))
+    // The factory never packages: no check or command builds an installer.
+    expect(JSON.stringify(ELECTRON_PROFILE.checks) + ELECTRON_PROFILE.realInterface?.command + ELECTRON_PROFILE.acceptance?.command).not.toMatch(/electron-builder|electron-packager|dist/i)
+  })
+
+  it('has the api profile check the service over http, with no display', () => {
+    expect(API_PROFILE).toMatchObject({ name: 'api', version: 1, display: false, tryIt: 'url', realInterface: { kind: 'http' } })
+    expect(API_PROFILE.acceptance?.results).toBe('vitest-json')
+    expect(API_PROFILE.notVerified).toEqual(['Production deploy'])
   })
 
   it('reports each kind of problem as <path>: <message>', () => {
