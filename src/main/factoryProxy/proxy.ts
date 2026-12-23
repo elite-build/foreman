@@ -1,7 +1,7 @@
 // The egress proxy of the software factory (docs/research/software-factory-impl.md §5.2). It runs inside its own
 // container, on the app's internal network and on an egress network of its own, and is the only thing a work-order
 // container can reach. It does two jobs: a CONNECT tunnel to a short list of hosts (npm), and the model route, where it
-// replaces whatever key the client sends with the real one (which only this process holds), refuses what the factory
+// replaces whatever credential the client sends with the real one (a key, or a subscription token; only this process holds it), refuses what the factory
 // doesn't need and meters every reply against a budget fixed when it started.
 //
 // This file imports only `node:*` modules. It is bundled alone (factoryProxy.js) and its text goes into the container
@@ -26,7 +26,7 @@ export interface ProxyConfig {
   // what this run may spend, integer >= 0
   budgetMicros: number
   // 'subscription': the credential is a Claude subscription token sent as a bearer, and the budget is `budgetTurns` model
-  // calls (D19, D20). Absent or 'api': an API key and `budgetMicros`, month 1's. The behaviour of 'subscription' is M1's.
+  // calls (D19, D20). Absent or 'api': an API key and `budgetMicros`, month 1's.
   auth?: 'subscription' | 'api'
   // integer >= 0; read only when `auth` is 'subscription'
   budgetTurns?: number
@@ -344,6 +344,7 @@ const REFUSED_FIELDS = ['inference_geo', 'service_tier', 'container', 'mcp_serve
 // allowlist and outside the reservation. Only what travels in the body is allowed.
 const SOURCE_TYPES = ['base64', 'text', 'content']
 const MAX_WALK_DEPTH = 64
+const SUBSCRIPTION_MODEL = /^claude-[a-z0-9-]{1,80}$/
 const MESSAGES = '/v1/messages'
 const COUNT_TOKENS = '/v1/messages/count_tokens'
 
@@ -357,12 +358,17 @@ export function headerMap(raw: readonly string[]): Record<string, string> {
   return out
 }
 
+/** The beta that lets a Claude subscription token (an OAuth bearer) be used on the messages route. */
+export const OAUTH_BETA = 'oauth-2025-04-20'
+
 /**
- * What goes to the upstream: only these headers, with the real key as the one `x-api-key`. Works from the raw list so
+ * What goes to the upstream: only these headers, with the real credential as the only one. Works from the raw list so
  * a repeated or oddly-cased header is seen. `authorization`, `cookie`, `proxy-authorization`, any client `x-api-key`
- * and everything else is dropped.
+ * and everything else is dropped, whichever mode: the client's own credential (a placeholder, or one it stole) never
+ * goes on. API mode sends `x-api-key: <key>`. Subscription mode sends `authorization: Bearer <token>` and adds the
+ * `oauth-2025-04-20` beta to the client's, once (D19).
  */
-export function forwardHeaders(raw: readonly string[], key: string): Record<string, string> {
+export function forwardHeaders(raw: readonly string[], key: string, auth: 'subscription' | 'api' = 'api'): Record<string, string> {
   const out: Record<string, string> = {}
   const beta: string[] = []
   for (let i = 0; i + 1 < raw.length; i += 2) {
@@ -373,9 +379,36 @@ export function forwardHeaders(raw: readonly string[], key: string): Record<stri
   }
   out['content-type'] ??= 'application/json'
   out['anthropic-version'] ??= '2023-06-01'
+  if (auth === 'subscription') {
+    const parts = beta.flatMap((b) => b.split(',')).map((b) => b.trim()).filter(Boolean)
+    if (!parts.includes(OAUTH_BETA)) parts.push(OAUTH_BETA)
+    out['anthropic-beta'] = parts.join(',')
+    out.authorization = `Bearer ${key}`
+    return out
+  }
   if (beta.length) out['anthropic-beta'] = beta.join(',')
   out['x-api-key'] = key
   return out
+}
+
+/** Epoch seconds (or milliseconds) from a rate-limit header, as an ISO time; undefined when it isn't a usable number. */
+function isoOfEpoch(v: string | string[] | undefined): string | undefined {
+  const n = Number(Array.isArray(v) ? v[0] : v)
+  if (!Number.isFinite(n) || n <= 0) return undefined
+  const ms = n < 1e12 ? n * 1000 : n
+  return Number.isFinite(new Date(ms).getTime()) ? new Date(ms).toISOString() : undefined
+}
+
+/**
+ * Whether an upstream reply is the plan's usage limit (D21): a 429 carrying the `anthropic-ratelimit-unified-*` headers.
+ * `resetsAt` is the representative reset (`-reset`, epoch seconds), else `retry-after` from `now`; absent when neither is usable.
+ */
+export function usageLimitOf(status: number, headers: Record<string, string | string[] | undefined>, now: number): { resetsAt?: string } | null {
+  if (status !== 429 || !Object.keys(headers).some((h) => h.toLowerCase().startsWith('anthropic-ratelimit-unified-'))) return null
+  const at = isoOfEpoch(headers['anthropic-ratelimit-unified-reset'])
+  if (at) return { resetsAt: at }
+  const after = Number(Array.isArray(headers['retry-after']) ? headers['retry-after'][0] : headers['retry-after'])
+  return Number.isFinite(after) && after > 0 ? { resetsAt: new Date(now + after * 1000).toISOString() } : {}
 }
 
 /** Method and address: what can be judged before the body is read. */
@@ -417,16 +450,18 @@ const startsWithAny = (value: string, prefixes: readonly string[]): boolean => p
 
 /**
  * Everything a model request must satisfy, as one list (empty means allowed). `body` is the parsed JSON.
- * Anything not named here is refused: the factory needs two routes and no server-side tools.
+ * Anything not named here is refused: the factory needs two routes and no server-side tools. API mode allows only a priced
+ * model; subscription mode has no dollars to price, so any `claude-*` model id is allowed (D20), Haiku included.
  */
-export function modelRequestProblems(method: string, url: string, headers: Record<string, string>, body: unknown): string[] {
+export function modelRequestProblems(method: string, url: string, headers: Record<string, string>, body: unknown, auth: 'subscription' | 'api' = 'api'): string[] {
   const route = routeProblems(method, url)
   if (route.length) return route
   const out: string[] = []
   const path = url.split('?')[0]
   if (!body || typeof body !== 'object' || Array.isArray(body)) return ['the body must be a JSON object']
   const b = body as Record<string, unknown>
-  if (typeof b.model !== 'string' || !priced(b.model)) out.push(`the model ${typeof b.model === 'string' ? b.model.slice(0, 60) : '(none)'} has no verified price, so it isn’t allowed`)
+  const modelOk = typeof b.model === 'string' && (auth === 'subscription' ? SUBSCRIPTION_MODEL.test(b.model) : !!priced(b.model))
+  if (!modelOk) out.push(`the model ${typeof b.model === 'string' ? b.model.slice(0, 60) : '(none)'} ${auth === 'subscription' ? 'isn’t a Claude model id (claude-…)' : 'has no verified price, so it isn’t allowed'}`)
   if (path === MESSAGES && !(Number.isInteger(b.max_tokens) && (b.max_tokens as number) >= 1 && (b.max_tokens as number) <= MAX_TOKENS_LIMIT)) {
     out.push(`max_tokens must be a whole number from 1 to ${MAX_TOKENS_LIMIT}`)
   }
@@ -469,6 +504,8 @@ export function configProblems(c: ProxyConfig): string[] {
   if (!Number.isInteger(c.budgetMicros) || c.budgetMicros < 0) out.push('budgetMicros must be a whole number of 0 or more')
   if (!Array.isArray(c.connectAllow) || !c.connectAllow.every((h) => typeof h === 'string' && HOST_ENTRY.test(h))) out.push('connectAllow must be host names, optionally *.suffix')
   if (!Array.isArray(c.modelHosts) || !c.modelHosts.every((h) => typeof h === 'string' && HOST_ENTRY.test(h) && !h.startsWith('*'))) out.push('modelHosts must be host names')
+  if (c.auth !== undefined && c.auth !== 'subscription' && c.auth !== 'api') out.push('auth must be subscription or api')
+  if (c.auth === 'subscription' && !(Number.isInteger(c.budgetTurns) && (c.budgetTurns as number) >= 0)) out.push('budgetTurns must be a whole number of 0 or more in subscription mode')
   if (Array.isArray(c.connectAllow) && Array.isArray(c.modelHosts)) {
     for (const m of c.modelHosts) {
       if (c.connectAllow.some((e) => e.toLowerCase() === m.toLowerCase() || (e.startsWith('*.') && m.toLowerCase().endsWith(e.slice(1).toLowerCase())))) out.push(`${m} is a model host and must not be reachable by CONNECT`)
@@ -478,6 +515,8 @@ export function configProblems(c: ProxyConfig): string[] {
   if (!model || typeof model !== 'object') out.push('model is missing')
   else {
     if (model.key !== null && (typeof model.key !== 'string' || !model.key)) out.push('model.key must be null or a non-empty text')
+    // It goes into an HTTP header: a character a header can't carry would fail after the reservation was made.
+    else if (typeof model.key === 'string' && !/^[\x21-\x7e]+$/.test(model.key)) out.push('model.key must be printable characters without spaces')
     if (typeof model.allowPrivateUpstream !== 'boolean') out.push('model.allowPrivateUpstream must be true or false')
     else if (model.upstream !== 'https://api.anthropic.com' && model.upstream !== 'echo') {
       if (!model.allowPrivateUpstream) out.push('model.upstream must be https://api.anthropic.com (or echo)')
@@ -643,9 +682,15 @@ export async function startProxy(c: ProxyConfig, io: ProxyIo): Promise<{ close()
   connectServer.on('clientError', (_err, socket) => socket.destroy())
 
   // ---- the model route ----
+  const subscription = c.auth === 'subscription'
+  const budgetTurns = c.budgetTurns ?? 0
   let spent = 0
+  // subscription mode: model calls committed so far
+  let turns = 0
   let counter = 0
   let limited = false
+  // The upstream said the plan's usage limit is reached (D21): every later model request in this run is refused.
+  let planLimited = false
   let inflight = 0
   const open = new Map<number, number>()
   const cuts = new Set<() => void>()
@@ -716,18 +761,27 @@ export async function startProxy(c: ProxyConfig, io: ProxyIo): Promise<{ close()
       return deny(res, 'the body isn’t JSON', what)
     }
     const headers = headerMap(req.rawHeaders)
-    const problems = modelRequestProblems(method, url, headers, parsed)
+    const problems = modelRequestProblems(method, url, headers, parsed, subscription ? 'subscription' : 'api')
     if (problems.length) return deny(res, problems[0], what)
     const b = parsed as { model: string; max_tokens?: number }
     let n = 0
     let reserve = 0
+    if (planLimited) return deny(res, 'the plan’s usage limit was reached; no more model requests are allowed in this run', what, 429)
     if (metered) {
-      reserve = reserveMicros(b.model, raw.length, b.max_tokens as number)
-      if (limited || spent + openTotal() + reserve > c.budgetMicros) {
+      // Subscription mode counts calls: a call is admitted only while what is used and what is open still leave room (D20).
+      reserve = subscription ? 0 : reserveMicros(b.model, raw.length, b.max_tokens as number)
+      const over = subscription ? turns + open.size + 1 > budgetTurns : spent + openTotal() + reserve > c.budgetMicros
+      if (limited || over) {
         // From here on every request is refused, however small: the run has reached what it may spend.
-        if (!limited) write({ t: 'limit', run, spentMicros: spent, budgetMicros: c.budgetMicros })
+        if (!limited) write({ t: 'limit', run, spentMicros: subscription ? 0 : spent, budgetMicros: subscription ? 0 : c.budgetMicros })
         limited = true
-        return deny(res, `the spending limit for this run was reached (${usdOf(spent)} spent of ${usdOf(c.budgetMicros)}); no more model requests are allowed`, what)
+        return deny(
+          res,
+          subscription
+            ? `the model-call limit for this run was reached (${turns} of ${budgetTurns} calls used); no more model requests are allowed`
+            : `the spending limit for this run was reached (${usdOf(spent)} spent of ${usdOf(c.budgetMicros)}); no more model requests are allowed`,
+          what
+        )
       }
       n = ++counter
       // Before the upstream is opened: a request that is cut off, or a proxy that is killed, still leaves this line. If it
@@ -752,7 +806,11 @@ export async function startProxy(c: ProxyConfig, io: ProxyIo): Promise<{ close()
       if (!metered) return
       let micros = reserve
       let whole = !complete || !sawUsage
-      if (free || status >= 400) {
+      if (subscription) {
+        // No dollars: the call is one turn, and what it used is kept for the records.
+        micros = 0
+        whole = !complete && !free
+      } else if (free || status >= 400) {
         // An error status, or a request that never reached the upstream, is not billed.
         micros = 0
         whole = !complete && !free
@@ -769,8 +827,9 @@ export async function startProxy(c: ProxyConfig, io: ProxyIo): Promise<{ close()
       }
       // The books first, so a line that can't be written never leaves a request unaccounted for.
       spent += micros
+      turns++
       open.delete(n)
-      write({ t: 'commit', run, n, model: b.model, micros, usage, status, complete: !whole })
+      write({ t: 'commit', run, n, model: b.model, micros, usage, status, complete: !whole, tokens: { ...usage } })
     }
     const cut = (): void => {
       if (settled) return
@@ -783,9 +842,15 @@ export async function startProxy(c: ProxyConfig, io: ProxyIo): Promise<{ close()
       if (!res.writableFinished) cut()
     })
 
-    const forward = forwardHeaders(req.rawHeaders, c.model.key)
+    const forward = forwardHeaders(req.rawHeaders, c.model.key, subscription ? 'subscription' : 'api')
     if (c.model.upstream === 'echo') {
-      const reply = json({ type: 'foreman-echo', forwarded: Object.keys(forward), apiKey: 'replaced' })
+      const echo: EchoReply = {
+        type: 'foreman-echo',
+        forwarded: Object.keys(forward),
+        apiKey: forward['x-api-key'] === c.model.key ? 'replaced' : 'missing',
+        ...(subscription ? { bearer: forward.authorization === `Bearer ${c.model.key}` ? ('replaced' as const) : ('missing' as const) } : {})
+      }
+      const reply = json(echo)
       status = 200
       res.writeHead(200, { 'content-type': 'application/json', 'content-length': Buffer.byteLength(reply) })
       res.end(reply, () => settle(true, true))
@@ -806,6 +871,15 @@ export async function startProxy(c: ProxyConfig, io: ProxyIo): Promise<{ close()
       },
       (ur) => {
         status = ur.statusCode ?? 502
+        const limit = usageLimitOf(status, ur.headers, io.now())
+        if (limit && !planLimited) {
+          planLimited = true
+          try {
+            write({ t: 'usage-limit', run, ...limit })
+          } catch {
+            // the run is refused from here on either way; the settle below writes its own lines
+          }
+        }
         const encoded = ur.headers['content-encoding'] && ur.headers['content-encoding'] !== 'identity'
         const type = String(ur.headers['content-type'] ?? '')
         const sse = /text\/event-stream/i.test(type)

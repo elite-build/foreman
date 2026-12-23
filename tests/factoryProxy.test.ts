@@ -15,11 +15,14 @@ import {
   costMicros,
   foldUsage,
   forwardHeaders,
+  OAUTH_BETA,
   modelRequestProblems,
   reserveMicros,
   sniOf,
   startProxy,
+  usageLimitOf,
   zeroUsage,
+  type EchoReply,
   type LedgerLine,
   type ProxyConfig,
   type Usage
@@ -53,12 +56,15 @@ function hello(name: string | null): Buffer {
 const PUBLIC = '93.184.216.34'
 const KEY = 'sk-ant-api03-REAL-KEY-never-leaves-the-proxy'
 const RUN = 'r-0123456789ab'
+const TOKEN = 'sk-ant-oat01-REAL-SUBSCRIPTION-TOKEN-never-leaves-the-proxy'
 
 interface Upstream {
   server: Server
   origin: string
   calls: { url: string; method: string; rawHeaders: string[]; body: string }[]
-  mode: { current: 'json' | 'sse' | 'hang' | 'error' }
+  mode: { current: 'json' | 'sse' | 'hang' | 'error' | 'limited' }
+  // added to every reply (the rate-limit headers)
+  replyHeaders: { current: Record<string, string> }
   usage: { current: { input: number; output: number } }
   close(): Promise<void>
 }
@@ -67,6 +73,7 @@ async function fakeUpstream(): Promise<Upstream> {
   const calls: Upstream['calls'] = []
   const mode: Upstream['mode'] = { current: 'json' }
   const usage: Upstream['usage'] = { current: { input: 10, output: 5 } }
+  const replyHeaders: Upstream['replyHeaders'] = { current: {} }
   const sockets = new Set<Socket>()
   const server = createServer((req: IncomingMessage, res: ServerResponse) => {
     const parts: Buffer[] = []
@@ -74,14 +81,18 @@ async function fakeUpstream(): Promise<Upstream> {
     req.on('end', () => {
       calls.push({ url: req.url ?? '', method: req.method ?? '', rawHeaders: req.rawHeaders, body: Buffer.concat(parts).toString('utf8') })
       const u = usage.current
-      if (mode.current === 'error') {
+      const extra = replyHeaders.current
+      if (mode.current === 'limited') {
+        res.writeHead(429, { 'content-type': 'application/json', ...extra })
+        res.end('{"type":"error","error":{"type":"rate_limit_error","message":"limit"}}')
+      } else if (mode.current === 'error') {
         res.writeHead(500, { 'content-type': 'application/json' })
         res.end('{"type":"error","error":{"type":"api_error","message":"boom"}}')
       } else if (mode.current === 'json') {
-        res.writeHead(200, { 'content-type': 'application/json' })
+        res.writeHead(200, { 'content-type': 'application/json', ...extra })
         res.end(JSON.stringify({ id: 'msg_1', type: 'message', model: 'claude-sonnet-5-5', content: [], usage: { input_tokens: u.input, output_tokens: u.output } }))
       } else {
-        res.writeHead(200, { 'content-type': 'text/event-stream' })
+        res.writeHead(200, { 'content-type': 'text/event-stream', ...extra })
         const sse = (event: string, data: unknown): string => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`
         res.write(sse('message_start', { type: 'message_start', message: { model: 'claude-sonnet-5-5', usage: { input_tokens: u.input, output_tokens: 1 } } }))
         if (mode.current === 'hang') return // the rest never comes
@@ -101,6 +112,7 @@ async function fakeUpstream(): Promise<Upstream> {
     calls,
     mode,
     usage,
+    replyHeaders,
     close: () =>
       new Promise<void>((resolve) => {
         for (const s of sockets) s.destroy()
@@ -709,6 +721,315 @@ describe('the model route', () => {
     expect(limited.body).toMatch(/spending limit/)
   })
 })
+
+// ---- subscription mode (M1) ----
+
+const E5 = JSON.parse(readFileSync(path.join(__dirname, 'fixtures', 'factory-claude-e5.json'), 'utf8')) as {
+  request: { headers: Record<string, string>; model: string }
+  sentApiKeyHeader: boolean
+  unifiedRateLimitResponseHeaders: string[]
+}
+const headersOf = (c: Upstream['calls'][number]): Record<string, string[]> => {
+  const out: Record<string, string[]> = {}
+  for (let i = 0; i + 1 < c.rawHeaders.length; i += 2) (out[c.rawHeaders[i].toLowerCase()] ??= []).push(c.rawHeaders[i + 1])
+  return out
+}
+const UNIFIED = { 'anthropic-ratelimit-unified-status': 'allowed', 'anthropic-ratelimit-unified-reset': '1798030000', 'anthropic-ratelimit-unified-5h-reset': '1798030000', 'anthropic-ratelimit-unified-7d-reset': '1798400000', 'anthropic-ratelimit-unified-representative-claim': 'five_hour', 'retry-after': '120' }
+
+describe('E5: what Claude Code sends to the proxy', () => {
+  // tests/fixtures/factory-claude-e5.json was recorded from the bundled Claude Code (2.1.354) with ANTHROPIC_AUTH_TOKEN set to a
+  // placeholder and ANTHROPIC_BASE_URL at a fake upstream. It is the regression test for D19.
+  it('is a bearer placeholder and no x-api-key, on the messages route', () => {
+    expect(E5.request.headers.authorization).toBe('Bearer <placeholder>')
+    expect(E5.sentApiKeyHeader).toBe(false)
+  })
+  it('passes the proxy’s checks as recorded (its betas, its model) in subscription mode, whatever model it picked', () => {
+    expect(modelRequestProblems('POST', '/v1/messages?beta=true', { 'anthropic-beta': E5.request.headers['anthropic-beta'] }, { model: E5.request.model, max_tokens: 32_000, messages: [], stream: true }, 'subscription')).toEqual([])
+  })
+  it('goes upstream with the real token as the only credential, and its own betas plus oauth', () => {
+    const raw = Object.entries(E5.request.headers).flatMap(([k, v]) => [k, v])
+    const out = forwardHeaders(raw, TOKEN, 'subscription')
+    expect(out.authorization).toBe(`Bearer ${TOKEN}`)
+    expect(JSON.stringify(out)).not.toContain('placeholder')
+    expect(out).not.toHaveProperty('x-api-key')
+    expect(out['anthropic-beta'].split(',')).toEqual([...E5.request.headers['anthropic-beta'].split(','), OAUTH_BETA])
+    expect(Object.keys(out).sort()).toEqual(['accept', 'anthropic-beta', 'anthropic-version', 'authorization', 'content-type'])
+  })
+})
+
+describe('forwardHeaders in subscription mode', () => {
+  it('drops every client credential and sends the real token as the one bearer', () => {
+    const out = forwardHeaders(['Authorization', 'Bearer stolen', 'authorization', 'Bearer stolen-2', 'X-Api-Key', 'stolen-3', 'Cookie', 'a=b', 'Proxy-Authorization', 'Basic eA==', 'Content-Type', 'application/json'], TOKEN, 'subscription')
+    expect(out).toEqual({ 'content-type': 'application/json', 'anthropic-version': '2023-06-01', 'anthropic-beta': OAUTH_BETA, authorization: `Bearer ${TOKEN}` })
+  })
+  it('adds the oauth beta once, after the client’s betas', () => {
+    expect(forwardHeaders(['anthropic-beta', 'a-1, b-2', 'Anthropic-Beta', 'c-3'], TOKEN, 'subscription')['anthropic-beta']).toBe(`a-1,b-2,c-3,${OAUTH_BETA}`)
+    expect(forwardHeaders(['anthropic-beta', `a-1,${OAUTH_BETA}`], TOKEN, 'subscription')['anthropic-beta']).toBe(`a-1,${OAUTH_BETA}`)
+  })
+  it('leaves API mode as month 1 had it', () => {
+    expect(forwardHeaders(['Authorization', 'Bearer stolen'], KEY)).toEqual({ 'content-type': 'application/json', 'anthropic-version': '2023-06-01', 'x-api-key': KEY })
+  })
+})
+
+describe('modelRequestProblems in subscription mode', () => {
+  const body = (model: string) => ({ model, max_tokens: 10, messages: [] })
+  it('admits Haiku and any other claude model, and API mode refuses an unpriced one', () => {
+    for (const m of ['claude-haiku-5-5', 'claude-opus-5-6', 'claude-sonnet-5-6', 'claude-sonnet-5-5']) expect(modelRequestProblems('POST', '/v1/messages', {}, body(m), 'subscription'), m).toEqual([])
+    expect(modelRequestProblems('POST', '/v1/messages', {}, body('claude-haiku-5-5'), 'api').join()).toMatch(/no verified price/)
+    expect(modelRequestProblems('POST', '/v1/messages', {}, body('claude-haiku-5-5')).join()).toMatch(/no verified price/)
+  })
+  it('refuses what isn’t a claude model id', () => {
+    for (const m of ['gpt-5', 'Claude-opus', 'claude-', 'claude-opus 5', 'claude-opus-5/../x', '']) expect(modelRequestProblems('POST', '/v1/messages', {}, body(m), 'subscription').join(), m).toMatch(/isn’t a Claude model id/)
+    expect(modelRequestProblems('POST', '/v1/messages', {}, { messages: [], max_tokens: 1 }, 'subscription')).not.toEqual([])
+  })
+  it('keeps every other refusal', () => {
+    const ok = body('claude-haiku-5-5')
+    for (const bad of [{ ...ok, speed: 'fast' }, { ...ok, tools: [{ type: 'web_search_20250305', name: 'w' }] }, { ...ok, mcp_servers: [] }, { ...ok, max_tokens: 0 }, { ...ok, messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'url', url: 'http://x' } }] }] }]) {
+      expect(modelRequestProblems('POST', '/v1/messages', {}, bad, 'subscription'), JSON.stringify(bad).slice(0, 60)).not.toEqual([])
+    }
+    expect(modelRequestProblems('POST', '/v1/messages', { 'anthropic-beta': 'files-api-2025-04-14' }, ok, 'subscription')).not.toEqual([])
+    expect(modelRequestProblems('POST', '/v1/messages/batches', {}, ok, 'subscription')).not.toEqual([])
+    expect(modelRequestProblems('POST', '/v1/files', {}, ok, 'subscription')).not.toEqual([])
+  })
+})
+
+describe('usageLimitOf', () => {
+  it('reads the reset from the unified header, as an ISO time, in seconds or milliseconds', () => {
+    expect(usageLimitOf(429, { 'anthropic-ratelimit-unified-reset': '1798030000' }, 0)).toEqual({ resetsAt: new Date(1_798_030_000_000).toISOString() })
+    expect(usageLimitOf(429, { 'anthropic-ratelimit-unified-reset': '1798030000000' }, 0)).toEqual({ resetsAt: new Date(1_798_030_000_000).toISOString() })
+  })
+  it('falls back to retry-after, and says nothing about when if neither is usable', () => {
+    expect(usageLimitOf(429, { 'anthropic-ratelimit-unified-status': 'rejected', 'retry-after': '90' }, 1_000_000)).toEqual({ resetsAt: new Date(1_090_000).toISOString() })
+    expect(usageLimitOf(429, { 'anthropic-ratelimit-unified-status': 'rejected', 'anthropic-ratelimit-unified-reset': 'soon' }, 0)).toEqual({})
+  })
+  it('is null without the unified headers, or for another status', () => {
+    expect(usageLimitOf(429, { 'retry-after': '5' }, 0)).toBeNull()
+    expect(usageLimitOf(200, { 'anthropic-ratelimit-unified-reset': '1798030000' }, 0)).toBeNull()
+    expect(usageLimitOf(500, { 'anthropic-ratelimit-unified-reset': '1798030000' }, 0)).toBeNull()
+  })
+})
+
+describe('configProblems in subscription mode', () => {
+  const base: ProxyConfig = { v: 1, runId: RUN, connectAllow: [], modelHosts: ['api.anthropic.com'], model: { upstream: 'https://api.anthropic.com', key: TOKEN, allowPrivateUpstream: false }, budgetMicros: 0, auth: 'subscription', budgetTurns: 300 }
+  it('accepts a subscription configuration, with no turns left too', () => {
+    expect(configProblems(base)).toEqual([])
+    expect(configProblems({ ...base, budgetTurns: 0 })).toEqual([])
+  })
+  it('refuses a missing or fractional budget in turns, an unknown mode and a credential a header can’t carry', () => {
+    expect(configProblems({ ...base, budgetTurns: undefined }).join()).toMatch(/budgetTurns/)
+    expect(configProblems({ ...base, budgetTurns: 1.5 }).join()).toMatch(/budgetTurns/)
+    expect(configProblems({ ...base, budgetTurns: -1 }).join()).toMatch(/budgetTurns/)
+    expect(configProblems({ ...base, auth: 'oauth' as never }).join()).toMatch(/auth/)
+    for (const key of ['a b', 'a\r\nx-evil: 1', 'tökén']) expect(configProblems({ ...base, model: { ...base.model, key } }).join(), JSON.stringify(key)).toMatch(/printable/)
+  })
+})
+
+describe('the model route in subscription mode', () => {
+  const haiku = (extra: Record<string, unknown> = {}) => messages({ model: 'claude-haiku-5-5', ...extra })
+  async function rigSub(over: Partial<ProxyConfig> = {}): Promise<Rig> {
+    // the upstream's origin is only known once it runs: build the rig, then point its config at it
+    const upstream = await fakeUpstream()
+    const ledger: LedgerLine[] = []
+    const config: ProxyConfig = {
+      v: 1,
+      runId: RUN,
+      connectAllow: [],
+      modelHosts: ['api.anthropic.com'],
+      model: { upstream: upstream.origin, key: TOKEN, allowPrivateUpstream: true },
+      budgetMicros: 0,
+      auth: 'subscription',
+      budgetTurns: 10,
+      ...over
+    }
+    const proxy = await startProxy(config, { lookup: async () => [PUBLIC], ledger: (l) => ledger.push(JSON.parse(l) as LedgerLine), now: () => 1_798_000_000_000 })
+    closers.push(proxy.close, upstream.close)
+    return { ledger, lookups: [], ports: proxy.ports, upstream, config, proxy }
+  }
+
+  it('replaces a stolen client bearer: the upstream sees one authorization, the real token, and nothing of the client’s', async () => {
+    const r = await rigSub()
+    const reply = await post(r, '/v1/messages?beta=true', haiku(), {
+      Authorization: 'Bearer stolen-client-bearer',
+      'X-Api-Key': 'stolen-client-key',
+      Cookie: 'session=stolen-cookie',
+      'Proxy-Authorization': 'Basic c3RvbGVu',
+      'Anthropic-Beta': 'interleaved-thinking-2025-05-14'
+    })
+    expect(reply.status).toBe(200)
+    const sent = headersOf(r.upstream.calls[0])
+    expect(sent.authorization).toEqual([`Bearer ${TOKEN}`])
+    for (const gone of ['x-api-key', 'cookie', 'proxy-authorization']) expect(sent, gone).not.toHaveProperty(gone)
+    expect(sent['anthropic-beta']).toEqual([`interleaved-thinking-2025-05-14,${OAUTH_BETA}`])
+    expect(r.upstream.calls[0].rawHeaders.join('\n')).not.toMatch(/stolen/)
+  })
+
+  it('does the same with the exact request E5 recorded, placeholder and all', async () => {
+    const r = await rigSub()
+    const headers = Object.fromEntries(Object.entries(E5.request.headers).filter(([k]) => !['content-type', 'accept-encoding'].includes(k)))
+    const reply = await post(r, E5.request.headers['anthropic-beta'] ? '/v1/messages?beta=true' : '/v1/messages', messages({ model: E5.request.model, max_tokens: 32_000 }), headers)
+    expect(reply.status).toBe(200)
+    const sent = headersOf(r.upstream.calls[0])
+    expect(sent.authorization).toEqual([`Bearer ${TOKEN}`])
+    expect(r.upstream.calls[0].rawHeaders.join('\n')).not.toContain('placeholder')
+  })
+
+  it('never puts the token in a ledger line, a reply, a refusal or the echo', async () => {
+    const r = await rigSub()
+    const seen: string[] = []
+    seen.push((await post(r, '/v1/messages', haiku())).body)
+    seen.push((await post(r, '/v1/messages', haiku({ speed: 'fast' }))).body)
+    seen.push((await post(r, '/v1/files', {})).body)
+    r.upstream.mode.current = 'limited'
+    r.upstream.replyHeaders.current = UNIFIED
+    seen.push((await post(r, '/v1/messages', haiku())).body)
+    seen.push((await post(r, '/v1/messages', haiku())).body)
+    await vi.waitFor(() => expect(of(r, 'commit').length).toBeGreaterThan(0))
+    for (const text of [...seen, JSON.stringify(r.ledger)]) expect(text).not.toContain('REAL-SUBSCRIPTION-TOKEN')
+    const e = await rigSub({ model: { upstream: 'echo', key: TOKEN, allowPrivateUpstream: false } })
+    const echoed = await post(e, '/v1/messages/count_tokens', { model: 'claude-haiku-5-5', messages: [] }, { Authorization: 'Bearer x' })
+    expect(echoed.body).not.toContain('REAL-SUBSCRIPTION-TOKEN')
+    expect(JSON.stringify(e.ledger)).not.toContain('REAL-SUBSCRIPTION-TOKEN')
+  })
+
+  it('admits Haiku, counts it as one turn of no dollars, and keeps its tokens; API mode refuses it unpriced', async () => {
+    const r = await rigSub()
+    r.upstream.usage.current = { input: 700, output: 30 }
+    expect((await post(r, '/v1/messages', haiku())).status).toBe(200)
+    await vi.waitFor(() => expect(of(r, 'commit')).toHaveLength(1))
+    expect(of(r, 'reserve')).toEqual([{ t: 'reserve', run: RUN, n: 1, model: 'claude-haiku-5-5', micros: 0 }])
+    expect(of(r, 'commit')[0]).toMatchObject({ n: 1, model: 'claude-haiku-5-5', micros: 0, status: 200, complete: true, tokens: { input: 700, output: 30, write5m: 0, write1h: 0, read: 0 } })
+    expect(of(r, 'commit')[0].usage).toEqual(of(r, 'commit')[0].tokens)
+    const api = await rig()
+    const refused = await post(api, '/v1/messages', haiku())
+    expect(refused.status).toBe(403)
+    expect(refused.body).toMatch(/no verified price/)
+    expect(api.upstream.calls).toEqual([])
+  })
+
+  it('counts an upstream error and a cut-off call as turns too, and never as dollars', async () => {
+    const r = await rigSub({ budgetTurns: 2 })
+    r.upstream.mode.current = 'error'
+    expect((await post(r, '/v1/messages', haiku())).status).toBe(500)
+    await vi.waitFor(() => expect(of(r, 'commit')).toHaveLength(1))
+    expect((await post(r, '/v1/messages', haiku())).status).toBe(500)
+    await vi.waitFor(() => expect(of(r, 'commit')).toHaveLength(2))
+    expect(of(r, 'commit').map((c) => [c.micros, c.status])).toEqual([[0, 500], [0, 500]])
+    expect((await post(r, '/v1/messages', haiku())).status).toBe(403)
+    expect(r.upstream.calls).toHaveLength(2)
+  })
+
+  it('cannot be overshot: twenty at once against a budget of three reach the upstream three times, and the rest are refused', async () => {
+    const r = await rigSub({ budgetTurns: 3 })
+    const replies = await Promise.all(Array.from({ length: 20 }, () => post(r, '/v1/messages', haiku()).catch(() => ({ status: 0, body: '' }))))
+    expect(replies.filter((x) => x.status === 200)).toHaveLength(3)
+    expect(replies.filter((x) => x.status === 403).every((x) => /model-call limit/.test(x.body))).toBe(true)
+    expect(replies.filter((x) => x.status !== 200 && x.status !== 403)).toEqual([])
+    expect(r.upstream.calls).toHaveLength(3)
+    await vi.waitFor(() => expect(of(r, 'commit')).toHaveLength(3))
+    expect(of(r, 'reserve')).toHaveLength(3)
+    expect(of(r, 'limit')).toEqual([{ t: 'limit', run: RUN, spentMicros: 0, budgetMicros: 0 }])
+    // once reached, always: a later request is refused too
+    expect((await post(r, '/v1/messages', haiku())).status).toBe(403)
+    expect(r.upstream.calls).toHaveLength(3)
+  })
+
+  it('counts a call that is still open: with two admitted and hanging, a third is refused', async () => {
+    const r = await rigSub({ budgetTurns: 2 })
+    r.upstream.mode.current = 'hang'
+    const open = [post(r, '/v1/messages', haiku()).catch(() => undefined), post(r, '/v1/messages', haiku()).catch(() => undefined)]
+    await vi.waitFor(() => expect(of(r, 'reserve')).toHaveLength(2))
+    const third = await post(r, '/v1/messages', haiku())
+    expect(third.status).toBe(403)
+    expect(r.upstream.calls.length).toBeLessThanOrEqual(2)
+    await r.proxy.close()
+    await Promise.all(open)
+    // the two open calls are settled as two turns when the proxy goes down
+    expect(of(r, 'commit').map((c) => [c.micros, c.complete])).toEqual([[0, false], [0, false]])
+  })
+
+  it('refuses everything at once with no turns left, and counting tokens stays free', async () => {
+    const r = await rigSub({ budgetTurns: 0 })
+    expect((await post(r, '/v1/messages', haiku())).status).toBe(403)
+    expect(r.upstream.calls).toEqual([])
+    expect((await post(r, '/v1/messages/count_tokens', { model: 'claude-haiku-5-5', messages: [] })).status).toBe(200)
+  })
+
+  it('passes the unified rate-limit headers and retry-after on to the container unchanged', async () => {
+    const r = await rigSub()
+    r.upstream.replyHeaders.current = UNIFIED
+    for (const mode of ['json', 'sse'] as const) {
+      r.upstream.mode.current = mode
+      const got = await rawReply(r, '/v1/messages', haiku())
+      expect(got.status).toBe(200)
+      for (const [k, v] of Object.entries(UNIFIED)) expect(got.headers[k], `${mode} ${k}`).toBe(v)
+    }
+    for (const name of E5.unifiedRateLimitResponseHeaders) expect(name).toMatch(/^anthropic-ratelimit-unified-/)
+  })
+
+  it('writes usage-limit with the reset time for a 429 that carries the unified headers, passes that reply on, and refuses later calls in the run', async () => {
+    const r = await rigSub()
+    r.upstream.mode.current = 'limited'
+    r.upstream.replyHeaders.current = { ...UNIFIED, 'anthropic-ratelimit-unified-status': 'rejected' }
+    const got = await rawReply(r, '/v1/messages', haiku())
+    expect(got.status).toBe(429)
+    expect(got.headers['anthropic-ratelimit-unified-reset']).toBe('1798030000')
+    expect(got.headers['retry-after']).toBe('120')
+    await vi.waitFor(() => expect(of(r, 'usage-limit')).toHaveLength(1))
+    expect(of(r, 'usage-limit')).toEqual([{ t: 'usage-limit', run: RUN, resetsAt: new Date(1_798_030_000_000).toISOString() }])
+    // the line comes before the call's own commit, and the call is still one turn
+    await vi.waitFor(() => expect(of(r, 'commit')).toHaveLength(1))
+    expect(r.ledger.findIndex((l) => l.t === 'usage-limit')).toBeLessThan(r.ledger.findIndex((l) => l.t === 'commit'))
+    // later calls never reach the upstream, and the line isn't written twice
+    r.upstream.mode.current = 'json'
+    const later = await post(r, '/v1/messages', haiku())
+    expect(later.status).toBe(429)
+    expect(later.body).toMatch(/usage limit/)
+    expect(r.upstream.calls).toHaveLength(1)
+    expect(of(r, 'usage-limit')).toHaveLength(1)
+  })
+
+  it('also writes usage-limit in API mode, and leaves the reset out when the headers gave none', async () => {
+    const r = await rig()
+    r.upstream.mode.current = 'limited'
+    r.upstream.replyHeaders.current = { 'anthropic-ratelimit-unified-status': 'rejected' }
+    expect((await post(r, '/v1/messages', messages())).status).toBe(429)
+    await vi.waitFor(() => expect(of(r, 'usage-limit')).toEqual([{ t: 'usage-limit', run: RUN }]))
+  })
+
+  it('does not call an ordinary 429 (no unified headers) the plan’s limit', async () => {
+    const r = await rigSub()
+    r.upstream.mode.current = 'limited'
+    r.upstream.replyHeaders.current = { 'retry-after': '3' }
+    expect((await post(r, '/v1/messages', haiku())).status).toBe(429)
+    await vi.waitFor(() => expect(of(r, 'commit')).toHaveLength(1))
+    expect(of(r, 'usage-limit')).toEqual([])
+    r.upstream.mode.current = 'json'
+    expect((await post(r, '/v1/messages', haiku())).status).toBe(200)
+  })
+
+  it('the echo says the bearer was replaced, and that no x-api-key went on', async () => {
+    const r = await rigSub({ model: { upstream: 'echo', key: TOKEN, allowPrivateUpstream: false } })
+    const reply = await post(r, '/v1/messages/count_tokens?beta=true', { model: 'claude-haiku-5-5', messages: [] }, { Authorization: 'Bearer stolen', 'x-api-key': 'stolen' })
+    expect(reply.status).toBe(200)
+    const echo = JSON.parse(reply.body) as EchoReply
+    expect(echo).toEqual({ type: 'foreman-echo', forwarded: ['content-type', 'anthropic-version', 'anthropic-beta', 'authorization'], apiKey: 'missing', bearer: 'replaced' })
+  })
+})
+
+/** A reply with its headers, for the cases that check what the container is sent. */
+function rawReply(r: Rig, urlPath: string, body: unknown): Promise<{ status: number; headers: Record<string, string | string[] | undefined>; body: string }> {
+  return new Promise((resolve, reject) => {
+    const text = JSON.stringify(body)
+    const req = request({ host: '127.0.0.1', port: r.ports.model, path: urlPath, method: 'POST', agent: false, headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(text) } }, (res) => {
+      const parts: Buffer[] = []
+      res.on('data', (d: Buffer) => parts.push(d))
+      res.on('end', () => resolve({ status: res.statusCode ?? 0, headers: res.headers, body: Buffer.concat(parts).toString('utf8') }))
+      res.on('error', reject)
+    })
+    req.on('error', reject)
+    req.end(text)
+  })
+}
 
 describe('the file', () => {
   it('imports only node: modules and types', () => {

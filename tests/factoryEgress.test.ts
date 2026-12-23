@@ -26,6 +26,7 @@ import { WEB_PROFILE } from '../src/shared/factoryProfiles'
 import { tempDir, waitFor } from './helpers'
 
 const KEY = 'sk-ant-api03-THE-REAL-KEY-for-the-proxy-only'
+const TOKEN = 'sk-ant-oat01-REAL-SUBSCRIPTION-TOKEN-for-the-proxy-only'
 const APP = '0f1e2d3c-aaaa-bbbb-cccc-111122223333'
 const OTHER_APP = '99887766-aaaa-bbbb-cccc-111122223333'
 const IMAGE = 'sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
@@ -134,7 +135,19 @@ describe('parseLedgerLine', () => {
     expect(parseLedgerLine(line({ t: 'reserve', run, n: 1, model: 'm', micros: 5 }))).toMatchObject({ t: 'reserve', n: 1 })
     expect(parseLedgerLine(line({ t: 'commit', run, n: 1, model: 'm', micros: 5, usage, status: 200, complete: true }))).toMatchObject({ t: 'commit', micros: 5 })
     expect(parseLedgerLine(line({ t: 'limit', run, spentMicros: 1, budgetMicros: 2 }))).toMatchObject({ t: 'limit' })
+    expect(parseLedgerLine(line({ t: 'usage-limit', run, resetsAt: '2026-12-23T14:05:00.000Z' }))).toEqual({ t: 'usage-limit', run, resetsAt: '2026-12-23T14:05:00.000Z' })
+    expect(parseLedgerLine(line({ t: 'usage-limit', run }))).toEqual({ t: 'usage-limit', run })
     expect(parseLedgerLine(line({ t: 'refused', run, kind: 'connect', what: 'x', why: 'y', n: 4 }))).toMatchObject({ n: 4 })
+  })
+  it('keeps the tokens of a commit, and reads a commit without them', () => {
+    const tokens = { input: 9, output: 4, write5m: 1, write1h: 0, read: 2 }
+    expect(parseLedgerLine(line({ t: 'commit', run, n: 1, model: 'm', micros: 0, usage: tokens, status: 200, complete: true, tokens }))).toMatchObject({ micros: 0, tokens })
+    expect(parseLedgerLine(line({ t: 'commit', run, n: 1, model: 'm', micros: 0, usage: tokens, status: 200, complete: true }))).not.toHaveProperty('tokens')
+    expect(parseLedgerLine(line({ t: 'commit', run, n: 1, model: 'm', micros: 0, usage: tokens, status: 200, complete: true, tokens: { input: 'x' } }))).not.toHaveProperty('tokens')
+  })
+  it('gives null for a usage-limit line with a reset time that is not a time', () => {
+    expect(parseLedgerLine(line({ t: 'usage-limit', run, resetsAt: 'soon' }))).toBeNull()
+    expect(parseLedgerLine(line({ t: 'usage-limit', run, resetsAt: 5 }))).toBeNull()
   })
   it('gives null for anything else', () => {
     for (const bad of ['', 'hello', 'LEDGER', 'LEDGER {', 'LEDGER []', 'LEDGER {"t":"commit"}', line({ t: 'reserve', run: 'nope', n: 1, model: 'm', micros: 5 }), line({ t: 'wat', run }), line({ t: 'commit', run, n: -1, model: 'm', micros: 5, usage, status: 200, complete: true }), line({ t: 'commit', run, n: 1, model: 'm', micros: 5, usage: {}, status: 200, complete: true }), ` x LEDGER ${JSON.stringify({ t: 'limit', run, spentMicros: 1, budgetMicros: 2 })}`]) {
@@ -395,6 +408,47 @@ describe('FactoryEgress.start', () => {
     expect(configSentTo(docker, c.name).config.budgetMicros).toBe(0)
   })
 
+  it('in subscription mode grants model calls, no dollars, and the token is on stdin only, never in an argument or the container’s environment', async () => {
+    const docker = fakeDocker()
+    const { egress } = host(docker, { modelKey: () => TOKEN, budget: () => ({ turns: 40 }) })
+    const handle = await egress.start(runOf())
+    const { config } = configSentTo(docker, handle.name)
+    expect(config).toMatchObject({ auth: 'subscription', budgetTurns: 40, budgetMicros: 0, model: { key: TOKEN } })
+    for (const call of docker.calls) expect(call.join(' '), call.join(' ')).not.toContain('REAL-SUBSCRIPTION-TOKEN')
+    expect(JSON.stringify(docker.containers.get(handle.name)?.args)).not.toContain('REAL-SUBSCRIPTION-TOKEN')
+    // what the work container is told: a placeholder, never the token
+    expect(JSON.stringify(handle.env)).not.toContain('REAL-SUBSCRIPTION-TOKEN')
+    await egress.stop(handle)
+    // an app with no calls left gets a proxy that admits none
+    const none = await host(docker, { modelKey: () => TOKEN, budget: () => ({ turns: 0 }) }).egress.start(runOf())
+    expect(configSentTo(docker, none.name).config).toMatchObject({ auth: 'subscription', budgetTurns: 0 })
+  })
+
+  it('in subscription mode a station that needs no model still has the budget but no credential', async () => {
+    const docker = fakeDocker()
+    const { egress } = host(docker, { modelKey: () => TOKEN, budget: () => ({ turns: 5 }) })
+    const handle = await egress.start(runOf(), { credential: false })
+    const { config, bundle } = configSentTo(docker, handle.name)
+    expect(config).toMatchObject({ auth: 'subscription', model: { key: null } })
+    expect(JSON.stringify(config) + bundle).not.toContain('REAL-SUBSCRIPTION-TOKEN')
+    await egress.stop(handle)
+  })
+
+  it('records a usage-limit line once, as it comes and again at settle, and counts an unanswered call as one turn', async () => {
+    const docker = fakeDocker()
+    const { egress, recorded } = host(docker, { modelKey: () => TOKEN, budget: () => ({ turns: 10 }) })
+    const handle = await egress.start(runOf())
+    docker.emit(handle.name, { t: 'reserve', run: handle.runId, n: 1, model: 'claude-haiku-5-5', micros: 0 })
+    docker.emit(handle.name, { t: 'usage-limit', run: handle.runId, resetsAt: '2026-12-23T14:05:00.000Z' })
+    await waitFor(() => expect(recorded.flatMap((r) => r.lines).filter((l) => l.t === 'usage-limit')).toHaveLength(1))
+    docker.emit(handle.name, { t: 'usage-limit', run: handle.runId, resetsAt: '2026-12-23T14:05:00.000Z' })
+    await egress.stop(handle)
+    const all = recorded.flatMap((r) => r.lines)
+    expect(all.filter((l) => l.t === 'usage-limit')).toEqual([{ t: 'usage-limit', run: handle.runId, resetsAt: '2026-12-23T14:05:00.000Z' }])
+    // the cut-off call has no commit: it is settled as one, of no dollars
+    expect(all.filter((l): l is Extract<LedgerLine, { t: 'commit' }> => l.t === 'commit').map((c) => [c.n, c.micros, c.complete])).toEqual([[1, 0, false]])
+  })
+
   it('settles a leftover proxy of the same app, and records it, before it reads the budget (a restart mid-order)', async () => {
     const docker = fakeDocker()
     const left = 'r-aaaaaaaaaaaa'
@@ -546,15 +600,33 @@ describe('the model key', () => {
     expect(new FactoryKeyStore({ appSecret: () => '{not json', setAppSecret: () => undefined }).get()).toBeNull()
     expect(new FactoryKeyStore({ appSecret: () => JSON.stringify({ key: '', monthlyCapCents: 1, setAt: 'x' }), setAppSecret: () => undefined }).get()).toBeNull()
   })
-  it('accepts an API key and refuses a login token, an admin key, a space and a wrong length', () => {
-    expect(factoryKeyProblem(KEY)).toBeNull()
-    expect(factoryKeyProblem('sk-ant-oat01-aaaaaaaaaaaaaaaaaaaaaaaaaaaa')).toMatch(/login token/)
-    expect(factoryKeyProblem('sk-ant-admin01-aaaaaaaaaaaaaaaaaaaaaaaaaaaa')).toMatch(/admin key/)
-    expect(factoryKeyProblem('sk-ant-api03-has a space in it aaaaaaaa')).not.toBeNull()
-    expect(factoryKeyProblem('sk-ant-api03')).not.toBeNull()
-    expect(factoryKeyProblem('sk-ant-api03-aaaaaaaaaaaaaaaa\u0001aaaa')).toMatch(/letters, digits/)
-    expect(factoryKeyProblem('sk-ant-api03-aaaaaaaaaaaaaaaaé')).toMatch(/letters, digits/)
-    expect(factoryKeyProblem(`sk-ant-api03-${'a'.repeat(300)}`)).not.toBeNull()
-    expect(factoryKeyProblem('')).not.toBeNull()
+  it('keeps a subscription token with its mode and no cap, and an API key as month 1 stored it', () => {
+    const vault = new Map<string, string>()
+    const store = new FactoryKeyStore({ appSecret: (n) => vault.get(n), setAppSecret: (n, v) => void (v === null ? vault.delete(n) : vault.set(n, v)) })
+    store.setSubscription(TOKEN, new Date('2026-12-23T10:00:00Z'))
+    expect(store.get()).toEqual({ key: TOKEN, monthlyCapCents: 0, mode: 'subscription', setAt: '2026-12-23T10:00:00.000Z' })
+    store.set(KEY, 5000)
+    expect(store.get()?.mode).toBeUndefined()
+    expect(new FactoryKeyStore({ appSecret: () => JSON.stringify({ key: TOKEN, monthlyCapCents: 0, mode: 'other', setAt: 'x' }), setAppSecret: () => undefined }).get()).toBeNull()
+  })
+  it('accepts an API key in API mode and refuses a login token, an admin key, a space and a wrong length', () => {
+    expect(factoryKeyProblem('api', KEY)).toBeNull()
+    expect(factoryKeyProblem('api', 'sk-ant-oat01-aaaaaaaaaaaaaaaaaaaaaaaaaaaa')).toMatch(/subscription token/)
+    expect(factoryKeyProblem('api', 'sk-ant-admin01-aaaaaaaaaaaaaaaaaaaaaaaaaaaa')).toMatch(/admin key/)
+    expect(factoryKeyProblem('api', 'sk-ant-api03-has a space in it aaaaaaaa')).not.toBeNull()
+    expect(factoryKeyProblem('api', 'sk-ant-api03')).not.toBeNull()
+    expect(factoryKeyProblem('api', 'sk-ant-api03-aaaaaaaaaaaaaaaa\u0001aaaa')).toMatch(/letters, digits/)
+    expect(factoryKeyProblem('api', 'sk-ant-api03-aaaaaaaaaaaaaaaaé')).toMatch(/letters, digits/)
+    expect(factoryKeyProblem('api', `sk-ant-api03-${'a'.repeat(300)}`)).not.toBeNull()
+    expect(factoryKeyProblem('api', '')).not.toBeNull()
+  })
+  it('accepts a subscription token in subscription mode and refuses an API key, an admin key and a malformed one', () => {
+    expect(factoryKeyProblem('subscription', TOKEN)).toBeNull()
+    expect(factoryKeyProblem('subscription', KEY)).toMatch(/--api/)
+    expect(factoryKeyProblem('subscription', 'sk-ant-admin01-aaaaaaaaaaaaaaaaaaaaaaaaaaaa')).toMatch(/isn’t a Claude subscription token/)
+    expect(factoryKeyProblem('subscription', 'sk-ant-oat01-has a space in it aaaaaaaa')).toMatch(/no spaces/)
+    expect(factoryKeyProblem('subscription', 'sk-ant-oat01-aaaaaaaaaaaaaaaa\u0001aaaa')).toMatch(/letters, digits/)
+    expect(factoryKeyProblem('subscription', 'sk-ant-oat01-short')).toMatch(/20 to 300/)
+    expect(factoryKeyProblem('subscription', '')).not.toBeNull()
   })
 })

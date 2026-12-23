@@ -123,13 +123,20 @@ const publish: Run = async (ctx) => {
 }
 
 const keySet: Run = async (ctx) => {
-  noMoreWords(ctx, 0, 'foreman factory key set --cap <usd> [--stdin]')
+  noMoreWords(ctx, 0, 'foreman factory key set [--api --cap <usd>] [--stdin]')
   const cap = str(ctx.opts.cap)
-  if (!cap) throw usageError('Give the most the factory may spend in a month: foreman factory key set --cap <usd>')
+  if (ctx.opts.api !== true) {
+    // Subscription mode (the default): the token comes from `claude setup-token`, on standard input.
+    if (cap) throw usageError('--cap goes with --api: a subscription has no dollar cap.', 'Save an API key with: foreman factory key set --api --cap <usd>')
+    const token = await readSecret('Claude subscription token from `claude setup-token` (not shown): ', { stdin: ctx.opts.stdin === true })
+    printText(ctx, await ctx.send<FactoryKeyResult>('factory-key-set', { key: token }))
+    return
+  }
+  if (!cap) throw usageError('Give the most the factory may spend in a month: foreman factory key set --api --cap <usd>')
   const parsed = parseLimitUsd(cap)
   if ('problem' in parsed) throw usageError(`--cap: ${parsed.problem}`)
   const key = await readSecret('Anthropic API key for the factory (not shown): ', { stdin: ctx.opts.stdin === true })
-  printText(ctx, await ctx.send<FactoryKeyResult>('factory-key-set', { key, capUsd: parsed.cents / 100 }))
+  printText(ctx, await ctx.send<FactoryKeyResult>('factory-key-set', { key, api: true, capUsd: parsed.cents / 100 }))
 }
 
 const keyStatus: Run = async (ctx) => {

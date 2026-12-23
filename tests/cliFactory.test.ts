@@ -506,7 +506,7 @@ describe('the other gates, said as what to do', () => {
     const r = await rig({ host: { modelReady: () => (r.vault.size ? null : 'Save the key.') } })
     const made = await r.create()
     await waitFor(async () => expect((await r.call<FactoryStatusResult>('factory-status', { app: 'acme' })).app?.needsYou).toBe('Save the key.'))
-    await r.call('factory-key-set', { key: `sk-ant-api03-${'a'.repeat(30)}`, capUsd: 50 })
+    await r.call('factory-key-set', { key: `sk-ant-api03-${'a'.repeat(30)}`, api: true, capUsd: 50 })
     await waitFor(async () => expect((await r.call<FactoryStatusResult>('factory-status', { app: 'acme' })).app?.status).toBe('waiting'))
     expect(r.factory.app(made.id)?.position.station).toBe('approve')
   })
@@ -620,8 +620,8 @@ const KEY = 'sk-ant-api03-ABCDEFGHIJKLMNOPQRSTUVWXYZ-wxyz'
 describe('factory key', () => {
   it('saves a key with a monthly cap, and answers with its last four characters only', async () => {
     const r = await rig()
-    const saved = await r.call<FactoryKeyResult>('factory-key-set', { key: KEY, capUsd: 50 })
-    expect(saved).toMatchObject({ saved: true, hint: 'wxyz', monthlyCapUsd: 50, spentThisMonthUsd: 0 })
+    const saved = await r.call<FactoryKeyResult>('factory-key-set', { key: KEY, api: true, capUsd: 50 })
+    expect(saved).toMatchObject({ saved: true, mode: 'api', hint: 'wxyz', monthlyCapUsd: 50, spentThisMonthUsd: 0 })
     expect(saved.text).toBe('Saved the factory’s API key (…wxyz), with a monthly cap of $50.00. Set the same limit on the key in the Anthropic Console: Foreman counts only what goes through its proxy.')
     expect(JSON.stringify(saved)).not.toContain(KEY)
     expect(JSON.stringify(saved)).not.toContain('ABCDEFG')
@@ -638,10 +638,10 @@ describe('factory key', () => {
     const none = await r.call<FactoryKeyResult>('factory-key-status')
     expect(none).toMatchObject({ saved: false, spentThisMonthUsd: 0 })
     expect(none.hint).toBeUndefined()
-    expect(none.text).toBe('No API key is saved for the factory. `foreman factory key set --cap <usd>` saves one.')
-    await r.call('factory-key-set', { key: KEY, capUsd: 10 })
+    expect(none.text).toBe('No credential is saved for the factory. `claude setup-token`, then `foreman factory key set --stdin` saves a Claude subscription token; `foreman factory key set --api --cap <usd>` saves an API key.')
+    await r.call('factory-key-set', { key: KEY, api: true, capUsd: 10 })
     const cleared = await r.call<FactoryKeyResult>('factory-key-clear')
-    expect(cleared).toMatchObject({ saved: false, text: 'Removed the factory’s API key.' })
+    expect(cleared).toMatchObject({ saved: false, text: 'Removed the factory’s saved credential.' })
     expect(r.vault.size).toBe(0)
     expect((await r.call<FactoryKeyResult>('factory-key-status')).saved).toBe(false)
   })
@@ -649,7 +649,7 @@ describe('factory key', () => {
   it('counts this month’s metered spend in the status', async () => {
     const r = await rig()
     const made = await r.create()
-    await r.call('factory-key-set', { key: KEY, capUsd: 50 })
+    await r.call('factory-key-set', { key: KEY, api: true, capUsd: 50 })
     await r.factory.recordSpend({ appId: made.id, orderId: null }, [{ t: 'commit', run: 'r-0123456789ab', n: 1, model: 'claude-sonnet-5-5', micros: 1_230_000, usage: { input: 1, output: 1, write5m: 0, write1h: 0, read: 0 }, status: 200, complete: true }])
     const status = await r.call<FactoryKeyResult>('factory-key-status')
     expect(status.spentThisMonthUsd).toBe(1.23)
@@ -657,14 +657,14 @@ describe('factory key', () => {
   })
 
   it.each([
-    ['a Claude login token', 'sk-ant-oat01-ABCDEFGHIJKLMNOPQRSTUVWXYZ-wxyz', /login token/],
+    ['a Claude subscription token', 'sk-ant-oat01-ABCDEFGHIJKLMNOPQRSTUVWXYZ-wxyz', /subscription token/],
     ['an admin key', 'sk-ant-admin01-ABCDEFGHIJKLMNOPQRSTUVWXYZ-wxyz', /admin key/],
     ['a key with a space in it', 'sk-ant-api03-ABCDEFGHIJKL MNOPQRSTUVWXYZ', /spaces/],
     ['a key that is too short', 'sk-ant-api03', /20 to 300/],
     ['something that is not a key', 'hunter2hunter2hunter2hunter2', /isn’t an API key/]
   ])('refuses %s with exit 2 and saves nothing', async (_why, key, message) => {
     const r = await rig()
-    const err = await failure(r.call('factory-key-set', { key, capUsd: 50 }))
+    const err = await failure(r.call('factory-key-set', { key, api: true, capUsd: 50 }))
     expect(err).toMatchObject({ code: 'invalid', message: expect.stringMatching(message) })
     expect(ERROR_EXIT[err.code]).toBe(2)
     expect(err.message).not.toContain(key)
@@ -673,7 +673,7 @@ describe('factory key', () => {
 
   it('refuses a missing, zero, negative or enormous cap', async () => {
     const r = await rig()
-    for (const params of [{ key: KEY }, { key: KEY, capUsd: 0 }, { key: KEY, capUsd: -5 }, { key: KEY, capUsd: 1_000_000 }]) {
+    for (const params of [{ key: KEY, api: true }, { key: KEY, api: true, capUsd: 0 }, { key: KEY, api: true, capUsd: -5 }, { key: KEY, api: true, capUsd: 1_000_000 }]) {
       expect(await failure(r.call('factory-key-set', params)), JSON.stringify(params)).toMatchObject({ code: 'invalid' })
     }
     expect(r.vault.size).toBe(0)
@@ -681,16 +681,16 @@ describe('factory key', () => {
 
   it('is refused while the factory is off, and where there is nowhere to keep a key', async () => {
     const off = await rig({ flows: false })
-    for (const m of ['factory-key-set', 'factory-key-status', 'factory-key-clear']) expect(await failure(off.call(m, { key: KEY, capUsd: 5 })), m).toMatchObject({ code: 'refused', message: FACTORY_OFF })
+    for (const m of ['factory-key-set', 'factory-key-status', 'factory-key-clear']) expect(await failure(off.call(m, { key: KEY, api: true, capUsd: 5 })), m).toMatchObject({ code: 'refused', message: FACTORY_OFF })
     const none = await rig({ noKeyStore: true })
-    for (const m of ['factory-key-set', 'factory-key-status', 'factory-key-clear']) expect(await failure(none.call(m, { key: KEY, capUsd: 5 })), m).toMatchObject({ code: 'not-supported' })
+    for (const m of ['factory-key-set', 'factory-key-status', 'factory-key-clear']) expect(await failure(none.call(m, { key: KEY, api: true, capUsd: 5 })), m).toMatchObject({ code: 'not-supported' })
   })
 
   it('the key is in no result, text or stored event of anything the factory does', async () => {
     const r = await rig()
     const made = await r.create()
     const results = [
-      await r.call('factory-key-set', { key: KEY, capUsd: 50 }),
+      await r.call('factory-key-set', { key: KEY, api: true, capUsd: 50 }),
       await r.call('factory-key-status'),
       await r.call('factory-status'),
       await r.call('factory-show', { target: 'acme', record: true })
@@ -705,36 +705,36 @@ describe('factory key', () => {
 })
 
 describe('the factory key runners', () => {
-  it('key set reads the key from standard input with --stdin, sends dollars, and never echoes it', async () => {
+  it('key set --api reads the key from standard input with --stdin, sends dollars, and never echoes it', async () => {
     vi.spyOn(io, 'stdinIsTTY').mockReturnValue(false)
     vi.spyOn(io, 'readStdin').mockResolvedValue(`${KEY}\n`)
-    const r = await runLine(['factory', 'key', 'set', '--cap', '50', '--stdin'], { 'factory-key-set': { saved: true, text: 'Saved.' } })
+    const r = await runLine(['factory', 'key', 'set', '--api', '--cap', '50', '--stdin'], { 'factory-key-set': { saved: true, text: 'Saved.' } })
     await r.done
-    expect(r.sent).toEqual([['factory-key-set', { key: KEY, capUsd: 50 }]])
+    expect(r.sent).toEqual([['factory-key-set', { key: KEY, api: true, capUsd: 50 }]])
     expect(r.out).toEqual(['Saved.'])
     expect(r.out.join()).not.toContain(KEY)
   })
 
-  it('key set with a terminal asks without echo', async () => {
+  it('key set --api with a terminal asks without echo', async () => {
     vi.spyOn(io, 'stdinIsTTY').mockReturnValue(true)
     const ask = vi.spyOn(io, 'promptSecret').mockResolvedValue(KEY)
-    const r = await runLine(['factory', 'key', 'set', '--cap', '12.5'], { 'factory-key-set': { saved: true, text: 'Saved.' } })
+    const r = await runLine(['factory', 'key', 'set', '--api', '--cap', '12.5'], { 'factory-key-set': { saved: true, text: 'Saved.' } })
     await r.done
     expect(ask).toHaveBeenCalledWith('Anthropic API key for the factory (not shown): ')
-    expect(r.sent[0]).toEqual(['factory-key-set', { key: KEY, capUsd: 12.5 }])
+    expect(r.sent[0]).toEqual(['factory-key-set', { key: KEY, api: true, capUsd: 12.5 }])
   })
 
-  it('exits 2 with no --cap, a bad cap, or no terminal and no --stdin, and sends nothing', async () => {
+  it('exits 2 with --api and no --cap, a bad cap, or no terminal and no --stdin, and sends nothing', async () => {
     vi.spyOn(io, 'stdinIsTTY').mockReturnValue(false)
-    const none = await usageFailure(['factory', 'key', 'set'])
+    const none = await usageFailure(['factory', 'key', 'set', '--api'])
     expect(none.err.exitCode).toBe(2)
     expect(none.err.message).toContain('--cap')
     expect(none.sent).toEqual([])
-    const bad = await usageFailure(['factory', 'key', 'set', '--cap', 'lots'])
+    const bad = await usageFailure(['factory', 'key', 'set', '--api', '--cap', 'lots'])
     expect(bad.err.message).toContain('--cap')
-    const zero = await usageFailure(['factory', 'key', 'set', '--cap', '0'])
+    const zero = await usageFailure(['factory', 'key', 'set', '--api', '--cap', '0'])
     expect(zero.err.message).toContain('more than zero')
-    const noTerminal = await usageFailure(['factory', 'key', 'set', '--cap', '50'])
+    const noTerminal = await usageFailure(['factory', 'key', 'set', '--api', '--cap', '50'])
     expect(noTerminal.err.exitCode).toBe(2)
     expect(noTerminal.err.message).toContain('--stdin')
     expect(noTerminal.sent).toEqual([])
@@ -749,6 +749,115 @@ describe('the factory key runners', () => {
     await b.done
     expect(b.sent).toEqual([['factory-key-clear', {}]])
     expect((await usageFailure(['factory', 'key', 'status', 'extra'])).err.exitCode).toBe(2)
+  })
+})
+
+const TOKEN = 'sk-ant-oat01-ABCDEFGHIJKLMNOPQRSTUVWXYZ-0123456789-tokn'
+
+describe('factory key in subscription mode', () => {
+  it('saves a subscription token with no cap, and answers with its last four characters only', async () => {
+    const r = await rig()
+    const saved = await r.call<FactoryKeyResult>('factory-key-set', { key: TOKEN })
+    expect(saved).toMatchObject({ saved: true, mode: 'subscription', hint: 'tokn', spentThisMonthUsd: 0 })
+    expect(saved).not.toHaveProperty('monthlyCapUsd')
+    expect(saved.text).toBe('Saved the factory’s Claude subscription token (…tokn). Work orders use it through the proxy, which holds it; the container never sees it. Each work order may make 300 model calls and each app 1500, and a run that reaches the plan’s usage limit pauses until it resets.')
+    expect(JSON.stringify(saved)).not.toContain(TOKEN)
+    expect(r.host.factoryKey?.get()).toMatchObject({ key: TOKEN, mode: 'subscription', monthlyCapCents: 0 })
+    expect([...r.vault.keys()]).toEqual(['factory:model-key'])
+    const status = await r.call<FactoryKeyResult>('factory-key-status')
+    expect(status).toMatchObject({ saved: true, mode: 'subscription', hint: 'tokn' })
+    expect(status.text).toBe('The factory uses a Claude subscription token (…tokn). Its budget is model calls (300 per work order and 1500 per app by default), not dollars.')
+    expect(JSON.stringify(status)).not.toContain(TOKEN)
+  })
+
+  it('refuses a cap with a subscription, an API key without --api, and anything that is not a subscription token', async () => {
+    const r = await rig()
+    expect(await failure(r.call('factory-key-set', { key: TOKEN, capUsd: 50 }))).toMatchObject({ code: 'invalid', message: expect.stringMatching(/--cap goes with --api/) })
+    expect(await failure(r.call('factory-key-set', { key: KEY }))).toMatchObject({ code: 'invalid', message: expect.stringMatching(/--api/) })
+    expect(await failure(r.call('factory-key-set', { key: KEY, capUsd: 50 }))).toMatchObject({ code: 'invalid' })
+    for (const key of ['sk-ant-admin01-ABCDEFGHIJKLMNOPQRSTUVWXYZ-wxyz', 'sk-ant-oat01-short', 'sk-ant-oat01-ABCDEFGHIJKL MNOPQRSTUVWXYZ', 'hunter2hunter2hunter2hunter2']) {
+      const err = await failure(r.call('factory-key-set', { key }))
+      expect(err, key).toMatchObject({ code: 'invalid' })
+      expect(err.message).not.toContain(key)
+    }
+    expect(r.vault.size).toBe(0)
+  })
+
+  it('replaces an API key with a token and the other way round, and the stored mode follows', async () => {
+    const r = await rig()
+    await r.call('factory-key-set', { key: KEY, api: true, capUsd: 50 })
+    expect(r.host.factoryKey?.get()?.mode ?? 'api').toBe('api')
+    await r.call('factory-key-set', { key: TOKEN })
+    expect(r.host.factoryKey?.get()).toMatchObject({ mode: 'subscription', monthlyCapCents: 0 })
+    await r.call('factory-key-set', { key: KEY, api: true, capUsd: 20 })
+    expect(r.host.factoryKey?.get()).toMatchObject({ key: KEY, monthlyCapCents: 2000 })
+    expect(r.host.factoryKey?.get()?.mode ?? 'api').toBe('api')
+  })
+
+  it('looks again at what waited for a credential, as an API key does', async () => {
+    const r = await rig({ host: { modelReady: () => (r.vault.size ? null : 'Save the token.') } })
+    const made = await r.create()
+    await waitFor(async () => expect((await r.call<FactoryStatusResult>('factory-status', { app: 'acme' })).app?.needsYou).toBe('Save the token.'))
+    await r.call('factory-key-set', { key: TOKEN })
+    await waitFor(async () => expect((await r.call<FactoryStatusResult>('factory-status', { app: 'acme' })).app?.status).toBe('waiting'))
+    expect(r.factory.app(made.id)?.position.station).toBe('approve')
+  })
+
+  it('the token is in no result, text or stored event of anything the factory does', async () => {
+    const r = await rig({ host: { budgetMode: () => 'subscription' } })
+    const made = await r.create()
+    const results = [await r.call('factory-key-set', { key: TOKEN }), await r.call('factory-key-status'), await r.call('factory-status'), await r.call('factory-show', { target: 'acme', record: true })]
+    const tokens = { input: 700, output: 30, write5m: 0, write1h: 0, read: 5 }
+    await r.factory.recordSpend({ appId: made.id, orderId: null }, [
+      { t: 'commit', run: 'r-0123456789ab', n: 1, model: 'claude-haiku-5-5', micros: 0, usage: tokens, status: 200, complete: true, tokens },
+      { t: 'usage-limit', run: 'r-0123456789ab' }
+    ])
+    const events = r.db.factoryEvents(made.id)
+    expect(events.some((e) => e.kind === 'spend')).toBe(true)
+    const text = JSON.stringify([results, events, r.db.factoryApps(), r.db.factoryOrders(made.id)])
+    expect(text).not.toContain('ABCDEFGHIJKLMNOPQRSTUVWXYZ')
+    expect(text).not.toContain('sk-ant')
+  })
+})
+
+describe('the factory key runners in subscription mode', () => {
+  it('key set reads the token from standard input with --stdin and sends nothing else with it', async () => {
+    vi.spyOn(io, 'stdinIsTTY').mockReturnValue(false)
+    vi.spyOn(io, 'readStdin').mockResolvedValue(`${TOKEN}\n`)
+    const r = await runLine(['factory', 'key', 'set', '--stdin'], { 'factory-key-set': { saved: true, text: 'Saved.' } })
+    await r.done
+    expect(r.sent).toEqual([['factory-key-set', { key: TOKEN }]])
+    expect(r.out).toEqual(['Saved.'])
+    expect(r.out.join()).not.toContain(TOKEN)
+  })
+
+  it('key set with a terminal asks without echo, and never takes the token as an argument', async () => {
+    vi.spyOn(io, 'stdinIsTTY').mockReturnValue(true)
+    const ask = vi.spyOn(io, 'promptSecret').mockResolvedValue(TOKEN)
+    const r = await runLine(['factory', 'key', 'set'], { 'factory-key-set': { saved: true, text: 'Saved.' } })
+    await r.done
+    expect(ask).toHaveBeenCalledWith('Claude subscription token from `claude setup-token` (not shown): ')
+    expect(r.sent[0]).toEqual(['factory-key-set', { key: TOKEN }])
+    expect((await usageFailure(['factory', 'key', 'set', TOKEN])).err.exitCode).toBe(2)
+  })
+
+  it('exits 2 with no terminal and no --stdin, or with --cap and no --api, and sends nothing', async () => {
+    vi.spyOn(io, 'stdinIsTTY').mockReturnValue(false)
+    const noTerminal = await usageFailure(['factory', 'key', 'set'])
+    expect(noTerminal.err.exitCode).toBe(2)
+    expect(noTerminal.err.message).toContain('--stdin')
+    expect(noTerminal.sent).toEqual([])
+    const cap = await usageFailure(['factory', 'key', 'set', '--cap', '50', '--stdin'])
+    expect(cap.err.exitCode).toBe(2)
+    expect(cap.err.message).toContain('--api')
+    expect(cap.sent).toEqual([])
+  })
+
+  it('the command is described as admin, never for an assistant, with --stdin and --api in its help', () => {
+    const spec = FACTORY_COMMANDS.find((c) => commandName(c) === 'factory key set')
+    expect(spec).toMatchObject({ tier: 'admin', noAssistant: 'reads a secret from the terminal' })
+    expect(Object.keys(spec?.options ?? {}).sort()).toEqual(['api', 'cap', 'stdin'])
+    expect(spec?.usage).toBe('foreman factory key set [--api --cap <usd>] [--stdin]')
   })
 })
 

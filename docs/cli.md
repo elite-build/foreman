@@ -955,13 +955,14 @@ The software factory is experimental: every factory command answers “The facto
 ### foreman factory key set
 
 ```text
-Save the API key the factory’s proxy uses, with a monthly cap
+Save the credential the factory’s proxy uses: a Claude subscription token, or an API key with --api
 
 Usage:
-  foreman factory key set --cap <usd> [--stdin]
+  foreman factory key set [--api --cap <usd>] [--stdin]
 
 Options:
-      --cap <usd>  The most the factory may spend in a calendar month (UTC), in US dollars
+      --api        Save an API key instead of a subscription token (needs --cap)
+      --cap <usd>  With --api: the most the factory may spend in a calendar month (UTC), in US dollars
       --stdin      Read the value from standard input (one trailing newline is dropped); it is never echoed
 
 Common options:
@@ -971,23 +972,24 @@ Common options:
   -h, --help       Show this command’s help
 
 Examples:
-  foreman factory key set --cap 50
-  printf %s "$KEY" | foreman factory key set --cap 50 --stdin
+  claude setup-token | foreman factory key set --stdin
+  printf %s "$KEY" | foreman factory key set --api --cap 50 --stdin
 
 Exit codes:
   0  Saved
-  2  No key, no terminal to ask on (use --stdin), no --cap, or not an API key
+  2  No credential, no terminal to ask on (use --stdin), the wrong kind for the mode, --cap without --api, or --api without --cap
   7  The factory is off
   Every code: foreman help exit-codes
 
-The key is kept encrypted with this computer's keychain. It is never printed, logged or put in a container's environment: only the factory's proxy holds it, and agents in the container see a placeholder. Use an API key (sk-ant-api…) with a monthly limit set in the Anthropic Console; Foreman counts only what goes through its proxy, so set the same limit there. A Claude login token or an admin key is refused.
+The default is your Claude subscription: run `claude setup-token` once and pipe what it prints (sk-ant-oat01-…) to this command with --stdin. The factory's budget is then model calls, not dollars (300 per work order and 1500 per app unless --turns says otherwise), and a run that reaches the plan's usage limit pauses and resumes by itself when it resets. --api keeps the other mode: an API key (sk-ant-api…) with --cap, a monthly limit in dollars; set the same limit on the key in the Anthropic Console, since Foreman counts only what goes through its proxy.
+The token or key is read from standard input (a pipe, or typed without echo), never from an argument. It is kept encrypted with this computer's keychain and is never printed, logged or put in a container's environment: only the factory's proxy holds it, and agents in the container see a placeholder. An admin key, or the wrong kind of credential for the mode, is refused.
 The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). In this version no agent runs: every station is a stub, and nothing leaves this computer.
 ```
 
 ### foreman factory key status
 
 ```text
-Show whether the factory has an API key, its monthly cap and this month’s spend
+Show which credential the factory has (subscription or API key), and for an API key its cap and this month’s spend
 
 Usage:
   foreman factory key status
@@ -1006,13 +1008,13 @@ Exit codes:
   7  The factory is off
   Every code: foreman help exit-codes
 
-Shows only the last four characters of the key. The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). In this version no agent runs: every station is a stub, and nothing leaves this computer.
+Shows only the last four characters of the token or key. The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). In this version no agent runs: every station is a stub, and nothing leaves this computer.
 ```
 
 ### foreman factory key clear
 
 ```text
-Forget the factory’s API key
+Forget the factory’s saved credential
 
 Usage:
   foreman factory key clear

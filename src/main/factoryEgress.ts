@@ -182,10 +182,12 @@ export function parseLedgerLine(text: string): LedgerLine | null {
       return num(v.n) && typeof v.model === 'string' && num(v.micros) ? { t: 'reserve', run: v.run, n: v.n, model: v.model, micros: v.micros } : null
     case 'commit':
       return num(v.n) && typeof v.model === 'string' && num(v.micros) && usageOk(v.usage) && num(v.status) && typeof v.complete === 'boolean'
-        ? { t: 'commit', run: v.run, n: v.n, model: v.model, micros: v.micros, usage: v.usage, status: v.status, complete: v.complete }
+        ? { t: 'commit', run: v.run, n: v.n, model: v.model, micros: v.micros, usage: v.usage, status: v.status, complete: v.complete, ...(usageOk(v.tokens) ? { tokens: v.tokens } : {}) }
         : null
     case 'limit':
       return num(v.spentMicros) && num(v.budgetMicros) ? { t: 'limit', run: v.run, spentMicros: v.spentMicros, budgetMicros: v.budgetMicros } : null
+    case 'usage-limit':
+      return v.resetsAt === undefined ? { t: 'usage-limit', run: v.run } : typeof v.resetsAt === 'string' && Number.isFinite(Date.parse(v.resetsAt)) ? { t: 'usage-limit', run: v.run, resetsAt: v.resetsAt } : null
     case 'refused':
       return (v.kind === 'connect' || v.kind === 'model') && typeof v.what === 'string' && typeof v.why === 'string'
         ? { t: 'refused', run: v.run, kind: v.kind, what: v.what, why: v.why, ...(num(v.n) ? { n: v.n } : {}) }
@@ -435,7 +437,7 @@ export class FactoryEgress {
     lines(child, (text) => {
       const line = parseLedgerLine(text)
       if (!line || line.run !== l.runId) return
-      if (line.t === 'commit' || line.t === 'limit') void this.recordNew(l.name, l.run, [line]).catch((err: unknown) => console.error('Factory proxy:', err))
+      if (line.t === 'commit' || line.t === 'limit' || line.t === 'usage-limit') void this.recordNew(l.name, l.run, [line]).catch((err: unknown) => console.error('Factory proxy:', err))
     })
   }
 
@@ -501,7 +503,7 @@ export class FactoryEgress {
       .map((t) => parseLedgerLine(t))
       .filter((x): x is LedgerLine => x !== null && x.run === info.run)
     const committed = new Set(all.filter((x) => x.t === 'commit').map((x) => (x as { n: number }).n))
-    const batch: LedgerLine[] = all.filter((x) => x.t === 'commit' || x.t === 'limit')
+    const batch: LedgerLine[] = all.filter((x) => x.t === 'commit' || x.t === 'limit' || x.t === 'usage-limit')
     // A reservation with no commit: the request was cut off with the proxy. It is charged in full.
     for (const x of all) {
       if (x.t === 'reserve' && !committed.has(x.n)) {
@@ -554,7 +556,7 @@ export const FACTORY_KEY_SECRET = 'factory:model-key'
 export interface FactoryKeyData {
   key: string
   monthlyCapCents: number
-  // 'subscription': a Claude subscription token, and the budget is model calls; absent or 'api': an API key (D19). M1 fills it.
+  // 'subscription': a Claude subscription token, and the budget is model calls; absent or 'api': an API key (D19).
   mode?: 'subscription' | 'api'
   setAt: string
 }
@@ -563,14 +565,26 @@ export interface SecretAccess {
   setAppSecret(name: string, value: string | null): void
 }
 
-/** Why this text can't be the factory's key, in plain words, or null. */
-export function factoryKeyProblem(key: string): string | null {
-  if (!key || /\s/.test(key) || key.length < 20 || key.length > 300) return 'That isn’t an API key: it must be 20 to 300 characters with no spaces.'
-  if (!key.startsWith('sk-ant-api')) {
-    return 'That isn’t an API key. A Claude login token (sk-ant-oat…) or an admin key (sk-ant-admin…) can’t be used: create an API key with a monthly limit in the Anthropic Console.'
+/**
+ * Why this text can't be the factory's credential, in plain words, or null. Subscription mode takes the token that
+ * `claude setup-token` prints (sk-ant-oat01-…); API mode takes an API key (sk-ant-api…). Neither takes the other's.
+ */
+export function factoryKeyProblem(mode: 'subscription' | 'api', key: string): string | null {
+  const what = mode === 'subscription' ? 'a Claude subscription token' : 'an API key'
+  if (!key || /\s/.test(key) || key.length < 20 || key.length > 300) return `That isn’t ${what}: it must be 20 to 300 characters with no spaces.`
+  if (mode === 'subscription') {
+    if (!key.startsWith('sk-ant-oat01-')) {
+      return key.startsWith('sk-ant-api')
+        ? 'That is an API key. Save it with `foreman factory key set --api --cap <usd>`, or run `claude setup-token` and pipe the token in for a subscription.'
+        : 'That isn’t a Claude subscription token (sk-ant-oat01-…). Run `claude setup-token` and pipe what it prints to `foreman factory key set --stdin`. An admin key (sk-ant-admin…) can’t be used.'
+    }
+  } else if (!key.startsWith('sk-ant-api')) {
+    return key.startsWith('sk-ant-oat')
+      ? 'That is a Claude subscription token. Save it without --api: `foreman factory key set --stdin`.'
+      : 'That isn’t an API key. An admin key (sk-ant-admin…) can’t be used: create an API key with a monthly limit in the Anthropic Console.'
   }
   // It goes into an HTTP header: a character a header can't carry would fail every request after its reservation.
-  if (!/^[A-Za-z0-9_-]+$/.test(key)) return 'That isn’t an API key: it may hold only letters, digits, dashes and underscores.'
+  if (!/^[A-Za-z0-9_-]+$/.test(key)) return `That isn’t ${what}: it may hold only letters, digits, dashes and underscores.`
   return null
 }
 
@@ -582,14 +596,23 @@ export class FactoryKeyStore {
     if (!raw) return null
     try {
       const v = JSON.parse(raw) as Partial<FactoryKeyData>
+      if (v.mode !== undefined && v.mode !== 'subscription' && v.mode !== 'api') return null
       return typeof v.key === 'string' && v.key && Number.isInteger(v.monthlyCapCents) && typeof v.setAt === 'string' ? (v as FactoryKeyData) : null
     } catch {
       return null
     }
   }
 
+  /** An API key with a monthly cap (month 1's mode; no stored mode reads as API). */
   set(key: string, monthlyCapCents: number, now: Date = new Date()): FactoryKeyData {
     const data: FactoryKeyData = { key, monthlyCapCents, setAt: now.toISOString() }
+    this.secrets.setAppSecret(FACTORY_KEY_SECRET, JSON.stringify(data))
+    return data
+  }
+
+  /** A subscription token. Its budget is model calls, so there is no monthly cap (0). */
+  setSubscription(token: string, now: Date = new Date()): FactoryKeyData {
+    const data: FactoryKeyData = { key: token, monthlyCapCents: 0, mode: 'subscription', setAt: now.toISOString() }
     this.secrets.setAppSecret(FACTORY_KEY_SECRET, JSON.stringify(data))
     return data
   }

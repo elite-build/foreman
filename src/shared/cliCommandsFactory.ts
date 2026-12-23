@@ -23,7 +23,8 @@ const WAIT_DETAILS = `--until needs-you returns when the app waits for you (an a
 --until done waits through approvals someone else gives. Exit codes: 0 reached or done, 1 the app was stopped, 2 timed out.
 ${FACTORY_OFF_NOTE}`
 
-const KEY_DETAILS = `The key is kept encrypted with this computer's keychain. It is never printed, logged or put in a container's environment: only the factory's proxy holds it, and agents in the container see a placeholder. Use an API key (sk-ant-api…) with a monthly limit set in the Anthropic Console; Foreman counts only what goes through its proxy, so set the same limit there. A Claude login token or an admin key is refused.
+const KEY_DETAILS = `The default is your Claude subscription: run \`claude setup-token\` once and pipe what it prints (sk-ant-oat01-…) to this command with --stdin. The factory's budget is then model calls, not dollars (300 per work order and 1500 per app unless --turns says otherwise), and a run that reaches the plan's usage limit pauses and resumes by itself when it resets. --api keeps the other mode: an API key (sk-ant-api…) with --cap, a monthly limit in dollars; set the same limit on the key in the Anthropic Console, since Foreman counts only what goes through its proxy.
+The token or key is read from standard input (a pipe, or typed without echo), never from an argument. It is kept encrypted with this computer's keychain and is never printed, logged or put in a container's environment: only the factory's proxy holds it, and agents in the container see a placeholder. An admin key, or the wrong kind of credential for the mode, is refused.
 ${FACTORY_OFF_NOTE}`
 
 const DOCTOR_DETAILS = `Starts a sealed container exactly as a work order would be, on a throwaway internal network and an empty folder, and checks from inside it: not root, no capabilities, no sudo, a read-only root, only the app folder mounted from this computer, no docker.sock, no home or keyring folders of this computer, no route out, no internet, no outside DNS, and neither this computer's gateway nor its loopback reachable. It then starts the factory's proxy on its own networks and checks through it: a host off the list, this computer and the model API by tunnel are refused, npm is reached, and the model route replaces the key the container sends and refuses batches, files and web tools. It removes the container, network and folder afterwards.
@@ -151,15 +152,16 @@ ${FACTORY_OFF_NOTE}`,
   {
     path: ['factory', 'key', 'set'],
     group: 'work',
-    summary: 'Save the API key the factory’s proxy uses, with a monthly cap',
-    usage: 'foreman factory key set --cap <usd> [--stdin]',
+    summary: 'Save the credential the factory’s proxy uses: a Claude subscription token, or an API key with --api',
+    usage: 'foreman factory key set [--api --cap <usd>] [--stdin]',
     args: [],
     options: {
-      cap: { type: 'string', value: '<usd>', help: 'The most the factory may spend in a calendar month (UTC), in US dollars' },
+      api: { type: 'boolean', help: 'Save an API key instead of a subscription token (needs --cap)' },
+      cap: { type: 'string', value: '<usd>', help: 'With --api: the most the factory may spend in a calendar month (UTC), in US dollars' },
       stdin: STDIN_SECRET
     },
-    examples: ['foreman factory key set --cap 50', 'printf %s "$KEY" | foreman factory key set --cap 50 --stdin'],
-    exitCodes: { 0: 'Saved', 2: 'No key, no terminal to ask on (use --stdin), no --cap, or not an API key', 7: 'The factory is off' },
+    examples: ['claude setup-token | foreman factory key set --stdin', 'printf %s "$KEY" | foreman factory key set --api --cap 50 --stdin'],
+    exitCodes: { 0: 'Saved', 2: 'No credential, no terminal to ask on (use --stdin), the wrong kind for the mode, --cap without --api, or --api without --cap', 7: 'The factory is off' },
     details: KEY_DETAILS,
     tier: 'admin',
     noAssistant: 'reads a secret from the terminal'
@@ -167,19 +169,19 @@ ${FACTORY_OFF_NOTE}`,
   {
     path: ['factory', 'key', 'status'],
     group: 'work',
-    summary: 'Show whether the factory has an API key, its monthly cap and this month’s spend',
+    summary: 'Show which credential the factory has (subscription or API key), and for an API key its cap and this month’s spend',
     usage: 'foreman factory key status',
     args: [],
     options: {},
     examples: ['foreman factory key status', 'foreman factory key status --json'],
     exitCodes: { 7: 'The factory is off' },
-    details: `Shows only the last four characters of the key. ${FACTORY_OFF_NOTE}`,
+    details: `Shows only the last four characters of the token or key. ${FACTORY_OFF_NOTE}`,
     tier: 'read'
   },
   {
     path: ['factory', 'key', 'clear'],
     group: 'work',
-    summary: 'Forget the factory’s API key',
+    summary: 'Forget the factory’s saved credential',
     usage: 'foreman factory key clear',
     args: [],
     options: {},

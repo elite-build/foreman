@@ -101,9 +101,11 @@ export interface FactoryStopResult {
   order?: FactoryOrderRow
   text: string
 }
-/** `foreman factory key set|status|clear`. The key itself is never in a result: `hint` is its last four characters. */
+/** `foreman factory key set|status|clear`. The key or token itself is never in a result: `hint` is its last four characters. */
 export interface FactoryKeyResult {
   saved: boolean
+  // 'subscription': a Claude subscription token, budgeted in model calls; 'api': an API key with a monthly cap
+  mode?: 'subscription' | 'api'
   hint?: string
   monthlyCapUsd?: number
   spentThisMonthUsd: number

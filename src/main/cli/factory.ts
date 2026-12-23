@@ -2,7 +2,7 @@
 // Settings → Advanced → Experimental → Flows. An app is named by its id (or the start of it), its name or its folder; a
 // work order as <app>/<n>. Approving needs the exact packet `show --packet` printed, so it is admin: never from an agent turn.
 import path from 'node:path'
-import { APP_LINE, MAX_LIMIT_CENTS, ORDER_LINE, appPhase, currentOrder, needsYou, usdText, type AppStation, type LinePosition } from '../../shared/factory'
+import { APP_LINE, DEFAULT_APP_TURNS, DEFAULT_ORDER_TURNS, MAX_LIMIT_CENTS, ORDER_LINE, appPhase, currentOrder, needsYou, usdText, type AppStation, type LinePosition } from '../../shared/factory'
 import type { FactoryApp, FactoryEvent, FactoryOrder } from '../../shared/factory'
 import type {
   FactoryAppRow,
@@ -404,15 +404,18 @@ const publish: MethodDef = {
 const dollarsOf = (micros: number): number => Math.round(micros / 10_000) / 100
 const NO_KEY_STORE = 'This Foreman has no place to keep the factory’s key.'
 
-function keyResult(host: CliHost, factory: FactoryService, text: (hint: string, capUsd: number, spentUsd: number) => string): FactoryKeyResult {
+/** What `key set` and `key status` say about the saved credential. The token or key is never in it, only its last four characters. */
+function keyResult(host: CliHost, factory: FactoryService, text: (mode: 'subscription' | 'api', hint: string, capUsd: number, spentUsd: number) => string): FactoryKeyResult {
   const store = host.factoryKey
   if (!store) throw new CliCodedError('not-supported', NO_KEY_STORE)
   const data = store.get()
   const spentThisMonthUsd = dollarsOf(factory.spentThisMonthMicros())
-  if (!data) return { saved: false, spentThisMonthUsd, text: 'No API key is saved for the factory. `foreman factory key set --cap <usd>` saves one.' }
+  if (!data) return { saved: false, spentThisMonthUsd, text: 'No credential is saved for the factory. `claude setup-token`, then `foreman factory key set --stdin` saves a Claude subscription token; `foreman factory key set --api --cap <usd>` saves an API key.' }
   const hint = data.key.slice(-4)
+  const mode = data.mode ?? 'api'
+  if (mode === 'subscription') return { saved: true, mode, hint, spentThisMonthUsd, setAt: data.setAt, text: text(mode, hint, 0, spentThisMonthUsd) }
   const monthlyCapUsd = data.monthlyCapCents / 100
-  return { saved: true, hint, monthlyCapUsd, spentThisMonthUsd, setAt: data.setAt, text: text(hint, monthlyCapUsd, spentThisMonthUsd) }
+  return { saved: true, mode, hint, monthlyCapUsd, spentThisMonthUsd, setAt: data.setAt, text: text(mode, hint, monthlyCapUsd, spentThisMonthUsd) }
 }
 
 const keySet: MethodDef = {
@@ -423,15 +426,23 @@ const keySet: MethodDef = {
     if (!store) throw new CliCodedError('not-supported', NO_KEY_STORE)
     const p = paramsObject(params)
     const key = textParam(p, 'key').trim()
-    const problem = factoryKeyProblem(key)
-    if (problem) throw invalid(problem)
+    const api = flagParam(p, 'api')
     const capUsd = numberParam(p, 'capUsd')
+    const problem = factoryKeyProblem(api ? 'api' : 'subscription', key)
+    if (problem) throw invalid(problem)
+    if (!api) {
+      // A subscription is bounded by model calls and by the plan's own limit, not by dollars.
+      if (capUsd !== undefined) throw invalid('--cap goes with --api: a subscription has no dollar cap. Its budget is model calls (`foreman factory new --turns <n>`).')
+      store.setSubscription(key)
+      factory.recheck()
+      return keyResult(host, factory, (_mode, hint) => `Saved the factory’s Claude subscription token (…${hint}). Work orders use it through the proxy, which holds it; the container never sees it. Each work order may make ${DEFAULT_ORDER_TURNS} model calls and each app ${DEFAULT_APP_TURNS}, and a run that reaches the plan’s usage limit pauses until it resets.`)
+    }
     const cents = capUsd === undefined ? NaN : centsOf(capUsd)
     if (!Number.isInteger(cents) || cents < 1 || cents > MAX_LIMIT_CENTS) throw invalid(`The monthly cap must be between ${usdText(1)} and ${usdText(MAX_LIMIT_CENTS)}.`)
     store.set(key, cents)
     // Work orders that waited for a credential look again now.
     factory.recheck()
-    return keyResult(host, factory, (hint, cap) => `Saved the factory’s API key (…${hint}), with a monthly cap of ${usdText(Math.round(cap * 100))}. Set the same limit on the key in the Anthropic Console: Foreman counts only what goes through its proxy.`)
+    return keyResult(host, factory, (_mode, hint, cap) => `Saved the factory’s API key (…${hint}), with a monthly cap of ${usdText(Math.round(cap * 100))}. Set the same limit on the key in the Anthropic Console: Foreman counts only what goes through its proxy.`)
   }
 }
 
@@ -439,7 +450,11 @@ const keyStatus: MethodDef = {
   tier: 'read',
   async handle(host): Promise<FactoryKeyResult> {
     const factory = await factoryOn(host)
-    return keyResult(host, factory, (hint, cap, spent) => `The factory’s API key (…${hint}) is saved, with a monthly cap of ${usdText(Math.round(cap * 100))}; ${usdText(Math.round(spent * 100))} spent this month (UTC).`)
+    return keyResult(host, factory, (mode, hint, cap, spent) =>
+      mode === 'subscription'
+        ? `The factory uses a Claude subscription token (…${hint}). Its budget is model calls (${DEFAULT_ORDER_TURNS} per work order and ${DEFAULT_APP_TURNS} per app by default), not dollars.`
+        : `The factory’s API key (…${hint}) is saved, with a monthly cap of ${usdText(Math.round(cap * 100))}; ${usdText(Math.round(spent * 100))} spent this month (UTC).`
+    )
   }
 }
 
@@ -449,7 +464,7 @@ const keyClear: MethodDef = {
     const factory = await factoryOn(host)
     if (!host.factoryKey) throw new CliCodedError('not-supported', NO_KEY_STORE)
     host.factoryKey.clear()
-    return { saved: false, spentThisMonthUsd: dollarsOf(factory.spentThisMonthMicros()), text: 'Removed the factory’s API key.' }
+    return { saved: false, spentThisMonthUsd: dollarsOf(factory.spentThisMonthMicros()), text: 'Removed the factory’s saved credential.' }
   }
 }
 

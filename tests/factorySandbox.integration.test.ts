@@ -37,6 +37,7 @@ const skip = !wanted ? 'set FOREMAN_DOCKER_TESTS=1 (or FOREMAN_DOCKER=1)' : daem
 
 const docker = (args: string[]): string => execFileSync(dockerBinary() as string, args, { encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 }).trim()
 const FAKE_KEY = 'sk-ant-api03-integration-test-key-not-a-real-one'
+const FAKE_TOKEN = 'sk-ant-oat01-integration-test-token-not-a-real-one'
 
 describe.skipIf(skip)('the factory doctor and egress proxy on a real daemon', () => {
   const sandbox = new FactorySandbox(dockerCli, { bundle: () => bundle })
@@ -93,7 +94,15 @@ http.createServer((req, res) => {
   req.on('end', () => {
     const keys = req.rawHeaders.filter((_, i) => i % 2 === 1 && req.rawHeaders[i - 1].toLowerCase() === 'x-api-key')
     const auth = req.rawHeaders.some((h, i) => i % 2 === 0 && /^(authorization|cookie|proxy-authorization)$/i.test(h))
-    console.log('REQ ' + JSON.stringify({ url: req.url, keys, auth }))
+    // the authorization values, for subscription mode (the real token is a bearer there)
+    const bearers = req.rawHeaders.filter((_, i) => i % 2 === 1 && req.rawHeaders[i - 1].toLowerCase() === 'authorization')
+    const betas = req.rawHeaders.filter((_, i) => i % 2 === 1 && req.rawHeaders[i - 1].toLowerCase() === 'anthropic-beta')
+    console.log('REQ ' + JSON.stringify({ url: req.url, keys, auth, bearers, betas }))
+    if (body.includes('LIMITED')) {
+      res.writeHead(429, { 'content-type': 'application/json', 'anthropic-ratelimit-unified-status': 'rejected', 'anthropic-ratelimit-unified-reset': '1798030000' })
+      res.end('{"type":"error","error":{"type":"rate_limit_error","message":"limit"}}')
+      return
+    }
     if (body.includes('SLOW')) {
       res.writeHead(200, { 'content-type': 'text/event-stream' })
       res.write('event: message_start\\ndata: ' + JSON.stringify({ type: 'message_start', message: { model: 'claude-sonnet-5-5', usage: { input_tokens: 100, output_tokens: 1 } } }) + '\\n\\n')
@@ -106,11 +115,11 @@ http.createServer((req, res) => {
 }).listen(9000)
 `
     docker(['run', '-d', '--name', upstreamName, '--pull', 'never', '--network', egress, '--read-only', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--user', '1000:1000', '--label', 'foreman.factory.role=doctor', imageId, 'node', '-e', script])
-    const upstreamSaw = (): { url: string; keys: string[]; auth: boolean }[] =>
+    const upstreamSaw = (): { url: string; keys: string[]; auth: boolean; bearers: string[]; betas: string[] }[] =>
       docker(['logs', upstreamName])
         .split(/\r?\n/)
         .filter((l) => l.startsWith('REQ '))
-        .map((l) => JSON.parse(l.slice(4)) as { url: string; keys: string[]; auth: boolean })
+        .map((l) => JSON.parse(l.slice(4)) as { url: string; keys: string[]; auth: boolean; bearers: string[]; betas: string[] })
     const config = (budgetMicros: number, runId: string): ProxyConfig => ({
       v: 1,
       runId,
@@ -119,6 +128,8 @@ http.createServer((req, res) => {
       model: { upstream: `http://${upstreamName}:9000`, key: FAKE_KEY, allowPrivateUpstream: true },
       budgetMicros
     })
+    // Subscription mode: a bearer token and a budget in model calls (D19, D20).
+    const subscriptionConfig = (budgetTurns: number, runId: string): ProxyConfig => ({ ...config(0, runId), model: { upstream: `http://${upstreamName}:9000`, key: FAKE_TOKEN, allowPrivateUpstream: true }, auth: 'subscription', budgetTurns })
     const proxyOf = (n: string, runId: string) => ({ name: `foreman-factory-proxy-it-${label}-${nonce}-${n}`, runId, appId, image: imageId, egress, internal })
     const work = (name: string, command: string, mode: 'once' | 'detached') =>
       workOrderRunArgs({
@@ -149,7 +160,7 @@ http.createServer((req, res) => {
       }
       await rm(folder, { recursive: true, force: true })
     }
-    return { appId, config, proxyOf, work, ledgerOf, upstreamSaw, cleanup, internal, egress, imageId }
+    return { appId, config, subscriptionConfig, proxyOf, work, ledgerOf, upstreamSaw, cleanup, internal, egress, imageId }
   }
 
   const SCRIPT_LOOP = `
@@ -335,6 +346,89 @@ echo "NPM $(curl -s --max-time 30 -o /dev/null -w '%{http_code}' https://registr
         return
       }
       for (const s of saw) expect(s).toMatchObject({ keys: [FAKE_KEY], auth: false })
+      expect(JSON.stringify(saw)).not.toContain('foreman-factory-proxy-placeholder')
+    } finally {
+      await w.cleanup()
+    }
+  }, 10 * 60_000)
+
+  // Case 5 in subscription mode: the container holds only a placeholder bearer, and the proxy puts the token on.
+  const SCRIPT_SUBSCRIPTION = `
+body='{"model":"claude-haiku-5-5","max_tokens":1000,"messages":[{"role":"user","content":"hello"}]}'
+i=0
+while [ $i -lt 8 ]; do
+  c=$(curl -s --noproxy proxy --max-time 20 -o /dev/null -w '%{http_code}' -X POST -H 'Authorization: Bearer stolen' -H 'x-api-key: stolen' -H 'content-type: application/json' -d "$body" http://proxy:8080/v1/messages)
+  echo "CODE $c"
+  [ "$c" = 200 ] || break
+  i=$((i+1))
+done
+`
+  const SCRIPT_LIMITED = `
+body='{"model":"claude-haiku-5-5","max_tokens":1000,"messages":[{"role":"user","content":"LIMITED"}]}'
+curl -s --noproxy proxy --max-time 20 -D - -o /dev/null -X POST -H 'content-type: application/json' -d "$body" http://proxy:8080/v1/messages | grep -iE '^(HTTP|anthropic-ratelimit-unified)' | tr -d '\\r'
+echo "AGAIN $(curl -s --noproxy proxy --max-time 20 -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/json' -d "$body" http://proxy:8080/v1/messages)"
+`
+
+  it('subscription mode: the upstream sees the token as the one bearer, three calls are admitted for a budget of three, Haiku is allowed, and the token is in no ledger line or container setting', async () => {
+    const w = await world('sub')
+    try {
+      const runId = 'r-dddddddddddd'
+      await launchProxy(dockerCli, w.proxyOf('a', runId), w.subscriptionConfig(3, runId), bundle as string)
+      const out = (await dockerCli.run(w.work('sub', SCRIPT_SUBSCRIPTION, 'once'))).stdout.toString('utf8')
+      process.stderr.write(out)
+      expect(out.match(/^CODE .*$/gm)).toEqual(['CODE 200', 'CODE 200', 'CODE 200', 'CODE 403'])
+      const saw = w.upstreamSaw()
+      expect(saw).toHaveLength(3)
+      for (const s of saw) {
+        expect(s).toMatchObject({ keys: [], bearers: [`Bearer ${FAKE_TOKEN}`] })
+        expect(s.betas.join()).toContain('oauth-2025-04-20')
+      }
+      expect(JSON.stringify(saw)).not.toContain('stolen')
+      const lines = w.ledgerOf(w.proxyOf('a', runId).name)
+      const commits = lines.filter((l): l is Extract<LedgerLine, { t: 'commit' }> => l.t === 'commit')
+      expect(commits.map((c) => [c.micros, c.model, c.tokens?.input])).toEqual([[0, 'claude-haiku-5-5', 8000], [0, 'claude-haiku-5-5', 8000], [0, 'claude-haiku-5-5', 8000]])
+      expect(lines.filter((l) => l.t === 'limit')).toHaveLength(1)
+      expect(JSON.stringify(lines)).not.toContain(FAKE_TOKEN)
+      expect(docker(['inspect', '--format', '{{json .Config}}', w.proxyOf('a', runId).name])).not.toContain(FAKE_TOKEN)
+    } finally {
+      await w.cleanup()
+    }
+  }, 10 * 60_000)
+
+  it('subscription mode: a 429 with the unified headers reaches the container unchanged, writes usage-limit and stops the run', async () => {
+    const w = await world('lim')
+    try {
+      const runId = 'r-eeeeeeeeeeee'
+      await launchProxy(dockerCli, w.proxyOf('a', runId), w.subscriptionConfig(10, runId), bundle as string)
+      const out = (await dockerCli.run(w.work('lim', SCRIPT_LIMITED, 'once'))).stdout.toString('utf8')
+      process.stderr.write(out)
+      expect(out).toMatch(/^HTTP\/1\.1 429/m)
+      expect(out).toMatch(/^anthropic-ratelimit-unified-status: rejected$/im)
+      expect(out).toMatch(/^anthropic-ratelimit-unified-reset: 1798030000$/im)
+      expect(out).toMatch(/^AGAIN 429$/m)
+      expect(w.upstreamSaw()).toHaveLength(1)
+      const lines = w.ledgerOf(w.proxyOf('a', runId).name)
+      expect(lines.filter((l) => l.t === 'usage-limit')).toEqual([{ t: 'usage-limit', run: runId, resetsAt: new Date(1_798_030_000_000).toISOString() }])
+    } finally {
+      await w.cleanup()
+    }
+  }, 10 * 60_000)
+
+  it('subscription mode: Claude Code with a placeholder ANTHROPIC_AUTH_TOKEN is given the real token upstream, never its placeholder', async () => {
+    const w = await world('csub')
+    try {
+      const runId = 'r-ffffffffffff'
+      await launchProxy(dockerCli, w.proxyOf('a', runId), w.subscriptionConfig(20, runId), bundle as string)
+      // The placeholder is set in the command: the container's environment may not carry a name that looks like a secret.
+      const command = 'env -u ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN=foreman-factory-proxy-placeholder claude -p hello --max-turns 1 </dev/null 2>&1 | head -c 600; echo; echo "DONE"'
+      const out = (await dockerCli.run(w.work('claude', command, 'once'))).stdout.toString('utf8')
+      process.stderr.write(`${out}\n`)
+      const saw = w.upstreamSaw()
+      if (!saw.some((s) => s.url.startsWith('/v1/messages'))) {
+        process.stderr.write('claude -p sent no /v1/messages request to the fake upstream in this environment\n')
+        return
+      }
+      for (const s of saw) expect(s).toMatchObject({ keys: [], bearers: [`Bearer ${FAKE_TOKEN}`] })
       expect(JSON.stringify(saw)).not.toContain('foreman-factory-proxy-placeholder')
     } finally {
       await w.cleanup()
