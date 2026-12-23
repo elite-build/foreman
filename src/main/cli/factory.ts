@@ -206,7 +206,7 @@ const newApp: MethodDef = {
     return {
       id: app.id,
       app: row,
-      text: `Started ${row.name} (${short(app.id)}) in ${app.folder} from ${path.basename(app.plan.path)} (sha256 ${app.plan.sha256.slice(0, 12)}). In this version every station is a stub. Follow it with: foreman factory wait ${short(app.id)}`
+      text: `Started ${row.name} (${short(app.id)}) in ${app.folder} from ${path.basename(app.plan.path)} (sha256 ${app.plan.sha256.slice(0, 12)}). Follow it with: foreman factory wait ${short(app.id)}`
     }
   }
 }

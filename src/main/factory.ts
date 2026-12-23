@@ -1,5 +1,5 @@
 // The software factory (docs/research/software-factory-impl.md §3.4): apps and their work orders move along fixed lines
-// of stations. In this version every station is a stub and nothing leaves this computer. The rules of a line live in
+// of stations. The stations themselves are in factoryStations/; their agents run in the sealed box, and only the publisher, once an app opts in, sends anything out. The rules of a line live in
 // shared/factory.ts (`lineStep`); this file stores the result and runs the stations. Every change to a position goes
 // through `apply`, which appends the event and writes the row in one transaction.
 import { createHash, randomUUID } from 'node:crypto'

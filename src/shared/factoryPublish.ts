@@ -144,7 +144,7 @@ export function publishBlockers(i: PublishInputs): string[] {
   const sha = o.verifiedCommit
   if (!Number.isSafeInteger(o.seq) || o.seq < 1) out.push(`"${o.seq}" is not a work order number.`)
   if (o.status === 'stopped') out.push(`Work order ${o.seq} was stopped, so nothing from it can be published.`)
-  if (!sha) out.push('The work order has no verified commit. In this version Verify is a stub and records none.')
+  if (!sha) out.push('The work order has no verified commit: it hasn’t passed Verify.')
   else if (!SHA.test(sha)) out.push('The verified commit recorded for the work order is not a full 40-character commit id.')
   if (sha && stationIndex(o.station) < stationIndex('pull-request')) {
     out.push(`The work order is at ${o.station}, before Pull request: it hasn't passed Verify and Review yet.`)

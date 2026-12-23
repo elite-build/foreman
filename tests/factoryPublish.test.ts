@@ -142,7 +142,7 @@ describe('publishBlockers', () => {
 
   it('a stub order with no verified commit gives the "no verified commit" blocker', () => {
     const b = publishBlockers(withOrder({ verifiedCommit: undefined, reviewedCommit: undefined }))
-    expect(b).toEqual([expect.stringContaining('In this version Verify is a stub and records none.')].concat(b.slice(1)))
+    expect(b).toEqual([expect.stringContaining('it hasn’t passed Verify.')].concat(b.slice(1)))
     expect(b[0]).toContain('no verified commit')
   })
 
