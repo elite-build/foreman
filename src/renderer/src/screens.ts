@@ -698,6 +698,25 @@ const SCREENS: Record<string, (f: Fixture) => Promise<string | null> | string | 
     document.querySelector('.channel-page .channel-plan .employee-learned-line')?.closest('.channel-plan-list')?.scrollIntoView({ block: 'center' })
     return '.channel-page'
   },
+  // The profile page: Ada's morning check post, a line per finding (shared/morningCheck.ts).
+  'project-morning': async (f) => {
+    setSpace(f.organization.orgId)
+    openEmployees({ orgId: f.organization.orgId, page: 'project', id: 'proj-profile' })
+    if (!(await waitFor(() => Boolean(document.querySelector('.channel-page .channel-morning'))))) return null
+    document.querySelector('.channel-page .channel-morning')?.scrollIntoView({ block: 'center' })
+    return '.channel-page'
+  },
+  // Ada's Triggers tab: the built-in morning check, read-only, with its time, days and last result.
+  'employee-morning-check': async (f) => {
+    setSpace(f.organization.orgId)
+    openEmployees({ orgId: f.organization.orgId, page: 'employee', id: f.organization.askingEmployeeId })
+    const tab = await waitFor(() => [...document.querySelectorAll<HTMLElement>('.employee-page [role="tab"]')].find((t) => t.textContent?.startsWith('Triggers')) ?? null)
+    if (!tab) return null
+    tab.click()
+    if (!(await waitFor(() => Boolean(document.querySelector('.employee-page .employee-morning'))))) return null
+    document.querySelector('.employee-page .employee-morning')?.scrollIntoView({ block: 'center' })
+    return '.employee-page'
+  },
   // CSV export: Max follows the pull request he opened (shared/prFollow.ts), scrolled to its last posts.
   'project-pr-following': async (f) => {
     setSpace(f.organization.orgId)

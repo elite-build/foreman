@@ -31,9 +31,10 @@ import { projectNeeds } from '../../../../shared/needsYou'
 import { findScmLink } from '../../../../shared/scm'
 import { askAnswers, AskItemFields, UsePicksButton, type AskOwn, type AskPicks } from './AskFields'
 import { MAX_FIX_ROUNDS } from '../../../../shared/prFollow'
+import type { MorningFinding, MorningPost } from '../../../../shared/morningCheck'
 import { gateNoteTo, isArchived, lastApproval, MAX_ANSWER, MAX_NOTE, MAX_QUESTION_ROUNDS, MAX_REPLANS, mentionOf, ownerId, ownerName, planDiff, planSeen, planStages, roundSeen, waitingOnRepo, type PlanPart, type Project, type ProjectArtifact, type ProjectDecideOptions, type ProjectDecision, type ProjectDecisionRecord, type ProjectLive, type ProjectPublication, type ProjectPlan, type ProjectStep, type ProjectWait, type QuestionRound } from '../../../../shared/projects'
 import { useT } from '../../i18n'
-import { api, attempt, openArchivedChats, openEmployees, openMemory, restoreArchived, selectWorkspace, showToast, useStore } from '../../store'
+import { api, attempt, openArchivedChats, openEmployees, openMemory, restoreArchived, selectSession, selectWorkspace, showToast, useStore } from '../../store'
 import { Button, Callout, Card, ChipButton, Disclosure, Field, flash, HardHat, LinkButton, Meter, RadioList, Segmented, Spinner, Status, Tag, TextArea, type HardHatColour } from '../../ui'
 import { reduceMotion } from '../../theme'
 import { DecisionCard, type DecisionAct } from '../DecisionCard'
@@ -400,6 +401,8 @@ function Timeline({ orgId, project, names, roster, pmName, live }: { orgId: stri
   }
   // The publisher following its pull request: its posts (following, ready) and what happened as system lines.
   if (project.follow) entries.push(...followEntries(project, who, member, t))
+  // The program manager's morning check (shared/morningCheck.ts): one post a morning, only when there was something.
+  for (const [i, post] of (project.mornings ?? []).entries()) entries.push({ at: post.at, key: `morning:${i}`, node: <MorningPostView project={project} post={post} who={who} member={member} /> })
   if (project.phase === 'closed' && project.closedAt)
     entries.push({
       at: project.closedAt,
@@ -421,6 +424,89 @@ function Timeline({ orgId, project, names, roster, pmName, live }: { orgId: stri
       {/* Now, after everything that happened: where each answer will appear. */}
       <LiveLines project={project} live={live} who={who} />
     </ol>
+  )
+}
+
+const MORNING_TAG: Record<MorningFinding['kind'], { key: PlainKey; tone: 'warn' | 'error' | 'info' | 'neutral' }> = {
+  stuck: { key: 'projects.morning.tagStuck', tone: 'warn' },
+  ci: { key: 'projects.morning.tagCi', tone: 'error' },
+  waiting: { key: 'projects.morning.tagYou', tone: 'info' },
+  'stale-pr': { key: 'projects.morning.tagPr', tone: 'neutral' }
+}
+
+/** One morning's post by the program manager: a line per finding, each with a link to what it is about. */
+function MorningPostView({ project, post, who, member }: { project: Project; post: MorningPost; who: (id: string) => string; member: (id: string) => EmployeeSummary | undefined }) {
+  const t = useT()
+  const pm = member(project.pmId)
+  const pr = (n: number) => t(project.follow?.gitlab ? 'projects.follow.mr' : 'projects.follow.pr', { number: n })
+  const since = (at: string) => formatDateTime(at, t.locale, { weekday: 'short', hour: '2-digit', minute: '2-digit' })
+  const openPr = (n: number, url?: string) =>
+    url ? (
+      <LinkButton underline onClick={() => void api.openExternal(url)}>
+        {pr(n)}
+      </LinkButton>
+    ) : null
+  const line = (f: MorningFinding): { text: string; act?: ReactNode; needs?: boolean } => {
+    if (f.kind === 'stuck') {
+      const part = partTitle(project, f.partId)
+      const name = who(f.employeeId)
+      const text = f.waiting ? t('projects.morning.stuck', { part, name }) : f.failed ? t('projects.morning.idleFailed', { part, name, count: f.hours }) : t('projects.morning.idle', { part, count: f.hours })
+      const ws = f.workspaceId
+      const act = ws ? (
+        <LinkButton
+          underline
+          onClick={() => {
+            selectWorkspace(ws)
+            if (f.sessionId) selectSession(ws, f.sessionId)
+          }}
+        >
+          {t('projects.morning.openRun', { name })}
+        </LinkButton>
+      ) : undefined
+      return { text, act, needs: f.waiting }
+    }
+    if (f.kind === 'ci') {
+      const failing = f.checks?.length ? t('projects.morning.ciChecks', { pr: pr(f.number), checks: f.checks.join(', ') }) : f.failing ? t('projects.morning.ciFailing', { pr: pr(f.number), count: f.failing }) : ''
+      const text = [failing, f.conflict ? t('projects.morning.ciConflict', { pr: pr(f.number) }) : '', f.following ? t('projects.morning.ciFollowing', { name: who(f.following.employeeId), round: f.following.round, max: MAX_FIX_ROUNDS }) : '']
+        .filter(Boolean)
+        .join(' ')
+      return { text, act: openPr(f.number, f.url) }
+    }
+    if (f.kind === 'stale-pr') return { text: t('projects.morning.stale', { pr: pr(f.number), count: f.days }), act: openPr(f.number, f.url) }
+    const time = since(f.since)
+    const text =
+      f.wait === 'plan'
+        ? t('projects.morning.waitPlan', { time })
+        : f.wait === 'gate'
+          ? t('projects.morning.waitGate', { part: f.partId ? partTitle(project, f.partId) : '', time })
+          : f.wait === 'questions'
+            ? t('projects.morning.waitQuestions', { time })
+            : f.wait === 'question'
+              ? t('projects.morning.waitQuestion', { name: f.employeeId ? who(f.employeeId) : '', time })
+              : t('projects.morning.waitFinal', { time })
+    return { text, needs: true }
+  }
+  return (
+    <Post who={who(project.pmId)} colour={pm?.colour ?? ''} role={pm?.role} at={post.at} className="channel-morning">
+      <p className="channel-text">
+        <Tag>{t('projects.morning.title')}</Tag>
+      </p>
+      <ul className="channel-morning-list">
+        {post.findings.map((f, i) => {
+          const l = line(f)
+          return (
+            <li key={i} className="channel-morning-line">
+              <Tag tone={MORNING_TAG[f.kind].tone}>{t(MORNING_TAG[f.kind].key)}</Tag>
+              <span>
+                {l.text}
+                {l.act && <> {l.act}</>}
+                {l.needs && <span className="employee-faint"> · {t('projects.morning.alsoNeeds')}</span>}
+              </span>
+            </li>
+          )
+        })}
+      </ul>
+    </Post>
   )
 }
 

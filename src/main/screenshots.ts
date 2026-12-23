@@ -719,6 +719,9 @@ export const SCREENS = [
   'project-followed',
   // A publisher following its pull request: the posts and lines of its fix round, a review answered, and ready.
   'project-pr-following',
+  // The program manager's morning check: her post in a channel with something stuck or waiting, and her Triggers tab.
+  'project-morning',
+  'employee-morning-check',
   'project-parts',
   'employee',
   'employee-approve',

@@ -514,6 +514,36 @@ describe('the publisher following its pull request', () => {
   })
 })
 
+describe('the program manager’s morning check in a channel', () => {
+  it('posts one line per finding with its tag and a link to what it is about, saying what is in Needs you too', async () => {
+    const user = userEvent.setup()
+    const at = (h: number) => new Date(Date.parse(NOW) - h * 3_600_000).toISOString()
+    const p = project({
+      phase: 'working', waits: [], plans: [{ ...PLAN, status: 'approved' }],
+      mornings: [{ at: NOW, findings: [
+        { kind: 'stuck', partId: 'build', employeeId: 'e-rav1', hours: 15, failed: true, workspaceId: 'ws-1', sessionId: 's-1' },
+        { kind: 'ci', number: 42, url: 'https://github.com/acme/site/pull/42', failing: 1, checks: ['lint'], following: { employeeId: 'e-rav1', round: 1 } },
+        { kind: 'waiting', wait: 'question', since: at(15), employeeId: 'e-qui1' },
+        { kind: 'stale-pr', number: 43, days: 4 }
+      ] }]
+    })
+    setSnapshot([p])
+    render(<ProjectPage orgId="o1" project={p} />)
+    const post = screen.getByText('Morning check').closest('li')!
+    expect(within(post).getByText('Priya')).toBeTruthy()
+    expect(within(post).getByText('“Build the export” has had nothing new for 15 hours; Ravi’s last run failed.', { exact: false })).toBeTruthy()
+    expect(within(post).getByText('PR #42 failed lint. Ravi is following it (round 1 of 3).', { exact: false })).toBeTruthy()
+    expect(within(post).getByText(/^Quinn’s question has waited for your answer since /)).toBeTruthy()
+    expect(within(post).getByText('· also in Needs you', { exact: false })).toBeTruthy()
+    expect(within(post).getByText('Nothing has happened on PR #43 for 4 days.', { exact: false })).toBeTruthy()
+    for (const tag of ['Stuck', 'CI', 'You', 'PR']) expect(within(post).getByText(tag)).toBeTruthy()
+    await user.click(within(post).getByRole('button', { name: 'Open Ravi’s run' }))
+    expect(spy('selectWorkspace')).toHaveBeenCalledWith('ws-1')
+    await user.click(within(post).getByRole('button', { name: 'PR #42' }))
+    expect(fakeApi.openExternal).toHaveBeenCalledWith('https://github.com/acme/site/pull/42')
+  })
+})
+
 describe('what you write in a project’s channel, and what waits there', () => {
   it('shows a message put into someone’s running work, and Priya reading your message', () => {
     const p = project({

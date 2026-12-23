@@ -120,6 +120,7 @@ import {
 } from '../shared/projects'
 import type { Loadout } from '../shared/agents'
 import { followBody, prLook, resumeFollow, startFollow, stepFollow, stopFollow, type PrFollowAction, type PrReviewItem } from '../shared/prFollow'
+import { KEEP_MORNINGS, type MorningPost } from '../shared/morningCheck'
 import type { PullRequestInfo } from '../shared/types'
 import type { ForemanDb } from './db'
 import type { EmployeeService } from './employees'
@@ -1690,6 +1691,16 @@ export class ProjectService implements EmployeeProjectHooks {
    * "Not this time" on a line the plan said it followed (or taking that back): her next plan of this project is told not
    * to follow it. Her memory is unchanged; nothing is planned again until the person sends the plan back or it replans.
    */
+  /** The program manager's morning post in this channel (main/morningCheck.ts); the newest few are kept. */
+  postMorning(projectId: string, post: MorningPost): Promise<void> {
+    return this.serial(async () => {
+      const project = this.db.project(projectId)
+      if (!project || project.phase === 'closed' || project.archivedAt) return
+      project.mornings = [...(project.mornings ?? []), post].slice(-KEEP_MORNINGS)
+      this.save(project)
+    })
+  }
+
   skipFollowed(projectId: string, line: string, skip: boolean): Promise<Project> {
     return this.serial(async () => {
       const project = this.project(projectId)

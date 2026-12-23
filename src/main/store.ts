@@ -34,6 +34,7 @@ import { parseOrganizations, reconcileSpaces, type Organization } from '../share
 import { parseTidyRecords, type TidyRecord } from '../shared/tidyUp'
 import { parseEmployeeRecords, type EmployeeRecord } from '../shared/employees'
 import { parseTriggerStates, type EmployeeTriggerState } from '../shared/employeeTriggers'
+import { parseMorningChecks, type MorningCheckSetting } from '../shared/morningCheck'
 import { parseEventWatch, type EventWatchState } from '../shared/employeeEvents'
 import { clampBudget, HAND_OFF_BUDGET } from '../shared/chatHandOff'
 import { parseAccountLimits, type AccountLimits } from '../shared/limits'
@@ -122,6 +123,8 @@ export interface PersistedState {
   tidyUps?: TidyRecord[]
   tidyNights?: Record<string, string>
   tidyForgotten?: { orgId: string; employeeId: string; text: string; at: string }[]
+  // The program manager's morning check per organization (main/morningCheck.ts): off, time, days, zone, next and last.
+  morningChecks?: Record<string, MorningCheckSetting>
   // Paired computers (keys are in the vault) and hand-offs (P-4).
   devices?: { selfId?: string; paired: PairedDevice[] }
   transfers?: Transfer[]
@@ -351,6 +354,7 @@ function migrate(state: PersistedState, raw: Record<string, unknown>): Session[]
   state.tidyUps = parseTidyRecords(state.tidyUps)
   state.tidyNights = Object.fromEntries(Object.entries(state.tidyNights && typeof state.tidyNights === 'object' ? state.tidyNights : {}).filter(([, v]) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v)))
   state.tidyForgotten = (Array.isArray(state.tidyForgotten) ? state.tidyForgotten : []).filter((f) => f && typeof f.orgId === 'string' && typeof f.employeeId === 'string' && typeof f.text === 'string' && typeof f.at === 'string')
+  state.morningChecks = parseMorningChecks(state.morningChecks)
   state.flowRuns = (Array.isArray(state.flowRuns) ? state.flowRuns : []).filter((r) => r && typeof r.id === 'string' && typeof r.state === 'string' && Array.isArray(r.steps))
   // Personal flows checked entry by entry; anything malformed is dropped.
   state.personalFlows = (Array.isArray(state.personalFlows) ? state.personalFlows : []).filter(

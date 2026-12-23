@@ -2341,6 +2341,8 @@ export interface AppSnapshot {
   // Each employee trigger's firing state on this computer: its next planned time, off here, its last firings
   // (docs/ai-employees.md §8). Only while AI employees are on.
   employeeTriggers?: import('./employeeTriggers').EmployeeTriggerState[]
+  // The program manager's morning check per organization that has one (shared/morningCheck.ts).
+  morningChecks?: Record<string, import('./morningCheck').MorningCheckView>
   // Hand-offs to and from other computers, including ones left unresolved (P-4).
   transfers: Transfer[]
   pairedDevices: PairedDevice[]
@@ -2872,6 +2874,8 @@ export interface Api {
   undoEmployeeTidyUp(organizationId: string, employeeId: string): Promise<void>
   forgetLearnedLine(organizationId: string, employeeId: string, line: string, blob: string | null): Promise<void>
   setOrganizationLearning(organizationId: string, on: boolean): Promise<void>
+  /** The program manager's morning check here: off or on, its time (HH:MM) and days (0 is Sunday). */
+  setMorningCheck(organizationId: string, patch: { off?: boolean; time?: string; days?: number[] }): Promise<import('./morningCheck').MorningCheckView>
   // An employee's work (docs/ai-employees.md §6); each refuses while AI employees are off. Ask: a task first, then
   // admitted, held (paused, its lane or the organization's limit busy) or refused with the reason on the task. No
   // repository: the first it may write, else the first it may read.
@@ -3516,7 +3520,7 @@ export const API_METHODS = [
   'createOrganization', 'renameOrganization', 'setOrganizationIcon', 'deleteOrganization', 'moveRepoToSpace', 'setOrganizationMemory', 'linkOrganizationMemory', 'unlinkOrganizationMemory', 'pushOrganizationMemory',
   'memoryStatus', 'memoryTree', 'memoryReadFile', 'memoryOpenFile', 'openMemoryAt', 'memoryFileHistory', 'memorySearch', 'memoryWriteFile', 'memoryAcceptForeign',
   'listEmployees', 'generateEmployeeDraft', 'refineEmployeeDraft', 'writePrompt', 'createEmployee', 'addTemplateEmployee', 'updateEmployee', 'approveEmployee', 'pauseEmployee', 'resumeEmployee', 'retireEmployee', 'setEmployeeTriggerOff',
-  'employeeLearned', 'tidyEmployeeMemory', 'undoEmployeeTidyUp', 'forgetLearnedLine', 'setOrganizationLearning',
+  'employeeLearned', 'tidyEmployeeMemory', 'undoEmployeeTidyUp', 'forgetLearnedLine', 'setOrganizationLearning', 'setMorningCheck',
   'askEmployee', 'runEmployeeNow', 'listEmployeeTasks', 'listEmployeeRuns', 'stopEmployeeRun', 'retryEmployeeTask', 'cancelEmployeeTask',
   'answerEmployeeQuestion', 'keepMemoryProposal', 'retireMemoryProposal', 'employeeTaskChain', 'raiseEmployeeRootLimit', 'setOrganizationLead',
   'askEmployeeFollowUp', 'startProject', 'decideProject', 'undoProjectDecision', 'answerProject', 'pauseProject', 'stopProject', 'listChannels', 'renameProject', 'archiveProject', 'deleteProject', 'noteProject', 'skipFollowedLine', 'stopFollowingPullRequest', 'resumeFollowingPullRequest', 'askProjectFollowUp', 'addProgramManager',

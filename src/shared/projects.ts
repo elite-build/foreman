@@ -291,6 +291,8 @@ export interface Project {
   // The publisher following the pull request it opened (shared/prFollow.ts): failed checks, conflicts and others' review
   // wake it in the project's workspace until the PR can merge, it stops, or the person stops it.
   follow?: import('./prFollow').PrFollow
+  // The program manager's morning check (shared/morningCheck.ts): her newest posts here, oldest first.
+  mornings?: import('./morningCheck').MorningPost[]
   keptAt?: string
   // In the window's view only (never stored): the times of the approvals Undo approval can take back now (approvalUndo,
   // worked out by main, which sees every push and pull request).

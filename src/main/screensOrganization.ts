@@ -4,6 +4,8 @@
 // question that waits for an answer and proposed an organization fact. Lin (triage) is a draft nobody has approved. Its
 // repositories sit beside atlas and beacon, which stay in Personal, so every other screen looks as it did. Its projects
 // (one under way, two closed, one archived) wait for nothing, so they move no Needs you count: the Channels page.
+import { morningTiming, morningTrigger, morningView } from '../shared/morningCheck'
+import { nextFire } from '../shared/employeeTriggers'
 import path from 'node:path'
 import type { ForemanDb } from './db'
 import { git, gitOut } from './git'
@@ -185,8 +187,13 @@ export async function seedOrganization(seed: OrganizationSeed): Promise<Organiza
   // ---- state.json: the organization, its repositories, approvals ----
   const repo = (id: string, name: string, rootPath: string): Repo => ({ id, name, rootPath, defaultBranch: 'main', remote: 'origin', hasOrigin: false, local: {}, createdAt: at(3 * 24 * 60), spaceId: ORG_ID })
   store.state.repos.push(repo(MEMORY_REPO, 'acme-memory', memory), repo(SITE_REPO, 'site', site))
-  const organization: Organization = { id: ORG_ID, name: 'Acme', memoryRepoId: MEMORY_REPO, leadEmployeeId: ADA, learnsFromCorrections: true, createdAt: at(3 * 24 * 60) }
+  const organization: Organization = { id: ORG_ID, name: 'Acme', memoryRepoId: MEMORY_REPO, programManagerId: ADA, leadEmployeeId: ADA, learnsFromCorrections: true, createdAt: at(3 * 24 * 60) }
   store.state.organizations = [organization]
+  // Ada's morning check (shared/morningCheck.ts): on, weekdays at 09:00 London, its last one posted in one channel.
+  const morning = morningView({ zone: 'Europe/London' }, 'Europe/London')
+  store.state.morningChecks = {
+    [ORG_ID]: { zone: 'Europe/London', timing: morningTiming(morning), nextAt: new Date(nextFire(morningTrigger(morning), Date.now()) ?? Date.now()).toISOString(), last: { at: at(4 * 60), findings: 3, channels: 1 } }
+  }
   store.state.tidyUps = [
     {
       orgId: ORG_ID, employeeId: ADA, at: at(8 * 60), by: 'night', commit: tidyCommit, blob: tidyBlob, added: [learnedMerged, learnedNew], fresh: [learnedNew], merged: 1, replaced: 0, read: 4,
@@ -303,6 +310,24 @@ export async function seedOrganization(seed: OrganizationSeed): Promise<Organiza
     status: 'approved'
   }
   const EXPORT = 'csv-export'
+  const profilePlan: Project['plans'][number] = {
+    version: 1,
+    summary: 'A new profile page: Max draws it, you pick, then he builds it behind the old one.',
+    size: 'small',
+    understood: ['The page shows a person’s name, photo, teams and recent activity.'],
+    doneWhen: ['The new page replaces the old one for everyone.'],
+    outOfScope: ['Editing teams from the profile.'],
+    assumptions: [],
+    parts: [
+      { id: 'design', title: 'Design the page', owner: MAX, brief: 'Draw three mocks of the profile page.', reads: [], writes: 'design.md', dependsOn: [], gate: true },
+      { id: 'build', title: 'Build the page', owner: MAX, brief: 'Build the picked mock and open a pull request.', reads: ['design.md'], writes: 'build.md', dependsOn: [], gate: false, publishes: true }
+    ],
+    proposed: [],
+    proposedIds: {},
+    taskId: 'proj-profile-plan',
+    at: at(2 * DAY - 30),
+    status: 'approved'
+  }
   const exportPlan: Project['plans'][number] = {
     version: 1,
     summary: 'Export any report to CSV from its ⋯ menu, with the report’s filters applied.',
@@ -417,6 +442,31 @@ export async function seedOrganization(seed: OrganizationSeed): Promise<Organiza
           { at: at(4), kind: 'ready', approvals: 1, head: 'c41f9e2' }
         ]
       }
+    }),
+    // The profile page has a part with nothing new since yesterday: Ada's morning check posted in its channel.
+    project('proj-profile', 'profile-page', 'Redesign the profile page', 2 * DAY, {
+      phase: 'working',
+      updatedAt: at(4 * 60),
+      plan: profilePlan,
+      plans: [profilePlan],
+      parts: { design: { state: 'gate', round: 1 }, build: { state: 'running', round: 1 } },
+      steps: [
+        { kind: 'plan', round: 1, taskId: 'proj-profile-plan', employeeId: ADA, state: 'done', summary: 'Two parts: Max designs, then builds behind the old page.', startedAt: at(2 * DAY - 10), endedAt: at(2 * DAY - 30) },
+        { kind: 'part', partId: 'design', round: 1, taskId: 'proj-profile-design', employeeId: MAX, state: 'done', summary: 'Three mocks of the profile page.', startedAt: at(DAY + 300), endedAt: at(DAY + 120) },
+        { kind: 'part', partId: 'build', round: 1, taskId: 'proj-profile-build', employeeId: MAX, state: 'running', startedAt: at(19 * 60) }
+      ],
+      waits: [{ id: 'w-profile-design', kind: 'gate', partId: 'design', since: at(DAY + 120) }],
+      decisions: [{ waitKind: 'plan', decision: 'approve', at: at(2 * DAY - 40) }],
+      mornings: [
+        {
+          at: at(4 * 60),
+          findings: [
+            { kind: 'stuck', partId: 'build', employeeId: MAX, hours: 15, failed: true, workspaceId: MAX_WORKSPACE, sessionId: MAX_TAB },
+            { kind: 'ci', number: 212, url: 'https://github.com/acme/site/pull/212', failing: 1, checks: ['lint'], following: { employeeId: MAX, round: 1 } },
+            { kind: 'waiting', wait: 'gate', partId: 'design', since: at(DAY + 120) }
+          ]
+        }
+      ]
     }),
     project('proj-metrics', 'weekly-metrics-email', 'A weekly email of the five metrics the team watches', 6 * DAY, {
       phase: 'closed', outcome: 'done', closedAt: at(3 * DAY), updatedAt: at(3 * DAY), artifacts: Object.fromEntries([file('weekly-metrics-email', 'plan.md', 6 * DAY), file('weekly-metrics-email', 'email.md', 4 * DAY), file('weekly-metrics-email', 'test-report.md', 3 * DAY)])

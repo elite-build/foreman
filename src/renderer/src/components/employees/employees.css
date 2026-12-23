@@ -598,6 +598,18 @@
 .employee-trigger {
   padding: 10px 12px;
 }
+/* The program manager's built-in morning check: its name with its tag, and Edit time's fields under it. */
+.employee-morning-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.employee-morning-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 6px;
+}
 .employee-trigger-text {
   display: flex;
   flex-direction: column;
@@ -842,6 +854,21 @@
   grid-template-columns: 24px minmax(0, 1fr);
   gap: 0 10px;
 }
+/* The program manager's morning check: a line per finding, its tag first. */
+.channel-morning-list {
+  display: grid;
+  gap: 6px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.channel-morning-line {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
 .channel-post-body {
   display: flex;
   flex-direction: column;

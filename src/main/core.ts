@@ -143,6 +143,7 @@ import { ProjectService } from './projects'
 import { EmployeeTriggerService } from './employeeTriggers'
 import { EmployeeEventService } from './employeeEvents'
 import { TidyUpService } from './tidyUp'
+import { MorningCheckService } from './morningCheck'
 import { EmployeeTools } from './employeeTools'
 import { EmployeeActionService, type BranchPreview } from './employeeActions'
 import { remoteWhere } from '../shared/employeeActions'
@@ -418,6 +419,7 @@ export class Core {
   readonly employeeEvents: EmployeeEventService
   // Employees learning from the person's corrections: the nightly tidy-up of each one's MEMORY.md (docs/ai-employees.md §4).
   readonly tidyUps: TidyUpService
+  readonly mornings: MorningCheckService
   // AI employees' outward actions: recorded first, then sent, held for a person or refused (docs/ai-employees.md §9).
   readonly employeeActions: EmployeeActionService
   readonly sessions: SessionService
@@ -957,7 +959,9 @@ export class Core {
       sources: [
         { tick: (now, graceMs) => this.employeeTriggers?.tick(now, graceMs) ?? Promise.resolve() },
         { tick: (now) => this.employeeEvents?.tick(now) ?? Promise.resolve() },
-        { tick: (now) => this.tidyUps?.tick(now) ?? Promise.resolve() }
+        { tick: (now) => this.tidyUps?.tick(now) ?? Promise.resolve() },
+        // The program manager's morning check (main/morningCheck.ts): posts only, never a run.
+        { tick: (now) => this.mornings?.tick(now) ?? Promise.resolve() }
       ],
       changed
     })
@@ -1147,6 +1151,15 @@ export class Core {
       state: () => store.state,
       employees: this.employees,
       work: this.employeeWork,
+      flush: () => store.flush(),
+      changed
+    })
+    this.mornings = new MorningCheckService({
+      state: () => store.state,
+      db: () => store.db,
+      roster: async (orgId) => (await this.employees.list(orgId)).employees,
+      post: (projectId, post) => this.projects.postMorning(projectId, post),
+      zone: () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
       flush: () => store.flush(),
       changed
     })
@@ -3485,6 +3498,7 @@ export class Core {
       employeeWork: this.employeeWork.views(),
       projects: this.projects.views(),
       employeeTriggers: this.employeeTriggers.view(),
+      morningChecks: this.mornings.view(),
       platform: process.platform,
       homeDir: os.homedir(),
       screenReader: this.host.screenReader?.() ?? false,
@@ -4020,6 +4034,7 @@ export class Core {
     undoEmployeeTidyUp: (organizationId, employeeId) => this.tidyUps.undo(organizationId, employeeId),
     forgetLearnedLine: (organizationId, employeeId, line, blob) => this.tidyUps.forget(organizationId, employeeId, line, blob),
     setOrganizationLearning: async (organizationId, on) => this.tidyUps.setEnabled(organizationId, on),
+    setMorningCheck: async (organizationId, patch) => this.mornings.set(organizationId, patch ?? {}),
     setEmployeeTriggerOff: async (organizationId, employeeId, triggerId, off) => {
       this.employeeTriggers.setOff(organizationId, employeeId, triggerId, off === true)
     },
