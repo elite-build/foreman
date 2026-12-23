@@ -10,7 +10,8 @@ import type { Attachment } from '../shared/types'
 import { git, gitOut, type GitTarget } from './git'
 import type { WorkspaceRuntime } from './runtime/types'
 
-const MAX_ATTACHMENT_BYTES = 100 * 1024 * 1024
+/** The largest file a message may carry (a hand-off copying a task's attachments holds to it too). */
+export const MAX_ATTACHMENT_BYTES = 100 * 1024 * 1024
 const MAX_LISTED_FILES = 20_000
 
 const IMAGE = /\.(png|jpe?g|gif|webp|bmp|svg)$/i
@@ -94,6 +95,25 @@ export async function attachFromData(workspacePath: GitTarget, name: string, bas
   const target = await destination(workspacePath, name)
   await writeFile(target, data)
   return { name, path: target, kind: kindFor(name) }
+}
+
+/** An earlier message's attachment as it is now: its size, or 'missing' when it's gone. A cloud workspace's is read in its sandbox. */
+export async function attachmentSize(workspacePath: GitTarget, file: string): Promise<number | 'missing'> {
+  try {
+    if (typeof workspacePath !== 'string') return (await workspacePath.readFile(file))?.length ?? 'missing'
+    const info = await stat(file)
+    return info.isFile() ? info.size : 'missing'
+  } catch {
+    return 'missing'
+  }
+}
+
+/** A fresh copy of an earlier message's attachment, under its own name, for a new message in the same workspace. */
+export async function copyAttachment(workspacePath: GitTarget, attachment: Attachment): Promise<Attachment> {
+  if (typeof workspacePath === 'string') return { ...(await attachFromPath(workspacePath, attachment.path)), name: attachment.name }
+  const data = await workspacePath.readFile(attachment.path)
+  if (!data) throw new Error(`${attachment.name} is gone`)
+  return attachFromData(workspacePath, attachment.name, data.toString('base64'))
 }
 
 /** Pasted data saved before its workspace exists (the new-workspace dialog); copied in with attachFromPath when the message goes. */

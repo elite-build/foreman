@@ -3274,6 +3274,7 @@ export const ko: Catalogue = {
   'handOff.continue.newer': '더 최근 메시지가 응답을 기다리고 있습니다.',
   'handOff.continue.notCompleted': '마지막 턴이 완료되지 않았습니다.',
   'handOff.continue.noAnswer': '마지막 턴에 이어갈 답변이 없습니다.',
+  'handOff.continue.run': '이 턴은 실행에 속해 있으며, 그 실행이 고른 에이전트에 남습니다.',
 
   // ---- Settings → Advanced → Environment: the variables page and its add, edit and view sheets ----
   'settings.env.desc.user': '에이전트, 스크립트, 터미널에 전달되는 변수입니다. 에이전트용 API 키도 여기에 있습니다.',
@@ -4445,6 +4446,11 @@ export const ko: Catalogue = {
   'secondOpinion.noneYet': '(아직 없음)',
   'secondOpinion.kb': '{size} KB',
   'secondOpinion.reviewNote': '리뷰 지침과 diff 코멘트는 이전처럼 항상 함께 전송됩니다.',
+  'secondOpinion.files.carried': { other: '첨부 파일 {count}개도 함께 갑니다: {names}' },
+  'secondOpinion.files.notCarriedTag': '가져가지 않음',
+  'secondOpinion.files.missing': '{name}: 파일이 워크스페이스에 없습니다.',
+  'secondOpinion.files.tooLarge': '{name}: 첨부 파일 크기 한도보다 큽니다.',
+  'secondOpinion.limitNote': '이 채팅은 사용량 한도에서 멈췄으므로, 끝나지 않은 메시지가 작업으로 체크되어 있습니다. 시작하면 예약된 채팅 재개가 있을 경우 취소됩니다.',
   'secondOpinion.firstMessage': '첫 메시지',
   'secondOpinion.sending': '{size} 전송 · 본문에는 최대 40 KB까지 들어가고, 나머지는 첨부 파일로 전송되며 잘린 경우 “truncated”로 표시됩니다.',
   'secondOpinion.newChatNote': '이 워크트리의 새 채팅입니다. 에이전트는 여전히 저장소를 읽을 수 있습니다. 검증이 아니라 의견입니다.',
@@ -7352,6 +7358,8 @@ export const ko: Catalogue = {
   'usageLimit.paused.armed': 'Foreman이 {time}에 이 탭에서 “{text}”를 한 번 보냅니다. 그 전에 이 탭에서 무엇이든 하면 취소됩니다.',
   'usageLimit.continueOn': '{account} 계정에서 계속',
   'usageLimit.continueHint': '{account} 계정에 여유가 있습니다. Foreman은 채팅을 스스로 옮기지 않습니다.',
+  'usageLimit.continueWith': '{agent}(으)로 계속…',
+  'usageLimit.continueWithTitle': '{model}의 새 채팅이 이 채팅의 끝나지 않은 메시지와 컨텍스트를 받습니다. 시작하기 전에 무엇을 받는지 볼 수 있습니다.',
   'limits.section.title': '한도',
   'limits.section.desc': '각 에이전트에서 실시간으로 가져옵니다. Foreman은 에이전트가 보고한 내용과 출처만 표시합니다.',
   'limits.refresh': '새로 고침',

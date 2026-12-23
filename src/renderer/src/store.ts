@@ -212,7 +212,8 @@ interface State {
   // The Second opinion / Continue dialog, open for this chat.
   // #2: `prefill` is what an agent asked to have checked (`foreman review`), from Home's row; `reportId` is that request.
   // #17 readOnly: Access → Read-only starts ticked (an auto review's "Review again…").
-  handOffDialog: { sourceId: string; kind: HandOffKind; prefill?: string; reportId?: string; readOnly?: boolean } | null
+  // `model`: the model the dialog starts on in place of the preview's (a paused chat's "Continue with Codex…").
+  handOffDialog: { sourceId: string; kind: HandOffKind; prefill?: string; reportId?: string; readOnly?: boolean; model?: Loadout } | null
   // Export… for one workspace, or Import….
   portDialog: { kind: 'export'; workspaceId: string } | { kind: 'import' } | null
   // "Run a new check command?": commands waiting for the user's approval.

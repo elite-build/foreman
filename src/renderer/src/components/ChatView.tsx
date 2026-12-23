@@ -497,7 +497,8 @@ function ChatViewBody({ session, workspace, active, headingLevel = 2, hidden = f
   const continuation = useMemo(() => {
     if (!lastTurnEnd || running || readOnly) return null
     const eligibility = continueEligibility(session, items)
-    return eligibility.ok ? { suggested: continueFollowUp(items, eligibility.turnId) } : null
+    // A turn stopped at a usage limit has no answer for its template's follow-up: plain Continue, as the dialog offers.
+    return eligibility.ok ? { suggested: eligibility.limit ? null : continueFollowUp(items, eligibility.turnId) } : null
   }, [lastTurnEnd, running, readOnly, session, items])
 
   // From search: scroll to the message once its chat is loaded, and flash it.

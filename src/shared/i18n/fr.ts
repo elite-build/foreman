@@ -3274,6 +3274,7 @@ export const fr: Catalogue = {
   'handOff.continue.newer': 'Un message plus récent attend sa réponse.',
   'handOff.continue.notCompleted': 'Le dernier tour ne s’est pas terminé.',
   'handOff.continue.noAnswer': 'Le dernier tour n’a aucune réponse à partir de laquelle continuer.',
+  'handOff.continue.run': 'Ce tour appartient à une exécution, qui reste sur l’agent qu’elle a choisi.',
 
   // ---- Settings → Advanced → Environment: the variables page and its add, edit and view sheets ----
   'settings.env.desc.user': 'Les variables transmises aux agents, aux scripts et aux terminaux. Les clés d’API des agents se trouvent aussi ici.',
@@ -4445,6 +4446,11 @@ export const fr: Catalogue = {
   'secondOpinion.noneYet': '(aucune pour l’instant)',
   'secondOpinion.kb': '{size} Ko',
   'secondOpinion.reviewNote': 'Les instructions de revue et vos commentaires sur le diff sont toujours joints, comme avant.',
+  'secondOpinion.files.carried': { one: 'Sa pièce jointe suit aussi : {names}', other: 'Ses {count} pièces jointes suivent aussi : {names}' },
+  'secondOpinion.files.notCarriedTag': 'Non transmis',
+  'secondOpinion.files.missing': '{name} : le fichier n’est plus dans l’espace de travail.',
+  'secondOpinion.files.tooLarge': '{name} : plus gros qu’une pièce jointe ne peut l’être.',
+  'secondOpinion.limitNote': 'Ce chat s’est arrêté à une limite d’utilisation : son message inachevé est donc coché comme tâche. Démarrer annule la reprise programmée du chat, s’il en a une.',
   'secondOpinion.firstMessage': 'Premier message',
   'secondOpinion.sending': 'Envoi de {size} · jusqu’à 40 Ko dans le message ; le reste part en pièces jointes, marquées « tronqué » si elles sont coupées.',
   'secondOpinion.newChatNote': 'Nouvelle discussion dans ce worktree ; l’agent peut toujours lire le dépôt. C’est un avis, pas une vérification.',
@@ -7352,6 +7358,8 @@ export const fr: Catalogue = {
   'usageLimit.paused.armed': 'Foreman envoie « {text} » dans cet onglet à {time}, une seule fois. Toute action de votre part dans cet onglet l’annule.',
   'usageLimit.continueOn': 'Continuer sur le compte {account}',
   'usageLimit.continueHint': 'Le compte {account} a de la marge. Foreman ne déplace jamais une discussion de lui-même.',
+  'usageLimit.continueWith': 'Continuer avec {agent}…',
+  'usageLimit.continueWithTitle': 'Un nouveau chat sur {model} reçoit le message inachevé et le contexte de ce chat. Vous voyez ce qu’il reçoit avant qu’il démarre.',
   'limits.section.title': 'Limites',
   'limits.section.desc': 'En direct de chaque agent. Foreman n’affiche que ce que l’agent signale, et d’où cela vient.',
   'limits.refresh': 'Actualiser',

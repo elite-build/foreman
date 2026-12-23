@@ -3274,6 +3274,7 @@ export const de: Catalogue = {
   'handOff.continue.newer': 'Eine neuere Nachricht wartet auf ihre Antwort.',
   'handOff.continue.notCompleted': 'Der letzte Durchlauf wurde nicht abgeschlossen.',
   'handOff.continue.noAnswer': 'Der letzte Durchlauf hat keine Antwort, an die angeknüpft werden kann.',
+  'handOff.continue.run': 'Dieser Durchlauf gehört zu einem Lauf, der beim Agenten bleibt, den sein Lauf gewählt hat.',
 
   // ---- Settings → Advanced → Environment: the variables page and its add, edit and view sheets ----
   'settings.env.desc.user': 'Variablen, die an Agenten, Skripte und Terminals übergeben werden. API-Schlüssel für Agenten liegen ebenfalls hier.',
@@ -4445,6 +4446,11 @@ export const de: Catalogue = {
   'secondOpinion.noneYet': '(noch keine)',
   'secondOpinion.kb': '{size} KB',
   'secondOpinion.reviewNote': 'Die Review-Anweisungen und deine Diff-Kommentare gehen wie bisher immer mit.',
+  'secondOpinion.files.carried': { one: 'Ihr Anhang geht mit: {names}', other: 'Ihre {count} Anhänge gehen mit: {names}' },
+  'secondOpinion.files.notCarriedTag': 'Nicht übernommen',
+  'secondOpinion.files.missing': '{name}: Die Datei ist nicht mehr im Workspace.',
+  'secondOpinion.files.tooLarge': '{name}: größer, als ein Anhang sein darf.',
+  'secondOpinion.limitNote': 'Dieser Chat hat an einem Nutzungslimit angehalten, daher ist seine unerledigte Nachricht als Aufgabe angehakt. Der Start bricht die geplante Fortsetzung des Chats ab, falls es eine gibt.',
   'secondOpinion.firstMessage': 'Erste Nachricht',
   'secondOpinion.sending': 'Sendet {size} · bis zu 40 KB direkt im Text; alles Weitere geht als Anhang, als „gekürzt“ markiert, falls abgeschnitten.',
   'secondOpinion.newChatNote': 'Neuer Chat in diesem Worktree; der Agent kann das Repo weiterhin lesen. Es ist eine Meinung, keine Überprüfung.',
@@ -7352,6 +7358,8 @@ export const de: Catalogue = {
   'usageLimit.paused.armed': 'Foreman sendet um {time} einmalig „{text}“ in diesem Tab. Alles, was Sie vorher in diesem Tab tun, bricht das ab.',
   'usageLimit.continueOn': 'Mit Konto {account} fortfahren',
   'usageLimit.continueHint': 'Konto {account} hat Spielraum. Foreman verschiebt nie von selbst einen Chat.',
+  'usageLimit.continueWith': 'Mit {agent} weitermachen…',
+  'usageLimit.continueWithTitle': 'Ein neuer Chat mit {model} bekommt die unerledigte Nachricht und den Kontext dieses Chats. Du siehst vor dem Start, was er bekommt.',
   'limits.section.title': 'Limits',
   'limits.section.desc': 'Live von jedem Agenten. Foreman zeigt nur, was der Agent meldet, und woher es stammt.',
   'limits.refresh': 'Aktualisieren',

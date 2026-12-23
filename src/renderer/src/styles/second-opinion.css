@@ -8,6 +8,14 @@
   gap: 4px 8px;
   margin: 3px 0;
 }
+
+/* The task's attachments, under the task row: what goes with it, then each one that doesn't. */
+.handoff-files {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0 0 3px 24px;
+}
 .handoff-task-select {
   max-width: 320px;
 }

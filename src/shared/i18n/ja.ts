@@ -3274,6 +3274,7 @@ export const ja: Catalogue = {
   'handOff.continue.newer': 'より新しいメッセージが回答を待っています。',
   'handOff.continue.notCompleted': '最新のターンは完了しませんでした。',
   'handOff.continue.noAnswer': '最新のターンには、続きとなる回答がありません。',
+  'handOff.continue.run': 'このターンは実行に属しており、その実行が選んだエージェントに残ります。',
 
   // ---- Settings → Advanced → Environment: the variables page and its add, edit and view sheets ----
   'settings.env.desc.user': 'エージェント、スクリプト、ターミナルに渡す変数です。エージェント用の API キーもここで管理します。',
@@ -4445,6 +4446,11 @@ export const ja: Catalogue = {
   'secondOpinion.noneYet': '（まだありません）',
   'secondOpinion.kb': '{size} KB',
   'secondOpinion.reviewNote': 'レビューの指示と diff へのコメントは、これまでどおり常に送信されます。',
+  'secondOpinion.files.carried': { other: '添付ファイル {count} 件も送信: {names}' },
+  'secondOpinion.files.notCarriedTag': '引き継がない',
+  'secondOpinion.files.missing': '{name}: ファイルがワークスペースにありません。',
+  'secondOpinion.files.tooLarge': '{name}: 添付ファイルの上限を超えています。',
+  'secondOpinion.limitNote': 'このチャットは使用量の上限で止まったため、未完了のメッセージがタスクとしてチェックされています。開始すると、予定されているチャットの再開は取り消されます。',
   'secondOpinion.firstMessage': '最初のメッセージ',
   'secondOpinion.sending': '{size}を送信 · 本文には最大 40 KB まで含め、それを超える分は添付ファイルとして送信します。切り詰めた場合は「truncated」と表示されます。',
   'secondOpinion.newChatNote': 'このワークツリーの新しいチャットです。エージェントは引き続きリポジトリを読み取れます。これは意見であり、検証ではありません。',
@@ -7352,6 +7358,8 @@ export const ja: Catalogue = {
   'usageLimit.paused.armed': 'Foreman は {time} にこのタブで「{text}」を一度だけ送信します。その前にこのタブで何か操作すると取り消されます。',
   'usageLimit.continueOn': 'アカウント {account} で続行',
   'usageLimit.continueHint': 'アカウント {account} には余裕があります。Foreman が自動でチャットを移すことはありません。',
+  'usageLimit.continueWith': '{agent} で続ける…',
+  'usageLimit.continueWithTitle': '{model} の新しいチャットに、このチャットの未完了のメッセージとコンテキストを渡します。開始前に渡す内容を確認できます。',
   'limits.section.title': '制限',
   'limits.section.desc': '各エージェントからのリアルタイムの情報です。Foreman はエージェントが報告した内容とその出どころだけを表示します。',
   'limits.refresh': '更新',

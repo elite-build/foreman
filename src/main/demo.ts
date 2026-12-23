@@ -25,7 +25,8 @@ const MARKER = '.foreman-demo'
 // the current one: never wiped unasked, as people add their own repositories and workspaces to it.
 // 2: two organizations, eight repositories, channels and flows that move, and work held at a usage limit.
 // 3: two workspaces wear the starting labels, Important and Someday.
-export const DEMO_VERSION = 3
+// 4: a chat paused at Claude's usage limit in quito, its message carrying an image, with room on Work and on Codex.
+export const DEMO_VERSION = 4
 const READY = `ready ${DEMO_VERSION}`
 
 /** What this launch was asked to start with: `full` unless a scenario is named. A name nobody knows ends the launch. */

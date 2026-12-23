@@ -1191,7 +1191,17 @@ export class Core {
       startChat: (workspaceId) => { this.startChat(workspaceId) },
       changed
     })
-    this.handOffs = new HandOffService(store, this.sessions, this.workspaces)
+    this.handOffs = new HandOffService(store, this.sessions, this.workspaces, {
+      // Docs/agents.md 7.2: the paused chat went on in a new tab. It doesn't also resume later in the same worktree, and its turn,
+      // marked as carried on elsewhere, isn't left asking for attention.
+      continuedAtLimit: (sourceId, session) => {
+        const source = this.store.state.sessions.find((s) => s.id === sourceId)
+        if (source?.lastTurn) source.lastTurn = { ...source.lastTurn, restartedBy: `handoff:${session.id}` }
+        this.limitResume.cancel(sourceId)
+        store.flush()
+        changed()
+      }
+    })
     this.compare = new CompareService({
       store,
       workspaces: this.workspaces,
