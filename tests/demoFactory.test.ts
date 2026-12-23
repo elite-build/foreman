@@ -64,7 +64,7 @@ function snapshot(service: FactoryService): string {
 describe('the demo factory part', () => {
   it('is in the full demo and has a scenario of its own, and writes no setting', async () => {
     expect(scenarioFromEnv({}, 'full')).toMatchObject({ parts: expect.arrayContaining(['factory']) })
-    expect(scenarioFromEnv({ FOREMAN_SCENARIO: 'factory' })).toMatchObject({ name: 'factory', parts: ['factory'], screens: [] })
+    expect(scenarioFromEnv({ FOREMAN_SCENARIO: 'factory' })).toMatchObject({ name: 'factory', parts: ['factory'], screens: expect.arrayContaining(['factory-floor']) })
     // A screenshot run seeds with the fixture's own settings: the part must leave Flows off there, or the factory would
     // start (unfrozen, outside the demo) and sweep Docker.
     const { store, service } = await seeded(path.join(await tempDir('foreman-demo-factory-'), 'demo'), {})
