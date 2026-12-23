@@ -1238,8 +1238,12 @@ export function assistantOptions(profile: AssistantProfile) {
  * says the conversation ended on the user's message with no reply begun. It then answers that message in the same session.
  */
 function cutBySteer(message: Extract<SDKMessage, { type: 'result' }>): boolean {
-  // During a tool call: the call is aborted and the request ends with success, no reply and nothing queued (2.1.330).
-  if (message.subtype === 'success') return message.terminal_reason === 'aborted_tools' && message.stop_reason === 'tool_use'
+  // Since 2.1.330 a cut request ends with success, no reply and nothing queued: during a tool call the call is aborted
+  // (`aborted_tools`), and while Claude is still writing or thinking the request is (`aborted_streaming`). Missing the
+  // second ended the turn, and its exit timer closed Claude, and any subagent it had just started, mid-answer.
+  if (message.subtype === 'success') {
+    return (message.terminal_reason === 'aborted_tools' && message.stop_reason === 'tool_use') || message.terminal_reason === 'aborted_streaming'
+  }
   if (message.subtype !== 'error_during_execution') return false
   const first = message.errors?.[0] ?? ''
   return first.startsWith('[ede_diagnostic] result_type=user ') && first.includes(' last_content_type=n/a ')

@@ -288,6 +288,39 @@ describe('Claude turns with background work', () => {
     expect(cb.item).toHaveBeenCalledWith(expect.objectContaining({ kind: 'result', ok: true }))
   })
 
+  // A follow-up sent while Claude is still writing or thinking (after a tool result, before its next reply) ends the
+  // request with success and `aborted_streaming` (2.1.330). Taking that as the end closed Claude as it answered.
+  const streamCut = { ...result, result: '', stop_reason: null, terminal_reason: 'aborted_streaming', queued_turn_count: 0 } as Partial<SDKMessage>
+
+  it('keeps the turn going when a follow-up cuts off Claude while it writes and the request reports success', async () => {
+    const claude = fakeClaude()
+    const cb = callbacks()
+    const turn = claudeDriver.createTurn(request, cb)
+    const run = turn.run()
+    claude.push(assistant('reading the README'))
+    await settle()
+    expect(turn.steer('also look at the bots')).toBe(true)
+    claude.push(streamCut)
+    await settle()
+    expect(cb.finished).not.toHaveBeenCalled()
+    expect(claude.state.inputClosed).toBe(false)
+    expect(cb.item).not.toHaveBeenCalledWith(expect.objectContaining({ kind: 'result' }))
+
+    claude.push(assistant('the bots are…'), { ...result, queued_turn_count: 0 } as Partial<SDKMessage>)
+    await run
+    expect(cb.finished).toHaveBeenCalledTimes(1)
+    expect(cb.finished).toHaveBeenCalledWith({ ok: true })
+  })
+
+  it('ends the turn on a request cut off while writing with no follow-up waiting (Stop)', async () => {
+    const claude = fakeClaude()
+    const cb = callbacks()
+    const run = claudeDriver.createTurn(request, cb).run()
+    claude.push(streamCut)
+    await run
+    expect(cb.finished).toHaveBeenCalledTimes(1)
+  })
+
   it('keeps the turn going while the result still counts queued follow-ups', async () => {
     const claude = fakeClaude()
     const cb = callbacks()
