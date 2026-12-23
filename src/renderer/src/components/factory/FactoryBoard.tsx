@@ -1,0 +1,122 @@
+// The floor as a board (docs/research/software-factory-impl-2.md §5.2, mock 02 A): one column per station of the work-order
+// line, a card for each work order in the column it is at. Read only (D38): a card that needs you carries the command to copy.
+// Tab goes column by column, then card by card: the title, then Copy. There is no arrow-key grid, since no exported
+// component provides one; headings give the screen-reader jump between columns.
+import { Plus } from 'lucide-react'
+import { useState } from 'react'
+import { MAX_TRIES, ORDER_STATIONS, usdText } from '../../../../shared/factory'
+import type { FactoryAppView, FactoryOrderView } from '../../../../shared/factoryView'
+import { useT } from '../../i18n'
+import { openFactory } from '../../store'
+import { Button, Card, LinkButton, Meter, Select, Status, Tag } from '../../ui'
+import { CopyCommand } from './CopyCommand'
+import { NewOrderDialog } from './NewOrderDialog'
+import { OrderQuestions } from './OrderQuestions'
+import { STATION_WORD, STATUS_TONE, STATUS_WORD, shownStatus } from './words'
+import '../../styles/factory.css'
+
+export function Budget({ row, label }: { row: { turnLimit?: number; turnsUsed?: number; limitUsd?: number; spentUsd?: number }; label: string }) {
+  const t = useT()
+  if (row.turnLimit !== undefined && row.turnLimit > 0) {
+    const used = row.turnsUsed ?? 0
+    return (
+      <Meter
+        label={t('factory.turns.label', { ref: label })}
+        value={used}
+        max={row.turnLimit}
+        tone={used >= row.turnLimit ? 'error' : used >= row.turnLimit * 0.8 ? 'warn' : 'ok'}
+        valueText={t('factory.turns.value', { used, limit: row.turnLimit })}
+      />
+    )
+  }
+  if (row.limitUsd !== undefined && row.limitUsd > 0) {
+    const spent = row.spentUsd ?? 0
+    return (
+      <Meter
+        label={t('factory.spend.label', { ref: label })}
+        value={spent}
+        max={row.limitUsd}
+        tone={spent >= row.limitUsd ? 'error' : spent >= row.limitUsd * 0.8 ? 'warn' : 'ok'}
+        valueText={t('factory.spend.value', { spent: usdText(Math.round(spent * 100)), limit: usdText(Math.round(row.limitUsd * 100)) })}
+      />
+    )
+  }
+  return null
+}
+
+export function FactoryBoard({ apps, selectedId }: { apps: readonly FactoryAppView[]; selectedId: string | null | undefined }) {
+  const t = useT()
+  const [adding, setAdding] = useState(false)
+  const view = apps.find((a) => a.app.id === selectedId) ?? apps[0]
+  if (!view) return <p className="faint">{t('factory.apps.empty')}</p>
+  const { app } = view
+  const status = shownStatus(app)
+  const shown = view.orders.filter((o) => !o.discarded)
+  return (
+    <section className="factory-section" aria-labelledby="factory-floor">
+      <div className="factory-floor-head">
+        <h2 id="factory-floor" className="factory-heading">
+          {t('factory.board.heading')}
+        </h2>
+        <Select label={t('factory.board.app')} value={app.id} options={apps.map((a) => ({ value: a.app.id, label: a.app.name }))} onChange={(appId) => openFactory({ appId })} />
+        <Status tone={STATUS_TONE[status]} label={t(STATUS_WORD[status])} />
+        <Tag>{t(STATION_WORD[app.station])}</Tag>
+        <span className="factory-floor-budget">
+          <Budget row={app} label={app.name} />
+        </span>
+        <Button variant="primary" size="sm" icon={<Plus size={13} />} onClick={() => setAdding(true)}>
+          {t('factory.board.new')}
+        </Button>
+      </div>
+      <OrderQuestions view={view} />
+      <div className="factory-board">
+        {ORDER_STATIONS.map((station) => {
+          const id = `factory-col-${station}`
+          const name = t(STATION_WORD[station])
+          const here = shown.filter((o) => o.station === station)
+          return (
+            <section key={station} className="factory-col" aria-labelledby={id}>
+              <h3 id={id} className="factory-col-head">
+                {t('factory.board.column', { station: name, count: here.length })}
+              </h3>
+              {here.length === 0 ? (
+                <p className="faint small">{t('factory.board.empty', { station: name })}</p>
+              ) : (
+                <ul className="factory-col-list">
+                  {here.map((o) => (
+                    <OrderCard key={o.id} appId={app.id} order={o} />
+                  ))}
+                </ul>
+              )}
+            </section>
+          )
+        })}
+      </div>
+      {adding && <NewOrderDialog apps={apps} appId={app.id} onClose={() => setAdding(false)} />}
+    </section>
+  )
+}
+
+function OrderCard({ appId, order }: { appId: string; order: FactoryOrderView }) {
+  const t = useT()
+  const status = shownStatus(order)
+  const tries = order.tries[order.station] ?? 0
+  const reason = order.needsYou ?? order.reason
+  return (
+    <Card as="li" interactive className="factory-card" stripe={order.needsYou ? 'warn' : undefined}>
+      <LinkButton className="factory-card-title" onClick={() => openFactory({ appId, orderId: order.id })}>
+        <span className="mono">{order.ref}</span> {order.title}
+      </LinkButton>
+      <Status tone={STATUS_TONE[status]} label={t(STATUS_WORD[status])} />
+      {/* The CLI's own sentence, in English like the CLI's output. */}
+      {reason && <span className="faint small">{reason}</span>}
+      <Budget row={order} label={order.ref} />
+      {tries > 0 && <Tag>{t('factory.tries', { n: Math.min(tries, MAX_TRIES), max: MAX_TRIES })}</Tag>}
+      {order.needsYou && order.command && (
+        <span className="factory-card-copy">
+          <CopyCommand command={order.command} forRef={order.ref} />
+        </span>
+      )}
+    </Card>
+  )
+}

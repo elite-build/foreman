@@ -122,15 +122,6 @@ describe('the page', () => {
     expect(Object.keys(fakeApi)).toEqual([])
   })
 
-  it('shows each app with its turns as a labelled meter, and each work order under it', () => {
-    render(<FactoryView />)
-    const apps = screen.getByRole('region', { name: 'Apps' })
-    expect(within(apps).getByRole('heading', { level: 3, name: 'acme' })).toBeTruthy()
-    const meter = within(apps).getAllByRole('meter', { name: 'Turns of acme' })[0]
-    expect(meter.getAttribute('aria-valuetext')).toBe('212 of 300 turns')
-    expect(within(apps).getByRole('list', { name: 'Work orders of acme' }).textContent).toContain('Greet people by name')
-  })
-
   it('says nothing needs you when nothing does, and the factory is off without Flows', () => {
     fakeState.factory = overview([app({}, [order({ needsYou: undefined, command: undefined, status: 'running' })])])
     render(<FactoryView />)
@@ -146,5 +137,143 @@ describe('the page', () => {
     render(<FactoryView />)
     await user.click(screen.getByRole('button', { name: 'Close the factory' }))
     expect(spy('closeFactory')).toHaveBeenCalled()
+  })
+})
+
+describe('the board', () => {
+  const STATIONS = ['Spec', 'Approve', 'Tests', 'Build', 'Verify', 'Review', 'Pull request']
+  const build = order({ id: 'o2', seq: 2, ref: 'acme/2', title: 'Filter by date', station: 'build', status: 'running', needsYou: undefined, command: undefined, turnLimit: 100, turnsUsed: 40, tries: { build: 2 }, reason: 'Writing the code.' })
+  const column = (name: string) => screen.getByRole('region', { name: new RegExp(`^${name}, \\d+$`) })
+
+  it('has seven labelled columns in line order, each work order in its station’s column', () => {
+    fakeState.factory = overview([app({}, [build, order()])])
+    render(<FactoryView />)
+    const heads = STATIONS.map((s) => document.getElementById(column(s).getAttribute('aria-labelledby') as string)?.textContent)
+    expect(heads).toEqual(['Spec, 0', 'Approve, 1', 'Tests, 0', 'Build, 1', 'Verify, 0', 'Review, 0', 'Pull request, 0'])
+    expect(within(column('Approve')).getByText('Greet people by name')).toBeTruthy()
+    expect(within(column('Build')).getByText('Filter by date')).toBeTruthy()
+    expect(within(column('Build')).queryByText('Greet people by name')).toBeNull()
+    // The meter, the tries and the reason ride on the card.
+    expect(within(column('Build')).getByRole('meter', { name: 'Turns of acme/2' }).getAttribute('aria-valuetext')).toBe('40 of 100 turns')
+    expect(within(column('Build')).getByText('2 of 3 tries used')).toBeTruthy()
+    expect(within(column('Build')).getByText('Writing the code.')).toBeTruthy()
+  })
+
+  it('says in words that a card needs you, and says so in an empty column', () => {
+    fakeState.factory = overview([app({}, [build, order()])])
+    render(<FactoryView />)
+    expect(within(column('Approve')).getByText('Needs you')).toBeTruthy()
+    expect(within(column('Build')).queryByText('Needs you')).toBeNull()
+    expect(within(column('Review')).getByText('Nothing at Review')).toBeTruthy()
+    expect(within(column('Spec')).getByText('Nothing at Spec')).toBeTruthy()
+  })
+
+  it('leaves a discarded work order off the board', () => {
+    fakeState.factory = overview([app({}, [order({ discarded: true, needsYou: undefined })])])
+    render(<FactoryView />)
+    expect(screen.queryByText('Greet people by name')).toBeNull()
+    expect(column('Approve').textContent).toContain('Nothing at Approve')
+  })
+
+  it('tabs column by column, the title then Copy on each card', async () => {
+    const user = userEvent.setup()
+    // The Build order comes first in the data, but Approve is the earlier column.
+    fakeState.factory = overview([app({}, [build, order()])])
+    render(<FactoryView />)
+    within(column('Approve')).getByRole('button', { name: /Greet people by name/ }).focus()
+    const seen: string[] = []
+    for (let i = 0; i < 2; i++) {
+      await user.tab()
+      seen.push((document.activeElement as HTMLElement).textContent ?? '')
+    }
+    expect(seen[0]).toContain('Copy command')
+    expect(seen[1]).toContain('Filter by date')
+  })
+
+  it('opens a work order and switches app through the store, never the Api', async () => {
+    const user = userEvent.setup()
+    fakeState.factory = overview([app({}, [order()]), app({ id: 'a2', name: 'tiny' }, [])])
+    render(<FactoryView />)
+    await user.click(within(column('Approve')).getByRole('button', { name: /Greet people by name/ }))
+    expect(spy('openFactory')).toHaveBeenCalledWith({ appId: 'a1', orderId: 'o1' })
+    await user.selectOptions(screen.getByRole('combobox', { name: 'App' }), 'a2')
+    expect(spy('openFactory')).toHaveBeenCalledWith({ appId: 'a2' })
+    expect(Object.keys(fakeApi)).toEqual([])
+  })
+
+  it('copies a card’s command', async () => {
+    const user = userEvent.setup()
+    render(<FactoryView />)
+    await user.click(within(column('Approve')).getByRole('button', { name: 'Copy the command for acme/1' }))
+    expect(await navigator.clipboard.readText()).toBe('foreman factory show acme/1 --packet')
+    expect(Object.keys(fakeApi)).toEqual([])
+  })
+})
+
+describe('a new work order', () => {
+  it('composes `order add` for the chosen app and copies it, filing nothing', async () => {
+    const user = userEvent.setup()
+    render(<FactoryView />)
+    await user.click(screen.getByRole('button', { name: 'New work order' }))
+    const dialog = await screen.findByRole('dialog', { name: 'New work order' })
+    const copy = within(dialog).getByRole('button', { name: /^Copy command/ })
+    expect((copy as HTMLButtonElement).disabled).toBe(true)
+    await user.type(within(dialog).getByRole('textbox', { name: 'Requirement' }), 'Let people export "reports" as CSV')
+    await user.click(copy)
+    expect(await navigator.clipboard.readText()).toBe('foreman factory order add acme "Let people export \\"reports\\" as CSV"')
+    expect(Object.keys(fakeApi)).toEqual([])
+  })
+
+  it('copies with the keyboard shortcut, and Cancel closes it', async () => {
+    const user = userEvent.setup()
+    render(<FactoryView />)
+    await user.click(screen.getByRole('button', { name: 'New work order' }))
+    const dialog = await screen.findByRole('dialog', { name: 'New work order' })
+    await user.type(within(dialog).getByRole('textbox', { name: 'Requirement' }), 'Add dark mode')
+    await user.keyboard('{Control>}{Enter}{/Control}')
+    expect(await navigator.clipboard.readText()).toBe('foreman factory order add acme "Add dark mode"')
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+})
+
+describe('Shape’s questions', () => {
+  const asked = (answered?: string): FactoryAppView => ({
+    ...app({}, []),
+    questions: [
+      { id: 'Q1', text: 'Which database?', recommended: 'SQLite', ...(answered ? { answer: answered } : {}) },
+      { id: 'Q2', text: 'Keep a history?', recommended: 'Yes' }
+    ]
+  })
+
+  it('picks the recommendation for each question and copies `answer --accept-recommended`', async () => {
+    const user = userEvent.setup()
+    fakeState.factory = overview([asked()])
+    render(<FactoryView />)
+    const q1 = screen.getByRole('group', { name: /Q1 Which database\?/ })
+    expect((within(q1).getByRole('radio', { name: /SQLite/ }) as HTMLInputElement).checked).toBe(true)
+    expect(within(q1).getByText('Recommended')).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Copy the command for acme answers' }))
+    expect(await navigator.clipboard.readText()).toBe('foreman factory answer acme --accept-recommended')
+    expect(Object.keys(fakeApi)).toEqual([])
+  })
+
+  it('adds a typed answer as --set, and waits for its text before offering the command', async () => {
+    const user = userEvent.setup()
+    fakeState.factory = overview([asked()])
+    render(<FactoryView />)
+    await user.click(within(screen.getByRole('group', { name: /Q2 Keep a history\?/ })).getByRole('radio', { name: 'Another answer' }))
+    expect(screen.queryByRole('button', { name: 'Copy the command for acme answers' })).toBeNull()
+    expect(screen.getByText('Write your answer to copy the command.')).toBeTruthy()
+    await user.type(screen.getByRole('textbox', { name: 'Your answer to Q2' }), 'Yes, 30 days')
+    await user.click(screen.getByRole('button', { name: 'Copy the command for acme answers' }))
+    expect(await navigator.clipboard.readText()).toBe('foreman factory answer acme --accept-recommended --set "Q2=Yes, 30 days"')
+  })
+
+  it('leaves out a question that already has an answer', () => {
+    fakeState.factory = overview([asked('Postgres')])
+    render(<FactoryView />)
+    expect(screen.queryByRole('group', { name: /Q1/ })).toBeNull()
+    expect(screen.getByRole('group', { name: /Q2/ })).toBeTruthy()
   })
 })

@@ -13,9 +13,19 @@ export interface FactoryOrderView extends FactoryOrderRow {
   command?: string
 }
 
+/** A question Shape asked, with its recommendation and the answer given, if any. Shape's own text, never a withheld variation. */
+export interface FactoryQuestionView {
+  id: string
+  text: string
+  recommended: string
+  answer?: string
+}
+
 export interface FactoryAppView {
   app: FactoryAppRow
   orders: FactoryOrderView[]
+  // Shape's questions, once it has asked any.
+  questions?: FactoryQuestionView[]
   // The command to run next when the app line itself needs you.
   command?: string
 }
@@ -47,6 +57,17 @@ export const EMPTY_FACTORY_DETAIL: FactoryDetail = { enabled: false, app: null, 
 /** A word as the shell takes it as one argument. */
 export function shellWord(word: string): string {
   return /^[\w./:@%+=-]+$/.test(word) ? word : `"${word.replace(/(["\\$`])/g, '\\$1')}"`
+}
+
+/** The command that answers Shape's open questions with its recommendations, and each answer typed over one. */
+export function answerCommand(ref: string, custom: Record<string, string>): string {
+  const sets = Object.entries(custom).map(([id, text]) => ` --set ${shellWord(`${id}=${text}`)}`)
+  return `foreman factory answer ${shellWord(ref)} --accept-recommended${sets.join('')}`
+}
+
+/** The command that files a work order from a requirement. */
+export function orderAddCommand(ref: string, requirement: string): string {
+  return `foreman factory order add ${shellWord(ref)} ${shellWord(requirement.trim())}`
 }
 
 /**

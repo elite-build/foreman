@@ -40,7 +40,6 @@
   flex-direction: column;
   gap: 20px;
   padding: 20px;
-  max-width: 960px;
 }
 .factory-section {
   display: flex;
@@ -50,9 +49,7 @@
 .factory-heading {
   margin: 0;
 }
-.factory-asks,
-.factory-apps,
-.factory-order-list {
+.factory-asks {
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -73,43 +70,108 @@
   align-items: center;
   gap: 8px;
 }
-.factory-app {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 12px 14px;
-}
-.factory-app-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 10px;
-}
-.factory-app-name {
-  margin: 0;
-}
-.factory-app-folder {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.factory-order {
-  display: grid;
-  grid-template-columns: auto auto minmax(0, 1fr) auto minmax(80px, 160px);
-  align-items: center;
-  gap: 8px;
-}
-.factory-order-title {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 /* The sidebar's list: a work order sits under its app, a step in. */
 .factory-orders {
   padding-left: 16px;
 }
+.factory-floor-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.factory-floor-budget {
+  flex: 0 1 200px;
+  min-width: 120px;
+}
+.factory-floor-head .factory-heading {
+  margin-right: 4px;
+}
+.factory-floor-head > :last-child {
+  margin-left: auto;
+}
+/* Seven columns, one per station, in line order; the DOM order is the Tab order. */
+.factory-board {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(200px, 1fr));
+  gap: 12px;
+  align-items: start;
+  overflow-x: auto;
+  padding-bottom: 8px;
+}
+.factory-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.factory-col-head {
+  margin: 0;
+}
+.factory-col-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.factory-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 10px 12px;
+}
+.factory-card > .ui-meter {
+  align-self: stretch;
+}
+.factory-card-title {
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.factory-card-copy {
+  margin-top: 2px;
+}
+.factory-questions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.factory-question-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.factory-question {
+  padding: 10px 14px;
+}
+.factory-questions-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.factory-command {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.factory-new {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.factory-new-command {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
 @media (max-width: 900px) {
-  .factory-order {
-    grid-template-columns: auto minmax(0, 1fr);
+  .factory-board {
+    grid-template-columns: minmax(0, 1fr);
+    overflow-x: visible;
   }
 }

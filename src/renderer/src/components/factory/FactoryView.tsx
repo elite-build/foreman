@@ -1,12 +1,12 @@
 // The Factory page (docs/research/software-factory-impl-2.md §5.2), the first, minimal screen: what needs you, then the
-// apps with their work orders. It only reads (D38): what a person could do is shown as a command to copy.
+// floor, a board of the work orders by station. It only reads (D38): what a person could do is shown as a command to copy.
 import { Factory, X } from 'lucide-react'
-import { usdText } from '../../../../shared/factory'
-import type { FactoryAppView, FactoryOrderView } from '../../../../shared/factoryView'
+import type { FactoryAppView } from '../../../../shared/factoryView'
 import { useT } from '../../i18n'
 import { closeFactory, useStore } from '../../store'
-import { ActionRow, Callout, Card, IconButton, Meter, Spinner, Status, Tag } from '../../ui'
+import { ActionRow, Callout, IconButton, Spinner, Status, Tag } from '../../ui'
 import { CopyCommand } from './CopyCommand'
+import { FactoryBoard } from './FactoryBoard'
 import { STATION_WORD, STATUS_TONE, STATUS_WORD, shownStatus } from './words'
 import '../../styles/factory.css'
 
@@ -86,101 +86,11 @@ export function FactoryView() {
                 </ul>
               )}
             </section>
-            <section className="factory-section" aria-labelledby="factory-apps">
-              <h2 id="factory-apps" className="factory-heading">
-                {t('factory.apps.heading')}
-              </h2>
-              {apps.length === 0 ? (
-                <p className="faint">{t('factory.apps.empty')}</p>
-              ) : (
-                <ul className="factory-apps" aria-labelledby="factory-apps">
-                  {apps.map((a) => (
-                    <li key={a.app.id}>
-                      <AppCard view={a} selected={route?.appId === a.app.id} />
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
+            <FactoryBoard apps={apps} selectedId={route?.appId} />
+
           </>
         )}
       </div>
-    </div>
-  )
-}
-
-function Budget({ row, label }: { row: { turnLimit?: number; turnsUsed?: number; limitUsd?: number; spentUsd?: number }; label: string }) {
-  const t = useT()
-  if (row.turnLimit !== undefined && row.turnLimit > 0) {
-    const used = row.turnsUsed ?? 0
-    return (
-      <Meter
-        label={t('factory.turns.label', { ref: label })}
-        value={used}
-        max={row.turnLimit}
-        tone={used >= row.turnLimit ? 'error' : used >= row.turnLimit * 0.8 ? 'warn' : 'ok'}
-        valueText={t('factory.turns.value', { used, limit: row.turnLimit })}
-      />
-    )
-  }
-  if (row.limitUsd !== undefined && row.limitUsd > 0) {
-    const spent = row.spentUsd ?? 0
-    return (
-      <Meter
-        label={t('factory.spend.label', { ref: label })}
-        value={spent}
-        max={row.limitUsd}
-        tone={spent >= row.limitUsd ? 'error' : spent >= row.limitUsd * 0.8 ? 'warn' : 'ok'}
-        valueText={t('factory.spend.value', { spent: usdText(Math.round(spent * 100)), limit: usdText(Math.round(row.limitUsd * 100)) })}
-      />
-    )
-  }
-  return null
-}
-
-function AppCard({ view, selected }: { view: FactoryAppView; selected: boolean }) {
-  const t = useT()
-  const { app, orders } = view
-  const status = shownStatus(app)
-  const needs = Boolean(app.needsYou) || orders.some((o) => o.needsYou && !o.discarded)
-  const id = `factory-app-${app.id}`
-  const shown = orders.filter((o) => !o.discarded)
-  return (
-    <Card as="section" interactive className="factory-app" selected={selected} stripe={needs ? 'warn' : undefined} aria-labelledby={id} aria-current={selected ? 'true' : undefined}>
-      <div className="factory-app-head">
-        <h3 id={id} className="factory-app-name">
-          {app.name}
-        </h3>
-        <Status tone={STATUS_TONE[status]} label={t(STATUS_WORD[status])} />
-        <Tag>{t(STATION_WORD[app.station])}</Tag>
-        <span className="faint small mono factory-app-folder">{app.folder}</span>
-      </div>
-      <Budget row={app} label={app.name} />
-      {shown.length === 0 ? (
-        <p className="faint">{t('factory.order.none')}</p>
-      ) : (
-        <ul className="factory-order-list" aria-label={t('factory.orders.label', { app: app.name })}>
-          {shown.map((o) => (
-            <li key={o.id}>
-              <OrderLine order={o} />
-            </li>
-          ))}
-        </ul>
-      )}
-    </Card>
-  )
-}
-
-function OrderLine({ order }: { order: FactoryOrderView }) {
-  const t = useT()
-  const status = shownStatus(order)
-  return (
-    <div className="factory-order">
-      <Status tone={STATUS_TONE[status]} label={t(STATUS_WORD[status])} />
-      <span className="mono">{order.ref}</span>
-      <span className="factory-order-title">{order.title}</span>
-      <Tag>{t(STATION_WORD[order.station])}</Tag>
-      <Budget row={order} label={order.ref} />
     </div>
   )
 }
