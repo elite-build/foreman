@@ -689,6 +689,76 @@ private when that address is set, else same Wi-Fi. The link works once and for t
 link to the full app (\`/app\`) instead of the phone page. --qr also draws the link as a QR code in text, in the
 terminal's own colours; if a camera can't read it, open the link instead.`
 
+const CONNECT_DETAILS = `The hub (app.foremanapp.dev unless \`devices.connect-hub-url\` says otherwise) lists your computers and signs a browser or
+phone in to the one you pick. \`foreman connect\` signs this computer in with GitHub: it prints a code to enter at
+github.com/login/device, and once GitHub says yes the computer is on your list and checks in every minute. A computer can also
+join with a one-time code from the hub's Add machine (\`join\`). The hub gets this computer's name, its private address, its
+platform, which devices came in through it and the time of each check-in. It never gets anything that opens this computer:
+signing in is a ticket the computer checks against the hub's public key and your GitHub account, which registering saves. The
+computer needs private access on first: \`foreman settings set devices.mobile-url https://<this computer's public address>\`,
+then \`devices.mobile on\`.`
+
+export const CONNECT_COMMANDS: CommandSpec[] = [
+  {
+    path: ['connect'],
+    group: 'settings',
+    summary: 'Sign this computer in with GitHub and add it to your list (or show how it stands, when it already is)',
+    usage: 'foreman connect [status]',
+    args: [{ name: 'verb', help: 'status: how it stands, without signing in', choices: ['status'] }],
+    options: {},
+    examples: ['foreman connect', 'foreman connect --json'],
+    exitCodes: { 7: 'Private access is off or has no address' },
+    details: `${CONNECT_DETAILS}\n\nAlso: \`foreman connect status\`, \`join <hub> <code>\`, \`cancel\` and \`leave\`.`,
+    tier: 'admin'
+  },
+  {
+    path: ['connect', 'status'],
+    group: 'settings',
+    summary: 'Whether this computer is joined to a hub, its address there and its last check-in',
+    usage: 'foreman connect status [--json]',
+    args: [],
+    options: {},
+    examples: ['foreman connect status', 'foreman connect status --json'],
+    tier: 'read'
+  },
+  {
+    path: ['connect', 'cancel'],
+    group: 'settings',
+    summary: 'Stop waiting for GitHub: give up the code that is on screen',
+    usage: 'foreman connect cancel',
+    args: [],
+    options: {},
+    examples: ['foreman connect cancel'],
+    tier: 'admin'
+  },
+  {
+    path: ['connect', 'join'],
+    group: 'settings',
+    summary: 'Join your hub with the one-time code its Add machine shows',
+    usage: 'foreman connect join <hub> <code>',
+    args: [
+      { name: 'hub', required: true, help: 'The hub’s https address, like https://app.example.com' },
+      { name: 'code', required: true, help: 'The one-time code, like FM-7KQ2P-9XDA4; it works once and lasts ten minutes' }
+    ],
+    options: {},
+    examples: ['foreman connect join https://app.example.com FM-7KQ2P-9XDA4'],
+    exitCodes: { 7: 'Private access is off or has no address, the hub refused the code, or the hub could not be reached' },
+    details: CONNECT_DETAILS,
+    tier: 'admin'
+  },
+  {
+    path: ['connect', 'leave'],
+    group: 'settings',
+    summary: 'Leave the hub: stop checking in and refuse its tickets',
+    usage: 'foreman connect leave',
+    args: [],
+    options: {},
+    examples: ['foreman connect leave'],
+    details: 'Tells the hub if it can be reached, forgets the check-in secret and the hub’s ticket key. Remove the computer from the hub’s list too.',
+    tier: 'admin'
+  }
+]
+
 export const PHONE_COMMANDS: CommandSpec[] = [
   {
     path: ['phone'],

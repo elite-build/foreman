@@ -7,6 +7,7 @@ import { useT } from '../../i18n'
 import { api, attempt, openPairDialog, useStore } from '../../store'
 import { Button, LinkButton, TextInput } from '../../ui'
 import { AgentAccessSection } from './AgentAccessSection'
+import { RemoteAccessSection } from './RemoteAccessSection'
 import { CONTROL_WIDTH, Page, Part, resetSettings, Row, saveSettings, Section, ToggleRow, useSettings } from './controls'
 
 export function DevicesPage() {
@@ -16,6 +17,9 @@ export function DevicesPage() {
       {/* Asks for the paired computers only while they are shown. */}
       <Part id="computers">
         <DevicesSection />
+      </Part>
+      <Part id="remote">
+        <RemoteAccessSection />
       </Part>
       <Part id="agents">
         <AgentAccessSection />

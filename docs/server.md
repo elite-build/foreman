@@ -182,7 +182,7 @@ Installing and removing never start or stop a process. Installing writes the reg
 - An event log or cursor replay. Snapshot plus live events, with a fresh snapshot on reconnect, is enough at Foreman's state size.
 - A native phone app. The live PWA and the browser client are the surfaces. (Since reversed: the native app in `mobile/` pairs with `client: 'app'`, which hands it its credential in the `GET /api/pair/status` reply instead of a cookie, and uses the bearer upgrade above; see docs/decisions.md, 2026-11-25.)
 - Exposing the CLI socket or the CLI's policy over the network.
-- Hosted relays, push through anything but the user's own Tailscale HTTPS, or any Foreman account.
+- Hosted relays, push through anything but the user's own Tailscale HTTPS, or any Foreman account. (Since reversed for the owner's own hub only: see `docs/connect.md` and docs/decisions.md, 2026-12-07.)
 - Moving paired computers onto the WebSocket frames. Their channel works and is encrypted end to end; only their authorisation now shares the dispatcher.
 - A Rust or other native rewrite of any part of this. The measured costs are in agent processes, git and the wire, none of which this changes.
 

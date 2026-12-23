@@ -166,11 +166,11 @@ describe('a control that is not on screen', () => {
 })
 
 describe('the step buttons', () => {
-  it('Needs you: shows the sidebar’s Inbox and ends the tour', async () => {
+  it('Needs you: shows the sidebar’s Work list and ends the tour', async () => {
     show('needsYou')
     render(<Tour />)
     await userEvent.setup().click(within(dialog()).getByRole('button', { name: 'Show what needs you' }))
-    expect(spy('setSidebarMode')).toHaveBeenCalledWith('inbox')
+    expect(spy('setSidebarMode')).toHaveBeenCalledWith('work')
     expect(spy('endTour')).toHaveBeenCalledTimes(1)
   })
 

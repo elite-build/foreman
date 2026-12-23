@@ -8,7 +8,7 @@ import type { AgentKind } from '../../../../shared/types'
 import { isFirstLoadout, setAgentForNewWorkspaces } from '../../agentReadiness'
 import { useT } from '../../i18n'
 import { useStore } from '../../store'
-import { IDLE_COMPACT_CHOICES, choicesWith } from '../../../../shared/agentSlots'
+import { COMPACT_WINDOW_CHOICES, DEFAULT_COMPACT_WINDOW_TOKENS, IDLE_COMPACT_CHOICES, choicesWith } from '../../../../shared/agentSlots'
 import { formatNumber } from '../../../../shared/i18n/time'
 import { Button, Select, Status } from '../../ui'
 import { ApiKeyField, AuthCards, authOptions, ConfigFileRow, ExecutablePathRow, ExternalLink, useAuthMode } from './AgentAuth'
@@ -37,6 +37,31 @@ export function IdleCompactRow() {
           value={String(value)}
           options={choicesWith(IDLE_COMPACT_CHOICES, value).map((n) => ({ value: String(n), label: n ? t('agentSettings.claude.idleCompact.over', { count: formatNumber(n, t.locale) }) : t('agentSettings.claude.idleCompact.off') }))}
           onChange={(next) => void saveSettings({ idleCompactTokens: Number(next) })}
+        />
+      )}
+    </Row>
+  )
+}
+
+/** Claude Code: the context size a chat on a 1M-context model compacts near (Claude Code's auto-compact window; 0 leaves it to Claude Code). */
+function CompactWindowRow() {
+  const t = useT()
+  const settings = useSettings()
+  const value = settings.compactWindowTokens ?? DEFAULT_COMPACT_WINDOW_TOKENS
+  return (
+    <Row
+      id="compact-window"
+      label={t('agentSettings.claude.compactWindow.label')}
+      help={t('agentSettings.claude.compactWindow.help')}
+      onReset={value !== DEFAULT_COMPACT_WINDOW_TOKENS ? () => void resetSettings(['compactWindowTokens']) : undefined}
+    >
+      {(control) => (
+        <Select<string>
+          {...control}
+          width={190}
+          value={String(value)}
+          options={choicesWith(COMPACT_WINDOW_CHOICES, value).map((n) => ({ value: String(n), label: n ? t('agentSettings.claude.compactWindow.near', { count: formatNumber(n, t.locale) }) : t('agentSettings.claude.compactWindow.auto') }))}
+          onChange={(next) => void saveSettings({ compactWindowTokens: Number(next) })}
         />
       )}
     </Row>
@@ -82,6 +107,7 @@ function ClaudePanel() {
         checked={settings.chromeMode}
         onChange={(chromeMode) => void saveSettings({ chromeMode })}
       />
+      <CompactWindowRow />
       <IdleCompactRow />
       {view?.connected && <UseForNewRow agent="claude" />}
       <ExecutablePathRow setting="claudeExecutablePath" binary="claude" name="Claude Code" />
@@ -163,10 +189,43 @@ function UseForNewRow({ agent }: { agent: AgentKind }) {
   )
 }
 
+function AntigravityPanel() {
+  const t = useT()
+  const settings = useSettings()
+  const hint = useStore((s) => s.snapshot!.agentKeyHints.antigravity)
+  const auth = useAuthMode('antigravity')
+  const state = useAgentStatus('antigravity', [auth.saved, hint ?? '', settings.agentPrefs?.antigravity?.path ?? ''].join('\n'))
+  const view = statusView('antigravity', state, auth.mode, hint !== undefined, t)
+
+  return (
+    <Section>
+      <Row id="agent-antigravity" label={t('agentCatalog.agent.auth')} help={t('agentCatalog.agent.authHelp', { agent: 'Antigravity' })} stacked>
+        <div className="ag-auth">
+          <AuthCards value={auth.mode} options={authOptions('antigravity', t)} onChange={(mode) => void auth.select(mode)} />
+          <AgentStatusBlock agent="antigravity" state={state} view={view} updatable />
+          {auth.mode === 'apiKey' ? (
+            <ApiKeyField agent="antigravity" label={t('agentCatalog.agent.keyLabel', { agent: 'Gemini' })} keyUrl="https://aistudio.google.com/apikey" />
+          ) : (
+            <LoginTerminal
+              command="login:antigravity"
+              commandLabel="agy login"
+              buttonLabel={view?.connected ? t('agentCatalog.agent.signInAgain') : t('agentCatalog.signin.signIn')}
+              primary={view !== null && !view.connected}
+              onDone={() => void state.refresh()}
+            />
+          )}
+        </div>
+      </Row>
+      {view?.connected && <UseForNewRow agent="antigravity" />}
+    </Section>
+  )
+}
+
 /** Each Full agent's panel. */
 export const AGENT_PANELS: Record<FullAgentId, ComponentType> = {
   claude: ClaudePanel,
   codex: CodexPanel,
   cursor: CursorPanel,
-  opencode: OpencodePanel
+  opencode: OpencodePanel,
+  antigravity: AntigravityPanel
 }

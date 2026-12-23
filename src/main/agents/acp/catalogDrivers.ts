@@ -4,7 +4,6 @@
 // (acp/index.ts, the one OpenCode uses) with that agent's launch command. What an
 // agent declares when it starts (capabilities, session modes) is remembered
 // for the Agents catalog.
-import { methods as acpMethods } from '@agentclientprotocol/sdk/unstable'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
@@ -15,6 +14,7 @@ import type { AgentKind } from '../../../shared/agents'
 import type { AgentInstance } from '../../../shared/agentInstances'
 import type { Settings } from '../../../shared/types'
 import { createAcpDriver, type AcpAgentConfig, type AcpCommand, type AcpConnector, type AcpLaunchContext } from './index'
+export { agyUsesApiKey } from '../antigravity'
 import { shellQuote } from '../../platform'
 import { acpProgramNames, findAcpProgram, findBinary, launchFor } from '../catalogDetect'
 import type { AgentDriver } from '../types'
@@ -117,18 +117,6 @@ export function piEnv(launch: { cwd: string } | undefined): Record<string, strin
   return { PI_ACP_SOCKET_DIR: path.join(os.tmpdir(), 'foreman-pi-acp', id) }
 }
 
-/**
- * Whether to select Antigravity's Gemini API key method: only in API-key mode (Foreman leaves GEMINI_API_KEY in the
- * environment then, and strips it for Login) and when `agy acp` offers it. Without this agy keeps its saved Google sign-in
- * even with a key set; selecting it lasts for that process only and changes nothing in agy's own settings.
- */
-export function agyUsesApiKey(init: { authMethods?: unknown[] | null }, env: Record<string, string | undefined>): boolean {
-  if (!env.GEMINI_API_KEY?.trim()) return false
-  return (init.authMethods ?? []).some((m) => (m as { id?: unknown } | null)?.id === 'gemini-api-key')
-}
-
-const AGY_AUTH_TIMEOUT_MS = 20_000
-
 /** A note when the initialized program differs from the catalog's expected name or minimum version. */
 export function expectedAgentNote(agent: CatalogAgent, info: { name: string; version: string } | undefined | null): string | undefined {
   const expect = agent.acp?.expect
@@ -160,6 +148,21 @@ export function catalogLoginCommand(id: string, executablePath: string | undefin
 
 const reported = new Map<string, AcpReported>()
 
+/** Records what an ACP agent declared when a turn started, for the Agents catalog. */
+export function recordAcpReported(
+  id: string,
+  info: { capabilities?: { loadSession?: boolean; sessionCapabilities?: { resume?: unknown }; promptCapabilities?: { image?: boolean } }; modes: string[]; agentInfo?: { name: string; version: string } }
+): void {
+  reported.set(id, {
+    loadSession: Boolean(info.capabilities?.loadSession),
+    resume: Boolean(info.capabilities?.sessionCapabilities?.resume),
+    images: Boolean(info.capabilities?.promptCapabilities?.image),
+    modes: info.modes,
+    agentInfo: info.agentInfo,
+    at: new Date().toISOString()
+  })
+}
+
 /** What each Chat agent declared the last time it started in this run of Foreman. */
 export function acpReported(): Record<string, AcpReported> {
   return Object.fromEntries(reported)
@@ -175,15 +178,7 @@ export function acpConfigFor(agent: CatalogAgent, options: { connect?: AcpConnec
       ? `${agent.name} runs through a separate ACP program: ${install}. See ${agent.docsUrl}.`
       : `See ${agent.docsUrl} for how to install it, or set its path in Settings → Agents & models.`,
     connect: options.connect,
-    reported: ({ capabilities, modes, agentInfo }) =>
-      reported.set(agent.id, {
-        loadSession: Boolean(capabilities?.loadSession),
-        resume: Boolean(capabilities?.sessionCapabilities?.resume),
-        images: Boolean(capabilities?.promptCapabilities?.image),
-        modes,
-        agentInfo,
-        at: new Date().toISOString()
-      }),
+    reported: (info) => recordAcpReported(agent.id, info),
     checkAgent: agent.acp?.expect ? (init) => expectedAgentNote(agent, init.agentInfo) : undefined,
     ...(LAUNCH_EXTRAS[agent.id]?.() ?? {})
   }
@@ -203,24 +198,7 @@ function commandFor(agent: CatalogAgent, exe: string | undefined, launch: AcpLau
 /** G1: per-agent startup, sign-in and instruction handling. */
 const LAUNCH_EXTRAS: Record<string, () => Partial<AcpAgentConfig>> = {
   // pi-acp can exit during its first handshake while its daemon starts.
-  pi: () => ({ retryStartupExit: true }),
-  antigravity: () => ({
-    // Login needs nothing: agy reuses its saved Google sign-in. API-key mode selects the key, bounded so a hanging server can't hold the turn.
-    afterInitialize: async (agent, init, env) => {
-      if (!agyUsesApiKey(init, env)) return
-      let timer: NodeJS.Timeout | undefined
-      const timeout = new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error('Antigravity didn’t accept your Gemini API key in time.')), AGY_AUTH_TIMEOUT_MS)))
-      try {
-        await Promise.race([agent.request(acpMethods.agent.authenticate, { methodId: 'gemini-api-key' }), timeout])
-      } finally {
-        clearTimeout(timer)
-      }
-    },
-    // It follows plain text and treats an embedded resource as something to look up, so the instructions go as text.
-    instructions: (text) => [
-      { type: 'text', text: `Standing instructions from Foreman. Follow them for this whole session:\n<foreman_standing_instructions>\n${text.trim()}\n</foreman_standing_instructions>` }
-    ]
-  })
+  pi: () => ({ retryStartupExit: true })
 }
 
 const drivers = new Map<string, AgentDriver>()

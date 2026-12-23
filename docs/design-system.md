@@ -434,7 +434,7 @@ Replaces `Tabs` in `settings/controls.tsx` (`.set-tabs`), the sidebar's old filt
 
 Replaces every `.menu` (RowActions, AddRepository, DiffSourceMenu, OpenIn, user and answer menus, the terminal menu).
 
-- `Menu` is the popup surface: `label` (required), `onClose(reason)`, `initialFocus` (`first` / `last` / `none`), `ignore` (a ref whose clicks don't count as outside), `closeOnViewportChange` (for fixed menus). It owns the keys; place it with CSS, or use `MenuButton` or `ContextMenu`.
+- `Menu` is the popup surface: `label` (required), `onClose(reason)`, `initialFocus` (`first` / `last` / `none`), `ignore` (a ref whose clicks don't count as outside), `closeOnViewportChange` (for fixed menus), `scrollAnchor` (with it, only a scroll of an element holding this one closes the menu). It owns the keys; place it with CSS, or use `MenuButton` or `ContextMenu`.
 - `MenuButton`: `label` (the menu's name; for an icon-only trigger also its name and tooltip), `trigger` (its content), `children` (the items), `look` (`button` / `ghost` / `primary` / `icon` / `dashed` (an icon trigger drawn as IconButton's dashed tile) / `chip`, the 2a classes), `small`, `pill` (fully rounded, with `look="chip"`: the cloud pill), `iconOnly`, `placement` (`bottom-end` default, `bottom-start`, `top-end`, `top-start`, and `right-start` when `portal`), `portal` (draw in `<body>`, fixed and kept on screen, for triggers in clipped or scrolling containers), `open` + `onOpenChange` (for items that load on open). `ref` goes to the trigger.
 - Items are `role="menuitem"`, `menuitemcheckbox` (`checked`, `onCheckedChange`) or `menuitemradio` (`checked`, `onSelect`). Common props: `icon`, `hint` (shortcut), `description` (second line), `indent`, `disabled`, `reason` (why it's disabled, kept readable), `title`, `closeOnSelect`. `MenuItem` also takes `onSelect` and `variant` (`danger`, `value`). A checked item shows a `--selected-mark` check. `MenuLabel` is a heading, `MenuGroup` (`label`) names a set of items, `MenuSeparator` divides.
 - Keys: ↑ ↓ move (wrapping, over disabled items), Home End, typeahead by label. ← → do nothing, except on a submenu item (below). On the trigger, ↓ opens with the first item focused and ↑ with the last.
@@ -455,7 +455,7 @@ Replaces every `.menu` (RowActions, AddRepository, DiffSourceMenu, OpenIn, user 
 Replaces `TerminalMenu`'s own portal, positioning and dismissal, and the `.context-menu` class.
 
 - Props: `x`, `y` (pointer, client coordinates), `label` (required), `onClose()`, `className` (layout, a minimum width). Render it while open; it takes the same items as `Menu`.
-- Drawn in `<body>` with `position: fixed`, kept on screen, closed by Escape, activation, Tab, a click elsewhere, window blur and resize. Focus returns on Escape and activation to the element that had it when the menu opened; Tab lets focus move on from there. The browser's own menu is suppressed inside it.
+- Drawn in `<body>` with `position: fixed`, kept on screen, closed by Escape, activation, Tab, a click elsewhere, window blur and resize, and a scroll of what holds the point it opened at (not a panel scrolling beside it, such as a chat keeping its newest line in view while the composer's hints change). Focus returns on Escape and activation to the element that had it when the menu opened; Tab lets focus move on from there. The browser's own menu is suppressed inside it.
 
 ```tsx
 {menu && <ContextMenu x={menu.x} y={menu.y} label={t('terminal.menuLabel')} onClose={() => setMenu(null)}>…</ContextMenu>}

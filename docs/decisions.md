@@ -34,6 +34,66 @@ A heading with the date and the decision as a statement, then four short paragra
 
 Don't delete or rewrite an entry that no longer holds. Add a new entry, and put `**Superseded** by <new entry's heading>.` as the old entry's first line.
 
+## 2026-12-21: The rail shows one space, headed by a switcher; an organization no longer borrows a repository's icon
+
+**Supersedes** 2026-12-01 (the list's title as the space switcher) and the part of 2026-12-14 that kept the other spaces as tiles on the rail.
+
+**Decision.** The rail holds the space shown alone: a card whose head is a button with its face and name (and ⇅) that opens every space, with what waits in each, then Add to Foreman and Manage spaces…. What waits in the other spaces is a count on that button. The list's title is now the repository (or All, Team, Channels) shown, with no switcher. The title is the list's top row and is also the window's title bar (with Group by, Find, the phone and Hide), and on Windows the rail starts at the top of the window; only macOS keeps a strip over the rail, for the window's buttons. An organization's face is its own icon (Settings → Spaces) or its initial; it no longer takes the icon of a repository of the same name.
+
+**Why.** An organization called foreman and its repository foreman were pixel-identical (same icon, same tile shape, same row), so people could not tell a space from the repositories in it. Of 16 mocks the person picked the one where the organization is a block of its own at the top of the rail, with a menu.
+
+**Turned down.** Org tabs in the title bar, a lobby page with a back arrow, spines, faces, round-versus-square shapes, a window per organization (also as a setting), an Organizations page as the first way in (Manage spaces… stays in Settings), a switcher in the status bar.
+
+**Revisit when.** People keep several organizations in view at once and the extra click to switch costs them, or an organization without an icon reads too much like a repository.
+
+## 2026-12-18: Home is spaces on top and lanes below; channels stand for teams
+
+**Decision.** Home has a Space row (Everything, Personal, each organization), links under it to the repositories and channels of what it shows, and below them one lane per repository (or, with Lanes by Channel, per channel), busiest first. A lane's tiles are what waits on the person, answered on the tile where the card is the chat's or the Team page's own; what runs and what is quiet follow. A channel stands for a team: the organization's own and one per project. Choosing a space on the rail narrows Home to it.
+
+**Why.** One list of everything made the person scan for the space and repository a row belonged to, and no lane told them where the work was piling up. A separate team concept would have been a third grouping beside repositories and spaces; the channels already hold the people and what they wait on, and each item lands in exactly one lane in either grouping, so the counts agree with the rail.
+
+**Turned down.** A separate team concept (a third grouping to keep in step). A fold per lane with a nested link (two targets on one heading). Horizontal-only rows at narrow widths (tiles hidden sideways at 200% zoom): they stack under about 720 px of the lanes' own width.
+
+**Revisit when.** Projects are rarely used, so channels seldom hold a team, or lanes by channel is never chosen.
+
+## 2026-12-14: The rail holds spaces and repositories in the active space's card, with a one-button toggle to show names
+
+**Supersedes** 2026-12-01 (the space's card holds Inbox and Work modes) and 2026-11-18 (the Inbox and Work rail modes).
+
+**Decision.** Inbox and Work are removed as separate rail modes. Inside the active space's card (`ui/Card`), Personal shows All and its repositories as square tiles, each with its name under it like a space (up to five, then `+N` / `Less`; added 2026-12-14 after the rectangles looked uneven under the square spaces). No tile uses the system tooltip, which opened under the pointer over the next tile: hovering a tile whose name is cut shows the whole name beside it after 600ms (`ui/HoverCard`), while an organization puts Team and Channels first, then a divider, then All and its repositories. A single `»` / `«` button at the rail's foot (and `Ctrl/⌘+Shift+\`) widens the rail in place from 70px to 212px to show full names and status lines, remembered across spaces; under 1100px wide it falls back to tiles and disables the toggle. Clicking a space restores what was last picked in it (All the first time). What waits on you moves to counts on tiles, status lines in names, a Needs you section at the top of the list, and the "elsewhere" links at its foot.
+
+**Why.** Inbox and Work were rarely used as separate modes, and returning repositories directly to the rail under the active space makes filtering to a repository one click while keeping the compact 70px default and offering full names on demand.
+
+**Turned down.** A peek drawer over the list (2026-11-06 already rejected overlays over the list), merging the rail and list into one 360px tree (changes interaction model between tiles and names), and drag-only resizing (hard to discover).
+
+**Revisit when.** People want to drag the rail edge in addition to the toggle button, or want repository filtering in Team/Channels.
+
+## 2026-12-11: The hub signs in any GitHub account, once a day, and Foreman has no account of its own
+
+**Decision.** The hub (`app.foremanapp.dev`, a Cloudflare Worker kept in its own repository) lists a GitHub account's computers and signs a browser or phone in to one. Who may sign in is explicit: the ids in `ALLOWED_GITHUB_IDS`, or anyone with `OPEN_TO_ANYONE=true`; with neither, nobody. The hub's sign-in lasts a day. A computer signs in with GitHub's device flow from Settings → Remote access (or `foreman connect`), is registered under that account, and takes tickets for that account only. Foreman has no account, password or other provider, and it is not sold. The design is `docs/connect.md`.
+
+**Why.** The people who run coding agents have GitHub, so a GitHub id is an identity nobody has to make or remember, and the hub stores nothing about a person but that id and a login. A computer that pins its owner stops one account reaching another's, which a hub shared by several accounts would otherwise allow (one key signs for all of them, and an address is public). A day is long enough to be tolerable and short enough that a lost browser's hub session doesn't linger; an approved device stays approved at the computer, so the next day is sign in, then straight in.
+
+**Turned down.** A Foreman account or Google, Apple and email sign-in (issue #304: nobody needs them yet, and each adds recovery, abuse and a vendor). A sign-in service such as Clerk or WorkOS (a vendor holding the user base, for features nobody asked for). A hub that mints sessions instead of tickets (a hub breach would open every computer). Opening the hub when no allow-list is set (a half-configured hub would let the world create tunnels on its owner's account).
+
+**Revisit when.** People without a GitHub account want in; it is sold; passkeys, SSO or recovery are wanted.
+
+**Supersedes** 2026-12-07 below, which kept the hub to its owner.
+
+## 2026-12-07: A self-hosted hub signs the owner in to their computers from anywhere
+
+**Superseded** in part by 2026-12-11: the hub is no longer limited to its owner, and signing in is once a day. Its tickets, approval and pinned key stand.
+
+**Decision.** The owner may host a small hub (a Cloudflare Worker, in its own repository) at an address of their own. They sign in to it with GitHub, see their computers and open one; the hub signs a one-time ticket, and the computer, which holds the hub's public key, turns it into the same device session pairing gives. The hub is not in the data path and holds no credential for a computer. The design is `docs/connect.md`.
+
+**Why.** Reaching a computer from outside its network took a Tailscale setup and a QR code per device. The owner wants to open Foreman from any browser, tied to one sign-in, and has the domain and Cloudflare account to host it. Keeping the ticket one-use and the sign-in on the computer means a compromised hub can open a sign-in prompt, not a session.
+
+**Turned down.** A Foreman-run service for everyone (cost, abuse handling and an account system for what is one person's use). A relay that carries the traffic (its bandwidth and uptime in every call, and the tunnel does it for free). Sessions minted by the hub (a hub breach would mean control of every computer). Clerk or another sign-in service (one user).
+
+**Revisit when.** Someone other than the owner needs it, or push alerts need a service of their own.
+
+**Supersedes** the hosted-relay half of 2026-11-25 (below) and `docs/server.md` §9's "any Foreman account", for the owner's own hub only; Foreman still runs no hosted service and has no account.
+
 ## 2026-12-07: Labels only mark a workspace, and are made and kept from a right-click in the sidebar
 
 **Decision.** A label is an icon and a word a person puts on a workspace to find it again, and it never does anything: no label changes what Foreman does, sorts, notifies, archives or sends to an agent. There is one list for all of Foreman, kept on this computer (`state.json`, not Settings), starting with Important and Someday; a workspace holds the ids of its labels. They show in the sidebar and nowhere else: on a row (two at most, then +N; the hover card lists them all), as Work's third Group by (a workspace with two labels is in both groups), and as the Labels list at the foot of Work, where one narrows Work to it. The CLI, agents, MCP tools, the phone and Home never see them. Making, renaming, re-iconing, ordering and deleting are all a right-click (the workspace's menu, a label, the Labels heading); there is no Settings page. Deleting one asks first and takes it off every workspace, archived ones included; archived workspaces keep theirs. The workspace's menu became three one-line submenus (Labels, Status, Save for later) that show what is set, so it stays short however many labels there are.
@@ -43,6 +103,10 @@ Don't delete or rewrite an entry that no longer holds. Add a new entry, and put 
 **Turned down.** Labels that do something. A colour per label (the four hues each already mean a state, and a hue per label needs Tag tones and a contrast test each). Settings → Labels (hidden from where they are used otherwise). Labels in the CLI or for agents. Labels on Home, the board or tiles. Important replacing Pin, and Someday replacing Save for later → No date: both pairs stay, as a mark and as an action. A per-space list. The Menu's submenus as a new component: they are `MenuItem`'s `submenu` prop.
 
 **Revisit when.** People want a label to do one thing (then add that behaviour to that label, one at a time), or want them on Home.
+
+**Changed 2026-12-13: the phone app shows and sets labels.** The person asked for the phone to rename, pin, label and archive a workspace as the desktop does (mock 7 in `foreman/mocks/android-parity`). The native app now shows up to two of a workspace's labels on its row and turns them on and off from the workspace's actions; it reads them from the snapshot it already had (`labels`, `Workspace.labels`) and sets them with `updateWorkspace`, an operate call the phone already held. Making, renaming, re-iconing and deleting a label stay a right-click on the computer (`saveLabel` is admin). Everything else above stands: a label still does nothing, and the CLI, agents, MCP tools and Home still don't see them.
+
+**Changed 2026-12-21: top filter chip bar, Popover manager and compact row marks.** The bottom Labels list was buried below empty repositories and hid creating, renaming, re-iconing, reordering and deleting behind right-click menus, while bordered label pills crowded workspace rows and collided with hover shortcuts. Of five mocks (`foreman/mocks/labels-manage`), the person picked 02: a compact `ChipButton` filter bar under **New workspace** (showing used labels and the active filter, plus a **Labels** trigger opening an inline `Popover` manager with a 4×4 icon grid, inline add/edit, continuous up/down reorder and delete) and compact icon-only `Tag` marks on workspace rows (full named tags remain in the `HoverCard`, and row marks hide on hover alongside the diff count). Labels remain sidebar-only and still change nothing Foreman does.
 
 ## 2026-12-01: The space shown holds its modes on the rail, and its name heads the list as the switcher
 
@@ -95,6 +159,8 @@ Don't delete or rewrite an entry that no longer holds. Add a new entry, and put 
 **Revisit when.** The app needs features a desktop can lack within one protocol often enough to want a capability list in the welcome.
 
 ## 2026-11-25: The phone gets a native app in mobile/, built with Expo, alongside the web app
+
+**Superseded** in part by 2026-12-07: its "hosted relay, for now" no longer holds for the owner's own hub.
 
 **Decision.** A React Native (Expo) app for iOS and Android lives in `mobile/`, with its own `package.json`, in this repository. It controls Foreman on the user's computers over the existing pairing and `/api/ws` socket, imports the API types from `src/shared` (types only), and carries its whole interface in the binary. It gets data, never code, from a computer. The web app in `resources/mobile/` stays.
 

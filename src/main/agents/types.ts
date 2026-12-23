@@ -111,6 +111,8 @@ export interface TurnRequest {
   hostTools?: HostTools
   // Claude Code output style for this chat; empty for the default.
   outputStyle?: string
+  // Claude Code: the auto-compact window ("Compact long chats"); Claude Code caps it at the model's own. Absent: Claude Code decides.
+  compactWindow?: number
   // Claude Code: drive Chrome through its extension.
   chrome?: boolean
   // #130 (Claude only): an account's extra launch flags, already checked (shared/agentInstances.ts argsProblem).
@@ -248,6 +250,11 @@ export interface OneShotOptions {
   effort?: EffortLevel
   // A JSON Schema the answer must match, where the agent can hold it to one (Codex's `--output-schema`).
   schema?: Record<string, unknown>
+  // `cwd` is a repository to read before answering (Write a full prompt's "repo" kind, `answerOnce` only): read-only tools,
+  // never a write, several turns. Without it the answer is one turn with no tools.
+  readRepo?: boolean
+  // The process is ended after this long (`readRepo` only).
+  killAfterMs?: number
 }
 
 export interface ModelList {
@@ -295,8 +302,9 @@ export interface AgentDriver {
   /** Single answer with no tools, e.g. for chat titles. Optional. */
   oneShot?(prompt: string, options: OneShotOptions): Promise<string>
   /**
-   * Single answer on the model asked for, for Write a full prompt (docs/prompt-writer.md) on an agent without `oneShot`.
-   * Unlike `oneShot` it doesn't make the agent one that writes chat titles (capabilities.ts driverFeatures). Optional.
+   * Single answer on the model asked for, for Write a full prompt (docs/prompt-writer.md), and, with `readRepo`, one that
+   * reads `cwd` first with read-only tools. Preferred to `oneShot` where both exist. Unlike `oneShot` it doesn't make the
+   * agent one that writes chat titles (capabilities.ts driverFeatures), so an agent without `oneShot` can have it. Optional.
    */
   answerOnce?(prompt: string, options: OneShotOptions): Promise<string>
   status(env: Record<string, string>, executablePath?: string): Promise<AgentStatus>

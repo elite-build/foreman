@@ -151,7 +151,7 @@ function TourCard({ steps, index }: { steps: string[]; index: number }) {
   const act = () => {
     const action = step.action
     endTour()
-    if (action === 'filterNeedsYou') setSidebarMode('inbox')
+    if (action === 'filterNeedsYou') setSidebarMode('work')
     else if (action === 'switchLayout') void attempt(() => api.updateSettings({ windowLayout: layout === 'tiles' ? 'panes' : 'tiles' }))
     else if (action === 'openAutomations') openAutomations()
     else if (action === 'openAssistant') openAssistant()

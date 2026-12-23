@@ -24,6 +24,8 @@ export interface MobileDevice {
   scopes?: Scope[]
   transport?: 'private' | 'lan'
   lastSeen?: string
+  /** Came in through the hub (docs/connect.md): the GitHub account it said it was, and the tag the hub gave that browser or phone. */
+  connect?: { user: string; tag?: string }
   push?: { endpoint: string; keys: { p256dh: string; auth: string } }
 }
 

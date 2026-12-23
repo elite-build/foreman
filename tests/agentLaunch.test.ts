@@ -14,6 +14,7 @@ import { catalogAgent, CHAT_AGENT_IDS, type TerminalAgentRun } from '../src/shar
 import type { ShellLaunch } from '../src/shared/shells'
 import type { Settings } from '../src/shared/types'
 import { createAcpDriver, type AcpConnector } from '../src/main/agents/acp'
+import { antigravityAcpConfig } from '../src/main/agents/antigravity'
 import { acpCommand, acpConfigFor, acpReported, catalogDriver, catalogLoginCommand, executablePathFor, type LaunchEnv } from '../src/main/agents/acp/catalogDrivers'
 import { driverFor } from '../src/main/agents/registry'
 import type { TurnCallbacks, TurnRequest } from '../src/main/agents/types'
@@ -43,8 +44,7 @@ describe('ACP launch config per Chat agent', () => {
       deepseek: '/opt/bin/dsh --profile acp',
       pi: '/opt/bin/pi-acp',
       commandcode: '/opt/bin/cmd acp --skip-onboarding --no-auto-update --trust',
-      omp: '/opt/bin/omp acp',
-      antigravity: '/opt/bin/agy acp'
+      omp: '/opt/bin/omp acp'
     })
   })
 
@@ -80,7 +80,7 @@ describe('ACP launch config per Chat agent', () => {
 
   it('builds the sign-in command from the agent’s login arguments; unconfirmed and Full agents have none here', () => {
     expect(catalogLoginCommand('kiro', undefined, posix(['/opt/bin/kiro-cli']))).toMatch(/kiro-cli["']? ["']?login["']?$/)
-    expect(catalogLoginCommand('antigravity', '/my/agy', posix([]))).toMatch(/\/my\/agy["']?$/)
+    expect(catalogLoginCommand('qwen', '/my/qwen', posix([]))).toMatch(/\/my\/qwen["']?$/)
     expect(() => catalogLoginCommand('kimchi', undefined, posix([]))).toThrow()
     expect(() => catalogLoginCommand('claude', undefined, posix([]))).toThrow()
     expect(() => catalogLoginCommand('aider', undefined, posix([]))).toThrow()
@@ -175,7 +175,7 @@ acp.agent({ name: 'script' })
     await writeFile(bin, win ? `@"${process.execPath}" "${script}" %*\r\n` : `#!/bin/sh\nexec "${process.execPath}" "${script}" "$@"\n`)
     if (!win) await chmod(bin, 0o755)
     const launchEnv: LaunchEnv = { path: dir, platform: process.platform, pathExt: process.env.PATHEXT, exists: existsSync }
-    const driver = createAcpDriver(acpConfigFor(catalogAgent('antigravity')!, { launchEnv }))
+    const driver = createAcpDriver(antigravityAcpConfig({ launchEnv }))
     const cwd = await tempDir('foreman-agy-cwd-')
     const rec = recorder()
     await driver.createTurn(request(cwd, { ...(process.env as Record<string, string>), GEMINI_API_KEY: 'scoped' }), rec.cb).run()

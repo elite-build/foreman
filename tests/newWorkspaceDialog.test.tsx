@@ -481,8 +481,9 @@ describe('the repository choice', () => {
 })
 
 describe('Write a full prompt', () => {
+  beforeEach(() => localStorage.clear())
   const message = () => screen.findByRole('textbox', { name: /First message/ })
-  const write = () => screen.getByRole('button', { name: 'Write a full prompt' })
+  const write = () => screen.getByRole('button', { name: 'Read the repository, then write' })
 
   it('is off until there is a message, and off in privacy mode', async () => {
     const user = userEvent.setup()
@@ -506,7 +507,7 @@ describe('Write a full prompt', () => {
     await user.type(await message(), 'fix the flaky checkpoint test')
     await user.click(write())
     // Written by and for the model the workspace starts on (Claude Sonnet here).
-    expect(fakeApi.writePrompt).toHaveBeenCalledWith({ request: 'fix the flaky checkpoint test', agent: 'claude', model: 'claude-sonnet-4-5' })
+    expect(fakeApi.writePrompt).toHaveBeenCalledWith({ request: 'fix the flaky checkpoint test', agent: 'claude', model: 'claude-sonnet-4-5', kind: 'repo', repoId: 'r1' })
     await waitFor(async () => expect(((await message()) as HTMLTextAreaElement).value).toBe(prompt))
     expect(screen.getByText(/Written from your message/)).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Undo' }))
@@ -538,6 +539,8 @@ describe('Write a full prompt', () => {
       request: 'add dark mode to settings',
       agent: 'claude',
       model: 'claude-sonnet-4-5',
+      kind: 'repo',
+      repoId: 'r1',
       answers: [
         { question: 'Which of these is it?', answer: 'A dark-mode choice in Settings' },
         { question: 'How much do you want?', answer: 'Follow the system setting too' }
@@ -564,6 +567,8 @@ describe('Write a full prompt', () => {
       request: 'clean up the settings code',
       agent: 'claude',
       model: 'claude-sonnet-4-5',
+      kind: 'repo',
+      repoId: 'r1',
       answers: [{ question: 'What must stay the same?', answer: 'Behaviour users see; No new dependencies; small enough to review at once' }]
     })
   })
@@ -597,8 +602,45 @@ describe('Write a full prompt', () => {
     await user.click(write())
     await user.click(within(await screen.findByRole('group', { name: 'Which page?' })).getByRole('radio', { name: 'Settings' }))
     await user.click(screen.getByRole('button', { name: 'Skip questions' }))
-    expect(fakeApi.writePrompt).toHaveBeenLastCalledWith({ request: 'fix the layout', agent: 'claude', model: 'claude-sonnet-4-5', answers: [] })
+    expect(fakeApi.writePrompt).toHaveBeenLastCalledWith({ request: 'fix the layout', agent: 'claude', model: 'claude-sonnet-4-5', kind: 'repo', repoId: 'r1', answers: [] })
     await waitFor(async () => expect(((await message()) as HTMLTextAreaElement).value).toBe('fix the layout'))
+  })
+
+  it('writes a simple rewrite from the arrow, without the repository, and remembers the choice', async () => {
+    const user = userEvent.setup()
+    fakeApi.writePrompt = vi.fn(async () => ({ status: 'unchanged' }))
+    const first = render(<NewWorkspaceDialog repoId="r1" />)
+    await user.type(await message(), 'fix it')
+    await user.click(screen.getByRole('button', { name: 'Choose how the prompt is written' }))
+    // The two kinds, the chosen one checked; each says what it does.
+    expect(screen.getByRole('menuitemradio', { name: /Read the repository first/ }).getAttribute('aria-checked')).toBe('true')
+    await user.click(screen.getByRole('menuitemradio', { name: /Simple rewrite/ }))
+    await user.click(screen.getByRole('button', { name: 'Simple rewrite' }))
+    expect(fakeApi.writePrompt).toHaveBeenCalledWith({ request: 'fix it', agent: 'claude', model: 'claude-sonnet-4-5', kind: 'rewrite' })
+    first.unmount()
+    // The next time opens on the same kind.
+    render(<NewWorkspaceDialog repoId="r1" />)
+    expect(await screen.findByRole('button', { name: 'Simple rewrite' })).toBeTruthy()
+  })
+
+  it('hands the first call’s notes back with the answers, so the repository is not read again', async () => {
+    const user = userEvent.setup()
+    const questions = [{ question: 'Which page?', options: ['Settings', 'Home'] }]
+    fakeApi.writePrompt = vi.fn().mockResolvedValueOnce({ status: 'ask', questions, notes: 'The page is src/pages/Settings.tsx.' }).mockResolvedValueOnce({ status: 'draft', prompt: 'fix the layout\n\nSettings.' })
+    render(<NewWorkspaceDialog repoId="r1" />)
+    await user.type(await message(), 'fix the layout')
+    await user.click(write())
+    await user.click(within(await screen.findByRole('group', { name: 'Which page?' })).getByRole('radio', { name: 'Settings' }))
+    await user.click(screen.getByRole('button', { name: 'Write prompt' }))
+    expect(fakeApi.writePrompt).toHaveBeenLastCalledWith({
+      request: 'fix the layout',
+      agent: 'claude',
+      model: 'claude-sonnet-4-5',
+      kind: 'repo',
+      repoId: 'r1',
+      answers: [{ question: 'Which page?', answer: 'Settings' }],
+      notes: 'The page is src/pages/Settings.tsx.'
+    })
   })
 
   it('writes on Codex, its model and account, when the workspace starts with Codex', async () => {
@@ -608,14 +650,14 @@ describe('Write a full prompt', () => {
     render(<NewWorkspaceDialog repoId="r1" />)
     await user.type(await message(), 'fix it')
     await user.click(write())
-    expect(fakeApi.writePrompt).toHaveBeenCalledWith({ request: 'fix it', agent: 'codex', model: 'gpt-6.2-sol', instance: 'work' })
+    expect(fakeApi.writePrompt).toHaveBeenCalledWith({ request: 'fix it', agent: 'codex', model: 'gpt-6.2-sol', instance: 'work', kind: 'repo', repoId: 'r1' })
   })
 
   it('isn’t offered when the workspace starts on an agent no profile is written for', async () => {
     fakeState.snapshot.settings.loadouts = [{ agent: 'cursor', model: 'auto', fast: false }]
     render(<NewWorkspaceDialog repoId="r1" />)
     await message()
-    expect(screen.queryByRole('button', { name: 'Write a full prompt' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Read the repository, then write' })).toBeNull()
   })
 
   it('drops an answer about words that changed while the agent wrote', async () => {
@@ -627,7 +669,7 @@ describe('Write a full prompt', () => {
     await user.click(write())
     await user.type(await message(), ' now')
     finish({ status: 'draft', prompt: 'fix it\n\nGuidance.' })
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Write a full prompt' })).toBeTruthy())
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Read the repository, then write' })).toBeTruthy())
     expect(((await message()) as HTMLTextAreaElement).value).toBe('fix it now')
   })
 
@@ -670,7 +712,7 @@ describe('the draft (closing keeps what was typed)', () => {
     const first = render(<NewWorkspaceDialog repoId="r1" />)
     await user.type(await screen.findByRole('textbox', { name: 'Branch name' }), 'fix/login')
     await user.type(await message(), 'Fix the login window')
-    await user.click(screen.getByRole('button', { name: 'Write a full prompt' }))
+    await user.click(screen.getByRole('button', { name: 'Read the repository, then write' }))
     const which = await screen.findByRole('group', { name: 'Which of these is it?' })
     await user.click(within(which).getByRole('radio', { name: 'The session token' }))
     await user.keyboard('{Escape}')

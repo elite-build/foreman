@@ -29,7 +29,7 @@ import { WorkspaceView } from './components/WorkspaceView'
 import { TilesView } from './components/tiles/TilesView'
 import { EditorViews } from './components/editor/EditorViews'
 import { StatusBar } from './components/editor/StatusBar'
-import { editorViewsFor, RAIL_WIDTH, shownEditorView } from './editorLayout'
+import { editorViewsFor, RAIL_NAMES_EXTRA, RAIL_NAMES_MIN_WINDOW, RAIL_NAMES_WIDTH, RAIL_WIDTH, shownEditorView } from './editorLayout'
 import { CHAT_MIN_WIDTH, SIDE_PANEL_MIN_WIDTH, SIDEBAR_DEFAULT_WIDTH, SIDEBAR_MIN_WIDTH, sidebarShows } from './narrowLayout'
 import { workspaceSurfaces } from './archivedView'
 import './components/workspace.css'
@@ -40,6 +40,7 @@ import { EmployeesView } from './components/employees/EmployeesView'
 import { newWorkspaceTarget } from '../../shared/organizations'
 import { Overlays } from './components/Overlays'
 import { Announcer, ToastHost } from './components/Announcer'
+import { TextContextMenu } from './components/TextContextMenu'
 import { Tour } from './components/Tour'
 import { tourStartsOnLaunch } from '../../shared/tour'
 import { sendSetupSelectionToChat } from './components/SetupLog'
@@ -74,6 +75,7 @@ import {
   showToast,
   toggleBottomPanel,
   toggleLeftPanel,
+  toggleRailNames,
   toggleRightPanel,
   toggleTerminalFullscreen,
   toggleWorkspaceFocus,
@@ -97,6 +99,7 @@ export const shortcutActions: ShortcutActions = {
     void attempt(() => api.updateSettings({ theme: dark ? 'light' : 'dark' }))
   },
   toggleLeftPanel,
+  toggleRailNames,
   toggleRightPanel,
   toggleBottomPanel,
   toggleZen,
@@ -185,6 +188,7 @@ export function App() {
   const phoneSetupOpen = useStore((s) => s.phoneSetupOpen)
   const reportProblemOpen = useStore((s) => s.reportProblemOpen)
   const leftPanelOpen = useStore((s) => s.leftPanelOpen)
+  const railNames = useStore((s) => s.railNames)
   const narrowList = useStore((s) => s.narrowList)
   const rightPanelOpen = useStore((s) => s.rightPanelOpen)
   const newWorkspaceRepo = useStore((s) => s.newWorkspaceRepo)
@@ -234,7 +238,8 @@ export function App() {
   // A narrow window folds the list to its rail (narrowLayout.ts) until ⌘B asks for it; not in the Editor layout.
   const folded = !editor && sidebarShows({ windowWidth, windowLayout: snapshot.settings.windowLayout, leftPanelOpen, narrowList }) === 'rail'
   const listShown = leftPanelOpen && (!editor || shownView === 'workspaces') && !folded
-  const sidebarWidth = listShown ? sidebar.size : RAIL_WIDTH
+  const railNamesShown = railNames && windowWidth >= RAIL_NAMES_MIN_WINDOW
+  const sidebarWidth = listShown ? sidebar.size + (railNamesShown ? RAIL_NAMES_EXTRA : 0) : railNamesShown ? RAIL_NAMES_WIDTH : RAIL_WIDTH
   // The main area reaches the window's left edge (where macOS draws the traffic lights).
   const mainFirst = editor ? sidebarRight : !leftPanelOpen || sidebarRight
 
@@ -244,9 +249,9 @@ export function App() {
       style={leftPanelOpen || editor ? { gridTemplateColumns: sidebarRight ? `1fr ${sidebarWidth}px` : `${sidebarWidth}px 1fr` } : undefined}
     >
       {editor ? (
-        <Sidebar resize={sidebar} side={sidebarSide} list={listShown} views={<EditorViews shown={leftPanelOpen ? shownView : null} available={editorViews} />} />
+        <Sidebar resize={sidebar} side={sidebarSide} list={listShown} railNames={railNamesShown} canShowNames={windowWidth >= RAIL_NAMES_MIN_WINDOW} views={<EditorViews shown={leftPanelOpen ? shownView : null} available={editorViews} />} />
       ) : (
-        leftPanelOpen && <Sidebar resize={sidebar} side={sidebarSide} list={!folded} folded={folded} />
+        leftPanelOpen && <Sidebar resize={sidebar} side={sidebarSide} list={!folded} folded={folded} railNames={railNamesShown} canShowNames={windowWidth >= RAIL_NAMES_MIN_WINDOW} />
       )}
       <main className="main">
         <RemoteBanner />
@@ -298,6 +303,7 @@ export function App() {
       {createOrganizationOpen && <CreateOrganizationDialog />}
       <Overlays />
       <Announcer />
+      <TextContextMenu />
       <Tour />
       <StopSafely />
       <WhatsNew />

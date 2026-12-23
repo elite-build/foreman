@@ -1,6 +1,7 @@
 // Labels: words a person puts on a workspace to find it again. One list for all of Foreman, kept on this computer
 // (state.json); a workspace holds the ids of its labels. A label only marks: nothing Foreman does depends on one, and
-// agents, the CLI and the phone never see them. Pure, so main and the renderer read the same rules.
+// agents and the CLI never see them. The phone app shows them and marks workspaces with them, but makes none
+// (docs/decisions.md, 2026-12-07 and its 2026-12-13 change). Pure, so main and the renderer read the same rules.
 
 /** The icons a label may wear, each by at most one label. Lucide names; the renderer draws them (components/labels.tsx). */
 export const LABEL_ICONS = ['flag', 'sunrise', 'tag', 'star', 'bookmark', 'book', 'bug', 'flask', 'rocket', 'lightbulb', 'wrench', 'users', 'heart', 'shield', 'globe', 'package'] as const

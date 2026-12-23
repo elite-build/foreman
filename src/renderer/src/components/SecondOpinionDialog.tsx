@@ -4,7 +4,7 @@
 import { ChevronDown, Lock, Zap } from 'lucide-react'
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { AGENTS, effortLabel, modelInfo, type Loadout } from '../../../shared/agents'
-import { MAX_OPEN_TABS, placeSections, sizeLine } from '../../../shared/handOff'
+import { formatBytes, MAX_OPEN_TABS, placeSections, sizeLine } from '../../../shared/handOff'
 import { permissionNote, readOnlyEnforcement } from '../../../shared/permissions'
 import type { HandOffKind, HandOffPreview } from '../../../shared/types'
 import { api, attempt, availableAgents, openHandOffDialog, openSessions, selectSession, useCapabilities, useStore } from '../store'
@@ -80,8 +80,44 @@ function AccessField({ agent, instance, checked, onChange }: { agent: Loadout['a
   )
 }
 
+/** The task's attachments: the ones that go with it, and the ones that don't with why. */
+function TaskFiles({ files }: { files: NonNullable<HandOffPreview['tasks'][number]['files']> }) {
+  const t = useT()
+  const carried = files.filter((f) => !f.notCarried)
+  const left = files.filter((f) => f.notCarried)
+  return (
+    <div className="handoff-files" data-testid="handoff-files">
+      {carried.length > 0 && (
+        <small className="dlg-hint">
+          {t('secondOpinion.files.carried', { count: carried.length, names: carried.map((f) => (f.bytes !== undefined ? `${f.name} (${formatBytes(f.bytes)})` : f.name)).join(', ') })}
+        </small>
+      )}
+      {left.map((f) => (
+        <small key={f.name} className="dlg-hint" role="note">
+          <Tag tone="warn">{t('secondOpinion.files.notCarriedTag')}</Tag> {t(f.notCarried === 'missing' ? 'secondOpinion.files.missing' : 'secondOpinion.files.tooLarge', { name: f.name })}
+        </small>
+      ))}
+    </div>
+  )
+}
+
 // #2: `prefill` is what the worker asked to have checked (Home's "Worker asks for a review · Open…"); `reportId` is that request.
-export function SecondOpinionDialog({ sourceId, kind, prefill, reportId, readOnly: startReadOnly }: { sourceId: string; kind: HandOffKind; prefill?: string; reportId?: string; readOnly?: boolean }) {
+// `model`: start on this model rather than the preview's (the paused card's "Continue with …").
+export function SecondOpinionDialog({
+  sourceId,
+  kind,
+  prefill,
+  reportId,
+  readOnly: startReadOnly,
+  model: startModel
+}: {
+  sourceId: string
+  kind: HandOffKind
+  prefill?: string
+  reportId?: string
+  readOnly?: boolean
+  model?: Loadout
+}) {
   const source = useStore((s) => s.snapshot!.sessions.find((x) => x.id === sourceId))
   const snapshot = useStore((s) => s.snapshot!)
   const platform = snapshot.platform
@@ -113,10 +149,11 @@ export function SecondOpinionDialog({ sourceId, kind, prefill, reportId, readOnl
     }
     setPreview(next)
     if (!keep) {
-      setModel(next.model)
+      setModel(startModel ?? next.model)
       setMessage(withReviewRequest(next.message, prefill))
-      // Review keeps today's instructions and reads the diff itself; the others ship what's ticked.
-      setUseTask(kind === 'second-opinion' && next.tasks.length > 0)
+      // Review keeps today's instructions and reads the diff itself; the others ship what's ticked. A chat stopped at a
+      // usage limit sends its unfinished message, or the next agent wouldn't know what to go on with.
+      setUseTask((kind === 'second-opinion' || Boolean(next.stoppedAtLimit)) && next.tasks.length > 0)
       setUseAnswer(kind !== 'review' && Boolean(next.answer))
       setUseDiff(kind !== 'review' && Boolean(next.diff))
       setTaskTurnId(next.defaultTaskTurnId)
@@ -295,6 +332,7 @@ export function SecondOpinionDialog({ sourceId, kind, prefill, reportId, readOnl
               />
               {task && useTask && <span className="faint small">{t('secondOpinion.kb', { size: (task.bytes / 1024).toFixed(1) })}</span>}
             </div>
+            {useTask && task?.files && <TaskFiles files={task.files} />}
             <div className="handoff-check">
               <Checkbox checked={useAnswer} disabled={!preview.answer} onChange={(e) => setUseAnswer(e.target.checked)}>
                 {t('secondOpinion.lastAnswer')}
@@ -309,6 +347,7 @@ export function SecondOpinionDialog({ sourceId, kind, prefill, reportId, readOnl
               {preview.diff && <span className="faint small">{t('secondOpinion.kb', { size: (preview.diff.bytes / 1024).toFixed(1) })}</span>}
             </div>
             {kind === 'review' && <small className="dlg-hint">{t('secondOpinion.reviewNote')}</small>}
+            {preview.stoppedAtLimit && <small className="dlg-hint">{t('secondOpinion.limitNote')}</small>}
           </div>
 
           {offersReadOnly && <AccessField agent={model.agent} instance={model.instance} checked={readOnly} onChange={setReadOnly} />}

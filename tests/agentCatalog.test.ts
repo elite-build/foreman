@@ -48,7 +48,7 @@ describe('agent registry', () => {
     expect(AGENT_CATALOG.filter((a) => a.level === 'full').map((a) => a.id)).toEqual([...FULL_AGENT_IDS])
     expect(AGENT_CATALOG.filter((a) => a.level === 'chat').map((a) => a.id)).toEqual([...CHAT_AGENT_IDS])
     expect(AGENT_CATALOG.filter((a) => a.level === 'terminal').map((a) => a.id)).toEqual([...TERMINAL_AGENT_IDS])
-    expect(CHAT_AGENT_IDS).toHaveLength(10)
+    expect(CHAT_AGENT_IDS).toHaveLength(9)
     expect(TERMINAL_AGENT_IDS).toHaveLength(18)
   })
 
@@ -95,11 +95,9 @@ describe('agent registry', () => {
       pi: 'pi-acp',
       commandcode: 'cmd acp --skip-onboarding --no-auto-update --trust',
       omp: 'omp acp',
-      antigravity: 'agy acp',
       goose: 'goose acp'
     })
-    // These two commands were sourced from agent docs only.
-    expect(catalogAgent('antigravity')!.acp!.source).toBe('docs')
+    // Goose's command was sourced from agent docs only.
     expect(catalogAgent('goose')!.acp!.source).toBe('docs')
     expect(AGENT_CATALOG.filter((a) => a.acp?.source === 'reference').length).toBe(8)
   })
@@ -134,8 +132,8 @@ describe('capability-based controls', () => {
   })
 
   it('names what a Chat agent lacks in the picker’s hover note', () => {
-    const antigravity = pickerGroups({ antigravity: { enabled: true } }, { cursor: true, opencode: true }).find((g) => g.level === 'chat')!.agents[0]
-    expect(noteCapabilities(antigravity)).toEqual(['plan', 'steer'])
+    const qwen = pickerGroups({ qwen: { enabled: true } }, { cursor: true, opencode: true }).find((g) => g.level === 'chat')!.agents[0]
+    expect(noteCapabilities(qwen)).toEqual(['plan', 'steer'])
     // Full agents carry no note.
     const claude = pickerGroups(undefined, { cursor: true, opencode: true })[0].agents[0]
     expect(noteCapabilities(claude)).toEqual([])
@@ -144,23 +142,23 @@ describe('capability-based controls', () => {
 
 describe('the picker', () => {
   it('offers only enabled agents, grouped Full / Chat / Terminal', () => {
-    const prefs = { antigravity: { enabled: true }, aider: { enabled: true }, cursor: { enabled: false } }
+    const prefs = { qwen: { enabled: true }, aider: { enabled: true }, cursor: { enabled: false } }
     const groups = pickerGroups(prefs, { cursor: true, opencode: false })
     expect(groups.map((g) => [g.level, g.agents.map((a) => a.id)])).toEqual([
-      ['full', ['claude', 'codex', 'opencode']],
-      ['chat', ['antigravity']],
+      ['full', ['claude', 'codex', 'opencode', 'antigravity']],
+      ['chat', ['qwen']],
       ['terminal', ['aider']]
     ])
     // OpenCode is enabled but not installed: listed, not ready (picking it opens its settings).
     expect(groups[0].agents.find((a) => a.id === 'opencode')!.ready).toBe(false)
-    expect(enabledCount(prefs)).toEqual({ enabled: 5, total: 32 })
+    expect(enabledCount(prefs)).toEqual({ enabled: 6, total: 32 })
   })
 
   it('makes a chat agent available only while enabled; Terminal agents never take chats', () => {
     const off = pickerAgents(undefined, { cursor: false, opencode: false })
-    expect(off).toMatchObject({ claude: true, codex: true, cursor: false, opencode: false, antigravity: false })
+    expect(off).toMatchObject({ claude: true, codex: true, cursor: false, opencode: false, qwen: false })
     expect('aider' in off).toBe(false)
-    expect(pickerAgents({ antigravity: { enabled: true } }, { cursor: true, opencode: true }).antigravity).toBe(true)
+    expect(pickerAgents({ qwen: { enabled: true } }, { cursor: true, opencode: true }).qwen).toBe(true)
   })
 })
 
@@ -169,7 +167,7 @@ describe('catalog page filters', () => {
     const state = { enabled: (id: string) => ['claude', 'antigravity'].includes(id), installed: (id: string) => ['claude', 'aider'].includes(id) }
     expect(filterCatalog(AGENT_CATALOG, 'enabled', '', state).map((a) => a.id)).toEqual(['claude', 'antigravity'])
     expect(filterCatalog(AGENT_CATALOG, 'installed', '', state).map((a) => a.id)).toEqual(['claude', 'aider'])
-    expect(filterCatalog(AGENT_CATALOG, 'chat', '', state)).toHaveLength(10)
+    expect(filterCatalog(AGENT_CATALOG, 'chat', '', state)).toHaveLength(9)
     expect(filterCatalog(AGENT_CATALOG, 'terminal', '', state)).toHaveLength(18)
     expect(filterCatalog(AGENT_CATALOG, 'all', 'qwen', state).map((a) => a.id)).toEqual(['qwen'])
   })

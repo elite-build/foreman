@@ -4,6 +4,7 @@ import { DELEGATION_TOOLS, delegationToolNames } from '../../../shared/foremanDe
 import { ASSISTANT_CLI_ARGS } from '../../../shared/foremanCli'
 import { MAX_FLOW_BYTES } from '../../../shared/flowLimits'
 import { ONE_SHOT_SYSTEM_PROMPT } from '../../../shared/chatTitle'
+import { PROMPT_SCOUT_TURNS } from '../../../shared/promptBrief'
 import {
   createSdkMcpServer,
   query,
@@ -361,6 +362,45 @@ function permissionModeFor(approvals: ApprovalPolicy, planMode: boolean): SdkPer
 }
 
 type ClaudeEffort = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
+/** The read-only tools a repository read gets; no shell, no write, whatever the repository's own settings say (none load). */
+const REPO_READ_TOOLS = ['Read', 'Grep', 'Glob']
+
+/**
+ * One answer on the model asked for: a single turn with no tools, or, with `readRepo`, up to PROMPT_SCOUT_TURNS turns of
+ * read-only tools in `cwd`, the repository. Either way no settings, hooks or session are loaded or kept. A read is ended
+ * after `killAfterMs`: the SDK waits on a process that never finishes.
+ */
+async function claudeAnswer(prompt: string, options: OneShotOptions): Promise<string> {
+  const abortController = new AbortController()
+  const timer = options.readRepo && options.killAfterMs ? setTimeout(() => abortController.abort(), options.killAfterMs) : undefined
+  try {
+    const q = query({
+      prompt,
+      options: {
+        cwd: options.cwd,
+        env: options.env,
+        model: wireModel(options.model || 'claude-haiku-5-5', options.env),
+        ...(options.effort && CLAUDE_EFFORTS.includes(options.effort) ? { effort: options.effort as ClaudeEffort } : {}),
+        maxTurns: options.readRepo ? PROMPT_SCOUT_TURNS : 1,
+        tools: options.readRepo ? REPO_READ_TOOLS : [],
+        ...(options.readRepo ? { allowedTools: REPO_READ_TOOLS } : {}),
+        settingSources: [],
+        persistSession: false,
+        abortController,
+        systemPrompt: options.systemPrompt ?? ONE_SHOT_SYSTEM_PROMPT,
+        pathToClaudeCodeExecutable: executable(options.executablePath)
+      }
+    })
+    let text = ''
+    for await (const message of q) {
+      if (message.type === 'result' && message.subtype === 'success') text = message.result
+    }
+    return text.trim()
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 const CLAUDE_EFFORTS: EffortLevel[] = ['low', 'medium', 'high', 'xhigh', 'max']
 
 /** Per-session settings: fast mode and the chat's output style; for a turn capped at Auto, the rules that still ask. */
@@ -368,6 +408,10 @@ export function turnSettings(req: TurnRequest, supportsFast: boolean, user?: Sdk
   // An AI employee's run: what it keeps of the person's user settings (employeeUserSetup), under Foreman's own.
   const settings: SdkSettings = { ...user }
   if (req.fastMode && supportsFast) settings.fastMode = true
+  // "Compact long chats": Claude Code takes the smaller of this and the model's own window, so a 200k model is unchanged and
+  // a model alias whose window Foreman doesn't know is covered too; it compacts a little under the window. As a flag
+  // setting it comes before the person's own /autocompact choice for Foreman's chats (docs/agents.md 3).
+  if (req.compactWindow) settings.autoCompactWindow = req.compactWindow
   if (req.outputStyle && req.outputStyle !== 'default') settings.outputStyle = req.outputStyle
   if (req.capped?.ceiling === 'auto') settings.permissions = { ...settings.permissions, ask: [...(settings.permissions?.ask ?? []), ...CAPPED_ASK_RULES] }
   return Object.keys(settings).length ? settings : undefined
@@ -1280,28 +1324,10 @@ export const claudeDriver: AgentDriver = {
   // Claude Code's own ~/.claude.json servers, and the claude.ai connectors it lists, are the ones its turn can switch off.
   ownMcpToDisable: (blocked) => blocked.filter((s) => s.from === 'claude' || s.from === 'claude.ai').map((s) => s.name),
 
-  async oneShot(prompt: string, options: OneShotOptions): Promise<string> {
-    const q = query({
-      prompt,
-      options: {
-        cwd: options.cwd,
-        env: options.env,
-        model: wireModel(options.model || 'claude-haiku-5-5', options.env),
-        ...(options.effort && CLAUDE_EFFORTS.includes(options.effort) ? { effort: options.effort as ClaudeEffort } : {}),
-        maxTurns: 1,
-        tools: [],
-        settingSources: [],
-        persistSession: false,
-        systemPrompt: options.systemPrompt ?? ONE_SHOT_SYSTEM_PROMPT,
-        pathToClaudeCodeExecutable: executable(options.executablePath)
-      }
-    })
-    let text = ''
-    for await (const message of q) {
-      if (message.type === 'result' && message.subtype === 'success') text = message.result
-    }
-    return text.trim()
-  },
+  oneShot: (prompt: string, options: OneShotOptions) => claudeAnswer(prompt, options),
+
+  // Write a full prompt (types.ts answerOnce): the same single answer, or, with `readRepo`, one that reads the repository first.
+  answerOnce: (prompt: string, options: OneShotOptions) => claudeAnswer(prompt, options),
 
   listModels: listClaudeModels,
   mcpProbe: openMcpProbe,

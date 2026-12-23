@@ -81,7 +81,7 @@ describe('the sidebar in a narrow window', () => {
     render(<App />)
     expect(rail()).toBeTruthy()
     expect(list()).toBeNull()
-    expect(within(rail()).getByRole('button', { name: 'Personal' })).toBeTruthy()
+    expect(within(rail()).getByRole('button', { name: 'Space: Personal' })).toBeTruthy()
     expect(within(rail()).getByRole('button', { name: 'More to make' })).toBeTruthy()
     act(() => void fireEvent.keyDown(window, { key: 'b', code: 'KeyB', ctrlKey: true }))
     expect(spy('toggleLeftPanel')).toHaveBeenCalled()

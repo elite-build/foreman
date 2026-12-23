@@ -1,0 +1,21 @@
+/* Settings → Connections → Devices → Remote access (RemoteAccessSection.tsx). Layout only: every control is ui/'s. */
+.ra-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 8px 0;
+}
+.ra-callout {
+  padding: 8px 0;
+}
+.ra-devices {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.ra-device {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}

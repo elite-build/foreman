@@ -99,20 +99,16 @@ describe('the loadout editor', () => {
     fakeState.snapshot.settings.loadouts = loadouts
   })
 
-  it('opens a slot with Enter into a named dialog, and Escape closes it back to the card', async () => {
+  it('selects a slot with Enter and updates the inspector for that slot', async () => {
     const user = userEvent.setup()
     render(<LoadoutEditor />)
-    const card = screen.getByRole('button', { name: /^Slot 1: .*Change model$/ })
-    expect(card.getAttribute('aria-expanded')).toBe('false')
-    card.focus()
+    const [first, second] = screen.getAllByRole('button', { name: /^Slot \d: .*Change model$/ })
+    expect(first.getAttribute('aria-current')).toBe('true')
+    expect(screen.getByLabelText('Model for slot 1')).toBeTruthy()
+    second.focus()
     await user.keyboard('{Enter}')
-    const dialog = await screen.findByRole('dialog', { name: 'Model for slot 1' })
-    expect(card.getAttribute('aria-expanded')).toBe('true')
-    expect(card.getAttribute('aria-haspopup')).toBe('dialog')
-    expect(dialog).toBeTruthy()
-    await user.keyboard('{Escape}')
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-    expect(document.activeElement).toBe(card)
+    expect(second.getAttribute('aria-current')).toBe('true')
+    expect(screen.getByLabelText('Model for slot 2')).toBeTruthy()
   })
 
   it('removes a slot with its own named button, never the last one', async () => {
@@ -488,12 +484,12 @@ describe('Settings → Agents & models → an agent', () => {
 
   it('every Full agent has a panel in the map, and nothing else is looked up by name', async () => {
     const { AGENT_PANELS } = await import('../src/renderer/src/components/settings/agentPanels')
-    expect(Object.keys(AGENT_PANELS).sort()).toEqual(['claude', 'codex', 'cursor', 'opencode'])
+    expect(Object.keys(AGENT_PANELS).sort()).toEqual(['antigravity', 'claude', 'codex', 'cursor', 'opencode'])
   })
 
   it('a Chat agent’s page shows its Capabilities where the struck-through chips were', async () => {
     const { AgentsPage } = await import('../src/renderer/src/components/settings/AgentsPage')
-    render(<AgentsPage agent="antigravity" />)
+    render(<AgentsPage agent="qwen" />)
     expect(screen.getByRole('heading', { name: 'Capabilities' })).toBeTruthy()
     expect(screen.getByText('Enforced by: Foreman')).toBeTruthy()
     expect(screen.queryByText('What Foreman can do with it')).toBeNull()

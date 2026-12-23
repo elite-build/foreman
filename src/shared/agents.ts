@@ -60,7 +60,8 @@ const COMMAND_IDS: Record<FullAgentId, CommandId[]> = {
   claude: [...SHARED_COMMANDS, 'plan', 'fastOpus', 'mcpStatus'],
   codex: [...SHARED_COMMANDS, 'plan', 'fast', 'repoMcpStatus'],
   cursor: ['clear', 'repoMcpStatus'],
-  opencode: [...SHARED_COMMANDS, 'plan', 'repoMcpStatus']
+  opencode: [...SHARED_COMMANDS, 'plan', 'repoMcpStatus'],
+  antigravity: ['clear', 'repoMcpStatus']
 }
 
 // #22: every Chat agent has the same few.
@@ -106,6 +107,12 @@ export const AGENTS: Record<AgentKind, AgentInfo> = {
     effortLabel: effortAxisLabel('opencode'),
     builtinCommands: builtinCommands('opencode')
   },
+  antigravity: {
+    kind: 'antigravity',
+    label: 'Antigravity',
+    effortLabel: effortAxisLabel('antigravity'),
+    builtinCommands: builtinCommands('antigravity')
+  },
   // #22
   ...chatAgentInfos()
 }
@@ -139,6 +146,7 @@ export const DEFAULT_MODEL: Record<AgentKind, string> = {
   codex: 'gpt-6.1-sol',
   cursor: 'auto',
   opencode: '',
+  antigravity: '',
   // #22: a chat agent's own default until it lists its models.
   ...(Object.fromEntries(AGENT_CATALOG.filter((a) => a.level === 'chat').map((a) => [a.id, ''])) as Record<ChatAgentId, string>)
 }

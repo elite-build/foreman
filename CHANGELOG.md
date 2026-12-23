@@ -2,6 +2,121 @@
 
 Notable changes to Foreman, newest first. Versions follow [semver](https://semver.org/); see "Releases" in [docs/maintenance.md](docs/maintenance.md) for how a release is made. Each release's sections come in the order a reader needs them: **Before you update** (anything to do or know first), **Security**, **Fixed**, **Added**, **Changed**, and **Development** (for contributors only, left out of the release's notes in the app). Releases up to 1.2.12 list them as Added, Changed, Fixed, Security and Development.
 
+## 2.3.0 (2026-12-18)
+
+### Before you update
+
+- If you set your own `/autocompact` window in Claude Code, Foreman's Claude chats now use 400,000 tokens instead. To keep yours, choose **Claude Code decides** under **Settings → Agents & models → Claude Code → Compact long chats**. ([#324](https://github.com/elite-build/foreman/pull/324))
+
+### Added
+
+- Approvals, questions, held pushes and memory proposals can be answered right on their tiles on **Home**. ([#325](https://github.com/elite-build/foreman/pull/325))
+- **Show: Only what needs me** on **Home** hides running work and quiet lanes. ([#325](https://github.com/elite-build/foreman/pull/325))
+
+### Changed
+
+- Claude chats on 1M-context models now compact when their context nears 400,000 tokens, instead of near 1M. Long chats cost less, but Claude works from a summary sooner. Choose another size, or **Claude Code decides**, in **Settings → Agents & models → Claude Code → Compact long chats**. ([#324](https://github.com/elite-build/foreman/pull/324))
+- **Home** shows your spaces on top (**Everything**, **Personal**, each organization) with links to every repository and channel. Below them is one lane per repository, busiest first, or one per channel with **Lanes by Channel**. Before, it was one list followed by **Recently active**. ([#325](https://github.com/elite-build/foreman/pull/325))
+- Clicking a space or repository on the rail now narrows **Home** to it. Pick **Everything** on **Home** to see all of it again. ([#325](https://github.com/elite-build/foreman/pull/325))
+- A repository's badge on the rail now also counts employees' questions and held actions in it, matching its lane on **Home**. ([#325](https://github.com/elite-build/foreman/pull/325))
+- **Home** no longer has an **All repositories** dropdown; use the repository links under the spaces. ([#325](https://github.com/elite-build/foreman/pull/325))
+
+## 2.2.1 (2026-12-17)
+
+### Security
+
+- **Write a full prompt** now reads the repository first by default: the model the workspace starts on reads your code (read only) before writing the prompt, so parts of it go to that model's provider before the workspace exists. To send only your request, as before, pick **Simple rewrite** from the arrow beside the button; Foreman remembers the choice. ([#322](https://github.com/elite-build/foreman/pull/322))
+
+### Fixed
+
+- Hovering a tile on the sidebar rail no longer pops a tooltip under the pointer, over the next tile. A name that is cut short shows in full beside its tile after a moment. ([#320](https://github.com/elite-build/foreman/pull/320))
+- **Write a full prompt** no longer asks its questions twice, which ended in "The prompt didn't come back as expected" after **Skip questions**. ([#322](https://github.com/elite-build/foreman/pull/322))
+
+### Added
+
+- **Write a full prompt** has an arrow with two kinds: **Simple rewrite**, and **Read the repository first**, where the model reads your code so the prompt names the real files and checks. ([#322](https://github.com/elite-build/foreman/pull/322))
+
+### Changed
+
+- On the sidebar rail, repositories, **All**, **Team** and **Channels** are square tiles with their name under them, like the spaces. Before, repositories were unnamed rectangles, and **All** was a word rather than an icon. ([#320](https://github.com/elite-build/foreman/pull/320))
+- In tiles view, hovering a repository no longer shows its folder and status. The names view (`»`) still shows each repository's status line. ([#320](https://github.com/elite-build/foreman/pull/320))
+- Prompts from **Write a full prompt** are shorter and say what to do and how to check it. Before, they split the work across other models and added a retry rule. ([#322](https://github.com/elite-build/foreman/pull/322))
+
+### Development
+
+- The Android app in `mobile/` (not in a store yet), with more than one computer paired, opens on **Your computers** and shows one computer at a time. **←** goes back to pick another, and a diamond on it, or a notice with **Open**, says when another computer needs you. **New chat** starts on the computer shown, and answering another computer's request switches to it. ([#321](https://github.com/elite-build/foreman/pull/321))
+
+## 2.2.0 (2026-12-14)
+
+### Fixed
+
+- On Windows, **Sign in** and **Update** for Antigravity now run `agy login` and `agy update`. Before, they opened a terminal that failed with "is not recognized as an internal or external command". ([#308](https://github.com/elite-build/foreman/pull/308))
+- On Windows, a Run script or terminal command that starts with a quoted program path now runs. Before, the quotes reached cmd.exe escaped and the command wasn't found. ([#308](https://github.com/elite-build/foreman/pull/308))
+- Right-click menus no longer close when a panel next to them scrolls, for example a chat that is still streaming. ([#311](https://github.com/elite-build/foreman/pull/311))
+- Sending a message from the phone app to an agent that isn't working no longer fails with "Cannot read properties of null". ([#315](https://github.com/elite-build/foreman/pull/315))
+
+### Added
+
+- Right-clicking a text field (the message box, search boxes, **Settings** fields, dialogs) shows **Cut**, **Copy**, **Paste** and **Select all**. In the message box, selected text also gets **Format as code** and **Format as quote**. ([#311](https://github.com/elite-build/foreman/pull/311))
+- Right-clicking selected text in a chat shows **Copy**, **Quote in reply**, **Ask about this** (opens **Ask Foreman** with the words) and **Find in chat**. ([#311](https://github.com/elite-build/foreman/pull/311))
+- Right-clicking a link in a chat shows **Open link** and **Copy link**. ([#311](https://github.com/elite-build/foreman/pull/311))
+- **GPT-6.3 Astra** in the Codex model picker. ([#316](https://github.com/elite-build/foreman/pull/316))
+- The active space's card on the sidebar rail lists **All** and its repositories, with **Team** and **Channels** above them in an organization. ([#317](https://github.com/elite-build/foreman/pull/317))
+- The `»` / `«` button at the foot of the rail (`Ctrl+Shift+\` / `⌘⇧\`) widens it to show full repository names and status lines. ([#317](https://github.com/elite-build/foreman/pull/317))
+
+### Changed
+
+- **Inbox** and **Work** are no longer tabs on the sidebar rail. What waits on you is now in a **Needs you** section at the top of the list, as counts on repository tiles, and as links to other spaces at the bottom. ([#317](https://github.com/elite-build/foreman/pull/317))
+- **Settings → Agents & models → Loadout** is now two columns: pick a slot on the left, then its agent, model, reasoning effort and Fast on the right, with older models behind **Show older versions**. Before, it listed every model from every agent in four columns. ([#309](https://github.com/elite-build/foreman/pull/309))
+- Foreman now bundles Codex 0.177.4 (was 0.171.0). Existing chats resume on it. If you set your own Codex executable path, Foreman keeps using it, and GPT-6.3 Astra appears only if it is 0.177.0 or later. ([#316](https://github.com/elite-build/foreman/pull/316))
+
+### Development
+
+- The Android app in `mobile/` (not in a store yet) picks a space and repository from a drawer, shows agents' messages formatted, keeps the message box above the keyboard, reconnects after the phone is locked, and attaches screenshots, photos and files. ([#310](https://github.com/elite-build/foreman/pull/310), [#312](https://github.com/elite-build/foreman/pull/312), [#313](https://github.com/elite-build/foreman/pull/313), [#314](https://github.com/elite-build/foreman/pull/314))
+- The Android app can also commit, push, open and merge pull requests, comment on lines in **Changes**, run and fix checks, start **New chat here**, set the chat's model, effort, **Fast** and **Plan**, and rename, pin, label or archive a conversation. Its APK must be rebuilt for the new native modules. ([#314](https://github.com/elite-build/foreman/pull/314), [#318](https://github.com/elite-build/foreman/pull/318))
+- Codex protocol types are regenerated from 0.177.4. ([#316](https://github.com/elite-build/foreman/pull/316))
+
+## 2.1.0 (2026-12-12)
+
+### Security
+
+- The first time a browser or phone opens this computer through the hub, the computer asks you to approve it, showing who the hub says is asking and a code to compare. Turning off **Approve each new device here** lets browsers straight in; the phone app is always asked about. ([#306](https://github.com/elite-build/foreman/pull/306))
+- Devices that came in through the hub are signed out after 30 days unused or a year in all, and can be revoked under **Remote access**. Foreman tells you when one gets in without being asked. ([#306](https://github.com/elite-build/foreman/pull/306))
+- Signing in to the hub hands your GitHub sign-in to it once, and Foreman keeps it nowhere. A computer with no public address downloads Cloudflare's `cloudflared`, refused unless its checksum matches the published one, and runs its tunnel only while private access is on. ([#306](https://github.com/elite-build/foreman/pull/306))
+
+### Fixed
+
+- A chat whose account was removed under **Settings → Agents & models** now goes on with the agent's default account and the same conversation, where that account keeps it, and says so once. Before, it stopped on every message until you chose **Default** in its model picker. A chat whose conversation is in the removed account's own config folder still asks you to choose another account. ([#298](https://github.com/elite-build/foreman/pull/298))
+- **Max** is no longer cut off in the model picker's effort row. ([#300](https://github.com/elite-build/foreman/pull/300))
+
+### Added
+
+- **Settings → Connections → Devices → Remote access**: sign this computer in with GitHub, and open Foreman on it from any browser or phone at `app.foremanapp.dev`. A computer with no public address gets one from the hub, so no Tailscale or port forwarding is needed. ([#306](https://github.com/elite-build/foreman/pull/306))
+- `foreman connect` signs a computer in to the hub from a terminal, and `foreman connect status`, `leave` and `cancel` manage it. ([#306](https://github.com/elite-build/foreman/pull/306))
+- **New workspace** has an **Auto** choice in its **Model** list. It starts a plain request that your approved checks can judge on Haiku 5.5, and everything else on Opus 5.5, and says why in the chat. ([#302](https://github.com/elite-build/foreman/pull/302))
+- With **Auto**, if the checks fail after Haiku's first turn, the files and chat go back to before your first message and Opus 5.5 does the task once. ([#302](https://github.com/elite-build/foreman/pull/302))
+- Put **labels** on workspaces to find them again. **Important** and **Someday** come first; right-click a workspace and choose **Labels** to set them or make a new one. A label is an icon and a word and does nothing else. ([#301](https://github.com/elite-build/foreman/pull/301))
+- **Group by** in Work has a **Label** choice, and the **Labels** list at the foot of Work narrows it to one label (click it again to see everything). ([#301](https://github.com/elite-build/foreman/pull/301))
+- **Git backup** saves your labels and which workspaces wear them. ([#301](https://github.com/elite-build/foreman/pull/301))
+- Searching in the model picker groups results under each agent and says whether picking one switches right away or asks first. The arrow keys move between the agent list and the models. ([#300](https://github.com/elite-build/foreman/pull/300))
+- Antigravity's turns keep running when Foreman closes. ([#305](https://github.com/elite-build/foreman/pull/305))
+
+### Changed
+
+- The model picker in the chat box now lists agents on the left and their models on the right, so more models show at once. It opens on the chat's own agent. ([#300](https://github.com/elite-build/foreman/pull/300))
+- Picking another agent's model in a chat with messages now opens **Continue this chat** and **Open a new chat instead** under that model, so effort and Fast stay visible. Before, those two choices replaced the effort and Fast controls. ([#300](https://github.com/elite-build/foreman/pull/300))
+- The picker's loadouts are the first entry in its agent list, and another agent's loadout shows that agent's name and its shortcut instead of "Switches agent". ([#300](https://github.com/elite-build/foreman/pull/300))
+- A workspace's right-click menu now has **Labels**, **Status** and **Save for later** as lines that open to the side. Before, **Status** and **Save for later** were listed in the menu itself. ([#301](https://github.com/elite-build/foreman/pull/301))
+- **Antigravity** is now a full agent, on by default, with its own **Settings → Agents & models → Antigravity** panel for `agy login`, a Gemini API key and `agy update`. Before, it was a chat agent you turned on yourself. ([#305](https://github.com/elite-build/foreman/pull/305))
+
+### Development
+
+- The Android app in `mobile/` (not in a store yet) is rebuilt as a list of conversations, one per workspace, with what needs you first. Approvals and questions are answered from one button where the message box was, changes open one file per page, **New chat** chooses agent, repository and computer, pairing opens the camera first, and the icon is Foreman's hard hat. ([#299](https://github.com/elite-build/foreman/pull/299))
+- The Android app has a **Theme** setting under Computers: **System**, **Light** or **Dark**. ([#303](https://github.com/elite-build/foreman/pull/303))
+- The Android and iOS app can sign in with GitHub under **Your computers** and add your computers from the list, with no QR code to scan. ([#306](https://github.com/elite-build/foreman/pull/306))
+- `docs/router.md` records the model router's design and its review; Auto's rule and takeover are in `src/shared/router/auto.ts` and `src/main/autoStart.ts`. ([#302](https://github.com/elite-build/foreman/pull/302))
+- `docs/connect.md` describes the hub's protocol and API as the apps use it. The hub itself is a Cloudflare Worker that lives in its own repository. ([#306](https://github.com/elite-build/foreman/pull/306))
+
 ## 2.0.0 (2026-12-04)
 
 ### Security

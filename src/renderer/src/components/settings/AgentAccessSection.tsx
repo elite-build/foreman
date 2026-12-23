@@ -38,7 +38,7 @@ function useAgentAccess(): [AgentAccessInfo | null, (next: AgentAccessInfo) => v
 }
 
 /** Read-only text to copy (the address, a setup command), as the browser link in the phone's pairing panel. */
-function CopyText({ control, value, copyLabel }: { control: FieldControlProps; value: string; copyLabel: string }) {
+export function CopyText({ control, value, copyLabel }: { control: FieldControlProps; value: string; copyLabel: string }) {
   const t = useT()
   const [copied, setCopied] = useState(false)
   const copy = () =>

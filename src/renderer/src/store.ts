@@ -6,6 +6,7 @@ import type { Attachment } from '../../shared/types'
 import { useMemo, useSyncExternalStore } from 'react'
 import type { AdoptWorktreeOptions, AgentKind, AppSnapshot, ApprovalRequest, ArchiveProgressStep, Bridge, ChatHit, ChatItem, CheckConsentItem, NoteHit, CreateWorkspaceOptions, HandOffKind, MainEvent, PromptTemplate, Session, SessionPatch } from '../../shared/types'
 import { AGENT_ORDER, setModelCatalog, type Loadout, type ModelCatalog } from '../../shared/agents'
+import type { PromptKind } from '../../shared/promptBrief'
 import type { PromptQuestion } from '../../shared/promptWriter'
 import { pickerAgents } from '../../shared/agentPicker'
 import { waitingOnLimit } from '../../shared/limits'
@@ -38,6 +39,7 @@ import { isNotGitRepoError, type GitIdentity } from '../../shared/types'
 import { shareUnchanged } from '../../shared/reconcile'
 import { appendToItems } from '../../shared/chatAppend'
 import { currentSpace, holdsWorkspaces, newWorkspaceTarget, spaceOf, spacesOn } from '../../shared/organizations'
+import type { HomeChannel, HomeScope, LanesBy } from '../../shared/homeLanes'
 import { normalizeQuickTiles, type QuickTile } from '../../shared/quickTiles'
 import { lastSettingsPage } from './settingsMemory'
 import { bridge, clientKind, followLanguage, socketBridge } from './bridge'
@@ -65,8 +67,38 @@ const workspaceFocusOf = (raw: unknown): Record<string, WorkspaceFocus> =>
 
 /** An archive running in the background, for the sidebar row and the header: the step main last started, or stopped on a failure. */
 
-/** The sidebar's modes, one per tab on its rail (Sidebar.tsx). Team and Channels are an organization's. */
-export type SidebarMode = 'inbox' | 'work' | 'team' | 'channels'
+/** The sidebar's modes (Sidebar.tsx). Work shows All or a picked repository; Team and Channels are an organization's. */
+export type SidebarMode = 'work' | 'team' | 'channels'
+
+export interface SpacePick {
+  mode: SidebarMode
+  repo: string | null
+}
+
+function spaceKey(space: string | null): string {
+  return space ?? '__personal__'
+}
+
+function loadSpacePicks(): Record<string, SpacePick> {
+  const raw = loadPref<unknown>('spacePicks', {})
+  if (!raw || typeof raw !== 'object') return {}
+  const out: Record<string, SpacePick> = {}
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (!v || typeof v !== 'object') continue
+    const rec = v as Record<string, unknown>
+    const mode: SidebarMode = rec.mode === 'team' || rec.mode === 'channels' ? rec.mode : 'work'
+    const repo = typeof rec.repo === 'string' ? rec.repo : null
+    out[k] = { mode, repo }
+  }
+  return out
+}
+
+const spacePicks: Record<string, SpacePick> = loadSpacePicks()
+
+function rememberSpacePick(space: string | null, pick: SpacePick): void {
+  spacePicks[spaceKey(space)] = pick
+  savePref('spacePicks', spacePicks)
+}
 
 export interface ArchiveRun {
   stopped: boolean
@@ -136,11 +168,18 @@ interface State {
   // workspace from its width); and whether the sheet is open. ⌘⌥B opens and closes the sheet then.
   panelSheet: boolean
   panelSheetOpen: boolean
-  // The mode the sidebar's rail has picked (its panel shows that one): what needs you, every workspace, and in an
-  // organization its team and channels. Remembered; a mode the space shown hasn't falls back to Work (Sidebar.tsx).
+  // The mode the sidebar's rail has picked (its panel shows that one): Work (All or a single repository), and in an
+  // organization its Team and Channels. Remembered; a mode the space shown hasn't falls back to Work (Sidebar.tsx).
   sidebarMode: SidebarMode
+  // Whether the sidebar rail shows names (212px) instead of tiles (70px). Remembered across all spaces.
+  railNames: boolean
   // Home shows every space ('all', the default) or the one the sidebar shows ('space'); held until quit.
   homeScope: 'all' | 'space'
+  // The channel Home is narrowed to ('org' is the organization's own); null: none. Held until quit.
+  homeChannel: HomeChannel | null
+  // Home's lanes by repository or by channel, and whether it shows only what needs the person. Remembered.
+  homeLanesBy: LanesBy
+  homeOnlyMine: boolean
   // Home's Get started row is opened to its full list.
   checklistOpen: boolean
   rightPanelOpen: boolean
@@ -173,7 +212,8 @@ interface State {
   // The Second opinion / Continue dialog, open for this chat.
   // #2: `prefill` is what an agent asked to have checked (`foreman review`), from Home's row; `reportId` is that request.
   // #17 readOnly: Access → Read-only starts ticked (an auto review's "Review again…").
-  handOffDialog: { sourceId: string; kind: HandOffKind; prefill?: string; reportId?: string; readOnly?: boolean } | null
+  // `model`: the model the dialog starts on in place of the preview's (a paused chat's "Continue with Codex…").
+  handOffDialog: { sourceId: string; kind: HandOffKind; prefill?: string; reportId?: string; readOnly?: boolean; model?: Loadout } | null
   // Export… for one workspace, or Import….
   portDialog: { kind: 'export'; workspaceId: string } | { kind: 'import' } | null
   // "Run a new check command?": commands waiting for the user's approval.
@@ -303,7 +343,11 @@ let state: State = {
   panelSheet: false,
   panelSheetOpen: false,
   sidebarMode: loadPref<SidebarMode>('sidebarMode', 'work'),
+  railNames: loadPref<boolean>('railNames', false),
   homeScope: 'all',
+  homeChannel: null,
+  homeLanesBy: loadPref<LanesBy>('homeLanesBy', 'repo'),
+  homeOnlyMine: loadPref<boolean>('homeOnlyMine', false),
   checklistOpen: loadPref('checklistOpen', false),
   tiles: loadPref<string[]>('tiles', []),
   quickTiles: normalizeQuickTiles(loadPref<unknown>('quickTiles', null)),
@@ -961,6 +1005,9 @@ function handleEvent(event: MainEvent): void {
     case 'agent-access':
       for (const listener of agentAccessListeners) listener(event.info)
       return
+    case 'connect-hub':
+      for (const listener of connectHubListeners) listener()
+      return
     // Cloud workspaces: a repository's base build streams its output to whoever shows its log.
     case 'cloud-build-log':
       for (const listener of buildLogListeners) listener(event.repoId, event.buildId, event.chunk)
@@ -979,6 +1026,13 @@ function handleEvent(event: MainEvent): void {
 
 const buildLogListeners = new Set<(repoId: string, buildId: string, chunk: string) => void>()
 const agentAccessListeners = new Set<(info: AgentAccessInfo) => void>()
+const connectHubListeners = new Set<() => void>()
+
+/** The link to the hub moved (a sign-in started or ended, a device came in, a check-in failed): ask again for what to show. */
+export function onConnectHub(listener: () => void): () => void {
+  connectHubListeners.add(listener)
+  return () => connectHubListeners.delete(listener)
+}
 
 /** Agents on this computer: the new state whenever a sign-in starts, ends or is approved or revoked, or the listener moves. */
 export function onAgentAccess(listener: (info: AgentAccessInfo) => void): () => void {
@@ -1259,15 +1313,30 @@ export function showRepoHome(repoId: string | null): void {
   if (repoId) followSpace(repoId)
   savePref('sidebarRepo', repoId)
   updateSidebarView({ repo: repoId })
+  setState({ homeChannel: null })
   selectWorkspace(null)
 }
 
-/** Show one space in the sidebar (null: Personal): its repositories, all of them, and (unless `home` is false) its Home. */
+/** Show one space in the sidebar (null: Personal), restoring what was last picked in it (All the first time). */
 export function setSpace(space: string | null, { home = true }: { home?: boolean } = {}): void {
+  const current = state.snapshot ? currentSpace(state.snapshot.organizations, state.space) : state.space
+  rememberSpacePick(current, { mode: state.sidebarMode, repo: state.sidebarView.repo })
+  const restored = spacePicks[spaceKey(space)] ?? { mode: 'work', repo: null }
   savePref('space', space)
-  savePref('sidebarRepo', null)
-  setState({ space, sidebarView: { ...state.sidebarView, repo: null } })
+  savePref('sidebarMode', restored.mode)
+  savePref('sidebarRepo', restored.repo)
+  setState({ space, sidebarMode: restored.mode, sidebarView: { ...state.sidebarView, repo: restored.repo }, homeChannel: null, ...(home ? { homeScope: 'space' as const } : {}) })
   if (home) selectWorkspace(null)
+}
+
+/** Pick a repository (or null for All) in the current space's rail, switching to Work mode. */
+export function setSidebarRepo(repoId: string | null): void {
+  const current = state.snapshot ? currentSpace(state.snapshot.organizations, state.space) : state.space
+  rememberSpacePick(current, { mode: 'work', repo: repoId })
+  savePref('sidebarMode', 'work')
+  savePref('sidebarRepo', repoId)
+  setState({ sidebarMode: 'work', sidebarView: { ...state.sidebarView, repo: repoId }, homeScope: 'space', homeChannel: null })
+  if (state.leftPanelOpen && !state.narrowList && listFolds(window.innerWidth, state.snapshot?.settings.windowLayout)) setState({ narrowList: true })
 }
 
 /** A repository opened from elsewhere (Home, a link, the palette) brings the sidebar to its space, so it is listed. */
@@ -1368,10 +1437,18 @@ export function openPanelSheet(open: boolean): void {
  * picking a mode there shows the list beside the rail too (as ⌘B does).
  */
 export function setSidebarMode(mode: SidebarMode): void {
+  const current = state.snapshot ? currentSpace(state.snapshot.organizations, state.space) : state.space
+  rememberSpacePick(current, { mode, repo: state.sidebarView.repo })
   savePref('sidebarMode', mode)
   setState({ sidebarMode: mode })
-  if (mode === 'inbox') recordMilestone('needsYou')
   if (state.leftPanelOpen && !state.narrowList && listFolds(window.innerWidth, state.snapshot?.settings.windowLayout)) setState({ narrowList: true })
+}
+
+/** Toggle whether the sidebar rail shows names (212px) or tiles (70px); remembered across all spaces. */
+export function toggleRailNames(): void {
+  const next = !state.railNames
+  savePref('railNames', next)
+  setState({ railNames: next })
 }
 
 /** The sidebar's Work list by repository, by state or by label; kept for next time. */
@@ -1386,14 +1463,36 @@ export function setSidebarLabel(label: string | null): void {
   updateSidebarView({ label })
 }
 
-/**
- * Home's Space filter: every space (the sidebar stays where it is), or one space, which also brings the sidebar there
- * (`space`: an organization's id, or null for Personal).
- */
-export function setHomeSpace(space: string | null | 'all'): void {
-  if (space === 'all') return setState({ homeScope: 'all' })
-  setState({ homeScope: 'space' })
-  setSpace(space)
+/** Home's scope, from its Space row, its links and its lanes' names: everything (the rail's repository is cleared too), a space, a repository or a channel. */
+export function setHomeScope(scope: HomeScope): void {
+  const clearRepo = () => {
+    savePref('sidebarRepo', null)
+    updateSidebarView({ repo: null })
+  }
+  if (scope.kind === 'all') {
+    clearRepo()
+    return setState({ homeScope: 'all', homeChannel: null })
+  }
+  if (scope.kind === 'repo') {
+    showRepoHome(scope.repoId)
+    return setState({ homeScope: 'space' })
+  }
+  const shown = state.snapshot ? currentSpace(state.snapshot.organizations, state.space) : state.space
+  if (scope.space !== shown) setSpace(scope.space)
+  // setSpace brings back the repository last picked there: Home is narrowed to the space, not to it.
+  clearRepo()
+  setState({ homeScope: 'space', homeChannel: scope.kind === 'channel' ? { orgId: scope.space, channel: scope.channel } : null })
+  if (scope.space === shown) selectWorkspace(null)
+}
+
+export function setHomeLanesBy(by: LanesBy): void {
+  savePref('homeLanesBy', by)
+  setState({ homeLanesBy: by })
+}
+
+export function setHomeOnlyMine(on: boolean): void {
+  savePref('homeOnlyMine', on)
+  setState({ homeOnlyMine: on })
 }
 
 /** Opens Home's Get started row to its full list, or folds it back; kept for next time. */
@@ -2040,7 +2139,7 @@ export interface NewWorkspaceDraft {
   startWith: 'message' | 'template' | 'flow' | 'link'
   linkText: string
   files: { path: string; name: string; kind: Attachment['kind']; preview?: string }[]
-  asked: { request: string; writer: Pick<Loadout, 'agent' | 'model' | 'instance'>; questions: PromptQuestion[] } | null
+  asked: { request: string; writer: Pick<Loadout, 'agent' | 'model' | 'instance'>; questions: PromptQuestion[]; kind?: PromptKind; notes?: string } | null
   picks: Record<number, string[]>
   ownWords: Record<number, string>
   branchKind: 'new' | 'existing'
@@ -2187,13 +2286,15 @@ export type UiCommand =
   | 'chat-previous-turn'
   | 'chat-needs-me'
   | 'chat-needs-none'
-export function sendUiCommand(command: UiCommand, workspaceId: string): void {
-  window.dispatchEvent(new CustomEvent('foreman:command', { detail: { command, workspaceId } }))
+  // The right-click menu's Find in chat: the chat's find bar opens with `text` (the selected words) as its query.
+  | 'find-in-chat'
+export function sendUiCommand(command: UiCommand, workspaceId: string, text?: string): void {
+  window.dispatchEvent(new CustomEvent('foreman:command', { detail: { command, workspaceId, text } }))
 }
-export function onUiCommand(handler: (command: UiCommand, workspaceId: string) => void): () => void {
+export function onUiCommand(handler: (command: UiCommand, workspaceId: string, text?: string) => void): () => void {
   const listener = (event: Event) => {
-    const { command, workspaceId } = (event as CustomEvent<{ command: UiCommand; workspaceId: string }>).detail
-    handler(command, workspaceId)
+    const { command, workspaceId, text } = (event as CustomEvent<{ command: UiCommand; workspaceId: string; text?: string }>).detail
+    handler(command, workspaceId, text)
   }
   window.addEventListener('foreman:command', listener)
   return () => window.removeEventListener('foreman:command', listener)

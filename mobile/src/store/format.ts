@@ -1,4 +1,5 @@
 // Words for what the screens show, in one place: a computer's connection, this phone's access, agents, and times.
+import type { AppSnapshot, Workspace } from '@shared/types'
 import type { ComputerLink, Scope } from '../api/connection'
 
 export type Mark = 'needs-you' | 'working' | 'ready' | 'done' | 'failed' | 'idle' | 'asleep' | 'offline'
@@ -93,4 +94,24 @@ function modelName(model: string): string {
 /** "Claude (Opus)", "Codex (GPT-6)": who you are talking to. */
 export function agentLabel(agent: string, model?: string): string {
   return model ? `${agentName(agent)} (${modelName(model)})` : agentName(agent)
+}
+
+/** "Codex (GPT-6 mini)": who a chat is with, in the model's own name when the computer's catalog has one. */
+export function chatAgentLabel(snapshot: AppSnapshot | null, agent: string, model: string): string {
+  const models = (snapshot?.catalog?.agents as Record<string, { models: { id: string; label: string; aliases?: string[] }[] } | undefined> | undefined)?.[agent]?.models ?? []
+  const named = models.find((m) => m.id === model || (m.aliases ?? []).includes(model))
+  return named ? `${agentName(agent)} (${named.label})` : agentLabel(agent, model)
+}
+
+/** What a failed call says, or the fallback when it says nothing. */
+export function errorText(err: unknown, fallback = 'The computer did not take that.'): string {
+  return err instanceof Error && err.message !== '' ? err.message : fallback
+}
+
+/**
+ * A cloud workspace whose sandbox isn't running. Reads that would wake it (git status, checks, what archiving does) are
+ * left for when the person opens it on the computer: a look from the phone must not start a sandbox.
+ */
+export function asleep(workspace: Workspace): boolean {
+  return Boolean(workspace.cloud) && workspace.cloud?.status !== 'running'
 }

@@ -2,10 +2,10 @@
   "schemaVersion": 1,
   "packageNotices": [
     {
-      "packages": ["@openai/codex@0.171.0", "@openai/codex@0.171.0-*"],
+      "packages": ["@openai/codex@0.177.4", "@openai/codex@0.177.4-*"],
       "license": "Apache-2.0",
       "notices": ["LICENSE"],
-      "source": "https://github.com/openai/codex/tree/rust-v0.171.0",
+      "source": "https://github.com/openai/codex/tree/rust-v0.177.4",
       "reason": "The launcher and platform packages (installed under @openai/codex-<platform>) declare Apache-2.0 but ship no license file; Foreman's LICENSE is the Apache-2.0 text."
     },
     {
@@ -132,7 +132,7 @@
     {
       "id": "claude-code-binary",
       "name": "Claude Code native binary (@anthropic-ai/claude-agent-sdk platform package)",
-      "version": "0.3.330",
+      "version": "0.3.354",
       "license": "LicenseRef-Anthropic-Commercial",
       "review": "claude-agent-sdk",
       "files": ["node_modules/@anthropic-ai/claude-agent-sdk-*/claude", "node_modules/@anthropic-ai/claude-agent-sdk-*/claude.exe"],
@@ -178,21 +178,21 @@
     },
     {
       "id": "codex-binaries",
-      "name": "Codex CLI 0.171.0 executables (@openai/codex platform package)",
-      "version": "0.171.0",
+      "name": "Codex CLI 0.177.4 executables (@openai/codex platform package)",
+      "version": "0.177.4",
       "license": "Apache-2.0",
       "files": ["node_modules/@openai/codex-*/vendor/*/bin/*", "node_modules/@openai/codex-*/vendor/*/codex-resources/*"],
       "notices": ["LICENSE"],
-      "source": "https://github.com/openai/codex/tree/rust-v0.171.0"
+      "source": "https://github.com/openai/codex/tree/rust-v0.177.4"
     },
     {
       "id": "ripgrep-codex",
-      "name": "ripgrep, as shipped with Codex (reports 15.2.0, rev e89fff89ac)",
-      "version": "15.2.0",
+      "name": "ripgrep, as shipped with Codex (reports 16.0.0, rev 669cb4c755)",
+      "version": "16.0.0",
       "license": "Unlicense OR MIT",
       "files": ["node_modules/@openai/codex-*/vendor/*/codex-path/rg", "node_modules/@openai/codex-*/vendor/*/codex-path/rg.exe"],
       "notices": ["docs/licenses/ripgrep.txt"],
-      "source": "https://github.com/BurntSushi/ripgrep/tree/15.2.0"
+      "source": "https://github.com/BurntSushi/ripgrep/tree/16.0.0"
     },
     {
       "id": "node-pty",

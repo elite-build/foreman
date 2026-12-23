@@ -1,14 +1,14 @@
 // One workspace's conversation, followed live: you on the right, the agent on the left, its work folded to a line between
 // messages, the changes as an attachment, and what waits on you (requests, queued messages) at the bottom, newest last.
-import { memo, useMemo, useState } from 'react'
+import { memo, useMemo, useState, type ReactNode } from 'react'
 import { ActivityIndicator, FlatList, Pressable, View, type ListRenderItem } from 'react-native'
-import { ChevronDown, ChevronRight, FileDiff, FileText, ListChecks, Search, Terminal, Wrench, type LucideIcon } from 'lucide-react-native'
+import { ChevronDown, ChevronRight, FileDiff, FileText, ImageIcon, ListChecks, Paperclip, Search, Terminal, Wrench, type LucideIcon } from 'lucide-react-native'
 import type { ApprovalRequest, DiffStat, QueuedMessage, Repo, Session, Workspace } from '@shared/types'
 import type { ComputerLink } from '../../api/connection'
 import { agoWords, agentLabel, canOperate, clock } from '../../store/format'
 import { useChat } from '../../store/useChat'
 import { mono, size, useTheme } from '../../theme'
-import { Avatar, Button, StatusLine, Text } from '../../ui'
+import { Avatar, Button, Markdown, StatusLine, Text } from '../../ui'
 import { buildRows, liveLabel, stepSummary, toolTarget, type Row } from './rows'
 import { RequestMessage } from './RequestMessage'
 import type { Answer } from './useAnswer'
@@ -25,12 +25,15 @@ export interface ConversationProps {
   onOpenChanges(): void
   /** Show which computer each conversation is on (when more than one is paired). */
   showComputer: boolean
+  /** What comes after the last message, before any request: the checks, and the next git step. */
+  tail?: ReactNode
 }
 
 type Entry =
   | { type: 'row'; row: Row }
   | { type: 'request'; request: ApprovalRequest; first: boolean }
   | { type: 'queued'; message: QueuedMessage }
+  | { type: 'tail'; node: ReactNode }
 
 const GUTTER = 32
 
@@ -50,13 +53,25 @@ function agentSide(avatar: React.ReactNode, children: React.ReactNode, wide = fa
   )
 }
 
+function Attached({ icon: Icon, label }: { icon: LucideIcon; label: string }) {
+  const theme = useTheme()
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4 }}>
+      <Icon size={14} color={theme.textSoft} strokeWidth={2} />
+      <Text variant="small" style={{ color: theme.textSoft }}>{label}</Text>
+    </View>
+  )
+}
+
 function UserBubble({ row }: { row: Extract<Row, { type: 'user' }> }) {
   const theme = useTheme()
   const time = Number.isNaN(Date.parse(row.at)) ? '' : clock(Date.parse(row.at))
   return (
     <View style={{ alignItems: 'flex-end', paddingVertical: 2 }}>
       <View style={{ maxWidth: '84%', backgroundColor: theme.userBg, paddingVertical: 9, paddingHorizontal: 13, borderTopLeftRadius: 18, borderTopRightRadius: 18, borderBottomLeftRadius: 18, borderBottomRightRadius: 4 }}>
-        <Text variant="body" selectable>{row.text}</Text>
+        {row.text.trim() !== '' ? <Text variant="body" selectable>{row.text}</Text> : null}
+        {row.images > 0 ? <Attached icon={ImageIcon} label={row.images === 1 ? '1 image' : `${row.images} images`} /> : null}
+        {row.files > 0 ? <Attached icon={Paperclip} label={row.files === 1 ? '1 file' : `${row.files} files`} /> : null}
         {time ? <Text variant="small" style={{ textAlign: 'right', marginTop: 2 }}>{time}</Text> : null}
       </View>
       {row.steered ? <Text variant="small" style={{ marginTop: 2 }}>Sent into the running turn</Text> : null}
@@ -68,8 +83,8 @@ function AgentBubble({ row, agent }: { row: Extract<Row, { type: 'agent' }>; age
   const theme = useTheme()
   return agentSide(
     row.avatar ? <Avatar agent={agent} size="xs" /> : null,
-    <View style={{ backgroundColor: theme.panel, borderWidth: 1, borderColor: theme.line, paddingVertical: 9, paddingHorizontal: 13, borderTopLeftRadius: 18, borderTopRightRadius: 18, borderBottomRightRadius: 18, borderBottomLeftRadius: 4 }}>
-      <Text variant="body" selectable>{row.text}</Text>
+    <View style={{ maxWidth: '100%', backgroundColor: theme.panel, borderWidth: 1, borderColor: theme.line, paddingVertical: 9, paddingHorizontal: 13, borderTopLeftRadius: 18, borderTopRightRadius: 18, borderBottomRightRadius: 18, borderBottomLeftRadius: 4 }}>
+      <Markdown text={row.text} />
       {row.streaming ? <Text variant="small" style={{ marginTop: 2 }}>Writing…</Text> : null}
     </View>
   )
@@ -216,7 +231,7 @@ function Intro({ link, session, workspace, repo, startedAt, showComputer }: { li
   )
 }
 
-export const Conversation = memo(function Conversation({ link, session, workspace, repo, requests, answer, onOpenChanges, showComputer }: ConversationProps) {
+export const Conversation = memo(function Conversation({ link, session, workspace, repo, requests, answer, onOpenChanges, showComputer, tail }: ConversationProps) {
   const { items, loading, error } = useChat(link, session.id)
   // A turn that waits on a request is waiting on the person: no live line, no "so far".
   const running = session.status === 'running' && requests.length === 0
@@ -228,6 +243,7 @@ export const Conversation = memo(function Conversation({ link, session, workspac
 
   const entries: Entry[] = [
     ...rows.map((row): Entry => ({ type: 'row', row })),
+    ...(tail ? [{ type: 'tail', node: tail } as Entry] : []),
     ...requests.map((request, i): Entry => ({ type: 'request', request, first: i === 0 })),
     ...session.queue.map((message): Entry => ({ type: 'queued', message }))
   ]
@@ -238,6 +254,7 @@ export const Conversation = memo(function Conversation({ link, session, workspac
 
   const renderItem: ListRenderItem<Entry> = ({ item }) => {
     if (item.type === 'queued') return <Queued message={item.message} session={session} link={link} />
+    if (item.type === 'tail') return <View style={{ gap: 6 }}>{item.node}</View>
     if (item.type === 'request') {
       return agentSide(
         <Avatar agent={session.agent} size="xs" />,
@@ -277,7 +294,7 @@ export const Conversation = memo(function Conversation({ link, session, workspac
       <FlatList
         inverted
         data={data}
-        keyExtractor={(entry) => (entry.type === 'row' ? entry.row.id : entry.type === 'request' ? `request-${entry.request.id}` : `queued-${entry.message.id}`)}
+        keyExtractor={(entry) => (entry.type === 'row' ? entry.row.id : entry.type === 'request' ? `request-${entry.request.id}` : entry.type === 'tail' ? 'tail' : `queued-${entry.message.id}`)}
         renderItem={renderItem}
         style={{ flex: 1 }}
         contentContainerStyle={{ paddingHorizontal: 14, paddingVertical: 8, gap: 6 }}

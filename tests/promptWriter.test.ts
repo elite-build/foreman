@@ -215,7 +215,7 @@ describe('the check of the answer', () => {
 })
 
 describe('writePrompt', () => {
-  const host = (draft: PromptWriterHost['draft'], privacy = false): PromptWriterHost => ({ privacyMode: () => privacy, locale: () => 'fr', draft })
+  const host = (draft: PromptWriterHost['draft'], privacy = false): PromptWriterHost => ({ privacyMode: () => privacy, locale: () => 'fr', draft, repoRoot: () => null })
 
   it('asks the workspace’s own agent, model and account, with that model’s system prompt and the schema', async () => {
     const example = PROMPT_WRITER_EXAMPLES[1]
@@ -259,5 +259,11 @@ describe('Codex’s one answer', () => {
     // The request comes on stdin.
     expect(args.at(-1)).toBe('-')
     expect(answerOnceArgs({}, '/tmp/b')).not.toContain('--model')
+  })
+
+  it('reads a repository in the same read-only sandbox, still writing its answer to the temporary folder', () => {
+    const args = answerOnceArgs({ model: 'gpt-6.2-sol' }, '/tmp/a', undefined, '/work/repo')
+    expect(args.slice(0, 7)).toEqual(['exec', '--skip-git-repo-check', '--ephemeral', '--sandbox', 'read-only', '--cd', '/work/repo'])
+    expect(args[args.indexOf('--output-last-message') + 1]).toMatch(/answer\.txt$/)
   })
 })

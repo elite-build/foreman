@@ -58,6 +58,18 @@ async function turn(h: Harness, text = 'hello') {
   await Promise.resolve()
 }
 
+describe('"Compact long chats" through the session service', () => {
+  it('gives each turn the compact window, 400,000 by default, and none when Claude Code decides', async () => {
+    const requests = claude()
+    const h = await setupSessions()
+    await turn(h)
+    expect(requests[0].compactWindow).toBe(400_000)
+    h.store.state.settings.compactWindowTokens = 0
+    await turn(h, 'again')
+    expect(requests[1].compactWindow).toBeUndefined()
+  })
+})
+
 describe('idle compaction through the session service', () => {
   it('is off by default: a turn arms nothing', async () => {
     claude()

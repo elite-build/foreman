@@ -147,6 +147,24 @@ describe('ContextMenu', () => {
     expect(screen.queryByRole('menu')).toBeNull()
   })
 
+  it('a scroll beside what was right-clicked leaves it open; a scroll of what holds it closes it', async () => {
+    const user = userEvent.setup()
+    // jsdom has no layout: what is under the pointer is the output.
+    Object.defineProperty(document, 'elementFromPoint', { configurable: true, value: () => output() })
+    try {
+      const { container } = render(<Host />)
+      const beside = document.createElement('div')
+      container.append(beside)
+      await open(user)
+      act(() => void beside.dispatchEvent(new Event('scroll')))
+      expect(screen.getByRole('menu')).toBeTruthy()
+      act(() => void container.dispatchEvent(new Event('scroll')))
+      expect(screen.queryByRole('menu')).toBeNull()
+    } finally {
+      delete (document as { elementFromPoint?: unknown }).elementFromPoint
+    }
+  })
+
   it('does not show the browser menu on a right-click inside it', async () => {
     const user = userEvent.setup()
     render(<Host />)

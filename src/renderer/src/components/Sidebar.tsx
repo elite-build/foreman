@@ -1,6 +1,8 @@
 import {
   Archive,
   Bug,
+  ChevronsLeft,
+  ChevronsRight,
   CircleHelp,
   Cloud,
   Command,
@@ -9,17 +11,13 @@ import {
   FolderInput,
   FolderRoot,
   GitBranch,
-  Hash,
-  Inbox,
   Keyboard,
   Layers,
   PanelLeftClose,
   PanelRightClose,
   Pin,
   Search,
-  Users,
-  X,
-  type LucideIcon
+  X
 } from 'lucide-react'
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { PlainKey } from '../../../shared/i18n'
@@ -50,19 +48,22 @@ import {
   setSidebarGroupBy,
   setSidebarMode,
   setSidebarQuery,
+  setSidebarRepo,
   setSpace,
   startTour,
   timeAgo,
   toggleLeftPanel,
+  toggleRailNames,
   toggleShowFinished,
   toggleSidebarGroup,
   useStore,
   type SidebarMode
 } from '../store'
 import { LATER_CHOICES, putAway, waitingLater } from '../../../shared/later'
+import { repoNeedCounts } from '../../../shared/homeLanes'
 import { bringBackNow, laterChoiceLabel, laterWhen, saveForLater, takeOutOfLater, useLaterWake } from '../later'
 import { BUCKET_LABEL, compareFoldKey, foldedBuckets, labelFoldKey, labelGroups, listsWorkspace, projectWorkspaceIds, repoFoldKey, repoGroups, sidebarGroups, sidebarOrder, STATUS_LABEL, type Triage } from '../triage'
-import { LabelDialogs, LabelFilterStrip, LabelGlyph, LabelMarks, LabelsSection, LabelTags, useLabels, WorkspaceLabelItems } from './labels'
+import { LabelDialogs, LabelFilterBar, LabelGlyph, LabelMarks, LabelTags, useLabels, WorkspaceLabelItems } from './labels'
 import { labelsOf } from '../../../shared/labels'
 import { promptTitle } from '../../../shared/compare'
 import { matchesWorkspace, workspacePurpose, type CompareSection } from '../../../shared/triage'
@@ -72,7 +73,7 @@ import { employeeOf, openEmployeeItem, rowWords } from './needsYouWords'
 import { actionNoun } from './employees/words'
 import { NewMenu } from './NewMenu'
 import { SidebarSection } from './SidebarSection'
-import { SpaceMenu, SpaceTiles } from './spaces/SpaceTiles'
+import { SpaceTiles, type RepoRailStat } from './spaces/SpaceTiles'
 import { TeamList } from './employees/TeamSection'
 import { ChannelList } from './employees/ProjectsSection'
 import { SIDEBAR_MODE_LABEL, shownMode, sidebarModes, workView } from '../sidebarModes'
@@ -94,7 +95,7 @@ import { PrGlyphView } from './Attention'
 import { GitlabMark } from './GitlabMark'
 import { cloudAction, CloudSub } from './cloud/CloudBits'
 import { isGitlabWorkspace } from '../../../shared/scm'
-import { ActionRow, Button, ContextMenu, Glyph, HardHat, HoverCard, IconButton, LinkButton, MenuButton, MenuGroup, MenuItem, MenuRadioItem, MenuSeparator, Spinner, Status, Tab, TabList, TabPanel, Tabs, TextInput, type HardHatColour, type HoverCardTriggerProps, type StatusTone } from '../ui'
+import { ActionRow, Button, ContextMenu, Glyph, HardHat, HoverCard, IconButton, LinkButton, MenuButton, MenuGroup, MenuItem, MenuRadioItem, MenuSeparator, Spinner, Status, TextInput, type HardHatColour, type HoverCardTriggerProps, type StatusTone } from '../ui'
 
 export function RepoIconView({ icon, size = 14 }: { icon?: RepoIcon; size?: number }) {
   const Icon = useLucideIcon(icon?.kind === 'lucide' ? icon.name : undefined)
@@ -519,53 +520,34 @@ function CompareGroupView({ section, order, folded, foldable }: { section: Compa
   )
 }
 
-const MODE_ICON: Record<SidebarMode, LucideIcon> = { inbox: Inbox, work: GitBranch, team: Users, channels: Hash }
-
 /**
- * The modes under the spaces: tabs (ui/Tabs, rail) over the list beside them, each an icon over its name. Inbox says ▲ and
- * how much waits in the space shown; Channels, what its projects wait on (that is in their channels, not Inbox). ↑ ↓ move
- * between them.
+ * The foot of the rail, pinned under the spaces and repositories so it never scrolls away: Automations, the Assistant,
+ * the gear (Quick settings), and the » / « button to widen the rail to show names (or fold back to tiles).
  */
-function ModeTabs({ modes, waiting }: { modes: SidebarMode[]; waiting: Partial<Record<SidebarMode, number>> }) {
+function RailTools({ railNames, canShowNames }: { railNames: boolean; canShowNames: boolean }) {
   const t = useT()
+  const platform = useStore((s) => s.snapshot!.platform)
+  const key = shortcutHint('rail.names', platform)
+  const toggleLabel = !canShowNames
+    ? t('sidebar.rail.widenToShowNames')
+    : railNames
+      ? key
+        ? t('sidebar.rail.showTilesKey', { key })
+        : t('sidebar.rail.showTiles')
+      : key
+        ? t('sidebar.rail.showNamesKey', { key })
+        : t('sidebar.rail.showNames')
   return (
-    <TabList className="rail-modes" label={t('sidebar.mode.label')} orientation="vertical">
-      {modes.map((mode) => {
-        const Icon = MODE_ICON[mode]
-        const label = t(SIDEBAR_MODE_LABEL[mode])
-        const count = waiting[mode] ?? 0
-        return (
-          <Tab key={mode} value={mode} aria-label={count ? t('sidebar.rail.needYou', { label, count }) : undefined} data-tour={mode === 'inbox' ? 'needs-you' : undefined}>
-            <span className="rail-mode-icon">
-              <Icon size={18} aria-hidden />
-              {count > 0 && (
-                <span className="rail-badge" aria-hidden>
-                  {count > 9 ? '9+' : count}
-                </span>
-              )}
-            </span>
-            <span className="rail-mode-name">{label}</span>
-          </Tab>
-        )
-      })}
-    </TabList>
-  )
-}
-
-/**
- * The foot of the rail, pinned under the spaces and modes so it never scrolls away: Automations, the Assistant and the gear
- * (Quick settings: a popover of tiles, with the way into Settings). The command palette, shortcuts, reporting a problem and
- * the tour are the popover's Help row, each named with its key. The tour's help step points at the gear.
- */
-function RailTools() {
-  return (
-    <div className="rail-tools">
+    <div className={`rail-tools ${railNames ? 'names' : ''}`}>
       <span className="rail-divider" aria-hidden />
       <AutomationsEntry className="rail-entry" />
       <AssistantEntry className="rail-entry" />
       <span className="rail-help" data-tour="help">
         <QuickSettingsButton help={(close) => <RailHelp close={close} />} />
       </span>
+      <IconButton className="rail-names-toggle" label={toggleLabel} disabled={!canShowNames} onClick={toggleRailNames}>
+        {railNames ? <ChevronsLeft size={15} /> : <ChevronsRight size={15} />}
+      </IconButton>
     </div>
   )
 }
@@ -650,7 +632,7 @@ function useScrollEdges(ref: { current: HTMLElement | null }): { above: boolean;
  * another view or the sidebar is hidden. `folded`: a narrow window folded the list to the rail (narrowLayout.ts); picking
  * a mode shows the list beside it again.
  */
-export function Sidebar({ resize, side = 'left', views, list = true }: { resize?: PanelSize; side?: PaneSide; views?: ReactNode; list?: boolean; folded?: boolean }) {
+export function Sidebar({ resize, side = 'left', views, list = true, railNames = false, canShowNames = true }: { resize?: PanelSize; side?: PaneSide; views?: ReactNode; list?: boolean; folded?: boolean; railNames?: boolean; canShowNames?: boolean }) {
   const t = useT()
   const everything = useTriageInput()
   // The space the sidebar shows (docs/ai-employees.md §3): its repositories and their workspaces only. While spaces
@@ -695,11 +677,10 @@ export function Sidebar({ resize, side = 'left', views, list = true }: { resize?
   useLaterWake()
   const now = Date.now()
   const laterCount = spaceTriage.filter((x) => waitingLater(x.ws, now)).length
-  // Labels: how many of the space's workspaces wear each, and, while Work is narrowed to one, the line that says so.
+  // Labels: how many of the space's workspaces wear each, and the active label filter (if still in the list).
   const labels = useLabels()
   const labelCounts = Object.fromEntries(labels.map((l) => [l.id, spaceTriage.filter((x) => x.ws.labels?.includes(l.id)).length]))
   const filterLabel = labels.find((l) => l.id === view.label)
-  const filterStrip = filterLabel ? <LabelFilterStrip label={filterLabel} /> : null
   const later = view.filter === 'later'
   const laterLabel = (x: Triage): Triage => (later && putAway(x, now) ? { ...x, label: laterWhen(x.ws, t), tone: undefined } : x)
   const foldedGroups = foldedBuckets(view, snapshot.settings)
@@ -721,7 +702,20 @@ export function Sidebar({ resize, side = 'left', views, list = true }: { resize?
   const findButton = useRef<HTMLButtonElement>(null)
   const findBox = useRef<HTMLInputElement>(null)
   const backToFind = useRef(false)
-  const finds = mode === 'inbox' || mode === 'work'
+  const repoStats = new Map<string, RepoRailStat>()
+  for (const r of snapshot.repos) repoStats.set(r.id, { open: 0, needs: 0 })
+  for (const x of spaceTriage) {
+    const stat = repoStats.get(x.ws.repoId)
+    if (!stat) continue
+    if (x.ws.state !== 'archived') stat.open += 1
+  }
+  // A repository's badge counts what its lane on Home does: workspaces and the employees' questions and held actions there.
+  for (const [repoId, count] of repoNeedCounts(need.items, everything.snapshot)) {
+    const stat = repoStats.get(repoId)
+    if (stat) stat.needs = count
+  }
+  const pickedRepoObj = view.repo ? snapshot.repos.find((r) => r.id === view.repo) : undefined
+  const finds = mode === 'work'
   const findOpen = finds && (finding || view.query !== '')
   useEffect(() => {
     if (findOpen || !backToFind.current) return
@@ -747,69 +741,90 @@ export function Sidebar({ resize, side = 'left', views, list = true }: { resize?
     return () => window.removeEventListener('keydown', onKey, true)
   }, [])
 
-  const pick = (next: string) => {
-    setSidebarMode(next as SidebarMode)
+  const pick = (next: SidebarMode) => {
+    setSidebarMode(next)
     // The Editor layout's rail had another view picked: the list comes back to show the mode.
     if (views && !list) pickEditorSidebar('workspaces')
   }
 
-  // Inbox: everything in the space that waits on the person, oldest first, then what waits in the other spaces.
-  const inbox = () => {
-    const rows = waitingRows(
-      spaceTriage.filter((x) => x.bucket === 'attention' && !putAway(x, now) && (!query || matchesWorkspace(x.ws, everything.snapshot.sessions, query))),
-      decisions
+  const pickRepo = (repoId: string | null) => {
+    setSidebarRepo(repoId)
+    if (views && !list) pickEditorSidebar('workspaces')
+  }
+
+  // Needs you: everything waiting on the person in the current pick (a single repository or All in the space), oldest first.
+  const needsYouBlock = () => {
+    if (later) return null
+    const waitingWorkspaces = spaceTriage.filter(
+      (x) =>
+        x.bucket === 'attention' &&
+        !putAway(x, now) &&
+        (!view.repo || x.ws.repoId === view.repo) &&
+        (!filterLabel || x.ws.labels?.includes(filterLabel.id)) &&
+        (!query || matchesWorkspace(x.ws, everything.snapshot.sessions, query))
     )
+    const waitingDecisions = view.repo || filterLabel ? [] : decisions
+    const rows = waitingRows(waitingWorkspaces, waitingDecisions)
+    const showChannelStrip = !view.repo && !filterLabel && channelWaits > 0 && !query && modes.includes('channels')
+    if (!rows.length && !showChannelStrip) return null
     return (
-      <>
-        {/* What the space's channels wait on is in them: a line here says how much, and opens Channels. */}
-        {channelWaits > 0 && !query && modes.includes('channels') && (
-          <ActionRow className="sb-row sidebar-strip" primaryProps={{ className: 'sb-row-main' }} onPress={() => pick('channels')}>
-            <span className="sb-row-icon sidebar-strip-mark">
-              <Glyph name="warn" />
-            </span>
-            <span className="sb-row-line">{t('sidebar.inbox.channels', { count: channelWaits })}</span>
-          </ActionRow>
-        )}
-        {rows.length ? <div className="ws-group-rows">{rows}</div> : channelWaits > 0 && !query ? null : <p className="sidebar-empty">{query ? t('sidebar.empty.noMatch') : t('sidebar.inbox.empty', { space: spaceName })}</p>}
-        <Elsewhere shown={shownSpace} />
-      </>
+      <SidebarSection
+        className="ws-group attention"
+        name={t(BUCKET_LABEL.attention)}
+        count={rows.length + (showChannelStrip ? channelWaits : 0)}
+        needs={rows.length + (showChannelStrip ? channelWaits : 0)}
+        open={!foldedGroups.has('attention')}
+        onToggle={() => toggleSidebarGroup('attention')}
+        foldable={foldable}
+      >
+        <div className="ws-group-rows">
+          {showChannelStrip && (
+            <ActionRow className="sb-row sidebar-strip" primaryProps={{ className: 'sb-row-main' }} onPress={() => pick('channels')}>
+              <span className="sb-row-icon sidebar-strip-mark">
+                <Glyph name="warn" />
+              </span>
+              <span className="sb-row-line">{t('sidebar.inbox.channels', { count: channelWaits })}</span>
+            </ActionRow>
+          )}
+          {rows}
+        </div>
+      </SidebarSection>
     )
   }
 
-  // Work, by repository: each repository's workspaces under its heading, what needs you first; a line above them says
-  // how much waits in Inbox, so the mode never hides it.
+  // Work, by repository: Needs you at the top, then each repository's workspaces (or the picked repository's directly),
+  // and what waits in other spaces under it.
   const byRepository = () => {
     const { groups, hiddenFinished } = repoGroups(input, view)
     return (
       <>
-        {spaceNeeds.length > 0 && !later && (
-          <ActionRow className="sb-row sidebar-strip" primaryProps={{ className: 'sb-row-main' }} onPress={() => pick('inbox')}>
-            <span className="sb-row-icon sidebar-strip-mark">
-              <Glyph name="warn" />
-            </span>
-            <span className="sb-row-line">{t('sidebar.inbox.strip', { count: spaceNeeds.length, space: spaceName })}</span>
-          </ActionRow>
+        {needsYouBlock()}
+        {pickedRepoObj && groups.length === 1 ? (
+          <div className="ws-group-rows">
+            {groups[0].items.length ? groups[0].items.map((x) => row(laterLabel(x))) : <p className="sidebar-empty">{t('sidebar.rail.nothingOpen')}</p>}
+          </div>
+        ) : (
+          groups.map(({ repo, items }) => (
+            <SidebarSection
+              key={repo.id}
+              card
+              className="ws-group repo"
+              name={repo.name}
+              icon={repo.icon ? <RepoIconView icon={repo.icon} size={15} /> : <FolderGit2 size={15} />}
+              count={items.length}
+              needs={items.filter((x) => x.bucket === 'attention').length}
+              open={!foldedGroups.has(repoFoldKey(repo.id))}
+              onToggle={() => toggleSidebarGroup(repoFoldKey(repo.id))}
+              foldable={foldable}
+              actions={<RepoActions repo={repo} />}
+            >
+              <div className="ws-group-rows">{items.length ? items.map((x) => row(laterLabel(x))) : <p className="sidebar-empty">{t('sidebar.repo.empty')}</p>}</div>
+            </SidebarSection>
+          ))
         )}
-        {filterStrip}
-        {groups.map(({ repo, items }) => (
-          <SidebarSection
-            key={repo.id}
-            card
-            className="ws-group repo"
-            name={repo.name}
-            icon={repo.icon ? <RepoIconView icon={repo.icon} size={15} /> : <FolderGit2 size={15} />}
-            count={items.length}
-            needs={items.filter((x) => x.bucket === 'attention').length}
-            open={!foldedGroups.has(repoFoldKey(repo.id))}
-            onToggle={() => toggleSidebarGroup(repoFoldKey(repo.id))}
-            foldable={foldable}
-            actions={<RepoActions repo={repo} />}
-          >
-            <div className="ws-group-rows">{items.length ? items.map((x) => row(laterLabel(x))) : <p className="sidebar-empty">{t('sidebar.repo.empty')}</p>}</div>
-          </SidebarSection>
-        ))}
         {groups.length === 0 && <p className="sidebar-empty">{workEmpty()}</p>}
         {workLinks(hiddenFinished)}
+        <Elsewhere shown={shownSpace} />
       </>
     )
   }
@@ -819,12 +834,11 @@ export function Sidebar({ resize, side = 'left', views, list = true }: { resize?
     const grouped = sidebarGroups(input, view)
     const { compares, hiddenFinished } = grouped
     const groups = grouped.groups.map((g) => ({ ...g, items: g.items.map(laterLabel) }))
-    const extra = later ? [] : decisions
+    const extra = later || filterLabel ? [] : decisions
     const listed = extra.length && !groups.some((g) => g.bucket === 'attention') ? [{ bucket: 'attention' as const, items: [] as Triage[] }, ...groups] : groups
     const compareViews = compares.map((c) => <CompareGroupView key={c.id} section={c} order={order} folded={foldedGroups.has(compareFoldKey(c.id))} foldable={foldable} />)
     return (
       <>
-        {filterStrip}
         {listed.map((group) => {
           const count = group.items.length + (group.bucket === 'attention' ? extra.length : 0)
           return (
@@ -856,7 +870,6 @@ export function Sidebar({ resize, side = 'left', views, list = true }: { resize?
     const { groups, hiddenFinished } = labelGroups(input, view)
     return (
       <>
-        {filterStrip}
         {groups.map(({ label, items }) => (
           <SidebarSection
             key={label?.id ?? 'none'}
@@ -878,10 +891,9 @@ export function Sidebar({ resize, side = 'left', views, list = true }: { resize?
       </>
     )
   }
-  const workEmpty = () => (query ? t('sidebar.empty.noMatch') : later ? t('sidebar.empty.later') : snapshot.repos.length ? t('sidebar.empty.noWorkspaces') : t('sidebar.empty.noRepos'))
+  const workEmpty = () => (query ? t('sidebar.empty.noMatch') : filterLabel ? t('labels.filter.empty', { name: filterLabel.name }) : later ? t('sidebar.empty.later') : snapshot.repos.length ? t('sidebar.empty.noWorkspaces') : t('sidebar.empty.noRepos'))
   const workLinks = (hiddenFinished: number) => (
     <>
-      <LabelsSection counts={labelCounts} active={view.label ?? null} open={!foldedGroups.has('labels')} onToggle={() => toggleSidebarGroup('labels')} foldable={foldable} />
       {later ? (
         <LinkButton size="sm" className="sidebar-more" onClick={() => setSidebarFilter('all')}>
           {t('sidebar.later.back')}
@@ -910,24 +922,25 @@ export function Sidebar({ resize, side = 'left', views, list = true }: { resize?
     <aside className="sidebar" aria-label={t('sidebar.label')}>
       <LabelDialogs />
       {resize && list && <ResizeHandle panel={resize} edge={side === 'right' ? 'left' : 'right'} label={t('sidebar.resize')} />}
-      <div className="titlebar drag sidebar-titlebar">
-        {list && (
-          <>
-            <DeviceChip />
-            <ControlledChip />
-            <IconButton size="bar" label={t('sidebar.hide', { key: `${mod}B` })} onClick={toggleLeftPanel}>
-              {side === 'right' ? <PanelRightClose size={15} /> : <PanelLeftClose size={15} />}
-            </IconButton>
-          </>
-        )}
-      </div>
-      <Tabs variant="rail" value={mode} onChange={pick} className="sidebar-body">
-        <div className="sidebar-rail">
-          {/* The spaces and modes scroll when a short window (or 200% zoom) can't hold them; the tools under them never do. */}
+      <div className="sidebar-body">
+        <div className={`sidebar-rail ${railNames ? 'names' : ''}`}>
+          {/* macOS puts the window's buttons over the rail: this keeps their room, and the window draggable there. Nothing elsewhere. */}
+          <div className="titlebar drag rail-titlebar" aria-hidden />
+          {/* The spaces and repositories scroll when a short window (or 200% zoom) can't hold them; the tools under them never do. */}
           <div ref={railScroll} className="rail-scroll" data-more-above={railEdges.above ? '' : undefined} data-more-below={railEdges.below ? '' : undefined}>
             {views}
-            {/* The space shown holds its modes: they sit in its card, so they read as that space's. */}
-            <SpaceTiles modes={<ModeTabs modes={modes} waiting={{ inbox: spaceNeeds.length, channels: channelWaits }} />} />
+            <SpaceTiles
+              railNames={railNames}
+              mode={mode}
+              pickedRepo={view.repo}
+              modes={modes}
+              spaceRepos={snapshot.repos}
+              repoStats={repoStats}
+              channelWaits={channelWaits}
+              spaceNeedsCount={spaceNeeds.length}
+              onPickMode={pick}
+              onPickRepo={pickRepo}
+            />
             {/* The list is hidden (folded, or the Editor layout's other views): New stays reachable here, by the work, as one
                 button that opens the list of everything to make. */}
             {!list && (
@@ -939,13 +952,14 @@ export function Sidebar({ resize, side = 'left', views, list = true }: { resize?
               </>
             )}
           </div>
-          <RailTools />
+          <RailTools railNames={railNames} canShowNames={canShowNames} />
         </div>
         {list && (
           <div className="sidebar-panel">
-            {/* The top row: the space and the mode, Group by (Work) and ⌕ (Inbox and Work). While Find is open, its box
-                takes the row's place. Under it, New: the mode's own thing, and ▾ for everything else. */}
-            <div className="sidebar-top">
+            {/* The top row, in the window's title bar: what is shown (the repository, All, Team or Channels), Group by (Work) and
+                ⌕ (Inbox and Work), then the phone, what controls this window and Hide. While Find is open, its box takes the
+                title's place. Under it, New: the mode's own thing, and ▾ for everything else. */}
+            <div className="titlebar drag sidebar-top">
               {findOpen ? (
                 <div className="sidebar-search">
                   <Search size={13} aria-hidden />
@@ -983,10 +997,7 @@ export function Sidebar({ resize, side = 'left', views, list = true }: { resize?
                 </div>
               ) : (
                 <>
-                  <h2 className="sidebar-title">
-                    <SpaceMenu />
-                    <span className="sidebar-title-mode">{t(SIDEBAR_MODE_LABEL[mode])}</span>
-                  </h2>
+                  <h2 className="sidebar-title">{mode === 'work' ? (pickedRepoObj?.name ?? t('sidebar.rail.all')) : t(SIDEBAR_MODE_LABEL[mode])}</h2>
                   {mode === 'work' && (
                     <MenuButton look="icon" iconOnly small portal label={t('sidebar.groupBy')} trigger={<Layers size={14} aria-hidden />}>
                       <MenuGroup label={t('sidebar.groupBy')}>
@@ -1009,9 +1020,15 @@ export function Sidebar({ resize, side = 'left', views, list = true }: { resize?
                   )}
                 </>
               )}
+              <DeviceChip />
+              <ControlledChip />
+              <IconButton size="bar" label={t('sidebar.hide', { key: `${mod}B` })} onClick={toggleLeftPanel}>
+                {side === 'right' ? <PanelRightClose size={15} /> : <PanelLeftClose size={15} />}
+              </IconButton>
             </div>
             <NewMenu />
-            <TabPanel value={mode} className={`sidebar-scroll sidebar-${mode}`}>
+            {mode === 'work' && <LabelFilterBar counts={labelCounts} active={view.label ?? null} />}
+            <div className={`sidebar-scroll sidebar-${mode}`}>
               {finds && anyUnread && (
                 <div className="sidebar-actions">
                   <LinkButton size="sm" onClick={markAllRead}>
@@ -1019,18 +1036,17 @@ export function Sidebar({ resize, side = 'left', views, list = true }: { resize?
                   </LinkButton>
                 </div>
               )}
-              {mode === 'inbox' && inbox()}
               {mode === 'work' && (view.groupBy === 'state' ? byState() : view.groupBy === 'label' ? byLabel() : byRepository())}
               {mode === 'team' && <TeamList />}
               {mode === 'channels' && <ChannelList />}
-            </TabPanel>
+            </div>
             <UpdateNotice />
             <SttChip />
             <KeepAwakeChip />
             <SidebarFooter archived={archived} />
           </div>
         )}
-      </Tabs>
+      </div>
     </aside>
   )
 }

@@ -497,7 +497,8 @@ function ChatViewBody({ session, workspace, active, headingLevel = 2, hidden = f
   const continuation = useMemo(() => {
     if (!lastTurnEnd || running || readOnly) return null
     const eligibility = continueEligibility(session, items)
-    return eligibility.ok ? { suggested: continueFollowUp(items, eligibility.turnId) } : null
+    // A turn stopped at a usage limit has no answer for its template's follow-up: plain Continue, as the dialog offers.
+    return eligibility.ok ? { suggested: eligibility.limit ? null : continueFollowUp(items, eligibility.turnId) } : null
   }, [lastTurnEnd, running, readOnly, session, items])
 
   // From search: scroll to the message once its chat is loaded, and flash it.
@@ -623,7 +624,8 @@ function ChatViewBody({ session, workspace, active, headingLevel = 2, hidden = f
   const lastTurn = turns.findLast(isTurn)
 
   return (
-    <div className="chat" ref={chatRoot}>
+    // The right-click menu (TextContextMenu) reads which chat a selection is in from these.
+    <div className="chat" ref={chatRoot} data-chat-workspace={workspace.id} data-chat-session={session.id}>
       <ChatSearch root={scroller} items={items} active={active} workspaceId={workspace.id} query={query} onQuery={setQuery} />
       {/* The messages are a labelled region of articles, each headed with who wrote it and when. It is not a live region:
           answers are announced once they are finished (above), and a live log would speak every tool call and every token. */}

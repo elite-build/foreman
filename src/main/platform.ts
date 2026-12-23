@@ -67,6 +67,18 @@ export function scriptInTerminal(script: string): ShellLaunch {
 }
 
 /**
+ * What to hand node-pty as the arguments. On Windows node-pty turns every `"` in an array argument into `\"`,
+ * which cmd.exe doesn't understand, so a script that quotes a path (`"C:\Users\me\agy.exe" login`) failed with
+ * "'\"C:\...\agy.exe\"' is not recognized". For cmd's `/d /s /c <script>` the command line is passed whole instead,
+ * with the script in the outer quotes `/s` strips.
+ */
+export function ptyArgs(launch: ShellLaunch, windows = isWindows): string | string[] {
+  const { file, args } = launch
+  if (windows && args.length === 4 && /(^|[\\/])cmd(\.exe)?$/i.test(file) && args[0] === '/d' && args[1] === '/s' && args[2] === '/c') return `/d /s /c "${args[3]}"`
+  return args
+}
+
+/**
  * Markdown shell snippets use Bash, independently of the user's interactive shell. On Windows that is Git Bash:
  * the first bash.exe on PATH is often WSL's (System32, WindowsApps), which runs the snippet in Linux without the
  * user's Windows programs.

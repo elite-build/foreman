@@ -7,9 +7,13 @@ export type EditorView = (typeof EDITOR_VIEWS)[number]
 /** The views that belong to the workspace on screen: the side panel's tabs. */
 export type WorkspacePanelView = Exclude<EditorView, 'workspaces'>
 
-// The activity bar is the sidebar's rail of spaces and modes (70px, so "Channels" fits under its icon: sidebar.css) and
+// The activity bar is the sidebar's rail of spaces and repositories (70px in tiles, 212px in names: sidebar.css) and
 // the sidebar's edge, so the sidebar shrinks to this with its list hidden.
 export const RAIL_WIDTH = 71
+export const RAIL_NAMES_WIDTH = 213
+export const RAIL_NAMES_EXTRA = RAIL_NAMES_WIDTH - RAIL_WIDTH
+/** Under this window width, rail names fold back to tiles and the toggle is disabled. */
+export const RAIL_NAMES_MIN_WINDOW = 1100
 
 /** A remembered view, or Workspaces when it isn't one we offer. */
 export function editorViewOf(value: unknown): EditorView {

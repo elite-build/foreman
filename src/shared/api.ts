@@ -29,7 +29,7 @@ export const METHOD_SCOPES = {
   getSnapshot: 'read', githubRepos: 'read', githubAccounts: 'read', remoteUrl: 'read', listBranches: 'read', listRemotes: 'read',
   previewFilesToCopy: 'read', detectRepoIcon: 'read', listWorktrees: 'read', whichBinary: 'read', resourceUsage: 'read',
   githubStatus: 'read', gitlabHosts: 'read', usageReport: 'read', dataInfo: 'read', gitBackupStatus: 'read', devicesInfo: 'read',
-  mobileInfo: 'read', pingDevice: 'read',
+  mobileInfo: 'read', pingDevice: 'read', connectHubInfo: 'read',
   // Agents on this computer: what it holds has no codes, so a watching phone may read it as it is.
   agentAccessInfo: 'read', baseWatchSupport: 'read', detectShells: 'read',
 
@@ -159,6 +159,7 @@ export const METHOD_SCOPES = {
   setAcceptHandOffs: 'admin', showPairingCode: 'admin', cancelPairingCode: 'admin', pairWith: 'admin', unpairDevice: 'admin',
   setRemoteControl: 'admin', startHandOffTo: 'admin', reconcileHandOff: 'admin',
   mobileConfigure: 'admin', mobileConfigureLan: 'admin', mobileStartPairing: 'admin', mobileApprovePairing: 'admin', mobileRevokeDevice: 'admin',
+  connectHubRegister: 'admin', connectHubLeave: 'admin', connectHubSignIn: 'admin', connectHubCancelSignIn: 'admin',
   // Who may sign in from an agent on this computer (docs/agent-access.md §9).
   agentAccessConfigure: 'admin', agentAccessApprove: 'admin', agentAccessDeny: 'admin', agentAccessRevoke: 'admin',
   assistantConfirmRun: 'admin',
@@ -244,6 +245,8 @@ const EVENT_REACH = {
   'archive-progress': 'always', 'assistant-threads': 'always',
   // Agents on this computer: the same as agentAccessInfo (read), which holds no codes.
   'agent-access': 'always',
+  // The link to the hub, for Settings in the window only; the GitHub code is fetched, not broadcast.
+  'connect-hub': 'window',
   // The assistant's items carry a thread, not a chat session, so a view can't name them: every session gets them,
   // as it gets the thread list. (The phone shows no assistant; a browser views all anyway.)
   'assistant-item': 'always',

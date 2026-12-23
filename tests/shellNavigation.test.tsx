@@ -311,11 +311,11 @@ describe('sidebar filters and search', () => {
     const find = screen.getByRole('button', { name: 'Find' })
     expect(find.closest('.sidebar-top')).not.toBeNull()
     await user.click(find)
-    // Open in place: the box takes the switcher's row, with focus in it; + stays.
+    // Open in place: the box takes the title's row, with focus in it; + stays.
     const search = screen.getByRole('searchbox', { name: 'Find a workspace…' })
     expect(search.closest('.sidebar-top')).not.toBeNull()
     expect(document.activeElement).toBe(search)
-    expect(screen.queryByRole('button', { name: /^Space:/ })).toBeNull()
+    expect(screen.queryByRole('heading', { level: 2 })).toBeNull()
     expect(screen.getByRole('button', { name: 'New workspace' })).toBeTruthy()
     await user.type(search, 'x')
     expect(spy('setSidebarQuery')).toHaveBeenLastCalledWith('x')
@@ -521,7 +521,12 @@ describe('the rail’s foot and the list’s footer', () => {
     // The foot is outside the part that scrolls, so the gear never scrolls away.
     expect(tools.parentElement).toBe(rail)
     expect(rail.querySelector('.rail-scroll')?.contains(tools)).toBe(false)
-    expect(within(tools).getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual([expect.stringMatching(/^Automations/), expect.stringMatching(/^Assistant/), 'Quick settings'])
+    expect(within(tools).getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual([
+      expect.stringMatching(/^Automations/),
+      expect.stringMatching(/^Assistant/),
+      'Quick settings',
+      expect.stringMatching(/^Show names/)
+    ])
     expect(within(tools).getByRole('button', { name: /^Automations/ }).getAttribute('data-tour')).toBe('automations')
     const gear = within(tools).getByRole('button', { name: 'Quick settings' })
     expect(gear.getAttribute('data-tour')).toBe('settings')
@@ -623,26 +628,20 @@ describe('the rail’s foot and the list’s footer', () => {
 })
 
 describe('the rail', () => {
-  it('shows the spaces, then the modes as tabs: Inbox and Work in Personal, Work picked', async () => {
+  it('shows the spaces and repositories in the active space’s card, with All picked', async () => {
     const user = userEvent.setup()
     render(<Sidebar />)
-    expect(within(screen.getByRole('navigation', { name: 'Spaces' })).getByRole('button', { name: 'Personal' }).getAttribute('aria-pressed')).toBe('true')
-    const modes = screen.getByRole('tablist', { name: 'Sidebar' })
-    expect(modes.getAttribute('aria-orientation')).toBe('vertical')
-    expect(within(modes).getAllByRole('tab').map((t) => [t.textContent, t.getAttribute('aria-selected')])).toEqual([
-      ['Inbox', 'false'],
-      ['Work', 'true']
-    ])
-    // The list beside is the picked mode's panel, named by its tab; the title says the space and the mode.
-    expect(screen.getByRole('tabpanel', { name: 'Work' })).toBeTruthy()
-    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('PersonalWork')
-    await user.click(within(modes).getByRole('tab', { name: 'Inbox' }))
-    expect(spy('setSidebarMode')).toHaveBeenCalledWith('inbox')
-    // The tour's Needs you step points at Inbox.
-    expect(within(modes).getByRole('tab', { name: 'Inbox' }).getAttribute('data-tour')).toBe('needs-you')
+    const spaces = screen.getByRole('navigation', { name: 'Spaces' })
+    expect(within(spaces).getByRole('button', { name: 'Space: Personal' }).getAttribute('aria-haspopup')).toBe('menu')
+    const card = within(spaces).getByRole('button', { name: 'Space: Personal' }).closest('.rail-space-card') as HTMLElement
+    expect(within(card).getByRole('button', { name: 'All' }).getAttribute('aria-current')).toBe('page')
+    expect(within(card).getByRole('button', { name: 'kite' })).toBeTruthy()
+    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('All')
+    await user.click(within(card).getByRole('button', { name: 'kite' }))
+    expect(spy('setSidebarRepo')).toHaveBeenCalledWith('r1')
   })
 
-  it('counts what a project’s people ask on Channels, and Inbox says how much waits there and opens it', async () => {
+  it('counts what a project’s people ask on Channels, and Needs you says how much waits there and opens it', async () => {
     const user = userEvent.setup()
     const at = '2026-01-01T00:00:00Z'
     const extra = {
@@ -652,11 +651,11 @@ describe('the rail', () => {
       employeeWork: { o1: { tasks: [{ id: 't2', orgId: 'o1', employeeId: 'e-qui1', requestId: 'r', rootId: 't2', parentId: null, title: 'QA', body: 'b', from: 'person', targetRepoId: 'site', state: 'waiting', waitingOn: 'person', question: { id: 'q', question: 'Which browser?', options: [], runId: 'run', askedAt: at }, createdAt: at, updatedAt: at }], runs: [], last: {}, proposals: [], roots: {}, actions: [], decided: [], revision: 1 } }
     }
     Object.assign(fakeState.snapshot, extra, { repos: [repo, { id: 'mem', name: 'acme-memory', rootPath: '/code/mem', defaultBranch: 'main', spaceId: 'o1' }, { id: 'site', name: 'site', rootPath: '/code/site', defaultBranch: 'main', spaceId: 'o1' }] })
-    Object.assign(fakeState, { space: 'o1', sidebarMode: 'inbox' })
+    Object.assign(fakeState, { space: 'o1', sidebarMode: 'work' })
     try {
       render(<Sidebar />)
-      const modes = screen.getByRole('tablist', { name: 'Sidebar' })
-      expect(within(modes).getByRole('tab', { name: 'Channels · 1 needs you' })).toBeTruthy()
+      const spaces = screen.getByRole('navigation', { name: 'Spaces' })
+      expect(within(spaces).getByRole('button', { name: 'Channels · 1 needs you' })).toBeTruthy()
       await user.click(screen.getByRole('button', { name: '1 waits for you in Channels' }))
       expect(spy('setSidebarMode')).toHaveBeenCalledWith('channels')
     } finally {
@@ -780,10 +779,13 @@ describe('the sidebar in an organization', () => {
     fakeState.snapshot.workspaces = [ws]
   })
 
-  it('has Team and Channels beside Inbox and Work, and never a Memory mode', () => {
+  it('has Team and Channels ahead of All and repositories, and never a Memory mode', () => {
     render(<Sidebar />)
-    expect(within(screen.getByRole('tablist', { name: 'Sidebar' })).getAllByRole('tab').map((t) => t.textContent)).toEqual(['Inbox', 'Work', 'Team', 'Channels'])
-    expect(screen.queryByRole('tab', { name: /memory/i })).toBeNull()
+    const card = document.querySelector('.rail-space-card') as HTMLElement
+    expect(within(card).getByRole('button', { name: 'Team' })).toBeTruthy()
+    expect(within(card).getByRole('button', { name: 'Channels' })).toBeTruthy()
+    expect(within(card).getByRole('button', { name: 'All' })).toBeTruthy()
+    expect(within(card).queryByRole('button', { name: /memory/i })).toBeNull()
   })
 
   it('never scrolls the list sideways: the hidden archive button sits inside its row', () => {
@@ -835,33 +837,31 @@ describe('the sidebar’s heading, rows and counts', () => {
     fakeState.sidebarView = { repo: null, query: '', filter: 'all', showFinished: false }
   })
 
-  it('names the space and the mode at the top; the rail says where else something waits, and what waits here on Inbox', () => {
+  it('names All at the top; the rail’s switcher says where else something waits, and All what waits here', () => {
     render(<Sidebar />)
-    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('AcmeWork')
+    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('All')
     const spaces = screen.getByRole('navigation', { name: 'Spaces' })
-    // Acme is shown, so its tile says nothing waits (its count is on Inbox); Personal's says kite's stopped archive.
-    expect(within(spaces).getByRole('button', { name: 'Acme' }).getAttribute('aria-pressed')).toBe('true')
-    const personal = within(spaces).getByRole('button', { name: 'Personal · 1 needs you' })
-    expect(personal.querySelector('.rail-badge')?.textContent).toBe('1')
-    const inbox = screen.getByRole('tab', { name: 'Inbox · 3 need you' })
-    expect(inbox.querySelector('.rail-badge')?.textContent).toBe('3')
+    const other = within(spaces).getByRole('button', { name: 'Space: Acme · 1 needs you' })
+    expect(other.querySelector('.rail-badge')?.textContent).toBe('1')
+    const all = within(spaces).getByRole('button', { name: 'All · 3 need you' })
+    expect(all.querySelector('.rail-badge')?.textContent).toBe('3')
     expect(screen.queryByText('Nothing running')).toBeNull()
   })
 
   it('puts Group by and Find in the top row, New under it; Automations and the Assistant at the rail’s foot', () => {
     render(<Sidebar />)
     const top = document.querySelector('.sidebar-top') as HTMLElement
-    // The space's name is the switcher (a menu of the spaces), then Group by and Find.
-    const [space, ...tools] = within(top).getAllByRole('button')
-    expect(space.closest('.sidebar-title') && space.getAttribute('aria-haspopup')).toBe('menu')
-    expect(tools.map((b) => b.getAttribute('aria-label'))).toEqual(['Group by', 'Find'])
+    // The title (what is shown), then Group by and Find, and Hide at the end: the row is the window's title bar.
+    expect(top.classList.contains('titlebar')).toBe(true)
+    expect(top.querySelector('.sidebar-title')?.textContent).toBe('All')
+    expect(within(top).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Group by', 'Find', 'Connect phone', expect.stringMatching(/^Hide sidebar/)])
     expect(top.nextElementSibling?.matches('.sidebar-new')).toBe(true)
     const rail = document.querySelector('.sidebar-rail') as HTMLElement
     // Automations and the Assistant are icons whose names carry what the entries' rows said.
     expect(within(rail).getByRole('button', { name: 'Automations · templates & schedules' })).toBeTruthy()
     expect(within(rail).getByRole('button', { name: /^Assistant/ }).getAttribute('aria-keyshortcuts')).toBe('Control+Shift+A')
-    // Top to bottom on the rail: the spaces, the modes, the tools.
-    const order = ['.rail-spaces', '.rail-modes', '.rail-tools'].map((sel) => rail.querySelector(sel)!)
+    // Top to bottom on the rail: spaces (with org modes & repos in the active card), then tools.
+    const order = ['.rail-spaces', '.rail-org-modes', '.rail-repos', '.rail-tools'].map((sel) => rail.querySelector(sel)!)
     for (let i = 1; i < order.length; i++) expect(order[i - 1].compareDocumentPosition(order[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
@@ -892,23 +892,20 @@ describe('the sidebar’s heading, rows and counts', () => {
     // Find matches a workspace's name as well as what it is for (the row's title).
     fakeState.sidebarView = { ...fakeState.sidebarView, query: 'lima' }
     render(<Sidebar />)
-    expect(screen.getByRole('button', { name: /^Which day does 2\.4 launch\?/ })).toBeTruthy()
+    expect(screen.getAllByRole('button', { name: /^Which day does 2\.4 launch\?/ }).length).toBeGreaterThan(0)
     expect(screen.queryByRole('button', { name: /^Write the launch post/ })).toBeNull()
     // A search lists what it found: the heading is plain, not a fold.
     expect(screen.getByRole('heading', { level: 3, name: 'site · 1' }).querySelector('button')).toBeNull()
   })
 
-  it('lists in Inbox what waits, oldest first: the push, Ada’s question and the proposal, each with its hat', async () => {
-    fakeState.sidebarMode = 'inbox'
+  it('lists in Needs you what waits, oldest first: the push, Ada’s question and the proposal, each with its hat', async () => {
     render(<Sidebar />)
-    const panel = screen.getByRole('tabpanel', { name: 'Inbox · 3 need you' })
-    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('AcmeInbox')
+    const group = screen.getByRole('region', { name: 'Needs your attention' })
     // Oldest first: the push (09:20), Ada's question in lima (09:35, titled with her task), the proposal (09:40).
-    const rows = within(panel).getAllByRole('button').filter((b) => b.classList.contains('ws-flow'))
+    const rows = within(group).getAllByRole('button').filter((b) => b.classList.contains('ws-flow'))
     expect(rows.map((r) => r.querySelector('.ws-title')?.textContent)).toEqual(['Push of max/launch-2.4', 'Which day does 2.4 launch?', 'Memory proposal'])
     expect(rows[0].querySelector('.ws-label')?.textContent).toBe('Held action · leaves this computer')
     expect(rows[2].querySelector('.ws-label')?.textContent).toBe('Memory proposal · PROJECT.md')
-    // Each says whose it is by hat on its one line; its hover card (on focus too) says who, the repository and how long.
     expect(rows[0].querySelector('.ws-hat svg.ui-hard-hat')).not.toBeNull()
     expect(rows[0].querySelector('.ws-sub')).toBeNull()
     fireEvent.focus(rows[0])
@@ -917,23 +914,10 @@ describe('the sidebar’s heading, rows and counts', () => {
     expect(card.textContent).toContain('Max · site')
     await userEvent.setup().click(rows[0])
     expect(spy('openEmployees')).toHaveBeenCalledWith({ orgId: 'o1', page: 'team' })
-    // What waits in Personal is a link under the list, to that space's Inbox.
-    await userEvent.setup().click(within(panel).getByRole('button', { name: 'Personal · 1 needs you' }))
+    // What waits in Personal is a link under the list.
+    const scroll = document.querySelector('.sidebar-scroll') as HTMLElement
+    await userEvent.setup().click(within(scroll).getByRole('button', { name: 'Personal · 1 needs you' }))
     expect(spy('setSpace')).toHaveBeenCalledWith(null, { home: false })
-  })
-
-  it('says so when nothing waits in Inbox', () => {
-    fakeState.sidebarMode = 'inbox'
-    Object.assign(fakeState.snapshot, { organizations: [], repos: [repo], workspaces: [ws], employees: undefined, employeeWork: undefined })
-    fakeState.space = null
-    render(<Sidebar />)
-    expect(screen.getByText('Nothing needs you in Personal.')).toBeTruthy()
-  })
-
-  it('in Work, a line above the repositories says how much waits in the space, and goes to Inbox', async () => {
-    render(<Sidebar />)
-    await userEvent.setup().click(screen.getByRole('button', { name: '3 need you in Acme' }))
-    expect(spy('setSidebarMode')).toHaveBeenCalledWith('inbox')
   })
 
   it('by state, heads every group with one button that folds it, by click, Enter or Space, remembered, and still says ▲ 3 folded', async () => {
@@ -978,11 +962,11 @@ describe('the sidebar’s heading, rows and counts', () => {
     const user = userEvent.setup()
     fakeState.sidebarMode = 'team'
     render(<Sidebar />)
-    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('AcmeTeam')
+    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('Team')
     const team = screen.getByRole('list', { name: 'Employees of Acme' })
     expect(within(team).getAllByRole('button').map((b) => b.getAttribute('aria-label')?.split(' · ')[0])).toEqual(['Ada', 'Max'])
-    // Team and Channels have no Find and no Group by: the top row is the title alone (its name the space switcher), New under it.
-    expect(within(document.querySelector('.sidebar-top') as HTMLElement).queryAllByRole('button').map((b) => b.textContent)).toEqual(['Acme'])
+    // Team and Channels have no Find and no Group by: the top row is the title, the phone and Hide, New under it.
+    expect(within(document.querySelector('.sidebar-top') as HTMLElement).queryAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Connect phone', expect.stringMatching(/^Hide sidebar/)])
     expect(screen.getByRole('button', { name: 'New employee' }).closest('.sidebar-new')).not.toBeNull()
     await user.click(screen.getByRole('button', { name: 'Team page' }))
     expect(spy('openEmployees')).toHaveBeenCalledWith({ orgId: 'o1', page: 'team' })
@@ -1010,7 +994,7 @@ describe('the sidebar’s heading, rows and counts', () => {
 
   it('shows an employee’s run on one line, titled with its task, with its hat at the end, and the question it asks', () => {
     render(<Sidebar />)
-    const limaRow = screen.getByRole('button', { name: /^Which day does 2\.4 launch\?/ })
+    const limaRow = screen.getAllByRole('button', { name: /^Which day does 2\.4 launch\?/ })[0]
     const label = limaRow.querySelector('.ws-label')!
     expect(limaRow.querySelector('.ws-hat svg.ui-hard-hat')).not.toBeNull()
     expect(label.textContent).toBe('Ada asks · Which day does Atlas 2.4 launch?')
@@ -1022,32 +1006,36 @@ describe('the sidebar’s heading, rows and counts', () => {
     expect(screen.getByRole('group', { name: 'Write the launch post' }).textContent).toContain('site · kyoto · max/launch-2.4')
   })
 
-  it('counts what a project waits on on the Channels tab, not Inbox: it is in its channel', () => {
+  it('counts what a project waits on on Channels, not All: it is in its channel', () => {
     const planning = { id: 'p1', orgId: 'o1', slug: 'csv', title: 'CSV', requirement: 'CSV', repoId: 'site', pmId: 'ada', phase: 'planning', plans: [], parts: {}, replans: 0, steps: [], artifacts: {}, waits: [{ id: 'w', kind: 'plan', since: NOW }], decisions: [], notes: [], createdAt: NOW, updatedAt: NOW }
     fakeState.snapshot.projects = { o1: [planning] }
     try {
       render(<Sidebar />)
-      const channels = screen.getByRole('tab', { name: 'Channels · 1 needs you' })
+      const spaces = screen.getByRole('navigation', { name: 'Spaces' })
+      const channels = within(spaces).getByRole('button', { name: 'Channels · 1 needs you' })
       expect(channels.querySelector('.rail-badge')?.textContent).toBe('1')
-      // Inbox keeps its 3: the plan isn't a row there.
-      expect(screen.getByRole('tab', { name: 'Inbox · 3 need you' })).toBeTruthy()
+      // All keeps its 3: the plan isn't a row there.
+      expect(within(spaces).getByRole('button', { name: 'All · 3 need you' })).toBeTruthy()
     } finally {
       delete fakeState.snapshot.projects
     }
   })
 
-  it('never shows the memory repository, and counts what waits on it (a proposal) on Inbox', () => {
+  it('never shows the memory repository, and counts what waits on it (a proposal) on All', () => {
     render(<Sidebar />)
-    expect(screen.getByRole('tab', { name: 'Inbox · 3 need you' })).toBeTruthy()
+    const spaces = screen.getByRole('navigation', { name: 'Spaces' })
+    expect(within(spaces).getByRole('button', { name: 'All · 3 need you' })).toBeTruthy()
     expect(document.querySelector('.sidebar')!.textContent).not.toContain('acme-memory')
-    expect(screen.queryByRole('button', { name: /memory/i })).toBeNull()
+    expect(within(spaces).queryByRole('button', { name: /memory/i })).toBeNull()
   })
 
-  it('in Personal: no Team or Channels, its own count on Inbox, and Acme’s 3 on Acme’s tile', () => {
+  it('in Personal: no Team or Channels, its own count on All, and Acme’s 3 on the switcher', () => {
     fakeState.space = null
     render(<Sidebar />)
-    expect(within(screen.getByRole('tablist', { name: 'Sidebar' })).getAllByRole('tab').map((t) => t.getAttribute('aria-label') ?? t.textContent)).toEqual(['Inbox · 1 needs you', 'Work'])
-    expect(screen.getByRole('button', { name: 'Acme · 3 need you' })).toBeTruthy()
+    const spaces = screen.getByRole('navigation', { name: 'Spaces' })
+    expect(within(spaces).queryByRole('button', { name: /Team|Channels/ })).toBeNull()
+    expect(within(spaces).getByRole('button', { name: 'All · 1 needs you' })).toBeTruthy()
+    expect(within(spaces).getByRole('button', { name: 'Space: Personal · 3 need you' })).toBeTruthy()
     expect(screen.queryByText('Memory proposal')).toBeNull()
   })
 
@@ -1056,7 +1044,7 @@ describe('the sidebar’s heading, rows and counts', () => {
     fakeState.space = null
     render(<Sidebar />)
     const spaces = screen.getByRole('navigation', { name: 'Spaces' })
-    expect(within(spaces).getByRole('button', { name: 'Personal' }).getAttribute('aria-pressed')).toBe('true')
+    expect(within(spaces).getByRole('button', { name: 'Space: Personal' })).toBeTruthy()
     expect(spaces.querySelector('.rail-badge')).toBeNull()
     expect(screen.queryByRole('tab', { name: /Team|Channels/ })).toBeNull()
   })

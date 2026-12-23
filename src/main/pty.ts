@@ -5,7 +5,7 @@ import nodePty from 'node-pty'
 import type { ShellLaunch } from '../shared/shells'
 import type { TerminalOutput, Workspace } from '../shared/types'
 import type { CloudLaunch, CloudPtyBackend } from './cloud/terminal'
-import { interactiveShell, scriptInTerminal, shellSnippet } from './platform'
+import { interactiveShell, ptyArgs, scriptInTerminal, shellSnippet } from './platform'
 import { trackProcess } from './processRoots'
 import { TerminalScreen } from './terminalScreen'
 
@@ -173,7 +173,7 @@ export class PtyManager {
     shell?: ShellLaunch & { notice?: string; input?: string }
   ): string {
     const launch: ShellLaunch = script ? (snippet ? shellSnippet(script) : scriptInTerminal(script)) : (shell ?? interactiveShell())
-    const proc = nodePty.spawn(launch.file, launch.args, {
+    const proc = nodePty.spawn(launch.file, ptyArgs(launch), {
       name: 'xterm-256color',
       cols: Math.max(cols, 2),
       rows: Math.max(rows, 2),

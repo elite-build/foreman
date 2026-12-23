@@ -9,7 +9,7 @@ import { ARCHIVE_CLEANUP_DAYS, mergedNow } from '../shared/autoArchive'
 import { DONE_DAYS_OPTIONS, nextPrInfo, prFacts } from '../shared/board'
 import { parseViews } from '../shared/views'
 import { menuStateOf, type MenuState } from '../shared/menuBar'
-import { isSlotSetting, MAX_BACKGROUND_WAIT_MINUTES, MAX_IDLE_COMPACT_TOKENS, MAX_RUNNING_AGENTS } from '../shared/agentSlots'
+import { isCompactWindow, isSlotSetting, MAX_BACKGROUND_WAIT_MINUTES, MAX_COMPACT_WINDOW_TOKENS, MAX_IDLE_COMPACT_TOKENS, MAX_RUNNING_AGENTS, MIN_COMPACT_WINDOW_TOKENS } from '../shared/agentSlots'
 import { ENV_NAME } from '../shared/envfile'
 import { PROVIDER_KEYS } from '../shared/providers'
 import { tailLines } from '../shared/setupLog'
@@ -121,6 +121,7 @@ import { DeviceNet } from './deviceNet'
 import { RemoteHost } from './remote/host'
 import { RemoteComputers } from './remote/computers'
 import type { MobileService } from './mobile'
+import type { ConnectHub } from './connectHub'
 import { checkAgentAccessSettings, type AgentAccessService } from './agentAccess/server'
 import { WaitingNotices } from './agentAccess/notice'
 import { TransferService, type TransferLocal } from './transfers'
@@ -349,6 +350,8 @@ function stateText(snapshot: AppSnapshot): string | undefined {
 export class Core {
   private mobile: MobileService | null = null
   bindMobile(service: MobileService): void { this.mobile = service }
+  private connectHub: ConnectHub | null = null
+  bindConnectHub(service: ConnectHub): void { this.connectHub = service }
   // Agents on this computer (docs/agent-access.md): its listener follows agentAccessEnabled and agentAccessPort.
   private agentAccess: AgentAccessService | null = null
   bindAgentAccess(service: AgentAccessService): void {
@@ -377,10 +380,10 @@ export class Core {
 
   /**
    * Write a full prompt (docs/prompt-writer.md): one answer from the agent, model and account the workspace will start on,
-   * at the writer's effort where the model takes one; no tools, run outside any repository. Nothing falls back to another
-   * model or account. Null in privacy mode, for a removed account, or when the agent's driver can't answer one.
+   * at the writer's effort where the model takes one; no tools, run outside any repository, unless the request has a `repo`
+   * to read first, read only. Nothing falls back to another model or account. Null in privacy mode, for a removed account, or when the agent's driver can't answer one.
    */
-  private async promptDraft({ system, prompt, schema, agent, model, instance }: PromptWriterRequest): Promise<{ text: string } | null> {
+  private async promptDraft({ system, prompt, schema, agent, model, instance, repo, killAfterMs }: PromptWriterRequest): Promise<{ text: string } | null> {
     const settings = this.store.state.settings
     if (settings.privacyMode || !Object.hasOwn(AGENTS, agent)) return null
     const kind = agent as AgentKind
@@ -390,7 +393,7 @@ export class Core {
     if (!answer || resolved.kind === 'missing') return null
     const account = resolved.kind === 'instance' ? resolved.instance : undefined
     const effort = modelInfo(kind, model).efforts.includes(PROMPT_WRITER_EFFORT) ? PROMPT_WRITER_EFFORT : undefined
-    const text = await answer.call(driver, prompt, { cwd: os.tmpdir(), env: this.environment.forAgent(kind, undefined, {}, account), executablePath: executablePathFor(settings, kind, account), systemPrompt: system, model, schema, ...(effort ? { effort } : {}) })
+    const text = await answer.call(driver, prompt, { cwd: repo?.root ?? os.tmpdir(), env: this.environment.forAgent(kind, undefined, {}, account), executablePath: executablePathFor(settings, kind, account), systemPrompt: system, model, schema, ...(effort ? { effort } : {}), ...(repo ? { readRepo: true, killAfterMs } : {}) })
     return { text }
   }
 
@@ -1227,7 +1230,17 @@ export class Core {
       startChat: (workspaceId) => { this.startChat(workspaceId) },
       changed
     })
-    this.handOffs = new HandOffService(store, this.sessions, this.workspaces)
+    this.handOffs = new HandOffService(store, this.sessions, this.workspaces, {
+      // Docs/agents.md 7.2: the paused chat went on in a new tab. It doesn't also resume later in the same worktree, and its turn,
+      // marked as carried on elsewhere, isn't left asking for attention.
+      continuedAtLimit: (sourceId, session) => {
+        const source = this.store.state.sessions.find((s) => s.id === sourceId)
+        if (source?.lastTurn) source.lastTurn = { ...source.lastTurn, restartedBy: `handoff:${session.id}` }
+        this.limitResume.cancel(sourceId)
+        store.flush()
+        changed()
+      }
+    })
     this.compare = new CompareService({
       store,
       workspaces: this.workspaces,
@@ -3980,7 +3993,19 @@ export class Core {
     generateEmployeeDraft: (organizationId, input) => this.employees.generate(organizationId, input),
     refineEmployeeDraft: (organizationId, draft, request) => this.employees.refine(organizationId, draft, request),
     writePrompt: (input) =>
-      writePrompt({ privacyMode: () => Boolean(this.store.state.settings.privacyMode), locale: () => mainLocale(this.store.state.settings), draft: (request) => this.promptDraft(request) }, input),
+      writePrompt(
+        {
+          privacyMode: () => Boolean(this.store.state.settings.privacyMode),
+          locale: () => mainLocale(this.store.state.settings),
+          draft: (request) => this.promptDraft(request),
+          // The repository's own folder on this computer, never one the renderer names.
+          repoRoot: (repoId) => {
+            const root = this.store.state.repos.find((r) => r.id === repoId)?.rootPath
+            return root && existsSync(root) ? root : null
+          }
+        },
+        input
+      ),
     createEmployee: (organizationId, definition, options) => this.employees.create(organizationId, definition, options),
     addTemplateEmployee: (organizationId, templateId) => this.employees.addTemplate(organizationId, templateId),
     updateEmployee: (organizationId, id, definition, expectedBlob, expectedPromptBlob) => this.employees.update(organizationId, id, definition, expectedBlob, expectedPromptBlob),
@@ -4279,6 +4304,11 @@ export class Core {
     mobileStartPairing: (mode) => this.requireMobile().startPairing(mode),
     mobileApprovePairing: async (id, allow, access) => this.requireMobile().approve(id, allow, access),
     mobileRevokeDevice: async (id) => this.requireMobile().revoke(id),
+    connectHubInfo: () => this.requireConnectHub().describe(),
+    connectHubRegister: (hubUrl, code) => this.requireConnectHub().register(hubUrl, code),
+    connectHubLeave: () => this.requireConnectHub().leave(),
+    connectHubSignIn: () => this.requireConnectHub().signIn(),
+    connectHubCancelSignIn: async () => this.requireConnectHub().cancelSignIn(),
     agentAccessInfo: async () => this.requireAgentAccess().info(),
     agentAccessConfigure: async (enabled, port) => {
       const service = this.requireAgentAccess()
@@ -4481,7 +4511,8 @@ export class Core {
     getChat: (sessionId, live) => this.sessions.getChat(sessionId, live === true),
     sendMessage: (sessionId, text, given) => {
       // docs/agent-access.md §4: a message from the window or a phone is the user's and carries no cap, whatever it says.
-      const options = given && 'cap' in given ? (({ cap: _cap, ...rest }) => rest)(given) : given
+      // A phone leaving the options out sends null (JSON has no undefined in an argument list); null is no options.
+      const options = given && 'cap' in given ? (({ cap: _cap, ...rest }) => rest)(given) : (given ?? undefined)
       // A flow step waiting here on its agent's sign-in: this message (the chat's Retry, most often) is the step's turn.
       const retry = text.trim() && !/^\/\S+$/.test(text.trim()) ? this.flows.retryTurn(sessionId) : undefined
       if (retry) this.sessions.markUnattended(retry.turnId, retry.unattended)
@@ -4774,7 +4805,9 @@ export class Core {
       }
       if (kind === 'command' && command?.startsWith('login:')) {
         const agent = command.slice('login:'.length)
-        return this.ptys.spawn('', os.homedir(), this.environment.forCatalogAgent(agent), cols, rows, catalogLoginCommand(agent, executablePathFor(this.store.state.settings, agent)))
+        const exe = executablePathFor(this.store.state.settings, agent)
+        const line = driverFor(agent as AgentKind).signInCommand?.(exe) ?? catalogLoginCommand(agent, exe)
+        return this.ptys.spawn('', os.homedir(), this.environment.forCatalogAgent(agent), cols, rows, line)
       }
       if (kind === 'command') {
         if (!command || !(LOGIN_COMMANDS as readonly string[]).includes(command)) throw new Error('Unknown command')
@@ -5094,6 +5127,7 @@ export class Core {
       if ('maxRunningAgents' in patch && !isSlotSetting(patch.maxRunningAgents, MAX_RUNNING_AGENTS)) throw new Error(`Maximum agents running at once must be a whole number from 0 (no limit) to ${MAX_RUNNING_AGENTS}`)
       if ('backgroundWaitMinutes' in patch && !isSlotSetting(patch.backgroundWaitMinutes, MAX_BACKGROUND_WAIT_MINUTES)) throw new Error(`Background task wait must be a whole number of minutes from 0 (never stop) to ${MAX_BACKGROUND_WAIT_MINUTES}`)
       if ('idleCompactTokens' in patch && !isSlotSetting(patch.idleCompactTokens, MAX_IDLE_COMPACT_TOKENS)) throw new Error(`Idle compaction must be a whole number of tokens from 0 (off) to ${MAX_IDLE_COMPACT_TOKENS}`)
+      if ('compactWindowTokens' in patch && !isCompactWindow(patch.compactWindowTokens)) throw new Error(`Compact long chats must be 0 (Claude Code decides) or a whole number of tokens from ${MIN_COMPACT_WINDOW_TOKENS} to ${MAX_COMPACT_WINDOW_TOKENS}`)
       if ('updateInterval' in patch && !['hourly', 'every-4-hours', 'daily'].includes(patch.updateInterval as string)) throw new Error('Unknown update schedule')
       if ('updateMode' in patch && !['notify', 'download', 'quit'].includes(patch.updateMode as string)) throw new Error('Unknown update setting')
       if ('updateChannel' in patch && !['stable', 'beta'].includes(patch.updateChannel as string)) throw new Error('Unknown release channel')
@@ -5204,6 +5238,22 @@ export class Core {
     this.host.broadcast({ type: 'notify', workspaceId: '', sessionId: '', title: t('agentAccess.notify.title'), body: t('agentAccess.notify.body', { name: asking.name }), action: 'agent-access', kind: 'info' })
   }
 
+  /** A device came in through the hub with no one asked, because approval is off: a notification says so. */
+  connectDeviceSignedIn(name: string): void {
+    const t = mainT(this.store.state.settings)
+    this.host.broadcast({ type: 'notify', workspaceId: '', sessionId: '', title: t('connect.notify.title'), body: t('connect.notify.body', { name }), kind: 'info' })
+  }
+
+  /** The link to the hub changed: every window redraws Settings. The GitHub code stays out of it. */
+  connectHubChanged(): void {
+    if (!this.connectHub) return
+    const { signIn: _code, ...info } = this.connectHub.info()
+    this.host.broadcast({ type: 'connect-hub', info })
+  }
+  private requireConnectHub(): ConnectHub {
+    if (!this.connectHub) throw new Error('The hub link is starting. Try again.')
+    return this.connectHub
+  }
   private requireMobile(): MobileService {
     if (!this.mobile) throw new Error('Mobile access is starting. Try again.')
     return this.mobile

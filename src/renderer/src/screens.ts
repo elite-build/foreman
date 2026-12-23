@@ -5,6 +5,7 @@
 import { createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { chooseHomeLayout } from './components/HomeBoard'
+import { defaultModel } from '../../shared/agents'
 import { FLOW_STARTERS } from '../../shared/flowStarters'
 import type { WindowLayout } from '../../shared/types'
 import {
@@ -16,6 +17,7 @@ import {
   openCreateOrganization,
   openEmployees,
   openFlowDraft,
+  openHandOffDialog,
   openMemory,
   openNewWorkspace,
   openOverlay,
@@ -24,6 +26,8 @@ import {
   requestOpenFile,
   selectSession,
   selectWorkspace,
+  setHomeLanesBy,
+  setHomeScope,
   setSidebarMode,
   setSpace,
   setWorkspaceFocus,
@@ -42,6 +46,8 @@ interface Fixture {
   workspaceId: string
   chatId: string
   queueChatId: string
+  pausedWorkspaceId: string
+  pausedChatId: string
   flowWorkspaceId: string
   flowChatId: string
   // Acme, its employees and a run's workspace (main/screensOrganization.ts).
@@ -115,6 +121,9 @@ function baseLayout(): void {
   // A terminal or Flow run left in a workspace's middle is kept across restarts, so each screen starts without one.
   for (const id of Object.keys(s.workspaceFocus)) setWorkspaceFocus(id, null)
   chooseHomeLayout('list')
+  // Setting a space shows Home narrowed to it: each screen starts on Everything.
+  setHomeScope({ kind: 'all' })
+  setHomeLanesBy('repo')
 }
 
 /** The window layout a screen is taken in: Three panes, unless the screen asks for Tiles. It's a setting, so it outlives the page. */
@@ -127,6 +136,12 @@ async function windowLayout(layout: WindowLayout): Promise<void> {
 function openWorkspace(f: Fixture, sessionId = f.chatId): void {
   selectWorkspace(f.workspaceId)
   selectSession(f.workspaceId, sessionId)
+}
+
+/** The chat paused at a usage limit (main/screenshots.ts seedPausedChat). */
+function openPaused(f: Fixture): void {
+  selectWorkspace(f.pausedWorkspaceId)
+  selectSession(f.pausedWorkspaceId, f.pausedChatId)
 }
 
 // The screens taken with Settings → Advanced → Experimental → Flows on; every other screen turns it off, so they look as they did.
@@ -176,6 +191,13 @@ async function channelAt(f: Fixture, stage: string, shows: string): Promise<stri
   return (await waitFor(element(`.channel-page ${shows}`))) ? '.channel-page' : null
 }
 
+/** Acme's Home with the lanes grouped by channel. */
+function homeChannels(f: Fixture): string {
+  setHomeScope({ kind: 'space', space: f.organization.orgId })
+  setHomeLanesBy('channel')
+  return '.home .home-lane, .home .home-lanes'
+}
+
 /** Acme's New employee page, once its jobs are drawn. */
 async function newEmployee(f: Fixture): Promise<boolean> {
   setSpace(f.organization.orgId)
@@ -185,17 +207,24 @@ async function newEmployee(f: Fixture): Promise<boolean> {
 
 // Each screen: get there, and name what shows it has rendered.
 const SCREENS: Record<string, (f: Fixture) => Promise<string | null> | string | null> = {
-  home: () => (showRepoHome(null), '.home .home-row, .home .home-card'),
+  home: () => (showRepoHome(null), '.home .home-lane, .home .home-lanes'),
   'home-board': () => {
     showRepoHome(null)
     chooseHomeLayout('board')
     return '.home .board'
   },
-  // The sidebar on Inbox: what needs you in Personal, with what waits in the other spaces under it (baseLayout puts it back on Work).
+  // Home narrowed to Acme, to one repository, to Acme's lanes grouped by channel, and to one channel (#single-sign-on).
+  'home-space': (f) => (setHomeScope({ kind: 'space', space: f.organization.orgId }), '.home .home-lane, .home .home-lanes'),
+  'home-repo': (f) => (setHomeScope({ kind: 'repo', space: null, repoId: f.repoId }), '.home .home-single'),
+  'home-channels': (f) => homeChannels(f),
+  'home-channel': (f) => (setHomeScope({ kind: 'channel', space: f.organization.orgId, channel: 'proj-sso' }), '.home .home-single'),
+  // The same lanes after the demo's stories played (the `channels` part): its channels hold asks.
+  'home-channels-played': (f) => homeChannels(f),
+  // The sidebar on Work: Needs you at the top, then repositories grouped, with what waits in other spaces under it.
   'sidebar-inbox': () => {
     showRepoHome(null)
-    setSidebarMode('inbox')
-    return '.sidebar-inbox .ws-row'
+    setSidebarMode('work')
+    return '.sidebar-work .ws-row'
   },
   'workspace-chat': (f) => (openWorkspace(f), '.chat .user-msg'),
   // The composer's context trigger ("15K left"), pressed: what fills the chat's context window.
@@ -207,6 +236,14 @@ const SCREENS: Record<string, (f: Fixture) => Promise<string | null> | string | 
     return '.context-pop'
   },
   'composer-queue': (f) => (openWorkspace(f, f.queueChatId), '.composer .queued, .queued'),
+  // docs/agents.md 7.2: the paused chat's card, and Continue opened from it on Codex (the button the card offers).
+  'chat-paused': (f) => (openPaused(f), '.chat .resume-source'),
+  'handoff-continue': async (f) => {
+    openPaused(f)
+    if (!(await waitFor(element('.chat .resume-source')))) return null
+    openHandOffDialog({ sourceId: f.pausedChatId, kind: 'continue', model: { agent: 'codex', model: defaultModel('codex'), fast: false } })
+    return '.dlg .dlg-stack'
+  },
   // The composer's microphone pressed with the speech model not downloaded (the fixture never has it): the setup panel
   // beside it. The button at rest is on `workspace-chat`.
   'composer-dictate-setup': async (f) => {
@@ -340,10 +377,22 @@ const SCREENS: Record<string, (f: Fixture) => Promise<string | null> | string | 
     const message = await waitFor(() => document.querySelector<HTMLTextAreaElement>('.nw-composer textarea'))
     if (!message) return null
     typeInto(message, 'Fix the login window. It logs me out randomly.')
-    const write = await waitFor(() => document.querySelector<HTMLButtonElement>('.nw-write:not(:disabled)'))
+    const write = await waitFor(() => document.querySelector<HTMLButtonElement>('.nw-write > button:not(:disabled)'))
     if (!write) return null
     write.click()
     return '.nw-write-question'
+  },
+  // Write a full prompt's split button with its arrow open: the two kinds, each with what it does and how long it takes.
+  'new-workspace-write-kinds': async (f) => {
+    showRepoHome(null)
+    openNewWorkspace(f.repoId)
+    const message = await waitFor(() => document.querySelector<HTMLTextAreaElement>('.nw-composer textarea'))
+    if (!message) return null
+    typeInto(message, 'Fix the login window. It logs me out randomly.')
+    const arrow = await waitFor(() => document.querySelector<HTMLButtonElement>('.nw-write .ui-split__menu button:not(:disabled)'))
+    if (!arrow) return null
+    arrow.click()
+    return '[role="menuitemradio"]'
   },
   // Flows on: New workspace's Flow tab, the repository's runnable flows listed and the first one chosen.
   'new-workspace-flow': async (f) => {
@@ -376,10 +425,10 @@ const SCREENS: Record<string, (f: Fixture) => Promise<string | null> | string | 
     await waitFor(element('.ui-menu [role="menuitem"]'))
     return '.ui-menu'
   },
-  // The list's title opened: every space, what it is and what waits in it, then Add and Manage spaces.
+  // The rail's space switcher opened: every space, what it is and what waits in it, then Add and Manage spaces.
   'space-menu': async () => {
     setSidebarMode('work')
-    const trigger = await waitFor(element('.sidebar-space-trigger'))
+    const trigger = await waitFor(element('.rail-switch'))
     if (!trigger) return null
     // A portal menu closes when anything scrolls; let the rail and the list settle first.
     await new Promise((done) => setTimeout(done, 400))
@@ -446,6 +495,14 @@ const SCREENS: Record<string, (f: Fixture) => Promise<string | null> | string | 
   'settings-agents-codex': async () => {
     openSettingsPage({ section: 'agents', agent: 'codex' })
     const row = await waitFor(() => document.getElementById(rowDomId('agent-codex')))
+    if (!row) return null
+    row.scrollIntoView({ block: 'start' })
+    return '.settings-view'
+  },
+  // Claude Code's compaction rows (Compact long chats, Compact idle chats), at the top so the host's sign-in above stays out.
+  'settings-agents-compact': async () => {
+    openSettingsPage({ section: 'agents', agent: 'claude' })
+    const row = await waitFor(() => document.getElementById(rowDomId('compact-window')))
     if (!row) return null
     row.scrollIntoView({ block: 'start' })
     return '.settings-view'

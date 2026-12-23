@@ -1,5 +1,6 @@
 import type { AgentKind } from '../../shared/agents'
 import { catalogDriver } from './acp/catalogDrivers'
+import { antigravityDriver } from './antigravity'
 import { claudeDriver } from './claude'
 import { codexDriver } from './codex'
 import { cursorProcessDriver } from './cursor/process'
@@ -22,7 +23,8 @@ const drivers: Partial<Record<AgentKind, AgentDriver>> = {
   claude: replayAware(claudeDriver),
   codex: replayAware(codexDriver),
   cursor: cursorProcessDriver,
-  opencode: opencodeDriver
+  opencode: opencodeDriver,
+  antigravity: antigravityDriver
 }
 
 export function driverFor(kind: AgentKind): AgentDriver {

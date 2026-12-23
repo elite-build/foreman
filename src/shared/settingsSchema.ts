@@ -5,7 +5,7 @@
 // derived from the registry here and never typed twice. Fields with no row there (the Devices ones, the clone
 // directory) name their page themselves.
 import path from 'node:path'
-import { MAX_BACKGROUND_WAIT_MINUTES, MAX_IDLE_COMPACT_TOKENS, MAX_RUNNING_AGENTS } from './agentSlots'
+import { MAX_BACKGROUND_WAIT_MINUTES, MAX_COMPACT_WINDOW_TOKENS, MAX_IDLE_COMPACT_TOKENS, MAX_RUNNING_AGENTS } from './agentSlots'
 import { ARCHIVE_CLEANUP_DAYS } from './autoArchive'
 import { DONE_DAYS_OPTIONS } from './board'
 import { HAND_OFF_BUDGET } from './chatHandOff'
@@ -245,6 +245,8 @@ export const SETTINGS_SCHEMA: readonly SettingSpec[] = [
   def('opencode-models', { registryId: 'agent-opencode', field: 'opencodeModels', type: 'list' }),
   // 0 is off. It spends usage, so it is only ever turned on by the person.
   def('idle-compact-tokens', { registryId: 'idle-compact', field: 'idleCompactTokens', type: 'integer', min: 0, max: MAX_IDLE_COMPACT_TOKENS }),
+  // 0 leaves it to Claude Code; otherwise 100,000 or more (the server checks the gap). Lowers where 1M-context chats compact.
+  def('compact-window-tokens', { registryId: 'compact-window', field: 'compactWindowTokens', type: 'integer', min: 0, max: MAX_COMPACT_WINDOW_TOKENS }),
   flag('chrome-mode', 'chrome-mode', 'chromeMode', { note: 'Claude Code can now drive Chrome through its extension (claude --chrome) in new turns.' }),
 
   // Git
@@ -310,6 +312,10 @@ export const SETTINGS_SCHEMA: readonly SettingSpec[] = [
   def('mobile-url', { page: 'devices', field: 'mobileUrl', type: 'string', apply: 'mobile' }),
   def('mobile-lan', { page: 'devices', field: 'mobileLanEnabled', type: 'boolean', apply: 'mobileLan' }),
   def('mobile-lan-address', { page: 'devices', field: 'mobileLanAddress', type: 'string', apply: 'mobileLan' }),
+  // The owner's hub (docs/connect.md): its ticket key, and whether a ticket still needs the person here to approve.
+  def('connect-hub-key', { page: 'devices', field: 'connectHubKey', type: 'string' }),
+  def('connect-hub-url', { page: 'devices', field: 'connectHubUrl', type: 'string' }),
+  def('connect-require-approval', { page: 'devices', field: 'connectRequireApproval', type: 'boolean' }),
   // Its row (`keep-running`) sits in the Computers section of Settings → Connections; the key stays with the devices it serves.
   def('keep-running', { page: 'devices', field: 'keepRunning', type: 'boolean' }),
   // Outside agents on this computer (docs/agent-access.md §5). Written through updateSettings, which starts or stops the

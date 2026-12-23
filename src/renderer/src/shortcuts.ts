@@ -51,6 +51,7 @@ export interface ShortcutActions {
   toggleToolCalls(): void
   toggleTheme(): void
   toggleLeftPanel(): void
+  toggleRailNames(): void
   toggleRightPanel(): void
   toggleBottomPanel(): void
   toggleZen(): void
@@ -327,6 +328,7 @@ export const SHORTCUTS: readonly ShortcutEntry[] = [
   { ...at('settings.toggle'), group: 'general', scope: 'app', labelKey: 'shortcuts.settings', run: (c) => c.actions.toggleSettings() },
   { ...at('theme.toggle'), group: 'general', scope: 'app', labelKey: 'shortcuts.toggleTheme', run: (c) => c.actions.toggleTheme() },
   { ...at('panel.left'), group: 'general', scope: 'app', labelKey: 'palette.toggleSidebar', run: (c) => c.actions.toggleLeftPanel() },
+  { ...at('rail.names'), group: 'general', scope: 'app', labelKey: 'sidebar.rail.showNames', run: (c) => c.actions.toggleRailNames() },
   // ⇧B is Open preview, so the rail's names take N.
   { ...at('panel.right'), group: 'general', scope: 'app', labelKey: 'palette.toggleSidePanel', run: (c) => c.actions.toggleRightPanel() },
   { ...at('panel.bottom'), group: 'general', scope: 'app', labelKey: 'palette.toggleTerminal', run: (c) => c.actions.toggleBottomPanel() },

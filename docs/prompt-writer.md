@@ -1,14 +1,21 @@
 # Write a full prompt
 
-In the New workspace dialog, **Write a full prompt** (at the end of the first message's tool row) turns a short message
-into a substantially better prompt for the model the workspace starts on. For the person it is a black box: they type a
-line and press the button; when their answers would change the prompt it first asks up to three quick questions under
-the message, each with options to pick or their own words, and any can be skipped (while it asks, the message folds to
-one line with Edit and the questions take its place in a box that scrolls, with Write prompt and Skip questions, the
+In the New workspace dialog, **Write a full prompt** (a split button at the end of the first message's tool row) turns a
+short message into a better prompt for the model the workspace starts on. The arrow chooses how: **Simple rewrite** (the
+message made clear, nothing added) or **Read the repository first** (the model reads the code, read only, so the prompt
+names the real files, patterns and checks); the button is named after the kind and the last choice is remembered
+(`foreman.writePromptKind` in local storage; the default is reading the repository). For the person it is a black box: they
+type a line and press the button; when their answers would change the prompt it first asks up to three quick questions
+under the message, each with options to pick or their own words, and any can be skipped (while it asks, the message folds
+to one line with Edit and the questions take its place in a box that scrolls, with Write prompt and Skip questions, the
 prompt from the message alone, pinned under it); then the prompt replaces the message.
 They read and edit it before creating the workspace, and Undo puts their message back. It is offered only there, never in
 a chat's composer: a follow-up in a chat depends on a conversation the writer can't see. It is offered only when the
 workspace starts on Claude Code or Codex.
+
+The two kinds are `src/shared/promptBrief.ts` (their system prompts, examples, answer check and the path check) and
+`writeBrief` in `src/main/promptWriter.ts` (below, "The kinds"). The older roles-and-models prompt, which everything below
+the next section describes, is still in the code, reached by a request with no `kind`, and the dialog no longer offers it.
 
 The code is `src/shared/promptWriter.ts` (the model profiles, the ladder, the system prompt, its examples, the schema,
 the request and the strict check), `src/main/promptWriter.ts` (the request, the timeout and the reasons), `promptDraft`
@@ -33,6 +40,48 @@ Claude answers through its one-shot path (the Agent SDK, no tools, one turn). Co
 request on stdin, and `--output-schema` holding the answer to `PROMPT_WRITER_ANSWER_SCHEMA`. It is a separate driver
 method from `oneShot` so that Codex doesn't become an agent that writes chat titles (`features.titles` follows `oneShot`).
 
+## The kinds
+
+Added in v6 after a trial (below): the roles-and-models prompt wrote 233 to 401 words for a one-line request, over half of
+them roles and a retry rule, and named no file in the repository, because the writer ran in an empty folder with no tools
+and saw only the message. The two kinds drop roles, models and the retry rule and keep each model's own style
+(`BRIEF_FAMILY_STYLE` and the model's profile lines, bar the ones about subagents).
+
+| Kind | Reads the repository | What it writes | Wait |
+| --- | --- | --- | --- |
+| `rewrite` | No | The message made clear: the outcome, what the person said, what must stay, how they will know it is done. Names no file, function or command the person didn't. | About 10 s |
+| `repo` | Yes, read only | The same, plus where the work lives (at most five files, each path as seen), the pattern or test that covers it, what must keep working and the repository's real check command, a focused test run rather than the whole suite when the instruction file offers one. Facts it saw only; no guessed cause, no steps. | 30 to 50 s, then 7 to 17 s after answers |
+
+- **One read, two calls.** The first call reads and either drafts or asks. A `repo` ask carries `notes` (what it found,
+  1,500 characters), which the dialog keeps and sends back with the answers (`WritePromptInput.notes`), so the second call
+  (`final: true`) writes from the notes with no tools and Skip questions costs seconds, not another read. The second call
+  never asks (`asked again` is refused, and the system prompt says so with `"final": true` in the message).
+- **How it reads.** Claude: `claudeAnswer` in the Claude driver with `Read`, `Grep` and `Glob` only (no shell, no
+  settings, hooks or session), at most `PROMPT_SCOUT_TURNS` (24) turns, ended by an abort after `killAfterMs`. Codex:
+  `codex exec` read-only with `--cd` the repository and its answer file in a temporary folder. The repository is the
+  Repo's `rootPath` on this computer, found by main from the id the dialog sends (never a path from the renderer); with
+  no folder it is written as a `rewrite`. It is the folder as it is on disk, not the branch chosen in Start from, and a
+  cloud workspace's repository is read the same way (nothing is woken).
+- **The wait.** `PROMPT_SCOUT_TIMEOUT_MS` (150 s) for a read, 90 s otherwise; the dialog's button says "Reading the
+  repository…".
+- **The answer** is version 4: `{version, status, prompt, questions, notes, message}`, status `draft`, `ask`, `not_task` or
+  `refused` (`unchanged` is gone: nothing comes back unchanged). An agent that read first often says so before its JSON;
+  the check takes the object that starts with the version.
+- **The path check.** A `repo` draft is refused (`invalid`) when it names a path with a directory and an extension that the
+  repository doesn't have, bar paths in the person's own request (`missingPaths`): a made-up file never reaches them. A
+  file to be created has to be described in words, which the system prompt says.
+- **Not built:** the third kind, splitting the work across agents on cheaper models (the older prompt is its draft), and
+  "Write again as" after a draft.
+
+**The trial** (2026-12-17, nothing run): six past first messages from `foreman.db` whose workspaces ended in merged pull
+requests, written by the older prompt on Opus and by a read-only agent that saw the code only as it was before the fix.
+Older: 0 real paths named, 233 to 401 words, 192 to 227 of them roles in five of six, and wrong or invented statements in
+four (a GitHub link that "keeps working" when none existed; the PC side for a phone-side bug). Reading: 34 to 48 s, 38 real
+paths, 59 to 140 words, and 12 of the 28 source files the real fixes changed named. Weak points: it names nine files where one
+is needed on a small task, and it said "does not split" for all six. Afterwards, with the same system prompts and options: Claude Sonnet 30 s + 7 s and Opus 50 s + 17 s (the Agent SDK called
+with `claudeAnswer`'s options, not through the app), Codex GPT-6.2 Sol 37 s + 7 s (through `codexAnswerOnce`), no missing path. Briefs still ran 190 to 300 words on
+Claude despite the 160-word rule.
+
 ## The eight profiles
 
 Each model has its own profile (`PROFILE_STYLE`) on top of its family's (`FAMILY_STYLE`). A model id takes the profile
@@ -50,7 +99,7 @@ its name holds (`claude-opus-5-5[1m]` is Opus, `gpt-5.6-sol` is Sol); a name wit
 | Opus | Read the relevant code before changing anything on a loose request; the completion condition and no stopping before it; deliver what was asked at the scope intended, short report; no "double-check" lines. |
 | Sonnet | The scope stated outright (it is literal); "keep working until everything asked for is done" and "don't add features, tests, files or docs the task doesn't need"; a real check that exercises the change; for a plan, give it and stop. |
 | Haiku | Short and tightly scoped (a long prompt makes it hand the task back early); run the check and show the output; keep working, add nothing; no blanket "always" rules. |
-| GPT-6.2 Astra | The outcome, what will be checked and where to be exhaustive, no steps; no "be concise" or "keep going"; subagents for work that splits; a bug across systems traced, fixed and its workflows tested. |
+| GPT-6.3 Astra | The outcome, what will be checked and where to be exhaustive, no steps; no "be concise" or "keep going"; subagents for work that splits; a bug across systems traced, fixed and its workflows tested. |
 | GPT-6.2 Sol | The files, errors and steps the person gave; no "be concise" or "keep going"; a change across packages staged. |
 | GPT-6.1 Terra | Focused fixes with one check; for visual work, names and numbers read from images compared with the source; the expected result spelled out. |
 | GPT-6 Luna | The most specific prompt: exactly what a good result looks like, steps where the order matters, one change, one check. |
@@ -59,7 +108,7 @@ its name holds (`claude-opus-5-5[1m]` is Opus, `gpt-5.6-sol` is Sol); a name wit
 
 The point of a staged prompt is speed and tokens: the work is split by role so the most tokens go to the fastest model
 that can do each part well. Each family's models, fastest and cheapest first, are its ladder (`PROMPT_LADDERS`): Haiku →
-Sonnet → Opus → Fable, and GPT-6 Luna → GPT-6.1 Terra → GPT-6.2 Sol → GPT-6.2 Astra. The workspace's model is the lead.
+Sonnet → Opus → Fable, and GPT-6 Luna → GPT-6.1 Terra → GPT-6.2 Sol → GPT-6.3 Astra. The workspace's model is the lead.
 The code works the roles out for the target (`rolesText`); the writer words them and proposes which builder takes each
 slice, with a reason:
 
@@ -236,10 +285,13 @@ outside the repository (five cases, a simulated person, GPT-6 Astra grading each
 | v3 | 89% | 8.0 | 4 | 83 |
 | v4 | 94% | 8.6 | 1 and 3 | about 85 per draft; the precise rename unchanged |
 
+The category evals below test the older prompt (a request with no `kind`). Evals for the two kinds are not written: the
+check that matters is a result against the person's one-line message on the same model, which needs real runs.
+
 Still open: the evals on more than one writer model (they run on Sonnet 5.5) and a v5 baseline; whether the agents follow the climb in a real run (Claude's
 "advisor" result says a rule on a fact is followed, but it hasn't been measured here); Claude's answer isn't held to the
-schema yet (the Agent SDK's `json_schema` output format would do it). The bundled Codex is 0.171.0 (GPT-6.2 needs
-0.166.0 or later; a Codex the person points Foreman at that is older gets "needs a newer Codex" from `versions.models`).
+schema yet (the Agent SDK's `json_schema` output format would do it). The bundled Codex is 0.177.4 (GPT-6.3 Astra needs
+0.177.0 or later, GPT-6.2 0.166.0; a Codex the person points Foreman at that is older gets "needs a newer Codex" from `versions.models`).
 
 ## Sources
 
