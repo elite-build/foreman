@@ -416,6 +416,9 @@ export interface EmployeeRun {
   minutes?: number
   // The memory repository commit its pinned memory was read at, and the commit its recap and memory went in.
   memoryBase?: string
+  // Its skills (shared/skills.ts): those it was given, and those its tool calls touched (a Skill call, a read of the file).
+  skills?: string[]
+  skillsUsed?: string[]
   memoryCommit?: string
   usage?: EmployeeRunUsage
   // §9: the calls refused during its turns (a hook's deny, Foreman's own or the repository's, or the permission check's),

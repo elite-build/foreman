@@ -1,7 +1,7 @@
 // The screenshot fixture's organization (main/screenshots.ts, and so the demo): Acme, with its memory repository and one
 // code repository of its own, three AI employees and their work, written as the real services would have left it. Max
 // (writer) handed Ada (researcher) part of a launch post and finished it; his push waits in Needs you. Ada asked a
-// question that waits for an answer and proposed an organization fact. Lin (triage) is a draft nobody has approved. Its
+// question that waits for an answer and proposed an organization fact; Max proposed a skill. Lin (triage) is a draft nobody has approved. Its
 // repositories sit beside atlas and beacon, which stay in Personal, so every other screen looks as it did. Its projects
 // (one under way, two closed, one archived) wait for nothing, so they move no Needs you count: the Channels page.
 import { morningTiming, morningTrigger, morningView } from '../shared/morningCheck'
@@ -18,6 +18,7 @@ import { defaultEmployee, employeePath, employeePromptFile, employeePromptPath, 
 import type { EmployeeQuestion, EmployeeRun, EmployeeTask, EmployeeTaskTransition } from '../shared/employeeWork'
 import type { Organization } from '../shared/organizations'
 import type { Project } from '../shared/projects'
+import { skillPath, skillText } from '../shared/skills'
 import type { ChatItem, Repo, Session, Workspace } from '../shared/types'
 
 export const ORG_ID = 'org-acme'
@@ -67,6 +68,23 @@ The public API now has rate limits, and signing in takes you back to the page yo
 - **Rate limits:** 60 requests a minute per API key; beyond that the API answers 429 with Retry-After.
 - **Sign-in:** the page you were on is kept through sign-in, and only pages on acme.dev are followed.
 `
+
+// Ada's two skills and the one Max proposes (shared/skills.ts).
+const CITE_SOURCES = skillText({
+  name: 'cite-sources',
+  description: 'Whenever you state a fact about the product: say where it comes from.',
+  body: '1. Name the file, the pull request or the person each fact comes from.\n2. When two sources disagree, say both and ask which is right.\n3. Never guess a date: find it, or say you could not.'
+})
+const RELEASE_DIFF = skillText({
+  name: 'release-diff',
+  description: 'When asked what changed in a release: list it from the tags, not from memory.',
+  body: '1. Find the two release tags.\n2. List the merged pull requests between them, one line each with its number.\n3. Group them by area, customer-facing first.'
+})
+const LAUNCH_POST_SKILL = skillText({
+  name: 'launch-post',
+  description: 'When drafting a launch post: lead with what customers can do now.',
+  body: '1. Open with one sentence on what customers can do now that they could not before.\n2. Then one bullet per change, its name in bold.\n3. Leave out internal names and pull request numbers.'
+})
 
 /** One employee's definition and own prompt as their files say them, read back so its approval fingerprints exactly what they hold. */
 function definition(id: string, colour: string, text: Partial<EmployeeDefinition>, patch: (d: EmployeeDefinition) => EmployeeDefinition): { toml: string; prompt: string; definition: EmployeeDefinition } {
@@ -137,7 +155,12 @@ export async function seedOrganization(seed: OrganizationSeed): Promise<Organiza
     'memory/org/instructions.md': '# Instructions\n\nWrite for customers. Never publish or merge: push to a branch and let a person decide.\n'
   })
   await commitAll(memory, 'Add Max, Ada and Lin', 3 * 24 * 60 - 30)
-  const blobOf = async (file: string) => (await gitOut(memory, ['rev-parse', `HEAD:${file}`])).trim()
+  // Ada's skills (shared/skills.ts, docs/ai-employees.md §5.5): one the person wrote, one she proposed and they kept.
+  await seed.writeFiles(memory, { [skillPath(ADA, 'cite-sources')]: CITE_SOURCES })
+  await commitAll(memory, `Add ${ADA}’s skill cite-sources`, 2 * 24 * 60)
+  await seed.writeFiles(memory, { [skillPath(ADA, 'release-diff')]: RELEASE_DIFF })
+  await commitAll(memory, `Keep ${ADA}’s proposal for ${skillPath(ADA, 'release-diff')}\n\nForeman-Proposed-By: ${ADA}\nForeman-Kept-By: person`, 26 * 60)
+  const blobOf =async (file: string) => (await gitOut(memory, ['rev-parse', `HEAD:${file}`])).trim()
   const approved = { max: await blobOf(employeePath(MAX)), ada: await blobOf(employeePath(ADA)), maxPrompt: await blobOf(employeePromptPath(MAX)), adaPrompt: await blobOf(employeePromptPath(ADA)) }
   // Each run's memory is committed as its employee, with who made it, in which run, for which task.
   const commitAs = async (employee: string, name: string, runId: string, taskId: string, subject: string, minutes: number) => {
@@ -250,9 +273,9 @@ export async function seedOrganization(seed: OrganizationSeed): Promise<Organiza
   const runs: EmployeeRun[] = [
     run({ id: 'run-max-0', taskId: 'task-monday', employeeId: MAX, attempt: 1, state: 'completed', rootId: 'task-monday', causeId: 'trigger:monday-notes', access: 'write', profile: 'no-shell', usage: { costUsd: 0.08, durationMs: 5 * 60_000 } }, 4 * 24 * 60, 4 * 24 * 60 - 6),
     run({ id: 'run-max-1', taskId: 'task-launch', employeeId: MAX, attempt: 1, state: 'completed', parked: true, rootId: 'task-launch', causeId: 'person', access: 'write', profile: 'no-shell', reason: 'Its task waits for the work it handed off, or the time it chose.', usage: { costUsd: 0.12, durationMs: 4 * 60_000 } }, 90, 86),
-    run({ id: 'run-ada-1', taskId: 'task-changes', employeeId: ADA, attempt: 1, state: 'completed', rootId: 'task-launch', causeId: 'run:run-max-1', access: 'read', profile: 'no-shell', usage: { costUsd: 0.21, durationMs: 20 * 60_000 } }, 84, 62),
+    run({ id: 'run-ada-1', taskId: 'task-changes', employeeId: ADA, attempt: 1, state: 'completed', rootId: 'task-launch', causeId: 'run:run-max-1', access: 'read', profile: 'no-shell', skills: ['cite-sources', 'release-diff'], skillsUsed: ['cite-sources', 'release-diff'], usage: { costUsd: 0.21, durationMs: 20 * 60_000 } }, 84, 62),
     run({ id: 'run-max-2', taskId: 'task-launch', employeeId: MAX, attempt: 2, state: 'completed', rootId: 'task-launch', causeId: 'results', access: 'write', profile: 'no-shell', workspaceId: MAX_WORKSPACE, sessionId: MAX_TAB, turnIds: [`${MAX_TAB}-t1`], memoryCommit: (await gitOut(memory, ['rev-parse', 'HEAD'])).trim(), usage: { costUsd: 0.34, durationMs: 9 * 60_000 } }, 51, 41),
-    run({ id: 'run-ada-3', taskId: 'task-date', employeeId: ADA, attempt: 1, state: 'completed', parked: true, rootId: 'task-date', causeId: 'person', access: 'read', profile: 'no-shell', workspaceId: ADA_WORKSPACE, sessionId: ADA_TAB, turnIds: [`${ADA_TAB}-t1`], reason: 'It asked a person; its task waits for the answer.', usage: { costUsd: 0.09, durationMs: 7 * 60_000 } }, 30, 22)
+    run({ id: 'run-ada-3', taskId: 'task-date', employeeId: ADA, attempt: 1, state: 'completed', parked: true, rootId: 'task-date', causeId: 'person', access: 'read', profile: 'no-shell', skills: ['cite-sources', 'release-diff'], skillsUsed: ['cite-sources'], workspaceId: ADA_WORKSPACE, sessionId: ADA_TAB, turnIds: [`${ADA_TAB}-t1`], reason: 'It asked a person; its task waits for the answer.', usage: { costUsd: 0.09, durationMs: 7 * 60_000 } }, 30, 22)
   ]
   const transitions: Omit<EmployeeTaskTransition, 'seq'>[] = [
     { taskId: 'task-monday', runId: null, at: at(4 * 24 * 60), from: null, to: 'open', event: 'saved', detail: 'Fired by its trigger.' },
@@ -491,6 +514,12 @@ export async function seedOrganization(seed: OrganizationSeed): Promise<Organiza
       id: 'mut-proposal', orgId: ORG_ID, runId: 'run-ada-3', state: 'proposed', expectedHead: null, commitId: null, paths: ['memory/org/PROJECT.md'],
       detail: { changes: [{ kind: 'append', path: 'memory/org/PROJECT.md', text: '- 2.3 shipped on a Thursday: check the launch day for each release rather than assuming Tuesday.\n' }], proposal: { employeeId: ADA, taskId: 'task-date', why: '2.3 shipped on a Thursday, though PROJECT.md says Tuesdays.' } },
       createdAt: at(24), updatedAt: at(24)
+    })
+    // Max's proposed skill, waiting in Needs you with the SKILL.md and why: Keep, Edit… or Decline.
+    db.putMemoryMutation({
+      id: 'mut-skill', orgId: ORG_ID, runId: 'run-max-2', state: 'proposed', expectedHead: null, commitId: null, paths: [skillPath(MAX, 'launch-post')],
+      detail: { changes: [{ kind: 'write', path: skillPath(MAX, 'launch-post'), text: LAUNCH_POST_SKILL, expectedBlob: null }], proposal: { employeeId: MAX, taskId: 'task-launch', why: 'You changed the opening of my last three launch posts the same way: what customers can do now, first.' } },
+      createdAt: at(39), updatedAt: at(39)
     })
   })
   return ORGANIZATION_FIXTURE

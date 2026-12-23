@@ -8,6 +8,7 @@ import { DATA_NOTE, dataBlock, memoryBlock, memoryConflictNote, memoryWriteDecis
 import { newTriggerId, triggerKey } from '../shared/employeeTriggers'
 import { closureFor, type EmployeeRun, type EmployeeTask } from '../shared/employeeWork'
 import { memoryLines, reAddedLines, withoutLines } from '../shared/tidyUp'
+import { checkSkill, MAX_SKILLS, skillPath, skillSlug, skillText, type SkillText } from '../shared/skills'
 import {
   newEmployee,
   employeeFromObject,
@@ -62,7 +63,7 @@ export interface EmployeeToolResult {
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err))
 // The tools that change or send something: refused to a run whose task already closed (a turn going on after
 // finish_task) or whose project closed (EmployeeWorkService.toolRun's `acting`). Reading and the closing tools aren't.
-const ACTING: ReadonlySet<EmployeeToolName> = new Set<EmployeeToolName>(['remember', 'memory_append', 'memory_write', 'bot_delegate', 'bot_send', 'bot_propose', 'bot_wake_me', 'project_questions', 'project_plan', 'request_push', 'request_pull_request'])
+const ACTING: ReadonlySet<EmployeeToolName> = new Set<EmployeeToolName>(['remember', 'memory_append', 'memory_write', 'bot_delegate', 'bot_send', 'bot_propose', 'propose_skill', 'bot_wake_me', 'project_questions', 'project_plan', 'request_push', 'request_pull_request'])
 const short = (blob: string | null | undefined) => (blob ? blob.slice(0, 12) : 'none')
 
 export class EmployeeTools {
@@ -129,6 +130,8 @@ export class EmployeeTools {
         }
         case 'bot_propose':
           return await this.proposeChange(sessionId, args as unknown as EmployeeProposeInput)
+        case 'propose_skill':
+          return await this.proposeSkill(sessionId, args as unknown as SkillText & { why: string })
         case 'project_questions': {
           if (!this.host.projects) throw new Error('Projects aren’t available here.')
           const { task } = this.host.work.toolRun(sessionId)
@@ -150,6 +153,24 @@ export class EmployeeTools {
       return { text: message(err), isError: true }
     }
     return { text: 'Unknown tool.', isError: true }
+  }
+
+  /**
+   * propose_skill (shared/skills.ts): a SKILL.md in its own skills folder, filed as a proposal the person keeps, edits or
+   * declines in Needs you; the same name proposes a new version of that skill.
+   */
+  private async proposeSkill(sessionId: string, args: SkillText & { why: string }): Promise<EmployeeToolResult> {
+    const { run, task, brief } = this.host.work.toolRun(sessionId)
+    await this.grants(run, brief, 'propose')
+    const skill = checkSkill({ name: skillSlug(args.name) || args.name, description: args.description, body: args.body })
+    const path = skillPath(run.employeeId, skill.name)
+    const now = await this.host.memory.read(run.orgId, path)
+    const have = brief.skills?.length ?? 0
+    if (now.blob === null && have >= MAX_SKILLS) throw new Error(`Not proposed: you have ${MAX_SKILLS} skills already. Propose a new version of one instead (the same name).`)
+    const out = await this.host.memory.propose(run.orgId, run.id, { kind: 'write', path, text: skillText(skill), expectedBlob: now.blob }, { employeeId: run.employeeId, taskId: task.id, why: args.why.trim() })
+    if (!out.ok) throw new Error(`Not proposed: ${path} changed while it was being proposed. Try again.`)
+    this.host.work.memoryChanged()
+    return { text: `Proposed (not kept yet): the skill ${skill.name} (${path}, proposal ${out.id}). A person keeps, edits or declines it in Needs you; kept, your next runs are given it.` }
   }
 
   /** One of the broker's tools (main/employeeWork.ts), bound to it. */

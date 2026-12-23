@@ -717,6 +717,26 @@ const SCREENS: Record<string, (f: Fixture) => Promise<string | null> | string | 
     document.querySelector('.employee-page .employee-morning')?.scrollIntoView({ block: 'center' })
     return '.employee-page'
   },
+  // Ada's Skills tab: each skill with what it's for, who wrote it and the runs that used it (EmployeeSkills.tsx).
+  'employee-skills': async (f) => {
+    setSpace(f.organization.orgId)
+    openEmployees({ orgId: f.organization.orgId, page: 'employee', id: f.organization.askingEmployeeId })
+    const tab = await waitFor(() => [...document.querySelectorAll<HTMLElement>('.employee-page [role="tab"]')].find((t) => t.textContent?.startsWith('Skills')) ?? null)
+    if (!tab) return null
+    tab.click()
+    if (!(await waitFor(() => Boolean(document.querySelector('.employee-page .employee-skill'))))) return null
+    document.querySelector('.employee-page .employee-skills')?.scrollIntoView({ block: 'start' })
+    return '.employee-page'
+  },
+  // Max's proposed skill in Needs you on his page: the SKILL.md, why, and Keep, Edit… or Decline (MemoryProposals.tsx).
+  'skill-proposal': async (f) => {
+    setSpace(f.organization.orgId)
+    openEmployees({ orgId: f.organization.orgId, page: 'employee', id: f.organization.employeeId })
+    const card = await waitFor(() => [...document.querySelectorAll<HTMLElement>('.employee-page .employee-proposal')].find((c) => c.textContent?.includes('launch-post')) ?? null)
+    if (!card) return null
+    card.scrollIntoView({ block: 'center' })
+    return '.employee-page'
+  },
   // CSV export: Max follows the pull request he opened (shared/prFollow.ts), scrolled to its last posts.
   'project-pr-following': async (f) => {
     setSpace(f.organization.orgId)

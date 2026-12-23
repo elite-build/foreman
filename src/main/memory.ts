@@ -985,20 +985,30 @@ export class MemoryService {
    * Keep a proposal: one commit by the person (git's configured user) with `Foreman-Proposed-By`, its run and task, and
    * `Foreman-Kept-By: person`. A file changed since the proposal (a write's version) stops it, and it stays proposed.
    */
-  async keepProposal(orgId: string, id: string): Promise<{ ok: true; commit: string | null } | { ok: false; path: string; conflict: { blob: string | null; text: string | null } }> {
+  async keepProposal(orgId: string, id: string, edited?: string): Promise<{ ok: true; commit: string | null } | { ok: false; path: string; conflict: { blob: string | null; text: string | null } }> {
     const t = this.target(orgId)
+    if (edited !== undefined && typeof edited !== 'string') throw new MemoryRefused('Invalid memory write', 'invalid')
     const result = await this.exclusive(orgId, async () => {
       await this.reconcileOnce(t)
       let row = this.proposalRow(orgId, id)
       const p = row.detail.proposal!
-      const change = row.detail.changes[0]
+      let change = row.detail.changes[0]
+      // Kept with the person's edits (a skill's Edit…): the text they saved, written in place of the proposal's, in the
+      // same commit that keeps it, which says so.
+      if (edited !== undefined) {
+        if (change.kind !== 'write') throw new MemoryRefused('Only a whole file can be kept with edits', 'invalid')
+        change = { ...change, text: edited }
+        this.check(t, change)
+        this.checkSize(change.path, edited)
+      }
       const trailers = [
         { key: MEMORY_TRAILERS.proposedBy, value: p.employeeId },
         ...(row.runId ? [{ key: MEMORY_TRAILERS.run, value: row.runId }] : []),
         ...(p.taskId ? [{ key: MEMORY_TRAILERS.task, value: p.taskId }] : []),
-        { key: MEMORY_TRAILERS.keptBy, value: 'person' }
+        { key: MEMORY_TRAILERS.keptBy, value: 'person' },
+        ...(edited !== undefined ? [{ key: MEMORY_TRAILERS.editedBy, value: 'person' }] : [])
       ]
-      row = this.put(row, { detail: { ...row.detail, subject: `Keep ${p.employeeId}’s proposal for ${change.path}`, trailers } })
+      row = this.put(row, { detail: { ...row.detail, changes: [change], subject: `Keep ${p.employeeId}’s proposal for ${change.path}${edited !== undefined ? ', edited' : ''}`, trailers } })
       try {
         const out = await this.commitChanges(t, row)
         if (out.kind === 'conflict') {

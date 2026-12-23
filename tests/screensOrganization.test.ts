@@ -61,12 +61,12 @@ describe('the fixture’s organization', () => {
     core.employeeActions.recover()
     core.employeeWork.recover()
     const view = core.employeeWork.views()[org.orgId]
-    // Not over: Ada's question; each employee's last result; Max's push held for a person; Ada's proposal.
+    // Not over: Ada's question; each employee's last result; Max's push held for a person; Ada's proposal and Max's proposed skill.
     expect(view.tasks.map((t) => [t.title, t.state, t.question?.question])).toEqual([['Which day does 2.4 launch?', 'waiting', 'Which day does Atlas 2.4 launch?']])
     expect(view.runs).toEqual([])
     expect(view.last[fixture.organization.employeeId]).toMatchObject({ title: 'Write the Atlas 2.4 launch post', closureReason: 'done' })
     expect((view.actions ?? []).map((a) => [a.kind, a.state, a.payload.kind === 'push' ? a.payload.branch : ''])).toEqual([['push', 'held', 'max/launch-2.4']])
-    expect(view.proposals.map((p) => p.path)).toEqual(['memory/org/PROJECT.md'])
+    expect(view.proposals.map((p) => p.path).sort()).toEqual(['memory/bots/e-max1/skills/launch-post/SKILL.md', 'memory/org/PROJECT.md'])
     // The hand-off: Max's task and the one he handed Ada are one chain.
     const tasks = await core.api.listEmployeeTasks(org.orgId)
     expect(tasks.find((t) => t.title === 'List what changed in Atlas since 2.3')).toMatchObject({ rootId: 'task-launch', requestedBy: { name: 'Max' }, closureReason: 'done' })

@@ -13,6 +13,8 @@ An agent's context window is wiped at the end of every chat. Everything it knew 
 | Learned facts | Non-obvious things a chat found out, distilled to a line | "The full test suite times out on Windows under load; rerun failing files with `--maxWorkers=4`" | Nobody, in Foreman; Claude Code privately |
 | Procedural | How to do a recurring task | `.claude/skills/create-pr`, prompt templates | People |
 
+> For AI employees the procedural row has its own place now (docs/ai-employees.md, 5.5): each employee's skills live in the organization's memory repository, written by the person or proposed by the employee and kept by the person, and are copied into that employee's runs only. Workspace agents still read only the repository's and the person's own skills.
+
 The question is the third row. The first, second and fourth already exist, and the gap is that nothing turns the second into the third without a person doing it by hand.
 
 There are two scopes:

@@ -5,6 +5,7 @@
 // Offered only to an employee's run, on Foreman's `foreman-app` server with the turn's grant (main/foremanMcp.ts), in
 // place of the workspace agents' tools. This file holds their catalogue, the per-employee write rules and the words a
 // result is framed in; the service is main/employeeTools.ts. Pure. English: the agent reads it.
+import { MAX_SKILL_BODY, MAX_SKILL_DESCRIPTION, MAX_SKILL_NAME } from './skills'
 import { z } from 'zod'
 import {
   DEADLINE_MAX_MINUTES,
@@ -175,6 +176,19 @@ export const EMPLOYEE_TOOLS = {
       'Propose a change for a person to keep or retire: kind "trigger" (spec: a trigger table as in your definition, such as {"kind":"cron","cron":"0 9 * * 1","timezone":"Europe/London","prompt":"…"}) adds one to your definition; kind "delegate" (spec: {"add":[ids],"remove":[ids]}) changes whom you may hand tasks to; kind "employee" (spec: {"name","role","description","instructions","responsibilities":[…],"ask_me_about"}) proposes a new employee at the safest settings. Keeping a change to your definition needs it approved again before you run.',
     readOnly: false,
     schema: z.object({ kind: z.enum(['trigger', 'employee', 'delegate']), spec: z.record(z.string(), z.unknown()), reason: z.string().trim().min(1).max(MAX_DELEGATE_FIELD) }).strict()
+  },
+  propose_skill: {
+    description:
+      'Propose a skill for yourself: a short how-to you would follow every time, when a task showed a way of working worth repeating (the person corrected the same thing twice, or a procedure took several tries to get right). name: lower-case words with dashes (pick-one-gate); description: one line saying when to use it; body: the steps, short and concrete; why: what in this task showed it is worth keeping. A person keeps, edits or declines it in Needs you; kept, it is given to each of your runs. The same name replaces your skill of that name. Propose one only when it would change what you do next time; most tasks need none.',
+    readOnly: false,
+    schema: z
+      .object({
+        name: z.string().trim().min(1).max(MAX_SKILL_NAME),
+        description: z.string().trim().min(1).max(MAX_SKILL_DESCRIPTION),
+        body: z.string().trim().min(1).max(MAX_SKILL_BODY),
+        why: z.string().trim().min(1).max(MAX_WHY)
+      })
+      .strict()
   },
   // ---- a project's plan (docs/ai-employees.md §15) ----
   project_questions: {
@@ -348,6 +362,9 @@ export function memoryWriteDecision(employeeId: string, file: string, grants: Me
   const problem = memoryPathProblem(file)
   if (problem) return { kind: 'refuse', why: `${file}: ${MEMORY_PATH_REASON[problem]}` }
   const own = `memory/bots/${employeeId}/`
+  // Its skills are given to every later run as instructions: an employee only proposes them (propose_skill), whatever
+  // its task grants, and a person keeps, edits or declines each (shared/skills.ts).
+  if (file.startsWith(`${own}skills/`)) return { kind: 'propose', why: 'Your skills are instructions for every later run, so a person keeps each one: this is a proposal (propose_skill says the same with why).' }
   // A file or folder its task grants (a project part's file, its mocks folder): written, as its own folder is.
   if (grants.files?.includes(file) || grants.folders?.some((f) => f.endsWith('/') && file.startsWith(f))) return grants.readOnly ? { kind: 'propose', why: 'This run is read-only, so even the file your task names is a proposal.' } : { kind: 'write' }
   if (file.startsWith(own)) return grants.readOnly ? { kind: 'propose', why: 'This run is read-only, so even your own memory is a proposal.' } : { kind: 'write' }

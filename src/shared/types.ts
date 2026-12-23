@@ -2876,6 +2876,11 @@ export interface Api {
   setOrganizationLearning(organizationId: string, on: boolean): Promise<void>
   /** The program manager's morning check here: off or on, its time (HH:MM) and days (0 is Sunday). */
   setMorningCheck(organizationId: string, patch: { off?: boolean; time?: string; days?: number[] }): Promise<import('./morningCheck').MorningCheckView>
+  /** An AI employee's skills (shared/skills.ts): what each is for, who wrote it, and the runs that used it. */
+  employeeSkills(organizationId: string, employeeId: string): Promise<import('./skills').EmployeeSkill[]>
+  /** The person's skill, new (expectedBlob null) or changed from the version they opened; renamed from previousName. */
+  saveEmployeeSkill(organizationId: string, employeeId: string, skill: import('./skills').SkillText, expectedBlob: string | null, previousName?: string): Promise<import('./skills').EmployeeSkill[]>
+  removeEmployeeSkill(organizationId: string, employeeId: string, name: string, expectedBlob: string): Promise<import('./skills').EmployeeSkill[]>
   // An employee's work (docs/ai-employees.md §6); each refuses while AI employees are off. Ask: a task first, then
   // admitted, held (paused, its lane or the organization's limit busy) or refused with the reason on the task. No
   // repository: the first it may write, else the first it may read.
@@ -2897,7 +2902,8 @@ export interface Api {
   answerEmployeeQuestion(taskId: string, questionId: string, answer: string | string[]): Promise<import('./employeeWork').EmployeeTask>
   // An employee's proposed memory change: Keep commits it as the person (a file changed since is a conflict, and it
   // stays proposed); Retire drops it, writing nothing.
-  keepMemoryProposal(organizationId: string, proposalId: string): Promise<{ ok: true; commit: string | null } | { ok: false; path: string; conflict: { blob: string | null; text: string | null } }>
+  /** Keep an employee's memory proposal; `edited`: the whole file as the person changed it first (a skill's Edit…). */
+  keepMemoryProposal(organizationId: string, proposalId: string, edited?: string): Promise<{ ok: true; commit: string | null } | { ok: false; path: string; conflict: { blob: string | null; text: string | null } }>
   retireMemoryProposal(organizationId: string, proposalId: string): Promise<void>
   // Employees working together (docs/ai-employees.md §7): a task with its chain (the task it was handed off from, those
   // handed off from it, its chain's ledger and its log, for receipts); raising a spent chain's runs (Needs you); and the
@@ -3520,7 +3526,7 @@ export const API_METHODS = [
   'createOrganization', 'renameOrganization', 'setOrganizationIcon', 'deleteOrganization', 'moveRepoToSpace', 'setOrganizationMemory', 'linkOrganizationMemory', 'unlinkOrganizationMemory', 'pushOrganizationMemory',
   'memoryStatus', 'memoryTree', 'memoryReadFile', 'memoryOpenFile', 'openMemoryAt', 'memoryFileHistory', 'memorySearch', 'memoryWriteFile', 'memoryAcceptForeign',
   'listEmployees', 'generateEmployeeDraft', 'refineEmployeeDraft', 'writePrompt', 'createEmployee', 'addTemplateEmployee', 'updateEmployee', 'approveEmployee', 'pauseEmployee', 'resumeEmployee', 'retireEmployee', 'setEmployeeTriggerOff',
-  'employeeLearned', 'tidyEmployeeMemory', 'undoEmployeeTidyUp', 'forgetLearnedLine', 'setOrganizationLearning', 'setMorningCheck',
+  'employeeLearned', 'tidyEmployeeMemory', 'undoEmployeeTidyUp', 'forgetLearnedLine', 'setOrganizationLearning', 'setMorningCheck', 'employeeSkills', 'saveEmployeeSkill', 'removeEmployeeSkill',
   'askEmployee', 'runEmployeeNow', 'listEmployeeTasks', 'listEmployeeRuns', 'stopEmployeeRun', 'retryEmployeeTask', 'cancelEmployeeTask',
   'answerEmployeeQuestion', 'keepMemoryProposal', 'retireMemoryProposal', 'employeeTaskChain', 'raiseEmployeeRootLimit', 'setOrganizationLead',
   'askEmployeeFollowUp', 'startProject', 'decideProject', 'undoProjectDecision', 'answerProject', 'pauseProject', 'stopProject', 'listChannels', 'renameProject', 'archiveProject', 'deleteProject', 'noteProject', 'skipFollowedLine', 'stopFollowingPullRequest', 'resumeFollowingPullRequest', 'askProjectFollowUp', 'addProgramManager',

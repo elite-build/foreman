@@ -7,6 +7,7 @@
 // "changed since approval" (Foreman refuses to run it until it is approved again). Generate and Refine draft an
 // employee's words with one request to the person's default agent: no shell, no files, no tools, and nothing in the
 // answer can grant access. Every method refuses while the organization has no memory repository.
+import { templateSkillFiles } from '../shared/skills'
 import { createHash } from 'node:crypto'
 import {
   draftTextOf,
@@ -98,9 +99,11 @@ export function employeeFingerprint(definition: EmployeeDefinition): string {
 }
 
 /** What a new employee's own memory starts with. */
-export function seedMemoryFiles(definition: Pick<EmployeeDefinition, 'id' | 'name'>): Record<string, string> {
+export function seedMemoryFiles(definition: Pick<EmployeeDefinition, 'id' | 'name' | 'template'>): Record<string, string> {
   const folder = employeeMemoryFolder(definition.id)
   return {
+    // Its job template's starting skills (shared/skills.ts), in the same commit that adds it.
+    ...templateSkillFiles(definition.id, definition.template),
     [`${folder}/MEMORY.md`]: `# ${definition.name}\n\nWhat ${definition.name} knows and prefers: facts and preferences kept from one run to the next. ${definition.name} reads this first on every run.\n`,
     [`${folder}/journal.md`]: '# Journal\n\nOne entry per run, newest last. Entries are added, never rewritten.\n'
   }

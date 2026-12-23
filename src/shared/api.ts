@@ -110,7 +110,7 @@ export const METHOD_SCOPES = {
   // What an employee learned is a read. Tidy now sends the person's words to a model, and Undo, Forget and the switch
   // change what every run of the employee is told, as a person's memory edit does: admin.
   employeeLearned: 'read',
-  tidyEmployeeMemory: 'admin', undoEmployeeTidyUp: 'admin', forgetLearnedLine: 'admin', setOrganizationLearning: 'admin', setMorningCheck: 'admin',
+  tidyEmployeeMemory: 'admin', undoEmployeeTidyUp: 'admin', forgetLearnedLine: 'admin', setOrganizationLearning: 'admin', setMorningCheck: 'admin', employeeSkills: 'read', saveEmployeeSkill: 'admin', removeEmployeeSkill: 'admin',
   // An employee's work (docs/ai-employees.md §6): reading tasks and runs is a read; asking, Run now, Stop, Retry and
   // Cancel do work, as starting and stopping a flow run does (§9: `run` and `ask` act).
   listEmployeeTasks: 'read', listEmployeeRuns: 'read',

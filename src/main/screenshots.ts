@@ -722,6 +722,9 @@ export const SCREENS = [
   // The program manager's morning check: her post in a channel with something stuck or waiting, and her Triggers tab.
   'project-morning',
   'employee-morning-check',
+  // An employee's skills on its Skills tab, and a skill another one proposes in Needs you.
+  'employee-skills',
+  'skill-proposal',
   'project-parts',
   'employee',
   'employee-approve',

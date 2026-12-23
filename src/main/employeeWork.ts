@@ -28,6 +28,7 @@
 //    sender's approved delegate_to within one organization, every run counts against its chain's ledger (reserved at
 //    admission), a hand-off (child, ledger, the requester's parking, the child's queued run) is one transaction, and
 //    results, dependencies, follow-ups and deadlines wake what waits on them (settleWaits) on every close, tick and start.
+import { MAX_SKILLS, parseSkill, skillOfPath, skillsTouched, type SkillText } from '../shared/skills'
 import { createHash, randomUUID } from 'node:crypto'
 import { offers, type AgentCapabilities } from '../shared/agentCapabilities'
 import { PERSONA_FILE_AGENT } from '../shared/agentCatalog'
@@ -147,6 +148,8 @@ export interface EmployeeBrief {
   noPublish?: string
   // The publisher woken on the pull request it follows (§15): what Foreman answers when it merges, closes or approves it.
   noMerge?: string
+  // Its skills, as its memory holds them (shared/skills.ts): copied into the workspace for its turn (main/employeeSkills.ts).
+  skills?: SkillText[]
 }
 
 /** A going run's tool call, resolved from its chat (main/employeeTools.ts). */
@@ -233,7 +236,7 @@ export interface EmployeeWorkHost {
   db(): ForemanDb
   // `members`: the organization's employees for bot_list (§7).
   employees: Pick<EmployeeService, 'current'> & Partial<Pick<EmployeeService, 'members'>>
-  memory: Pick<MemoryService, 'status' | 'read' | 'writeRecap' | 'commitRun' | 'stagedChanges' | 'runWrittenPaths' | 'proposals' | 'keepProposal' | 'retireProposal'>
+  memory: Pick<MemoryService, 'status' | 'read' | 'writeRecap' | 'commitRun' | 'stagedChanges' | 'runWrittenPaths' | 'proposals' | 'keepProposal' | 'retireProposal'> & Partial<Pick<MemoryService, 'tree'>>
   // ask_person's question as a needs-input report on the run's chat and turn (Needs you, the phone, Slack's needs-me
   // event, as any agent report): its id. And closing it once answered (replied) or its task canceled (dismissed).
   report?(input: { workspaceId: string; sessionId: string; turnId?: string; text: string }): string | undefined
@@ -1091,7 +1094,8 @@ export class EmployeeWorkService {
       orgInstructions: org.text !== undefined ? { text: org.text, commit: head } : null,
       memoryReadOnly: ctx.memoryReadOnly
     })
-    this.saveRun(run, { memoryBase: head })
+    const skills = await this.skillsOf(ctx.org.id, d.id)
+    this.saveRun(run, { memoryBase: head, ...(skills.length ? { skills: skills.map((s) => s.name) } : {}) })
     const contract = this.db.employeeTask(run.taskId)?.contract
     return {
       system: system.text,
@@ -1103,8 +1107,20 @@ export class EmployeeWorkService {
       memory: pinnedFiles.filter((f) => f.text !== null && f.text.trim()).map((f) => ({ path: f.path, commit: f.commit, chars: f.chars, cut: f.cut })),
       memoryWrites: { scopes: [...d.access.memory_write], readOnly: ctx.memoryReadOnly, files: [...(contract?.writes ?? [])], folders: [...(contract?.writesUnder ?? [])] },
       ...(rule && !rule.may ? { noPublish: rule.refusal } : {}),
-      ...(own?.project?.pr ? { noMerge: NO_MERGE_REFUSAL } : {})
+      ...(own?.project?.pr ? { noMerge: NO_MERGE_REFUSAL } : {}),
+      skills
     }
+  }
+
+  /** An employee's skills as its memory holds them now (shared/skills.ts), by name. */
+  private async skillsOf(orgId: string, employeeId: string): Promise<SkillText[]> {
+    const tree = this.host.memory.tree ? await this.host.memory.tree(orgId).catch(() => undefined) : undefined
+    const files = (tree?.entries ?? []).flatMap((e) => {
+      const s = skillOfPath(e.path)
+      return s && s.employeeId === employeeId ? [{ path: e.path, name: s.name }] : []
+    })
+    const read = await Promise.all(files.slice(0, MAX_SKILLS).map(async (f) => ({ f, file: await this.host.memory.read(orgId, f.path).catch(() => undefined) })))
+    return read.flatMap(({ f, file }) => (file?.text ? [{ ...parseSkill(file.text, f.name), name: f.name }] : []))
   }
 
   /** What a going run's turn is given; undefined once it has ended (or after a restart, when nothing resumes). */
@@ -1160,6 +1176,9 @@ export class EmployeeWorkService {
     // result per answer, each with the refusals since the one before.
     const refused = results.flatMap((r) => r.refused ?? [])
     if (refused.length) this.saveRun(now, { refused: withRefusals(now.refused, refused), refusedCount: (now.refusedCount ?? now.refused?.length ?? 0) + refused.length })
+    // The skills its tool calls touched (shared/skills.ts): the Skills tab counts the runs that used each.
+    const touched = skillsTouched(now.employeeId, now.skills ?? [], ofTurn.filter((i): i is Extract<ChatItem, { kind: 'tool' }> => i.kind === 'tool'))
+    if (touched.length) this.saveRun(now, { skillsUsed: [...new Set([...(now.skillsUsed ?? []), ...touched])] })
     const task = this.db.employeeTask(now.taskId)
     if (outcome === 'completed') {
       if (task?.state === 'closed' || this.parkedBy(task, now.id)) {
@@ -1662,10 +1681,10 @@ export class EmployeeWorkService {
   }
 
   /** Keep an employee's memory proposal: a commit by the person, through the memory service. */
-  async keepProposal(orgId: string, proposalId: string): Promise<{ ok: true; commit: string | null } | { ok: false; path: string; conflict: { blob: string | null; text: string | null } }> {
+  async keepProposal(orgId: string, proposalId: string, edited?: string): Promise<{ ok: true; commit: string | null } | { ok: false; path: string; conflict: { blob: string | null; text: string | null } }> {
     this.organization(orgId)
     try {
-      return await this.host.memory.keepProposal(orgId, proposalId)
+      return await this.host.memory.keepProposal(orgId, proposalId, edited)
     } finally {
       this.touched()
     }

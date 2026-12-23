@@ -81,6 +81,7 @@ import type { Store } from './store'
 import type { WorkspaceService } from './workspaces'
 import { pendingKey, type ClaudeMirror } from './claudeMirror'
 import { HISTORY_ONLY_REASON, wsPath } from '../shared/workspacePath'
+import { clearSkills, placeSkills } from './employeeSkills'
 import type { TurnReports } from './agentReports'
 import { hasReportTools } from '../shared/agentReports'
 
@@ -1616,6 +1617,9 @@ export class SessionService {
     const brief = employee ? this.employeeBrief?.(employee.employeeRunId) : undefined
     if (employee && !brief) throw new Error('This AI employee’s run has ended, so its turn can’t start.')
     if (employee && ws.cloud) throw new Error('An AI employee’s run can’t run in a cloud workspace yet.')
+    // Its skills (shared/skills.ts), into the folders its agent reads skills from, before the agent starts: by the
+    // capability record, never by which agent it is. Taken out when the turn ends (endTurn).
+    if (employee && brief) await placeSkills(wsPath(ws), this.record(session.agent)?.skillFolders ?? [], employee.employeeId, brief.skills ?? []).catch(() => undefined)
     // An employee's brief says what it may write in its own words.
     const scopeText = scope && !employee ? `\n\nThis step may only write files inside ${scope.join(', ')} (relative to the workspace root). Foreman refuses writes anywhere else, and any command that could write; read with what only reads.` : ''
     const personaText = persona?.name && persona.instructions?.trim() ? `${personaTurnText(persona.name, persona.instructions, employee ? 'employee' : 'flow')}${scopeText}` : scopeText.trim()
@@ -2081,6 +2085,8 @@ export class SessionService {
     // Nor is an AI employee's run: it ends at the limit and its task is held until the reset, when a fresh run starts with
     // its whole brief (a resume would run without it; main/employeeWork.ts).
     const employeeTurn = Boolean(session.unattended && 'employeeRunId' in session.unattended)
+    // Its skills leave the workspace with its turn, so the person's own chats there never load them.
+    if (session.unattended && 'employeeRunId' in session.unattended && !ws.cloud) await clearSkills(wsPath(ws), this.record(session.agent)?.skillFolders ?? [], session.unattended.employeeId).catch(() => undefined)
     // The run's chat stays its: ended now (a project run's then takes nothing more, deliver).
     if (employeeTurn && session.employeeRun && !session.employeeRun.endedAt) session.employeeRun = { ...session.employeeRun, endedAt: new Date(end).toISOString() }
     const held = session.unattended && !('autoReviewId' in session.unattended) && !employeeTurn ? session.unattended : undefined

@@ -144,6 +144,7 @@ import { EmployeeTriggerService } from './employeeTriggers'
 import { EmployeeEventService } from './employeeEvents'
 import { TidyUpService } from './tidyUp'
 import { MorningCheckService } from './morningCheck'
+import { SkillService } from './skillService'
 import { EmployeeTools } from './employeeTools'
 import { EmployeeActionService, type BranchPreview } from './employeeActions'
 import { remoteWhere } from '../shared/employeeActions'
@@ -420,6 +421,7 @@ export class Core {
   // Employees learning from the person's corrections: the nightly tidy-up of each one's MEMORY.md (docs/ai-employees.md §4).
   readonly tidyUps: TidyUpService
   readonly mornings: MorningCheckService
+  readonly skills: SkillService
   // AI employees' outward actions: recorded first, then sent, held for a person or refused (docs/ai-employees.md §9).
   readonly employeeActions: EmployeeActionService
   readonly sessions: SessionService
@@ -1154,6 +1156,7 @@ export class Core {
       flush: () => store.flush(),
       changed
     })
+    this.skills = new SkillService({ db: () => store.db, memory: this.memory, changed })
     this.mornings = new MorningCheckService({
       state: () => store.state,
       db: () => store.db,
@@ -4035,6 +4038,9 @@ export class Core {
     forgetLearnedLine: (organizationId, employeeId, line, blob) => this.tidyUps.forget(organizationId, employeeId, line, blob),
     setOrganizationLearning: async (organizationId, on) => this.tidyUps.setEnabled(organizationId, on),
     setMorningCheck: async (organizationId, patch) => this.mornings.set(organizationId, patch ?? {}),
+    employeeSkills: (organizationId, employeeId) => this.skills.list(organizationId, employeeId),
+    saveEmployeeSkill: (organizationId, employeeId, skill, expectedBlob, previousName) => this.skills.save(organizationId, employeeId, skill, expectedBlob ?? null, previousName),
+    removeEmployeeSkill: (organizationId, employeeId, name, expectedBlob) => this.skills.remove(organizationId, employeeId, name, expectedBlob),
     setEmployeeTriggerOff: async (organizationId, employeeId, triggerId, off) => {
       this.employeeTriggers.setOff(organizationId, employeeId, triggerId, off === true)
     },
@@ -4046,7 +4052,7 @@ export class Core {
     retryEmployeeTask: (taskId) => this.employeeWork.retry(taskId),
     cancelEmployeeTask: (taskId) => this.employeeWork.cancel(taskId),
     answerEmployeeQuestion: (taskId, questionId, answer) => this.employeeWork.answerQuestion(taskId, questionId, answer),
-    keepMemoryProposal: (organizationId, proposalId) => this.employeeWork.keepProposal(organizationId, proposalId),
+    keepMemoryProposal: (organizationId, proposalId, edited) => this.employeeWork.keepProposal(organizationId, proposalId, typeof edited === 'string' ? edited : undefined),
     retireMemoryProposal: (organizationId, proposalId) => this.employeeWork.retireProposal(organizationId, proposalId),
     employeeTaskChain: async (taskId) => this.employeeWork.chain(taskId),
     raiseEmployeeRootLimit: (rootId) => this.employeeWork.raiseRootLimit(rootId),
