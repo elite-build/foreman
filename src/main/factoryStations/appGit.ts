@@ -353,7 +353,7 @@ class AppGitImpl implements AppGit {
   }
 
   async status(): Promise<AppGitStatusEntry[]> {
-    const out = (await this.guarded('status', ['--porcelain=v1', '-z', '--untracked-files=all', '--no-renames'])).stdout
+    const out = (await this.guarded('status', ['--porcelain=v1', '-z', '--untracked-files=all', '--no-renames', '--ignore-submodules=all'])).stdout
     const entries: AppGitStatusEntry[] = []
     for (const part of out.split('\0')) if (part.length > 3) entries.push({ code: part.slice(0, 2), path: part.slice(3) })
     return entries
@@ -465,7 +465,7 @@ class AppGitImpl implements AppGit {
     if (source === this.gitDir) this.checkRepo()
     else assertGitRepoSafe(this.folder, source)
     const env = hardenedGitEnv()
-    const pre = [...hardenedGitOptions(), '-c', 'uploadpack.allowAnySHA1InWant=true', '-c', 'protocol.version=2', '-c', 'core.autocrlf=false', `--git-dir=${bare}`]
+    const pre = [...hardenedGitOptions(), '-c', 'uploadpack.allowAnySHA1InWant=true', '-c', 'protocol.version=2', '-c', 'core.autocrlf=false', '-c', 'fetch.fsckObjects=true', `--git-dir=${bare}`]
     const ran = await exec([...pre, 'fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--no-recurse-submodules', '--no-auto-gc', '--', source, refspec], bare, env)
     if (ran.code !== 0) throw new Error(`git fetch failed: ${ran.stderr.trim() || 'exit ' + ran.code}`)
   }

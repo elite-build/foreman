@@ -325,6 +325,8 @@ export const verifyStation =
 /** Whether the file at `rel` in `dir` is a plain file holding exactly the git blob `blob`. */
 async function sameBlob(dir: string, rel: string, blob: string): Promise<boolean> {
   try {
+    // A link in a folder above the file would be read through, so the whole path is checked first.
+    await checkInside(dir, rel)
     const full = path.join(dir, ...rel.split('/'))
     if (!(await lstat(full)).isFile()) return false
     const bytes = await readFile(full)
