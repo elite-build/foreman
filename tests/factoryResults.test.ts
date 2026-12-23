@@ -133,6 +133,28 @@ describe('parseResults: Vitest JSON', () => {
   })
 })
 
+describe('parseResults: a malformed file', () => {
+  it('is ok:false whatever field has the wrong type, and never throws', () => {
+    const inputs = [
+      '{"testResults":[{"assertionResults":[{"status":"passed","ancestorTitles":5,"title":7}]}]}',
+      '{"testResults":[{"assertionResults":[{"status":"passed","ancestorTitles":[],"title":"S1: a"}, 5]}]}',
+      '{"testResults":[{"assertionResults":[{"status":7,"ancestorTitles":[],"title":"S1: a"}]}]}',
+      '{"testResults":[null,1,{"assertionResults":null,"status":"failed"}]}',
+      '{"testResults":[{"name":"a.test.ts","assertionResults":{"0":{"status":"passed","title":"S1: a"}}}]}',
+      '{"testResults":5}',
+      '{"suites":[{"specs":[{"title":"S1: a","tests":[{"results":5,"status":"expected"}]}],"suites":5}]}',
+      '{"suites":[{"specs":[{"title":"S1: a","tests":[{"results":[{"status":"passed"}],"status":7}]}]}]}',
+      '{"suites":[{"specs":[{"title":"S1: a","tests":{"status":"expected"}}]}]}',
+      '{"suites":[],"errors":[5,{"message":7}],"stats":{"expected":"x"}}',
+      '[]',
+      'null',
+      '"x"',
+      ''
+    ]
+    for (const text of inputs) expect(parseResults(text).ok, text).toBe(false)
+  })
+})
+
 describe('parseResults: Playwright JSON', () => {
   const spec = (title: string, status: string, results: { status: string; error?: { message: string } }[], file = 'S1.spec.ts') => ({ title, ok: status === 'expected', file, tests: [{ projectName: 'electron', status, results }] })
   const report = (specs: unknown[], stats = { expected: 1, unexpected: 0, flaky: 0, skipped: 0 }) => JSON.stringify({ suites: [{ title: 'S1.spec.ts', file: 'S1.spec.ts', specs, suites: [] }], stats })

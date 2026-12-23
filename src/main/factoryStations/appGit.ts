@@ -167,10 +167,16 @@ class AppGitImpl implements AppGit {
       return
     }
     if (st.isSymbolicLink() || !st.isDirectory()) throw new Error('The app folder’s .git is not a plain folder (a link, or a file naming another repository), so the factory won’t use it.')
-    for (const sub of ['objects', 'refs']) {
-      const p = path.join(g, sub)
-      if (lexists(p) && lstatSync(p).isSymbolicLink()) throw new Error(`The app folder’s .git/${sub} is a link, so the factory won’t use it.`)
+    // A real repository holds no link (or junction) anywhere inside .git; one there (logs, refs/heads, an objects folder)
+    // would have git write its reflog, refs or objects on a host path.
+    const walk = (dir: string): void => {
+      for (const e of readdirSync(dir, { withFileTypes: true })) {
+        const rel = path.relative(g, path.join(dir, e.name)).replace(/\\/g, '/')
+        if (e.isSymbolicLink()) throw new Error(`The app folder’s .git/${rel} is a link, so the factory won’t use it.`)
+        if (e.isDirectory()) walk(path.join(dir, e.name))
+      }
     }
+    walk(g)
     if (lexists(path.join(g, 'commondir'))) throw new Error('The app folder’s .git names another repository (commondir), so the factory won’t use it.')
     const alternates = path.join(g, 'objects', 'info', 'alternates')
     if (lexists(alternates) && readFileSync(alternates, 'utf8').trim()) throw new Error('The app folder’s .git borrows objects from another repository (alternates), so the factory won’t use it.')

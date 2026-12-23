@@ -156,11 +156,21 @@ function fromVitest(root: Record<string, unknown>): ParsedResults {
   const tests: ParsedTest[] = []
   const files = arr(root.testResults)
   if (!Array.isArray(root.testResults)) problems.push('The results file has no "testResults" list: it is not Vitest JSON.')
+  // A field of the wrong type means the file wasn’t written by the reporter (or was edited): it is not read as a result.
+  const shape = (what: string): void => void (problems.includes(what) || problems.push(what))
   for (const f of files) {
-    if (!isObj(f)) continue
+    if (!isObj(f)) {
+      shape('The results file lists a test file that is not an object.')
+      continue
+    }
     const file = str(f.name)
+    if (f.assertionResults !== undefined && !Array.isArray(f.assertionResults)) shape('A test file’s "assertionResults" is not a list.')
+    if (arr(f.assertionResults).some((r) => !isObj(r))) shape('A test in the results file is not an object.')
     const results = arr(f.assertionResults).filter(isObj)
     for (const r of results) {
+      if (r.ancestorTitles !== undefined && !(Array.isArray(r.ancestorTitles) && r.ancestorTitles.every((x) => typeof x === 'string'))) shape('A test’s "ancestorTitles" is not a list of texts.')
+      if (typeof r.title !== 'string' && typeof r.fullName !== 'string') shape('A test in the results file has no title.')
+      if (typeof r.status !== 'string') shape('A test in the results file has no status.')
       const titles = [...arr(r.ancestorTitles).filter((x): x is string => typeof x === 'string'), str(r.title) ?? str(r.fullName) ?? '']
       const name = titles.filter(Boolean).join(' > ') || str(r.fullName) || '(unnamed test)'
       const outcome = outcomeOf(r.status)
@@ -194,15 +204,21 @@ function fromVitest(root: Record<string, unknown>): ParsedResults {
 function fromPlaywright(root: Record<string, unknown>): ParsedResults {
   const problems: string[] = []
   const tests: ParsedTest[] = []
+  const shape = (what: string): void => void (problems.includes(what) || problems.push(what))
   if (!Array.isArray(root.suites)) problems.push('The results file has no "suites" list: it is not Playwright JSON.')
   const walk = (suite: Record<string, unknown>, titles: string[], file: string | undefined): void => {
     // A file's own suite is titled with its path; that is not part of the test's name
     const here = str(suite.title) && !(str(suite.file) && /\.[cm]?[jt]sx?$/.test(suite.title as string)) ? [...titles, suite.title as string] : titles
     const f = str(suite.file) ?? file
+    if (suite.specs !== undefined && !Array.isArray(suite.specs)) shape('A suite’s "specs" is not a list.')
+    if (suite.suites !== undefined && !Array.isArray(suite.suites)) shape('A suite’s "suites" is not a list.')
     for (const spec of arr(suite.specs).filter(isObj)) {
       const specTitles = [...here, str(spec.title) ?? '']
       const sf = str(spec.file) ?? f
+      if (!Array.isArray(spec.tests)) shape('A spec’s "tests" is not a list.')
       for (const t of arr(spec.tests).filter(isObj)) {
+        if (t.results !== undefined && !Array.isArray(t.results)) shape('A test’s "results" is not a list.')
+        if (t.status !== undefined && typeof t.status !== 'string') shape('A test’s status is not a text.')
         const results = arr(t.results).filter(isObj)
         const project = str(t.projectName)
         const status = str(t.status) ?? ''

@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, readFileSync, symlinkSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, symlinkSync } from 'node:fs'
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -226,6 +226,16 @@ exit 0
     await writeFile(path.join(dir, '.git', 'objects', 'info', 'alternates'), `${outside}\n`)
     await expect(g.mirrorCommit(next, path.join(outside, 'mirror.git'))).rejects.toThrow('alternates')
     await rm(path.join(dir, '.git', 'objects', 'info', 'alternates'))
+
+    // A link anywhere inside .git (here the reflogs, which a commit appends to) would have git write on the host: refused.
+    const logs = await tempDir('factory-logs-')
+    await rm(path.join(dir, '.git', 'logs'), { recursive: true, force: true })
+    symlinkSync(logs, path.join(dir, '.git', 'logs'), 'junction')
+    await put(dir, { 'a.txt': 'again' })
+    await expect(g.commitAll('Three', 'Foreman-Factory-Build: o1/1')).rejects.toThrow('.git/logs is a link')
+    await expect(g.head()).rejects.toThrow('is a link')
+    expect(readdirSync(logs)).toEqual([])
+    await rm(path.join(dir, '.git', 'logs'), { force: true })
 
     // A `.git` file naming another repository is refused, by init too.
     const other = await repo({ 'b.txt': 'b' })
