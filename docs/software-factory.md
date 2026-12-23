@@ -34,7 +34,7 @@ foreman factory new ./acme --plan acme-plan.md --target web
 
 ## Answer Shape
 
-Shape turns the plan into four files and asks questions, each with a recommended answer. Read the questions on the app's page in the Factory screen, then answer:
+Shape turns the plan into four files and asks questions, each with a recommended answer. In the Factory screen the open questions are on the **Floor** tab, above the board, and on the **App** tab under Shape's result, with its files. The recommended answer is picked for each; choose **Another answer** to type your own, and the screen composes the `answer` command for you to copy. Or answer in the terminal:
 
 ```
 foreman factory answer acme --accept-recommended
@@ -46,22 +46,32 @@ foreman factory answer acme --file answers.json
 
 ## Approve
 
-Approval 1 is the app, and approval 2 is each work order's pull request. Print what you approve, then approve exactly that:
+Approval 1 is a packet: the app's, once (its work orders and their order, the target, your answers and the budget), and then each work order's (its scenarios), before any test or code is written for it. Print what you approve, then approve exactly that:
 
 ```
 foreman factory show acme --packet
 foreman factory approve acme --packet <hash>
 ```
 
-The hash is 12 characters or more. If the packet changed since you read it, nothing is approved. For a work order use `<app>/<n>`, for example `acme/2`. `foreman factory send-back` returns a packet instead. Agents cannot approve.
+The hash is 12 characters or more. If the packet changed since you read it, nothing is approved. For a work order use `<app>/<n>`, for example `acme/2`. `foreman factory send-back acme/2 --note "<what should change>"` returns a packet instead. Agents cannot approve.
+
+Approval 2 is each work order's pull request, once it has passed Verify and Review: read it on the work order's page (open the work order from the Floor), then publish it (below), send it back with `send-back`, or `discard` it.
 
 ## Watch it
 
-Open **Factory** in the rail: the board shows every app and what needs you, a work order's page shows its packet and the station it is at, and Records shows what each one cost. The same is available in the terminal with `status`, `show <app>/<n> --record`, `records <target>` and `scorecard <app…>`. The demo (`npm run dev demo factory`) shows apps in every state.
+Open **Factory** in the rail. The screen only reads: each thing you can do is a command to copy and run in a terminal.
+
+- **Needs you**, at the top, lists what waits on you in every app, and **Usage limit** under it lists what waits for the Claude plan's limit to reset.
+- **Floor** shows one app's work orders by station; pick the app at the top. Open a work order for its page: the station it is at, its pull request once it has one, and its packet.
+- **App** shows Shape's result, the app's approval and Setup's checks.
+- **Records** shows what each work order cost and the app's scorecard, and **Line and crew** the stations, their models and limits.
+- **New app** composes the `factory new` command.
+
+The same is available in the terminal with `status`, `show <app>/<n> --record`, `records <target>` and `scorecard <app…>`. The demo (`npm run dev demo factory`) shows apps in every state.
 
 ## Opt in to publishing
 
-Nothing leaves your computer until you turn publishing on for an app. It pushes `factory/*` branches to the app's own repository with your `gh` login and opens draft pull requests; you merge.
+Nothing leaves your computer until you turn publishing on for an app. It pushes `factory/*` branches to the app's own repository with your `gh` login and opens draft pull requests; you merge. The `--account` login must be gh's active account when it publishes (`gh auth switch --user <login>`); Foreman refuses rather than use another one.
 
 ```
 foreman factory publishing on acme --repo acme-owner/acme --account acme-owner
@@ -69,7 +79,7 @@ foreman factory publish acme/1 --dry-run
 foreman factory publish acme/1 --plan <hash>
 ```
 
-The dry run prints the plan and its hash and pushes nothing. `--plan <hash>` publishes exactly that plan. `publishing off <app>` and `publishing status [<app>]` do the rest.
+The dry run prints the plan and its hash and pushes nothing. `--plan <hash>` publishes exactly that plan, and refuses if the plan has changed since. `--base <branch>` names the branch the pull request targets (`main` by default). While publishing is on, the Pull request station also publishes each work order that reaches it, the same way; while it is off, the station only records the plan, and its page shows the `publish` command to copy. `publishing off <app>` and `publishing status [<app>]` do the rest, and `ci-receipt <app>/<n>` reads the pull request's checks.
 
 ## Halt and resume
 
