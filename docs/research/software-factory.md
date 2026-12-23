@@ -161,7 +161,9 @@ The factory publishes to **the app's own GitHub repository**, with the owner's `
 inside the container. It is off for every app until the owner turns it on for that app
 (`foreman factory publishing on <app> --repo <owner/name> --account <login>`). It pushes only `factory/*` branches and
 opens **draft** pull requests, so the owner merges; the halt switch turns publishing off for every app. There is no fork
-and no separate factory account.
+and no separate factory account. For the first instance the factory never publishes by itself: the Pull request station
+only stores the plan and its hash and finishes the order at "ready to publish", and the owner runs every push with
+`foreman factory publish <order> --plan <hash>`.
 
 ### 5.4 Verify decides
 

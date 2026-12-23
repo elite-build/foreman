@@ -181,15 +181,15 @@ export type StationResult =
 | sandbox | `BOX_STATIONS` = shape, setup, spec, tests, build, verify, review, **on the app line too** | `sandboxReady()` (exists) |
 | model | `MODEL_STATIONS` = shape, spec, tests, build, review | `modelReady()`: "Save the factory's Claude token: `claude setup-token`, then `foreman factory key set --stdin`" |
 
-**Registry.** G0 creates `src/main/factoryStations/{index,kit,box,agent,appGit,publisher}.ts` and one file per
+**Registry.** G0 creates `src/main/factoryStations/{index,kit,box,agent,appGit}.ts` and one file per
 station: `shape, setup, spec, tests, build, verify, review, pullRequest`.
 
 - Each station file exports `(kit: StationKit) => StationRunner`, returning the month-1 stub behaviour until its slice
   lands.
 - `index.ts` (`makeStations(kit)`) never changes after G0.
 - `core.ts` passes `stations: makeStations(createStationKit(deps))` once.
-- `box`, `agent` and `appGit` start as stubs that throw "not built yet". `publisher` starts as dry-run only. Their slices
-  replace each file whole.
+- `box`, `agent` and `appGit` start as stubs that throw "not built yet". Their slices replace each file whole. There is
+  no publisher in the kit (the owner runs every push, §4.7).
 
 ```ts
 // src/main/factoryStations/kit.ts (G0; never edited after)
@@ -201,13 +201,12 @@ export interface AgentRun { station: string; persona: string; prompt: string; to
   model: string; maxTurns: number; box: Omit<BoxRun, 'command' | 'stdin' | 'proxy'> }
 export interface AgentResult { stop: 'done' | 'max-turns' | 'timeout' | 'aborted' | 'usage-limit' | 'error'
   finalText: string; turns: number; resetsAt?: string; error?: string }
-export interface Publisher { publish(plan: PublishPlan, hash: string, signal: AbortSignal): Promise<{ url: string; head: string } | { dryRun: true }> }
 export interface StationKit {
   box: { run(r: BoxRun): Promise<BoxResult> }; agent: { run(a: AgentRun): Promise<AgentResult> }
   git(folder: string): AppGit; blobs: { put(text: string): string; get(sha: string): string | undefined }
   profile(app: FactoryApp): TargetProfile; starter(id: string): { path: string; text: string }[]
   scratch(appId: string, label: string): Promise<{ dir: string; dispose(): Promise<void> }>
-  publishing(appId: string): { repo?: string; account?: string; armed: boolean }; publisher: Publisher
+  publishing(appId: string): { repo?: string; account?: string }
   halted(): string | null; planText(appId: string): string; now(): number
 }
 export interface StationDeps { db(): ForemanDb; cli: DockerCli; sandbox: FactorySandbox; egress: FactoryEgress
@@ -391,7 +390,7 @@ and O3 each test "killed after the commit, before the pass": one commit, one pas
   `.git`;
 - `mirrorCommit(sha, bareDir)`, for P2.
 
-No hook, fsmonitor or repo config ever runs; a planted marker is the test.
+No hook, fsmonitor or repo config ever runs; a planted marker is the test. Git follows `include.path` in the repository config into any file (a UNC path on Windows sends the user's credentials), and no option turns that off, so every host git call first refuses a `.git/config` (or `config.worktree`) with an `include`/`includeIf` section or a value starting with `\` or `//` (`assertGitConfigSafe`, `factoryPublish.ts`). The box mounts the app folder's `.git` read-only over the writable folder (`gitFolder`, `--mount …,target=/work/.git,readonly`), since Foreman makes every commit on the host; the doctor's `git-readonly` check proves it from inside.
 
 `factoryPaths.ts`:
 
@@ -502,16 +501,18 @@ Foreman only, on C, in a scratch folder (D30):
 1. `halted()` means `hold`.
 2. `gatherPublishInputs`, then blockers mean a `hold`.
 3. Otherwise compute `publishPlan` and its hash.
-4. Not armed for this app: pass with `order.publish = { planHash, dryRun: true }` and the note "Not published:
-   publishing is off for this app."
-5. Armed: `kit.publisher.publish`.
+4. Always (the owner's decision, 2026-12-23: the factory never publishes on its own): pass with
+   `order.publish = { planHash, dryRun: true }` and the note "Ready to publish". The station never pushes or opens a pull
+   request, armed or not; the kit holds no publisher. `needsYou` tells the owner to read `publish <order> --dry-run` and run
+   `publish <order> --plan <hash>`, which is the only thing that pushes (admin, `noAssistant`, still needing the opt-in and
+   the exact hash). It records `published` and the pull request's url on the order when it succeeds.
 6. Always record `ciReceipt.note`: "Whether CI runs on a draft depends on the repository's workflows: many skip drafts,
    and a `push` to the `factory/*` branch may start others. There is no CI receipt until the required checks have run on
    this head." (lesson 6). The lesson's own wording, that drafts start no CI, is not true of every repository: GitHub
    sends `pull_request` events for drafts, and only a workflow's own condition skips them. Foreman's `ci.yml` is one
    such workflow. P2's coder checks this against GitHub's documentation before shipping the note.
 
-**P2 (`publisher.ts`, new `src/main/factoryPublishing.ts`), to the app's own repository (D36):**
+**P2 (new `src/main/factoryPublishing.ts`; the kit's `publisher.ts` is gone), to the app's own repository (D36), run only by the owner's `publish --plan`:**
 
 - **The opt-in.** `factory publishing on <app> --repo <owner/name> --account <gh login>` (admin, `noAssistant`) writes
   `factory_settings['publishing:<appId>'] = { repo, account, armedAt }`. `off` removes `armedAt`. **Armed is derived,
@@ -538,8 +539,9 @@ Foreman only, on C, in a scratch folder (D30):
   6. Append `published { url, head: sha }`.
 - **`fetchCiReceipt`** (read): `gh pr view --json headRefOid,mergeCommit,statusCheckRollup`. It is recorded as
   `ci-receipt`, and it sets `acceptedWithoutEdits` when the PR merged with the published head as its head.
-- **The allowlist.** The publisher may run only `git push` and `gh pr create`/`gh pr view`. A test asserts the argv
-  allowlist and that no source file in `factoryPublishing.ts` or `publisher.ts` contains `merge` as a command (D36).
+- **The allowlist.** Publishing may run only `git push` and `gh pr create`/`gh pr view`. A test asserts the argv
+  allowlist and that no source file in `factoryPublishing.ts` contains `merge` as a command (D36). One `FactoryPublishing`
+  (in core) serves the CLI, so its queue of one publish at a time is the only one.
 
 **What the owner gives up compared with a fork account:**
 
@@ -890,7 +892,7 @@ The critical path is G0 → A1/A2/A3/M1 → O2/O4 → O7. The screens run last, 
 9. **`StationContext.attempt`** is the tries counted under the station's `failTo` target, plus one (Verify's attempt is Build's);
    `feedback` is the reason of the last `fail`, `send-back` or `reopen` since the station last passed.
 10. **`createStationKit` needs `src/main/factoryStarters.ts`**, so G0 adds it as a stub (`starterFiles(id)` throws "not built yet");
-    K1 replaces it whole. The kit's settings keys are `halted` (`{ reason }`) and `publishing:<appId>` (`{ repo, account, armed }`),
+    K1 replaces it whole. The kit's settings keys are `halted` (`{ reason }`) and `publishing:<appId>` (`{ repo, account, armedAt }`),
     exported as `HALTED_SETTING` and `publishingSetting`; C1 and P2 write them.
 11. **The CLI split needs one more file**: `src/shared/cliCommandsFactoryKit.ts` holds `FACTORY_OFF_NOTE`, `STDIN_SECRET`, `APP_REF` and
     `TARGET_REF`, because the group files and `cliCommandsFactory.ts` would otherwise import each other. Group files export

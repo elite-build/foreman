@@ -10,7 +10,7 @@ Turn on **Settings → Advanced → Experimental → Flows**, or run `foreman se
 
 ## Check the sealed box
 
-Start Docker, then run `foreman factory doctor`. It starts a container as a work order would and checks from inside that it is sealed. The first run builds the factory image, which takes minutes. Orders do not start until it has passed, so run it once after each start of Foreman.
+Start Docker, then run `foreman factory doctor`. It starts a container as a work order would and checks from inside that it is sealed. The first run builds the factory image, which takes minutes. Orders do not start until it has passed, so run it once after each start of Foreman. The app folder's `.git` is mounted read-only in the box (Foreman makes every commit itself), the doctor checks that too, and Foreman refuses to run git in a folder whose `.git/config` includes another file or names a network path.
 
 ## Set the subscription token
 
@@ -71,7 +71,7 @@ The same is available in the terminal with `status`, `show <app>/<n> --record`, 
 
 ## Opt in to publishing
 
-Nothing leaves your computer until you turn publishing on for an app. It pushes `factory/*` branches to the app's own repository with your `gh` login and opens draft pull requests; you merge. The `--account` login must be gh's active account when it publishes (`gh auth switch --user <login>`); Foreman refuses rather than use another one.
+Nothing leaves your computer until you turn publishing on for an app, and even then the factory never publishes by itself: every push is a command you run. Publishing pushes `factory/*` branches to the app's own repository with your `gh` login and opens draft pull requests; you merge. The `--account` login must be gh's active account when it publishes (`gh auth switch --user <login>`); Foreman refuses rather than use another one.
 
 ```
 foreman factory publishing on acme --repo acme-owner/acme --account acme-owner
@@ -79,7 +79,7 @@ foreman factory publish acme/1 --dry-run
 foreman factory publish acme/1 --plan <hash>
 ```
 
-The dry run prints the plan and its hash and pushes nothing. `--plan <hash>` publishes exactly that plan, and refuses if the plan has changed since. `--base <branch>` names the branch the pull request targets (`main` by default). While publishing is on, the Pull request station also publishes each work order that reaches it, with the plan it has just made and without a dry run of yours: turning publishing on is your consent to that. While it is off, the station only records the plan, and the work order's page shows the `publish` command to copy. After a halt, a work order that reaches the station holds until you turn publishing on again (or off). `publishing off <app>` and `publishing status [<app>]` do the rest, and `ci-receipt <app>/<n>` reads the pull request's checks.
+The dry run prints the plan and its hash and pushes nothing. `--plan <hash>` publishes exactly that plan, and refuses if the plan has changed since. `--base <branch>` names the branch the pull request targets (`main` by default). The Pull request station never pushes and never opens a pull request, whether publishing is on or off. It builds the plan and its hash, stores them with the evidence, and finishes the work order at "ready to publish": the order shows under Needs you (and as `Needs you:` in `status`) with the dry run to read first, and its page shows both commands to copy. Only `publish --plan <hash>`, which you run (it is admin and refused to the assistant), pushes. It still needs publishing turned on for the app, and the plan's exact hash. A work order whose push you have run stops waiting, and a halt turns publishing off, so run `publishing on` again before publishing afterwards. `publishing off <app>` and `publishing status [<app>]` do the rest, and `ci-receipt <app>/<n>` reads the pull request's checks.
 
 ## Halt and resume
 
