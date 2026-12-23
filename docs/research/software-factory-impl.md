@@ -842,7 +842,8 @@ export class FactoryEgress {
   `reserve` with no `commit` as a commit of its full amount (`complete: false`), append `proxy-ended` (refused counts,
   top 20 targets), then `docker rm`. Removal only after the record committed.
 - **`restart`** = `stop` then `start` with a fresh budget; same alias, so a work container's env still holds.
-- **`sweep()`**, from `FactoryService.start()` only while the factory is on: every `role=proxy` container is drained,
+- **`sweep()`**, from `FactoryService.start()` only while the factory is on: every `role=work` container an earlier Foreman
+  left running is removed first (it could still write an app folder); every `role=proxy` container is drained,
   settled and removed as in `stop`; every `role=doctor` container and network is removed (`docker ps -a --filter
   label=foreman.factory.role=doctor`, `docker network ls --filter …`). Docker missing or down: nothing, no error.
 
