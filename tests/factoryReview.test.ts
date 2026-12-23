@@ -126,7 +126,9 @@ describe('Review station', () => {
     await reviewStation(r.kit)(ctx(order(), BUILDER_SAYS))
     const prompt = r.runs[0].prompt
     expect(prompt).not.toContain('BUILDER-VERDICT')
-    expect(prompt).toContain('The spec text')
+    // The approved text from the store, not the candidate's copy of it
+    expect(prompt).toContain('spec from blob')
+    expect(prompt).not.toContain('The spec text')
     expect(prompt).toContain('-two')
     expect(prompt).toContain('+TWO')
     expect(prompt).toContain('+++ b/src/new.ts')

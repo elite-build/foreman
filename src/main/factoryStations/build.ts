@@ -8,6 +8,7 @@ import { type StationContext, type StationResult, type StationRunner } from '../
 import type { FactoryApp, FactoryOrder } from '../../shared/factory'
 import type { AppGit } from './appGit'
 import { FACTORY_MODELS, type StationKit } from './kit'
+import { linksIn } from '../../shared/factoryVerify'
 import { scriptsHash } from './pins'
 import { PERSONAS, STATION_LIMITS, buildPrompt } from './prompts'
 import { changedSince } from './scope'
@@ -47,6 +48,8 @@ async function violationsIn(git: AppGit, baseline: Baseline, candidate: string, 
   }
   // The one scripts pin Tests recorded in the baseline, the same hash Verify compares.
   if (scriptsHash(await git.readAt(candidate, 'package.json')) !== baseline.scripts && !bad.includes('package.json')) bad.push('package.json#scripts')
+  // A link or submodule anywhere in what changed: it can point outside any folder the commit is checked out into.
+  for (const p of linksIn(await git.lsTree(candidate), await git.diffNames(baseline.commit, candidate))) bad.push(`${p} (a link)`)
   return bad
 }
 
@@ -122,8 +125,17 @@ export const buildStation =
     // the head before the run can't be built on. What it changed is judged below on the diff from B to the candidate, which
     // holds every commit it made as well as its uncommitted work (a frozen path that is not B's blob fails, however it got there).
     const changed = await changedSince(git, head)
-    if (changed.rewritten) {
-      return { outcome: 'fail', reason: 'The builder rewrote the app’s history, so there is no candidate to verify. Foreman commits; the builder only changes files.' }
+    // Foreman makes every commit. A head that moved during the run (the builder ran `git commit`, or rewrote the history) is put
+    // back where it was, the builder's files left as they are for the next try, and the try fails: the builder's commit is never
+    // the candidate, nor in its history.
+    if (changed.rewritten || changed.moved) {
+      // What its commits changed is still judged, so the reason names a frozen file it touched.
+      const bad = !changed.rewritten && changed.moved ? await violationsIn(git, baseline, changed.moved, frozen) : []
+      await git.rewindTo(head).catch(() => undefined)
+      if (changed.rewritten) return { outcome: 'fail', reason: 'The builder rewrote the app’s history, so there is no candidate to verify. Foreman commits; the builder only changes files.' }
+      const own = 'It also made a commit itself, which only Foreman does: its commit was taken out and its changes are kept, uncommitted, for the next try.'
+      if (bad.length) return { outcome: 'fail', reason: `${frozenReason(bad)} ${own}` }
+      return { outcome: 'fail', reason: 'The builder made a commit itself, which only Foreman does. Its commit was taken out and its changes are kept, uncommitted, for the next try: change files, never commit.' }
     }
     // 3. Commit what it did, once.
     const commit = await git.commitAll(`Build for work order ${order.seq}`, `Foreman-Factory-Build: ${order.id}/${ctx.attempt}`)
@@ -131,11 +143,13 @@ export const buildStation =
     return await finish(git, baseline, commit, frozen, order)
   }
 
+const frozenReason = (bad: string[]): string => `The builder changed frozen files (${bad.join(', ')}). They are put back for the next try; the tests and the package scripts are not yours to change.`
+
 // 4. The cheap frozen check, then the pass.
 async function finish(git: AppGit, baseline: Baseline, commit: string, frozen: string[], order: FactoryOrder): Promise<StationResult> {
   const bad = await violationsIn(git, baseline, commit, frozen)
   if (bad.length) {
-    return { outcome: 'fail', reason: `The builder changed frozen files (${bad.join(', ')}). They are put back for the next try; the tests and the package scripts are not yours to change.` }
+    return { outcome: 'fail', reason: frozenReason(bad) }
   }
   if ((await git.diffNames(baseline.commit, commit)).length === 0) {
     return { outcome: 'fail', reason: 'The builder made no change to the app, so the new scenarios cannot pass.' }

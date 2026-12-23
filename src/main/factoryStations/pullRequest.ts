@@ -4,6 +4,7 @@
 // edits a pull request, and nothing here reads the app folder's current head: the plan holds the verified sha and no other.
 import type { FactoryEvent } from '../../shared/factory'
 import { publishBlockers, publishPlan, publishPlanText } from '../../shared/factoryPublish'
+import { linksIn } from '../../shared/factoryVerify'
 import { sha256Hex, type StationResult, type StationRunner } from '../factory'
 import { gatherPublishInputs, publishText, type HardenedGit } from '../factoryPublish'
 import type { StationKit } from './kit'
@@ -42,6 +43,14 @@ export const pullRequestStation = (kit: StationKit): StationRunner => {
     if (reviewed !== verified) return hold(`Review looked at ${reviewed.slice(0, 12)} but Verify passed ${verified.slice(0, 12)}. Any difference cancels the evidence.`)
     if (passedCommit(events, 'verify') !== verified || passedCommit(events, 'review') !== reviewed) {
       return hold('The recorded passes of Verify and Review do not both name the verified commit.')
+    }
+
+    // No link or submodule goes out, whatever the stations before let through (the same rule as Build's and Verify's).
+    if (order.baseline?.commit && /^[0-9a-f]{40}$/.test(verified)) {
+      const g = kit.git(app.folder)
+      // A commit the folder doesn't have is the planner's to refuse, below.
+      const links = linksIn(await g.lsTree(verified).catch(() => []), await g.diffNames(order.baseline.commit, verified).catch(() => []))
+      if (links.length) return hold(`The verified commit holds a link or submodule (${links.slice(0, 5).join(', ')}), which can point outside any folder it is checked out into, so it is not published.`)
     }
 
     const publishing = kit.publishing(app.id)

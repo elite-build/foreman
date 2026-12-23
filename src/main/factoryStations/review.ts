@@ -138,7 +138,8 @@ export const reviewStation =
     const diff = await diffBetween(git, base, candidate)
     const data: DataBlock[] = []
     for (const [name, ref] of Object.entries(order.files ?? {})) {
-      data.push({ label: name, text: (await git.readAt(candidate, name)) ?? kit.blobs.get(ref) ?? '' })
+      // The approved text first: the candidate's copy is the builder's to have touched (Verify fails that, but Review never relies on it).
+      data.push({ label: name, text: kit.blobs.get(ref) ?? (await git.readAt(candidate, name)) ?? '' })
     }
     if (!data.length) data.push({ label: 'spec', text: `${order.spec.title}\n\n${JSON.stringify(order.spec.scenarios, null, 2)}` })
     data.push({ label: `diff ${base.slice(0, 8)}..${candidate.slice(0, 8)}`, text: diff.text })

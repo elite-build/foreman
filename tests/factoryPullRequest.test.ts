@@ -46,7 +46,8 @@ interface Rig {
   diffNames: ReturnType<typeof vi.fn>
   touched: string[]
 }
-function rig(events: FactoryEvent[], opts: { armed?: boolean; halted?: string | null; publisher?: (plan: PublishPlan) => unknown; account?: string } = {}): Rig {
+function rig(events: FactoryEvent[], opts: { armed?: boolean; halted?: string | null; publisher?: (plan: PublishPlan) => unknown; account?: string; tree?: { path: string; blob: string; mode: string }[] } = {}): Rig {
+  const tree = opts.tree ?? [{ path: 'src/counter.ts', blob: 'b'.repeat(40), mode: '100644' }]
   const publish = vi.fn(async (plan: PublishPlan) => (opts.publisher ? opts.publisher(plan) : { dryRun: true }))
   const head = vi.fn(async () => LATER)
   const diffNames = vi.fn(async () => ['src/counter.ts'])
@@ -61,7 +62,7 @@ function rig(events: FactoryEvent[], opts: { armed?: boolean; halted?: string | 
   const kit = {
     halted: () => (opts.halted === undefined ? null : opts.halted),
     publishing: () => (opts.armed ? { repo: 'acme/widgets', account: opts.account ?? 'octo', armed: true } : { armed: false }),
-    git: () => ({ head, diffNames, isAncestor: async (a: string, b: string) => a === b && (a === V || a === LATER) }),
+    git: () => ({ head, diffNames, lsTree: async () => tree, isAncestor: async (a: string, b: string) => a === b && (a === V || a === LATER) }),
     publisher,
     events: () => (events.some((e) => e.data.station === 'review') ? events : [...events, pass('review', { commit: V, findings: [] })])
   } as unknown as StationKit
@@ -166,6 +167,14 @@ describe('Pull request station', () => {
     expect(res).toMatchObject({ outcome: 'pass', note: NOT_PUBLISHED_NOTE, order: { publish: { dryRun: true } } })
     if (res.outcome === 'pass') expect(res.order?.publish?.planHash).toMatch(/^[0-9a-f]{64}$/)
     expect(r.touched).toEqual([])
+  })
+
+  it('holds, and never calls the publisher, when the verified commit adds a link or a submodule', async () => {
+    for (const mode of ['120000', '160000']) {
+      const r = rig([verifyPass()], { armed: true, tree: [{ path: 'src/counter.ts', blob: 'b'.repeat(40), mode }] })
+      expect(await run(r)).toMatchObject({ outcome: 'hold', reason: expect.stringContaining('src/counter.ts') })
+      expect(r.publish).not.toHaveBeenCalled()
+    }
   })
 
   it('hands an armed app’s plan to the publisher once, with the same hash it recorded, and takes only a url and head from it', async () => {

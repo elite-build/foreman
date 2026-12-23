@@ -201,12 +201,22 @@ describe('build station', () => {
     expect(await r.git.diffNames(r.B, (again as { commit: string }).commit)).toEqual(['src/total.ts'])
   })
 
-  it('accepts a builder that commits its own non-frozen work, and fails one that rewrites the history', async () => {
+  it('fails a builder that commits its own work (keeping the work, not the commit), and one that rewrites the history', async () => {
+    let commitIt = true
     const own = await rig(async (_a, dir) => {
       await fixTotal(dir)
-      await createAppGit(dir).commitAll('mine', 'Foreman-Factory-Build: own')
+      if (commitIt) await createAppGit(dir).commitAll('mine', 'Foreman-Factory-Build: own')
     })
-    expect((await own.station(own.ctx())).outcome).toBe('pass')
+    // Foreman makes every commit: the builder's is taken out of the history, and its change stays in the folder.
+    expect(await own.station(own.ctx())).toMatchObject({ outcome: 'fail', reason: expect.stringContaining('commit itself') })
+    expect(await own.git.head()).toBe(own.B)
+    expect((await own.git.status()).map((e) => e.path)).toContain('src/total.ts')
+    // The next try, which only changes files, passes with a candidate Foreman committed straight on B.
+    commitIt = false
+    const again = await own.station(own.ctx({ attempt: 2 }))
+    expect(again.outcome).toBe('pass')
+    expect(await own.git.isAncestor(own.B, (again as { commit: string }).commit)).toBe(true)
+    expect(await own.git.diffNames(own.B, (again as { commit: string }).commit)).toEqual(['src/total.ts'])
     const rewrite = await rig(async (_a, dir) => {
       await fixTotal(dir)
       await rm(path.join(dir, '.git'), { recursive: true, force: true })

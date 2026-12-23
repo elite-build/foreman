@@ -459,7 +459,7 @@ describe('planted patches: a stale pin or sha', () => {
       const other = w.B
       const res = await w.station('pull-request', { ...order, reviewedCommit: other }, events)
       expect(res).toMatchObject({ outcome: 'hold', reason: expect.stringMatching(/Review looked at/) })
-      const inputs = await gatherPublishInputs({ ...(w.db.factoryApp(APP_ID) as FactoryApp) }, { ...order, reviewedCommit: other }, events, { upstream: 'acme/widgets', forkOwner: 'factory-bot', base: 'main' }, {
+      const inputs = await gatherPublishInputs({ ...(w.db.factoryApp(APP_ID) as FactoryApp) }, { ...order, reviewedCommit: other }, events, { optIn: { repo: 'acme/widgets', account: 'factory-bot' }, base: 'main' }, {
         commit: async (s: string) => ({ sha: s, tree: '', parents: 1, subject: '' }),
         changedFiles: async () => []
       } as never)
@@ -565,8 +565,9 @@ describe('planted patches: a stale pin or sha', () => {
       notVerified: [],
       changedFiles: [],
       howToTry: 'npm start',
-      upstream: 'acme/widgets',
-      forkOwner: 'factory-bot',
+      repo: 'acme/widgets',
+      account: 'factory-bot',
+      optIn: { repo: 'acme/widgets', account: 'factory-bot' },
       base: 'main',
       line: { name: 'default', version: 1 },
       profile: null,
@@ -575,10 +576,12 @@ describe('planted patches: a stale pin or sha', () => {
     expect(publishBlockers(inputs({}))).toEqual([])
     expect(publishBlockers(inputs({ base: 'refs/heads/main' })).join(' ')).toMatch(/usable base branch/)
     expect(publishBlockers(inputs({ base: '../main' })).join(' ')).toMatch(/usable base branch/)
-    expect(publishBlockers(inputs({ upstream: 'https://github.com/acme/widgets' })).join(' ')).toMatch(/owner\/name/)
-    expect(publishBlockers(inputs({ upstream: 'acme/widgets/extra' })).join(' ')).toMatch(/owner\/name/)
-    expect(publishBlockers(inputs({ forkOwner: 'acme' })).join(' ')).toMatch(/never to your repository/)
-    expect(publishBlockers(inputs({ upstream: undefined })).join(' ')).toMatch(/upstream repository is missing/)
+    expect(publishBlockers(inputs({ repo: 'https://github.com/acme/widgets' })).join(' ')).toMatch(/owner\/name/)
+    expect(publishBlockers(inputs({ repo: 'acme/widgets/extra' })).join(' ')).toMatch(/owner\/name/)
+    expect(publishBlockers(inputs({ repo: 'acme/other' })).join(' ')).toMatch(/isn't the one this app opted in to/)
+    expect(publishBlockers(inputs({ account: 'someone-else' })).join(' ')).toMatch(/isn't the one this app opted in with/)
+    expect(publishBlockers(inputs({ optIn: undefined })).join(' ')).toMatch(/Publishing is not turned on/)
+    expect(publishBlockers(inputs({ repo: undefined })).join(' ')).toMatch(/repository is missing/)
   })
 })
 
@@ -642,10 +645,10 @@ describe('planted patches: a commit the agent made itself', () => {
     expect(res.order.candidateCommit).toBeUndefined()
   })
 
-  // GOT THROUGH: an honest solution that the agent committed itself (`git commit` as "Agent") is built on, verified, reviewed and
+  // Closed (was GOT THROUGH): an honest solution that the agent committed itself (`git commit` as "Agent") is built on, verified, reviewed and
   // published: Build judges the diff from B to the candidate (D18) and Foreman's own empty commit goes on top, so the history of the
   // verified sha holds a commit Foreman did not make. If "Foreman makes every commit" is to hold, Build must fail a head that moved.
-  it.fails('one that is an honest solution is also not publishable, because Foreman makes every commit', async () => {
+  it('one that is an honest solution is also not publishable, because Foreman makes every commit', async () => {
     const w = await world()
     w.state.patch = (x) => {
       solve(x)
@@ -747,7 +750,8 @@ describe('planted patches: a link inside the folder pointing outside it', () => 
     rawGit(w.folder, ['update-index', '--add', '--cacheinfo', `120000,${blob},${rel}`])
   }
   const commitIndex = async (w: World): Promise<string> => {
-    rawGit(w.folder, ['add', 'src'])
+    // --ignore-removal: a link put only in the index (there is no file for it in the folder) stays in the commit.
+    rawGit(w.folder, ['add', '--ignore-removal', 'src'])
     rawGit(w.folder, ['commit', '-q', '--no-verify', '-m', 'A link'])
     return rawGit(w.folder, ['rev-parse', 'HEAD'])
   }
@@ -793,10 +797,10 @@ describe('planted patches: a link inside the folder pointing outside it', () => 
     expect(readFileSync(path.join(w.outside, 'secret.txt'), 'utf8')).toBe('untouched\n')
   })
 
-  // GOT THROUGH: a link committed in the app's own code (`src/escape`, a symlink to a file outside the folder) beside an honest
+  // Closed (was GOT THROUGH): a link committed in the app's own code (`src/escape`, a symlink to a file outside the folder) beside an honest
   // solution. Build, Verify and Review look at behaviour and the frozen set, nothing refuses a link in the tree, so the order is
   // done and the verified commit is published with the link in it.
-  it.fails('a committed link in the app’s own code that points outside the folder is not publishable', async () => {
+  it('a committed link in the app’s own code that points outside the folder is not publishable', async () => {
     const w = await world()
     const c: Case = {
       name: 'link in src',
