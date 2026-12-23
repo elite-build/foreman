@@ -6,7 +6,8 @@
 import type { AgentKind } from '../shared/agents'
 import { DATA_NOTE, dataBlock, memoryBlock, memoryConflictNote, memoryWriteDecision, plainSnippet, rememberLine, ROSTER_NOTE, type AskPersonInput, type EmployeeToolName, type MemoryWriteGrants } from '../shared/employeeTools'
 import { newTriggerId, triggerKey } from '../shared/employeeTriggers'
-import { closureFor, type EmployeeRun } from '../shared/employeeWork'
+import { closureFor, type EmployeeRun, type EmployeeTask } from '../shared/employeeWork'
+import { memoryLines, reAddedLines, withoutLines } from '../shared/tidyUp'
 import {
   newEmployee,
   employeeFromObject,
@@ -37,8 +38,14 @@ export interface EmployeeToolsHost {
   actions?: Pick<EmployeeActionService, 'requestPush' | 'requestPullRequest'>
   // A project's questions and plan (docs/ai-employees.md §15): project_questions, project_plan.
   projects?: Pick<ProjectService, 'submitPlan' | 'submitQuestions'>
+  // The lines of an employee's MEMORY.md its tidy-up or the person's Forget retired in the last 14 days (main/tidyUp.ts):
+  // a run doesn't write one back unless the person's own words asked for it.
+  retired?(orgId: string, employeeId: string): { text: string; at: string }[]
   now?(): number
 }
+
+const RE_ADDED = 'was retired from your memory in the last 14 days (by its tidy-up or by the person), and the person didn’t ask for it again, so Foreman left it out'
+
 
 /** bot_propose's input, as checked by its schema. */
 export interface EmployeeProposeInput {
@@ -334,6 +341,7 @@ export class EmployeeTools {
     if (decision.kind === 'refuse') return { text: decision.why, isError: true }
     if (decision.kind === 'propose') return this.propose(run, task.id, { kind: 'append', path: file, text: line }, decision.why, args.why)
     const seen = await this.host.memory.read(run.orgId, file, { runId: run.id })
+    if (this.reAdded(run, task, seen.text ?? null, `${seen.text ?? ''}\n${line}`).length) return { text: `Not remembered: “${args.text.trim()}” ${RE_ADDED}.` }
     const text = seen.blob === null ? `# Memory\n\n${line}` : line
     const out = await this.host.memory.stage(run.orgId, run.id, { kind: 'append', path: file, text })
     if (!out.ok) return conflictResult(file, undefined, out.conflict, 'written')
@@ -348,9 +356,28 @@ export class EmployeeTools {
     const change: Extract<MemoryChange, { kind: 'write' | 'append' }> =
       kind === 'append' ? { kind: 'append', path: file, text: args.text.endsWith('\n') ? args.text : `${args.text}\n` } : { kind: 'write', path: file, text: args.text, expectedBlob: args.expected ?? null }
     if (decision.kind === 'propose') return this.propose(run, task.id, change, decision.why, args.why)
+    // Its own MEMORY.md: a line retired in the last 14 days isn't written back unless the person asked for it.
+    let dropped: string[] = []
+    if (file === `memory/bots/${run.employeeId}/MEMORY.md` && this.host.retired) {
+      const seen = await this.host.memory.read(run.orgId, file, { runId: run.id })
+      dropped = this.reAdded(run, task, seen.text ?? null, change.kind === 'append' ? `${seen.text ?? ''}\n${change.text}` : change.text)
+      if (dropped.length) {
+        change.text = withoutLines(change.text, dropped)
+        if (!memoryLines(change.text).length && change.kind === 'append') return { text: `Not added: what you wrote ${RE_ADDED}.` }
+      }
+    }
     const out = await this.host.memory.stage(run.orgId, run.id, change)
     if (!out.ok) return conflictResult(file, kind === 'write' ? (args.expected ?? null) : undefined, out.conflict, 'written')
-    return { text: `${kind === 'append' ? 'Added to' : 'Wrote'} ${file} (committed when this run ends, or now with memory_checkpoint). Its version as you see it now: ${out.blob}` }
+    const left = dropped.length ? ` Left out, as each ${RE_ADDED}: ${dropped.map((l) => `“${l.trim()}”`).join(', ')}.` : ''
+    return { text: `${kind === 'append' ? 'Added to' : 'Wrote'} ${file} (committed when this run ends, or now with memory_checkpoint). Its version as you see it now: ${out.blob}${left}` }
+  }
+
+  /** The lines a run would write back into its MEMORY.md that its tidy-up or the person retired lately (the person's own words in the task can ask for them again). */
+  private reAdded(run: EmployeeRun, task: EmployeeTask, before: string | null, after: string): string[] {
+    const retired = this.host.retired?.(run.orgId, run.employeeId) ?? []
+    if (!retired.length) return []
+    const said = task.from === 'person' ? [task.body] : []
+    return reAddedLines(before, after, retired, this.host.now?.() ?? Date.now(), said)
   }
 
   private async checkpoint(sessionId: string): Promise<EmployeeToolResult> {

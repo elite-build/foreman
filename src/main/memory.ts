@@ -766,6 +766,81 @@ export class MemoryService {
     return result
   }
 
+  // ---- an employee's tidy-up (shared/tidyUp.ts) ----
+
+  /**
+   * Apply a tidy-up Foreman accepted: the employee's MEMORY.md written whole, as one commit by Foreman with
+   * `Foreman-Tidy-Up` and `Foreman-Employee`, only if the file is still the version the draft was made from
+   * (`expectedBlob`); otherwise nothing is written and the file as it is now comes back (the draft changed under it).
+   */
+  async commitTidyUp(orgId: string, employeeId: string, text: string, expectedBlob: string | null): Promise<{ ok: true; commit: string | null; blob: string | null } | { ok: false; conflict: { blob: string | null; text: string | null } }> {
+    if (!isEmployeeId(employeeId) || typeof text !== 'string') throw new MemoryRefused('Invalid tidy-up', 'invalid')
+    const file = `memory/bots/${employeeId}/MEMORY.md`
+    const t = this.target(orgId)
+    const change: MemoryChange = { kind: 'write', path: file, text, expectedBlob }
+    this.check(t, change)
+    const result = await this.exclusive(orgId, async () => {
+      await this.reconcileOnce(t)
+      const trailers = [
+        { key: MEMORY_TRAILERS.tidyUp, value: employeeId },
+        { key: MEMORY_TRAILERS.employee, value: employeeId }
+      ]
+      const row = this.put(this.newRow(orgId, null, [change], { subject: `Tidy up ${employeeId}’s memory`, trailers }))
+      try {
+        const out = await this.commitChanges(t, row, { author: FOREMAN_IDENTITY })
+        if (out.kind === 'conflict') return { ok: false as const, conflict: out.conflicts[0].current }
+        return { ok: true as const, commit: out.commit, blob: out.blobs.get(file) ?? null }
+      } catch (err) {
+        this.failed(t, row.id, err, 'refused')
+        throw err
+      }
+    })
+    if (result.ok && result.commit) await this.afterCommit(t)
+    return result
+  }
+
+  /**
+   * Undo a tidy-up (its Undo last night): MEMORY.md written back as it was before `commit`, as one commit by the person
+   * with `Foreman-Tidy-Up-Undone`, only while the file is still as that tidy-up left it. Once anything changed it since,
+   * the undo is refused, and the person forgets lines one by one instead.
+   */
+  async undoTidyUp(orgId: string, employeeId: string, commit: string): Promise<{ commit: string | null }> {
+    if (!isEmployeeId(employeeId) || typeof commit !== 'string' || !/^[0-9a-f]{7,64}$/.test(commit)) throw new MemoryRefused('Invalid tidy-up', 'invalid')
+    const file = `memory/bots/${employeeId}/MEMORY.md`
+    const t = this.target(orgId)
+    const full = await this.commitOf(t, commit)
+    const trailers = parseTrailers((await git(t.root, ['log', '-1', '--format=%B', full])).stdout)
+    if (trailers.find((tr) => tr.key === MEMORY_TRAILERS.tidyUp)?.value !== employeeId) throw new MemoryRefused('That commit isn’t a tidy-up of this employee’s memory.', 'invalid')
+    const after = await this.readAt(t, full, file)
+    const parent = (await git(t.root, ['rev-parse', `${full}^`], { allowFail: true })).stdout.trim()
+    const before = parent ? await this.readAt(t, parent, file) : { blob: null, text: null }
+    const now = await this.read(orgId, file)
+    if (now.blob !== after.blob) throw new MemoryRefused('MEMORY.md changed after that tidy-up, so it can’t be taken back whole. Forget its lines one by one instead.', 'invalid')
+    const result = await this.exclusive(orgId, async () => {
+      await this.reconcileOnce(t)
+      const change: MemoryChange = before.text === null ? { kind: 'delete', path: file, expectedBlob: after.blob } : { kind: 'write', path: file, text: before.text, expectedBlob: after.blob }
+      const row = this.put(
+        this.newRow(orgId, null, [change], {
+          subject: `Undo the tidy-up of ${employeeId}’s memory`,
+          trailers: [
+            { key: MEMORY_TRAILERS.tidyUpUndone, value: full },
+            { key: MEMORY_TRAILERS.editedBy, value: 'person' }
+          ]
+        })
+      )
+      try {
+        const out = await this.commitChanges(t, row)
+        if (out.kind === 'conflict') throw new MemoryRefused('MEMORY.md changed while Foreman was taking the tidy-up back. Look again.', 'invalid')
+        return { commit: out.commit }
+      } catch (err) {
+        this.failed(t, row.id, err, 'refused')
+        throw err
+      }
+    })
+    if (result.commit) await this.afterCommit(t)
+    return result
+  }
+
   /** A blob's text (an earlier version of a file, by the id its history or an approval recorded), or null if it is gone or not text. */
   async readBlob(orgId: string, blob: string): Promise<string | null> {
     const t = this.target(orgId)

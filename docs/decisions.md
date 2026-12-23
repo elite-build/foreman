@@ -34,6 +34,18 @@ A heading with the date and the decision as a statement, then four short paragra
 
 Don't delete or rewrite an entry that no longer holds. Add a new entry, and put `**Superseded** by <new entry's heading>.` as the old entry's first line.
 
+## 2026-12-23: An AI employee's memory is tidied once a night from the person's own words, opt-in per organization
+
+**Reopens** the "Do not build E" of `docs/ai-memory.md` §4, for AI employees only.
+
+**Decision.** With an organization's switch on (off by default), once a night after 03:00 and on Tidy now, each employee's MEMORY.md gets one request with no tools that reads only what the person told it (gate and send-back notes, answers, final-check notes, channel messages) and its replies, never tool output. Code checks the draft (at most 6 new lines, a quarter removed, 80 lines, each line naming its source, nothing retired in 14 days re-added unless the person asked) and the memory service commits it with `Foreman-Tidy-Up`; Undo is a commit too. Off in privacy mode.
+
+**Why.** People correct an employee at a gate and the next plan repeats the mistake. E's objections were a call per turn, untrusted tool output and privacy mode; nightly, the person's words only, code-checked and opt-in answers each.
+
+**Turned down.** Extraction per turn; reading run transcripts; letting the model write MEMORY.md directly; on by default before an eval beats memory-off.
+
+**Revisit when.** The eval (`evals/`) shows tidied memory doesn't beat memory-off, or it does and the default can go on.
+
 ## 2026-12-21: The rail shows one space, headed by a switcher; an organization no longer borrows a repository's icon
 
 **Supersedes** 2026-12-01 (the list's title as the space switcher) and the part of 2026-12-14 that kept the other spaces as tiles on the rail.

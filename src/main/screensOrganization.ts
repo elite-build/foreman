@@ -144,6 +144,25 @@ export async function seedOrganization(seed: OrganizationSeed): Promise<Organiza
       env: { GIT_AUTHOR_DATE: at(minutes), GIT_COMMITTER_DATE: at(minutes) }
     })
   }
+  // Ada learned from the person's corrections: last night's tidy-up (main/tidyUp.ts) added one line and merged two into
+  // one, each with where it came from; What I've learned on her Overview shows them with Undo, older lines with Forget.
+  const day = (minutes: number) => at(minutes).slice(0, 10)
+  const learnedNew = `- ${day(8 * 60)}: Requirements come first in every plan and wait for your check before anyone writes. · from #team-accounts-sso (send-back, ${day(2 * 24 * 60)}); #billing-page (send-back, ${day(5 * 24 * 60)})`
+  const learnedMerged = `- ${day(8 * 60)}: Keep a small project to at most 3 parts; split bigger asks into two projects. · from earlier lines`
+  await seed.writeFiles(memory, {
+    [`memory/bots/${ADA}/MEMORY.md`]: [
+      '# Ada',
+      '',
+      `- ${day(9 * 24 * 60)}: Say where each fact comes from: a file, a pull request or a person. · from #release-notes (gate note, ${day(9 * 24 * 60)})`,
+      `- ${day(6 * 24 * 60)}: You review every pull request yourself; a passing check doesn’t replace your final look. · from #onboarding-email (answer, ${day(6 * 24 * 60)})`,
+      learnedMerged,
+      learnedNew,
+      ''
+    ].join('\n')
+  })
+  await commitAll(memory, `Tidy up ${ADA}’s memory\n\nForeman-Tidy-Up: ${ADA}\nForeman-Employee: ${ADA}`, 8 * 60)
+  const tidyCommit = (await gitOut(memory, ['rev-parse', 'HEAD'])).trim()
+  const tidyBlob = (await gitOut(memory, ['rev-parse', `HEAD:memory/bots/${ADA}/MEMORY.md`])).trim()
   await seed.writeFiles(memory, {
     'memory/org/docs/changes-2.4.md': '# What changed in Atlas since 2.3\n\n1. Rate limits on the public API (src/rateLimit.ts).\n2. Sign-in returns to the page you came from (src/redirect.ts).\n',
     [`memory/bots/${ADA}/RECAP.md`]: '# Recap\n\nListed what changed in Atlas since 2.3 for Max, in memory/org/docs/changes-2.4.md.\n'
@@ -166,8 +185,17 @@ export async function seedOrganization(seed: OrganizationSeed): Promise<Organiza
   // ---- state.json: the organization, its repositories, approvals ----
   const repo = (id: string, name: string, rootPath: string): Repo => ({ id, name, rootPath, defaultBranch: 'main', remote: 'origin', hasOrigin: false, local: {}, createdAt: at(3 * 24 * 60), spaceId: ORG_ID })
   store.state.repos.push(repo(MEMORY_REPO, 'acme-memory', memory), repo(SITE_REPO, 'site', site))
-  const organization: Organization = { id: ORG_ID, name: 'Acme', memoryRepoId: MEMORY_REPO, leadEmployeeId: ADA, createdAt: at(3 * 24 * 60) }
+  const organization: Organization = { id: ORG_ID, name: 'Acme', memoryRepoId: MEMORY_REPO, leadEmployeeId: ADA, learnsFromCorrections: true, createdAt: at(3 * 24 * 60) }
   store.state.organizations = [organization]
+  store.state.tidyUps = [
+    {
+      orgId: ORG_ID, employeeId: ADA, at: at(8 * 60), by: 'night', commit: tidyCommit, blob: tidyBlob, added: [learnedMerged, learnedNew], fresh: [learnedNew], merged: 1, replaced: 0, read: 4,
+      retired: [
+        { text: `- ${day(12 * 24 * 60)}: Keep a small project to at most 3 parts.`, at: at(8 * 60) },
+        { text: `- ${day(10 * 24 * 60)}: Small projects stay at 3 parts or fewer.`, at: at(8 * 60) }
+      ]
+    }
+  ]
   const records: EmployeeRecord[] = [
     { orgId: ORG_ID, id: MAX, state: 'active', approvedFingerprint: employeeFingerprint(max.definition), approvedBlob: approved.max, approvedPromptBlob: approved.maxPrompt, approvedAt: at(3 * 24 * 60 - 25) },
     { orgId: ORG_ID, id: ADA, state: 'active', approvedFingerprint: employeeFingerprint(ada.definition), approvedBlob: approved.ada, approvedPromptBlob: approved.adaPrompt, approvedAt: at(3 * 24 * 60 - 25) },
@@ -261,6 +289,7 @@ export async function seedOrganization(seed: OrganizationSeed): Promise<Organiza
     doneWhen: ['A test Okta account signs in end to end.', 'An admin can add, test and turn off their connection without our help.', 'Password sign-in still works for everyone.'],
     outOfScope: ['Requiring single sign-on for a whole team.', 'Syncing people from the provider (SCIM).'],
     assumptions: [],
+    followed: ['Requirements come first and wait for your check before anyone writes.', 'Max writes the words in plain language for customers.'],
     parts: [
       { id: 'reqs', title: 'Requirements', owner: ADA, brief: 'Turn the answers into requirements: providers, setup, who can sign in.', reads: [], writes: 'requirements.md', dependsOn: [], gate: true },
       { id: 'copy', title: 'Sign-in page copy', owner: MAX, brief: 'Write the sign-in page’s words for single sign-on.', reads: [], writes: 'sign-in-copy.md', dependsOn: ['reqs'], gate: false },

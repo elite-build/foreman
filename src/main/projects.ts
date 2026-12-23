@@ -542,6 +542,7 @@ export class ProjectService implements EmployeeProjectHooks {
           ...(replan ? { replan, decisions: { decisions: project.decisions, plan: project.plan, ...(project.plan?.at ? { since: project.plan.at } : {}) } } : {}),
           ...(opts.note ? { note: opts.note } : {}),
           ...(messages ? { messages } : {}),
+          ...(project.notFollowed?.length ? { notFollowed: project.notFollowed } : {}),
           max: MAX_TASK_BODY
         }),
         requestId: `project:${project.id}:plan:${round}`,
@@ -686,6 +687,7 @@ export class ProjectService implements EmployeeProjectHooks {
         doneWhen: result.doneWhen,
         outOfScope: result.outOfScope,
         assumptions: result.assumptions,
+        ...(result.followed.length ? { followed: result.followed } : {}),
         parts: result.parts,
         proposed: result.proposed,
         proposedIds,
@@ -1577,6 +1579,24 @@ export class ProjectService implements EmployeeProjectHooks {
    * other message she hasn't read, one task at a time (what comes while one runs waits for the next), after whatever of
    * hers is running. A closed project keeps it and wakes nobody.
    */
+  /**
+   * "Not this time" on a line the plan said it followed (or taking that back): her next plan of this project is told not
+   * to follow it. Her memory is unchanged; nothing is planned again until the person sends the plan back or it replans.
+   */
+  skipFollowed(projectId: string, line: string, skip: boolean): Promise<Project> {
+    return this.serial(async () => {
+      const project = this.project(projectId)
+      this.notArchived(project)
+      const clean = typeof line === 'string' ? line.trim() : ''
+      if (!clean || !project.plans.some((p) => p.followed?.includes(clean))) throw new Error('That line isn’t in this project’s plans.')
+      const now = (project.notFollowed ?? []).filter((l) => l !== clean)
+      if (skip) now.push(clean)
+      if (now.length) project.notFollowed = now
+      else delete project.notFollowed
+      return this.save(project)
+    })
+  }
+
   addNote(projectId: string, text: string): Promise<Project> {
     return this.serial(async () => {
       const project = this.project(projectId)

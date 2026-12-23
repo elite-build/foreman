@@ -222,6 +222,22 @@ describe('a project’s channel', () => {
     await waitFor(() => expect(fakeApi.decideProject).toHaveBeenLastCalledWith('p1', 'w1', 'approve', undefined, { seen: `1@${NOW}` }))
   })
 
+  it('lists what the plan follows from her memory, each with Not this time, and says which the person turned down', async () => {
+    const user = userEvent.setup()
+    const plan = { ...PLAN, followed: ['Uma’s mocks come first and wait for your pick.', 'Ravi’s build part uses Opus.'] }
+    setSnapshot([project({ plans: [plan] })])
+    const view = render(<ProjectPage orgId="o1" project={project({ plans: [plan] })} />)
+    const card = screen.getByRole('region', { name: 'Plan v1' })
+    expect(within(card).getByText('Following what you’ve told me before')).toBeTruthy()
+    await user.click(within(card).getByRole('button', { name: 'Not this time: “Ravi’s build part uses Opus.”' }))
+    expect(fakeApi.skipFollowedLine).toHaveBeenCalledWith('p1', 'Ravi’s build part uses Opus.', true)
+    view.unmount()
+    render(<ProjectPage orgId="o1" project={project({ plans: [plan], notFollowed: ['Ravi’s build part uses Opus.'] })} />)
+    expect(screen.getByText('Not this time: Priya’s next plan of this project leaves it out.')).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Follow “Ravi’s build part uses Opus.” again' }))
+    expect(fakeApi.skipFollowedLine).toHaveBeenLastCalledWith('p1', 'Ravi’s build part uses Opus.', false)
+  })
+
   it('draws the plan as a workflow, in order, with what she understood, done when, out of scope and her assumptions', () => {
     const plan = { ...PLAN, understood: ['Finance exports monthly reports.'], doneWhen: ['A report downloads as CSV.'], outOfScope: ['Excel'], assumptions: [] }
     setSnapshot([project({ plans: [plan] })])

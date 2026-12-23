@@ -30,6 +30,7 @@ import { AccessFields, CanDo, HatPicker, InstructionsField, WordFields } from '.
 import { TriggersField, TriggersTab } from './EmployeeTriggers'
 import type { EmployeesData } from './EmployeesView'
 import { LeavesGroup } from './LeavesGroup'
+import { EmployeeLearned } from './EmployeeLearned'
 import { changeText, colourName, decisionWhat, jobName, modelText, planModel, planText, planWhen, workStatus } from './words'
 
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err))
@@ -257,6 +258,7 @@ export function EmployeePage({ orgId, employee, edit, data }: { orgId: string; e
               <Disclosure label={t('employees.field.instructions')}>
                 <Told definition={d} name={name} organization={organization} />
               </Disclosure>
+              {!reviewing && e.state !== 'draft' && <EmployeeLearned orgId={orgId} employeeId={e.id} name={name} />}
             </div>
           )}
         </TabPanel>

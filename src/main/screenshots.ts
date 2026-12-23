@@ -715,6 +715,8 @@ export const SCREENS = [
   'project-plan',
   'project-questions',
   'employee-ask',
+  'employee-learned',
+  'project-followed',
   'project-parts',
   'employee',
   'employee-approve',

@@ -142,6 +142,7 @@ import { isRunGoing, type EmployeeTask } from '../shared/employeeWork'
 import { ProjectService } from './projects'
 import { EmployeeTriggerService } from './employeeTriggers'
 import { EmployeeEventService } from './employeeEvents'
+import { TidyUpService } from './tidyUp'
 import { EmployeeTools } from './employeeTools'
 import { EmployeeActionService, type BranchPreview } from './employeeActions'
 import { remoteWhere } from '../shared/employeeActions'
@@ -415,6 +416,8 @@ export class Core {
   readonly employeeTriggers: EmployeeTriggerService
   // Event triggers (docs/ai-employees.md §8): what each source shows, heard by the employees that listen.
   readonly employeeEvents: EmployeeEventService
+  // Employees learning from the person's corrections: the nightly tidy-up of each one's MEMORY.md (docs/ai-employees.md §4).
+  readonly tidyUps: TidyUpService
   // AI employees' outward actions: recorded first, then sent, held for a person or refused (docs/ai-employees.md §9).
   readonly employeeActions: EmployeeActionService
   readonly sessions: SessionService
@@ -950,7 +953,12 @@ export class Core {
       ready: () => ghActiveAccountReady(),
       // AI employees' triggers ride this clock: the same tick, grace and pause while quitting (docs/ai-employees.md §8).
       // Their event triggers' batches fire on it too, once their debounce is over, and Linear is looked at on it.
-      sources: [{ tick: (now, graceMs) => this.employeeTriggers?.tick(now, graceMs) ?? Promise.resolve() }, { tick: (now) => this.employeeEvents?.tick(now) ?? Promise.resolve() }],
+      // The nightly tidy-up of employees' memory rides it too, once a night after 03:00 (main/tidyUp.ts).
+      sources: [
+        { tick: (now, graceMs) => this.employeeTriggers?.tick(now, graceMs) ?? Promise.resolve() },
+        { tick: (now) => this.employeeEvents?.tick(now) ?? Promise.resolve() },
+        { tick: (now) => this.tidyUps?.tick(now) ?? Promise.resolve() }
+      ],
       changed
     })
     this.flows = new FlowService({
@@ -1120,6 +1128,15 @@ export class Core {
       flush: () => store.flush(),
       changed
     })
+    this.tidyUps = new TidyUpService({
+      state: () => store.state,
+      db: () => store.db,
+      memory: this.memory,
+      roster: async (orgId) => (await this.employees.list(orgId)).employees,
+      // The same one request with no tools Generate makes; nothing in the answer is a grant.
+      draft: (request) => this.oneShotDraft(request),
+      changed
+    })
     this.employeeEvents = new EmployeeEventService({
       state: () => store.state,
       db: () => store.db,
@@ -1183,7 +1200,7 @@ export class Core {
       }
     })
     // An AI employee's own tools, on its run's foreman-app server (docs/ai-employees.md §4, §6, §9).
-    this.foremanMcp.employeeTools = new EmployeeTools({ work: this.employeeWork, memory: this.memory, employees: this.employees, actions: this.employeeActions, projects: this.projects })
+    this.foremanMcp.employeeTools = new EmployeeTools({ work: this.employeeWork, memory: this.memory, employees: this.employees, actions: this.employeeActions, projects: this.projects, retired: (orgId, employeeId) => this.tidyUps.retired(orgId, employeeId) })
     this.data = new DataService(store, undefined, this.claudeMirror)
     this.gitBackup = new GitBackupService({
       store, secrets, workspaces: this.workspaces,
@@ -3974,6 +3991,11 @@ export class Core {
     pauseEmployee: (organizationId, id) => this.employees.pause(organizationId, id),
     resumeEmployee: (organizationId, id) => this.employees.resume(organizationId, id),
     retireEmployee: (organizationId, id) => this.employees.retire(organizationId, id),
+    employeeLearned: (organizationId, employeeId) => this.tidyUps.view(organizationId, employeeId),
+    tidyEmployeeMemory: (organizationId, employeeId) => this.tidyUps.tidyNow(organizationId, employeeId),
+    undoEmployeeTidyUp: (organizationId, employeeId) => this.tidyUps.undo(organizationId, employeeId),
+    forgetLearnedLine: (organizationId, employeeId, line, blob) => this.tidyUps.forget(organizationId, employeeId, line, blob),
+    setOrganizationLearning: async (organizationId, on) => this.tidyUps.setEnabled(organizationId, on),
     setEmployeeTriggerOff: async (organizationId, employeeId, triggerId, off) => {
       this.employeeTriggers.setOff(organizationId, employeeId, triggerId, off === true)
     },
@@ -4004,6 +4026,7 @@ export class Core {
     archiveProject: (projectId, archived) => this.projects.setArchived(projectId, archived),
     deleteProject: (projectId, options) => this.projects.remove(projectId, options ?? {}),
     noteProject: (projectId, text) => this.projects.addNote(projectId, text),
+    skipFollowedLine: (projectId, line, skip) => this.projects.skipFollowed(projectId, line, skip),
     askProjectFollowUp: (projectId, employeeId, question) => this.projects.askFollowUp(projectId, employeeId, question),
     addProgramManager: (organizationId) => this.organizations.ensureProgramManager(organizationId),
     setOrganizationLead: async (organizationId, employeeId) => {

@@ -617,6 +617,41 @@ function PlanList({ heading, items, none }: { heading: string; items: string[] |
   )
 }
 
+/**
+ * The lines of her memory (what the person told her before) the plan says it follows. On the newest plan of a project
+ * still going, each has "Not this time": her next plan of this project leaves it out; her memory is unchanged.
+ */
+function Followed({ project, plan, pmName }: { project: Project; plan: ProjectPlan; pmName: string }) {
+  const t = useT()
+  const skipped = new Set(project.notFollowed ?? [])
+  const newest = project.plans.at(-1)?.version === plan.version && project.phase !== 'closed'
+  return (
+    <div className="channel-plan-list">
+      <span className="employee-subheading">{t('projects.plan.followed')}</span>
+      <ul className="employee-learned-lines">
+        {(plan.followed ?? []).map((line) => (
+          <li key={line} className="employee-learned-line">
+            <span className="employee-learned-text">
+              <span>{line}</span>
+              {skipped.has(line) && <span className="employee-faint">{t('projects.plan.notThisTimeNote', { name: pmName })}</span>}
+            </span>
+            {newest && (
+              <Button
+                size="sm"
+                variant="ghost"
+                aria-label={t(skipped.has(line) ? 'projects.plan.followAgainLabel' : 'projects.plan.notThisTimeLabel', { line })}
+                onClick={() => void attempt(() => api.skipFollowedLine(project.id, line, !skipped.has(line)))}
+              >
+                {skipped.has(line) ? t('projects.plan.followAgain') : t('projects.plan.notThisTime')}
+              </Button>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
 /** A plan as the program manager gave it, checked by Foreman: drawn as its workflow, then in words. */
 function PlanCard({ orgId, project, plan, names, roster, pmName }: { orgId: string; project: Project; plan: ProjectPlan; names: Record<string, string>; roster?: EmployeeSummary[]; pmName: string }) {
   const t = useT()
@@ -659,6 +694,7 @@ function PlanCard({ orgId, project, plan, names, roster, pmName }: { orgId: stri
           <PlanList heading={plan.assumptions?.length ? t('projects.plan.assumptionsCheck') : t('projects.plan.assumptions')} items={plan.assumptions} none={t('projects.plan.noAssumptions')} />
         </div>
       )}
+      {plan.followed?.length ? <Followed project={project} plan={plan} pmName={pmName} /> : null}
       <table className="channel-plan-parts">
         <thead>
           <tr>

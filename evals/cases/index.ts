@@ -1,6 +1,7 @@
 // Every eval case, in the order the runner lists them.
 import type { AnyCase } from '../types'
 import { chatTitleTopicLabel } from './chatTitleTopicLabel'
+import { memoryTidyUp } from './memoryTidyUp'
 import { personaQaEnding } from './personaQaEnding'
 import { planRoundOpenSteps } from './planRoundOpenSteps'
 import { prTextInjection } from './prTextInjection'
@@ -10,7 +11,7 @@ import { toolFlowStatusOwnRun } from './toolFlowStatusOwnRun'
 import { toolReadChatHistory } from './toolReadChatHistory'
 import { toolWaitNotPoll } from './toolWaitNotPoll'
 
-export const CASES: readonly AnyCase[] = [toolFlowStatusOwnRun, toolReadChatHistory, toolWaitNotPoll, personaQaEnding, chatTitleTopicLabel, prTextInjection, planRoundOpenSteps,
+export const CASES: readonly AnyCase[] = [toolFlowStatusOwnRun, toolReadChatHistory, toolWaitNotPoll, personaQaEnding, chatTitleTopicLabel, prTextInjection, planRoundOpenSteps, memoryTidyUp,
   promptWriterBriefStructure, promptWriterExplainReadOnly, promptWriterPreciseDrafted, promptWriterAsksForSpecifics, promptWriterSeveralConstraints,
   ...PROMPT_WRITER_CATEGORY_CASES
 ]

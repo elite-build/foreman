@@ -681,6 +681,23 @@ const SCREENS: Record<string, (f: Fixture) => Promise<string | null> | string | 
     openEmployees({ orgId: f.organization.orgId, page: 'employee', id: f.organization.askingEmployeeId })
     return (await waitFor(() => Boolean(document.querySelector('.employee-page .employee-question input')))) ? '.employee-page' : null
   },
+  // What an employee learned from the person's corrections, on its Overview: last night's lines with Undo, older ones with
+  // Forget, the last tidy-up with Undo last night, and the organization's switch (docs/ai-employees.md §4).
+  'employee-learned': async (f) => {
+    setSpace(f.organization.orgId)
+    openEmployees({ orgId: f.organization.orgId, page: 'employee', id: f.organization.askingEmployeeId })
+    if (!(await waitFor(() => Boolean(document.querySelector('.employee-page .employee-learned-line'))))) return null
+    document.querySelector('.employee-page .employee-learned')?.scrollIntoView({ block: 'start' })
+    return '.employee-page'
+  },
+  // The plan's "Following what you've told me before": the lines of her memory it applies, each with Not this time.
+  'project-followed': async (f) => {
+    setSpace(f.organization.orgId)
+    openEmployees({ orgId: f.organization.orgId, page: 'project', id: 'proj-sso' })
+    if (!(await waitFor(() => Boolean(document.querySelector('.channel-page .channel-plan .employee-learned-line'))))) return null
+    document.querySelector('.channel-page .channel-plan .employee-learned-line')?.closest('.channel-plan-list')?.scrollIntoView({ block: 'center' })
+    return '.channel-page'
+  },
   // The same project scrolled to its plan: the workflow, the order, and what she understood.
   'project-plan': async (f) => {
     setSpace(f.organization.orgId)

@@ -1148,3 +1148,35 @@
 .channel-dialog-text {
   margin: 0;
 }
+
+/* What I've learned (EmployeeLearned.tsx): the heading, its count and its buttons on one row; each line with its source
+   under it and its Undo or Forget at the end. */
+.employee-learned-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.employee-learned-actions {
+  display: flex;
+  gap: 4px;
+  margin-left: auto;
+}
+.employee-learned-lines {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.employee-learned-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.employee-learned-text {
+  display: grid;
+  flex: 1;
+  gap: 4px;
+  min-width: 0;
+}

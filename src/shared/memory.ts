@@ -19,7 +19,10 @@ export const MEMORY_TRAILERS = {
   acceptedBy: 'Foreman-Accepted-By',
   // An employee's proposal a person kept: who proposed it, and that a person kept it.
   proposedBy: 'Foreman-Proposed-By',
-  keptBy: 'Foreman-Kept-By'
+  keptBy: 'Foreman-Kept-By',
+  // An employee's nightly tidy-up of its MEMORY.md (shared/tidyUp.ts): whose; and the tidy-up a person took back.
+  tidyUp: 'Foreman-Tidy-Up',
+  tidyUpUndone: 'Foreman-Tidy-Up-Undone'
 } as const
 
 /** A file in the memory repository at its head commit. */

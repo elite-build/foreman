@@ -106,6 +106,8 @@ After each turn, a one-shot model call reads the turn and proposes facts.
 
 Build C, with F as the promotion path and the tool half of D as a later addition. Do not build E.
 
+> For AI employees, E is reopened in a narrow form (docs/decisions.md, 2026-12-23): a nightly tidy-up of each employee's MEMORY.md, opt-in per organization, with no tools, reading only the person's own words to it, checked in code and applied by the memory service. The objections below (a call per turn, untrusted tool output, privacy mode) are each answered there; workspace agents still get no extractor.
+
 **Why C.** Foreman is the only party that sees every agent, every chat, every workspace and every archive, and it already owns the four things a memory needs: the seam every agent's prompt goes through, a receipt that makes additions visible, consent patterns for things agents propose (check commands, repository MCP servers, reports with turn tokens), and storage that is backed up and transferred. The feature is mostly composition of what exists. Option B leaves the facts where they are now: in one agent's private folder on one machine, which is the problem being described.
 
 **Why not E.** The agent that hit the problem knows what was non-obvious. A separate extractor costs a call per turn, reads untrusted tool output, and is off for anyone in privacy mode. Let the agent say "remember this" the way it already says `foreman report`.

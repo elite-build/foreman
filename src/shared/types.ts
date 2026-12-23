@@ -2864,6 +2864,14 @@ export interface Api {
   // Turn one of its triggers off on this computer, or on again (docs/ai-employees.md §8): narrowing only, so its
   // definition and approval don't change; on again, its next planned time is worked out from now.
   setEmployeeTriggerOff(organizationId: string, employeeId: string, triggerId: string, off: boolean): Promise<void>
+  // Learning from the person's corrections (docs/ai-employees.md §4): what an employee learned (its MEMORY.md, newest
+  // first, and its last tidy-up); Tidy now (refused under Privacy mode or while the organization has it off); Undo last
+  // night; Forget a line (only while MEMORY.md is the version shown); the organization's switch, off by default.
+  employeeLearned(organizationId: string, employeeId: string): Promise<import('./tidyUp').LearnedView>
+  tidyEmployeeMemory(organizationId: string, employeeId: string): Promise<import('./tidyUp').TidyRecord>
+  undoEmployeeTidyUp(organizationId: string, employeeId: string): Promise<void>
+  forgetLearnedLine(organizationId: string, employeeId: string, line: string, blob: string | null): Promise<void>
+  setOrganizationLearning(organizationId: string, on: boolean): Promise<void>
   // An employee's work (docs/ai-employees.md §6); each refuses while AI employees are off. Ask: a task first, then
   // admitted, held (paused, its lane or the organization's limit busy) or refused with the reason on the task. No
   // repository: the first it may write, else the first it may read.
@@ -2921,6 +2929,9 @@ export interface Api {
   deleteProject(projectId: string, options?: import('./projects').DeleteProjectOptions): Promise<void>
   // A note in the project's channel: kept, wakes nobody.
   noteProject(projectId: string, text: string): Promise<import('./projects').Project>
+  // "Not this time" on a line of the program manager's memory a plan said it followed (skip false takes it back): her
+  // next plan of this project leaves it out; her memory is unchanged.
+  skipFollowedLine(projectId: string, line: string, skip: boolean): Promise<import('./projects').Project>
   // `@Name …` in the project's channel: a follow-up to that employee, reading what they last wrote in it.
   askProjectFollowUp(projectId: string, employeeId: string, question: string): Promise<import('./employeeWork').EmployeeTask>
   // An organization made before program managers (or whose making of her failed): make and approve her now.
@@ -3501,9 +3512,10 @@ export const API_METHODS = [
   'createOrganization', 'renameOrganization', 'setOrganizationIcon', 'deleteOrganization', 'moveRepoToSpace', 'setOrganizationMemory', 'linkOrganizationMemory', 'unlinkOrganizationMemory', 'pushOrganizationMemory',
   'memoryStatus', 'memoryTree', 'memoryReadFile', 'memoryOpenFile', 'openMemoryAt', 'memoryFileHistory', 'memorySearch', 'memoryWriteFile', 'memoryAcceptForeign',
   'listEmployees', 'generateEmployeeDraft', 'refineEmployeeDraft', 'writePrompt', 'createEmployee', 'addTemplateEmployee', 'updateEmployee', 'approveEmployee', 'pauseEmployee', 'resumeEmployee', 'retireEmployee', 'setEmployeeTriggerOff',
+  'employeeLearned', 'tidyEmployeeMemory', 'undoEmployeeTidyUp', 'forgetLearnedLine', 'setOrganizationLearning',
   'askEmployee', 'runEmployeeNow', 'listEmployeeTasks', 'listEmployeeRuns', 'stopEmployeeRun', 'retryEmployeeTask', 'cancelEmployeeTask',
   'answerEmployeeQuestion', 'keepMemoryProposal', 'retireMemoryProposal', 'employeeTaskChain', 'raiseEmployeeRootLimit', 'setOrganizationLead',
-  'askEmployeeFollowUp', 'startProject', 'decideProject', 'undoProjectDecision', 'answerProject', 'pauseProject', 'stopProject', 'listChannels', 'renameProject', 'archiveProject', 'deleteProject', 'noteProject', 'askProjectFollowUp', 'addProgramManager',
+  'askEmployeeFollowUp', 'startProject', 'decideProject', 'undoProjectDecision', 'answerProject', 'pauseProject', 'stopProject', 'listChannels', 'renameProject', 'archiveProject', 'deleteProject', 'noteProject', 'skipFollowedLine', 'askProjectFollowUp', 'addProgramManager',
   'sendEmployeeAction', 'skipEmployeeAction', 'confirmEmployeeAction',
   'updateRepoSettings', 'listBranches', 'listRemotes', 'previewFilesToCopy', 'detectRepoIcon', 'openRepoSettingsFile',
   'envView', 'setEnvVars', 'revealEnvVar', 'setEnvFiles', 'importKeyFromShell', 'opencodeProviders', 'setProviderKey',
