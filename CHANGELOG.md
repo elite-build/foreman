@@ -2,6 +2,32 @@
 
 Notable changes to Foreman, newest first. Versions follow [semver](https://semver.org/); see "Releases" in [docs/maintenance.md](docs/maintenance.md) for how a release is made. Each release's sections come in the order a reader needs them: **Before you update** (anything to do or know first), **Security**, **Fixed**, **Added**, **Changed**, and **Development** (for contributors only, left out of the release's notes in the app). Releases up to 1.2.12 list them as Added, Changed, Fixed, Security and Development.
 
+## 3.0.0 (2026-12-24)
+
+### Security
+
+- An AI employee following its pull request never merges it. Commands that would merge or close it, or push to the default branch, are refused, both in the run that opens the pull request and in the runs that follow it. A run that writes and runs its own script can still get past this, because it uses your GitHub login, so protect your default branch with a ruleset that requires another account's approval. ([#334](https://github.com/elite-build/foreman/pull/334), [#335](https://github.com/elite-build/foreman/pull/335))
+- Only the repository's owners, members and collaborators, and the pull request's author, can send a following employee back to work with a comment or review. Comments from anyone else never reach it. ([#335](https://github.com/elite-build/foreman/pull/335))
+- The software factory runs work orders only inside a sealed Docker container, which `foreman factory doctor` checks first. Your Claude subscription token stays in a proxy outside it, and nothing is pushed until you run `foreman factory publish` yourself. ([#332](https://github.com/elite-build/foreman/pull/332))
+
+### Added
+
+- An experimental software factory, behind **Experimental → Flows**. `foreman factory new` takes a plan and an empty folder and builds a web, Electron or API app one work order at a time: Shape, your approval, Setup, then for each work order Spec, your approval, Tests, Build, Verify, Review and a pull request that you push and merge. ([#332](https://github.com/elite-build/foreman/pull/332))
+- A **Factory** mode in the rail shows the factory's apps and work orders on a board, with each approval packet, the line and its crew, the records, and which work orders wait for the usage limit to reset. ([#332](https://github.com/elite-build/foreman/pull/332))
+- `foreman factory runner <app> docker|wsl|host` chooses where an app's agents run. Docker stays the default. **WSL** and **host** use less memory but aren't fully sealed, and on **host** an agent runs as you, with your logins. Every work order and pull request made outside Docker says so. ([#332](https://github.com/elite-build/foreman/pull/332))
+- An AI employee's questions now say what each option means and which one it recommends, with why. A button such as **Use Ada's picks for the rest** answers the remaining questions with its picks. ([#334](https://github.com/elite-build/foreman/pull/334))
+- Employees can learn from your corrections. Turn on **Learn from my corrections at night** for an organization, and each night they add what you told them to their memory: at most six lines, only from your own words, keeping everything else in **MEMORY.md**. **What I've learned** on an employee's **Overview** shows each line with **Undo** or **Forget**. ([#334](https://github.com/elite-build/foreman/pull/334), [#335](https://github.com/elite-build/foreman/pull/335))
+- The employee who opened a pull request now follows it. Failing checks and review threads send it back to fix them until the pull request is ready to merge, and it posts each round in the channel. It answers reviews up to three rounds a day, then waits for you. **Stop following** is in the channel's **More**. This works with Claude Code employees. ([#334](https://github.com/elite-build/foreman/pull/334), [#335](https://github.com/elite-build/foreman/pull/335))
+- The program manager posts a morning check, once a day, in each channel where a project is stuck, failing CI, waiting on you or has a stale pull request. Change its time or turn it off on her **Triggers** tab. ([#334](https://github.com/elite-build/foreman/pull/334), [#335](https://github.com/elite-build/foreman/pull/335))
+- Each employee has a **Skills** tab of short how-tos it follows every time. Write one with **New skill…**, or keep, edit or decline one an employee proposes in **Needs you**. Your own Claude Code skills are never given to employees. ([#334](https://github.com/elite-build/foreman/pull/334))
+
+### Development
+
+- The screenshot fixture and the demo show the new employee states, with screens `project-questions`, `employee-ask`, `employee-learned`, `project-followed`, `project-pr-following`, `project-morning`, `employee-morning-check`, `employee-skills` and `skill-proposal`. ([#334](https://github.com/elite-build/foreman/pull/334))
+- A `factory` demo part and scenario (`npm run dev demo factory`), with the screens `factory-floor` to `factory-records` and `factory-runner`. ([#332](https://github.com/elite-build/foreman/pull/332))
+- `npm run dev demo reset` no longer fails on Windows once the demo holds git repositories. ([#332](https://github.com/elite-build/foreman/pull/332))
+- `FOREMAN_DOCKER_TESTS=1` and `FOREMAN_HOST_TESTS=1` run the factory's opt-in tests against real Docker and the real host tools. ([#332](https://github.com/elite-build/foreman/pull/332))
+
 ## 2.4.0 (2026-12-23)
 
 ### Security
