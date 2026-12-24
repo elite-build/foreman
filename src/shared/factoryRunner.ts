@@ -42,10 +42,17 @@ export function runnerOfSettings(read: (key: string) => unknown, appId: string |
   return isFactoryRunner(fallback) ? fallback : 'docker'
 }
 
-/** The runners outside the sealed box that the stations of an order and of its app line used, from their events' `runner` data. */
-export function runnersIn(events: readonly { orderId: string | null; data: Record<string, unknown> }[], orderId: string): FactoryRunner[] {
+/**
+ * The runners outside the sealed box that the stations of an order and of its app line used, from their events' `runner` data
+ * (a station-start says where it ran, so a station stopped or lost in a crash still counts). Give it all of the app's events: the
+ * app line's (Shape, Setup) have no order. A `runner-set` is a setting, not a run, and doesn't count.
+ */
+export function runnersIn(events: readonly { orderId: string | null; kind?: string; data: Record<string, unknown> }[], orderId: string | undefined): FactoryRunner[] {
   const used = new Set<FactoryRunner>()
-  for (const e of events) if ((e.orderId === orderId || e.orderId === null) && (e.data.runner === 'host' || e.data.runner === 'wsl')) used.add(e.data.runner)
+  for (const e of events) {
+    if (e.kind === 'runner-set' || (e.orderId !== null && e.orderId !== orderId)) continue
+    if (e.data.runner === 'host' || e.data.runner === 'wsl') used.add(e.data.runner)
+  }
   return [...used]
 }
 

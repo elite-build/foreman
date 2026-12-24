@@ -423,7 +423,7 @@ const publish: MethodDef = {
     if (!dryRun && factory.stationRunning(app.id)) throw refused(`A station is running for ${app.name}; publish when it finishes.`)
     // Reads rows and one commit object from the app's git directory (never the app folder), outside the service's queue; nothing is written.
     const gitDir = host.factoryGitDir?.(app.id)
-    const run = await publishDryRun(app, order, factory.events(app.id, order.id), { ...(record ? { optIn: { repo: record.repo, account: record.account } } : {}), base }, gitDir ? new HardenedGit(app.folder, undefined, gitDir) : undefined)
+    const run = await publishDryRun(app, order, factory.events(app.id), { ...(record ? { optIn: { repo: record.repo, account: record.account } } : {}), base }, gitDir ? new HardenedGit(app.folder, undefined, gitDir) : undefined)
     const result = { dryRun, ...(run.plan ? { plan: run.plan } : {}), ...(run.hash ? { hash: run.hash } : {}), blockers: run.blockers, text: run.text }
     if (dryRun || !run.plan || !run.hash || !publishing) return result
     if (given !== run.hash) throw refused('The plan has changed since the one you named.', 'Run the command with --dry-run again and read the new plan.')

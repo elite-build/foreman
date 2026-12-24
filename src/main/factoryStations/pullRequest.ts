@@ -68,7 +68,8 @@ export const pullRequestStation = (kit: StationKit): StationRunner => {
     const inputs = await gatherPublishInputs(
       app,
       order,
-      events,
+      // The app line's events too: they say whether Shape or Setup ran outside the box.
+      [...kit.events(app.id, null), ...events],
       { optIn, base: BASE },
       folderGit
     )

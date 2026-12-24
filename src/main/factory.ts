@@ -41,7 +41,7 @@ import {
   type PausedFor
 } from '../shared/factory'
 import { RESUME_BUFFER_MS } from '../shared/usageLimit'
-import { DEFAULT_RUNNER_SETTING, isFactoryRunner, runnerOfSettings, runnerResidual, runnerSetting, type FactoryRunner } from '../shared/factoryRunner'
+import { DEFAULT_RUNNER_SETTING, isFactoryRunner, runnerOfSettings, runnerResidual, runnerSetting, runnersIn, type FactoryRunner } from '../shared/factoryRunner'
 import { BUILT_IN_PROFILES, TARGET_CHOICES, WEB_PROFILE, profileFingerprintText } from '../shared/factoryProfiles'
 import type { ForemanDb } from './db'
 import type { EgressBudget, EgressRun } from './factoryEgress'
@@ -1400,13 +1400,14 @@ export class FactoryService {
     const recovered = last?.kind === 'station-start'
     const feedback = this.feedbackFor(appId, order?.id, station)
     if (recovered) this.apply(appId, order?.id, { kind: 'recovered', station })
-    this.apply(appId, order?.id, { kind: 'station-start', station })
+    // The runner is read once, here, and held until the station ends: a change meanwhile applies to the next station. The station-start
+    // says where it runs, so work done outside the box is on record even if the station is stopped or Foreman ends before it does.
+    const runner = BOX_STATIONS.includes(station) ? this.host.runners?.pin(appId) : undefined
+    this.apply(appId, order?.id, { kind: 'station-start', station }, runner && runner !== 'docker' ? { data: { runner } } : {})
     const controller = new AbortController()
     this.active.set(appId, controller)
     const target = (line.failTo as Record<string, string | undefined>)[station] ?? station
     const attempt = ((position.tries as Record<string, number | undefined>)[target] ?? 0) + 1
-    // The runner is read once, here, and held until the station ends: a change meanwhile applies to the next station.
-    const runner = BOX_STATIONS.includes(station) ? this.host.runners?.pin(appId) : undefined
     return { appId, orderId: order?.id, station, controller, recovered, attempt, ...(feedback ? { feedback } : {}), ...(runner && runner !== 'docker' ? { runner } : {}) }
   }
 
@@ -1496,10 +1497,9 @@ export class FactoryService {
     })
   }
 
-  /** Verify's evidence with the runner residual first in `notVerified`: every runner this order's stations used (the events say which), not today's setting. */
+  /** Verify's evidence with the runner residual first in `notVerified`: every runner this order's and its app line's stations used (the events say which), not today's setting. */
   private withRunnerResidual(plan: Plan, evidence: Evidence | undefined): Evidence | undefined {
-    const used = new Set<FactoryRunner>(plan.runner ? [plan.runner] : [])
-    for (const e of this.db.factoryEvents(plan.appId, { orderId: plan.orderId ?? null })) if (e.data.runner === 'host' || e.data.runner === 'wsl') used.add(e.data.runner)
+    const used = new Set<FactoryRunner>([...(plan.runner ? [plan.runner] : []), ...runnersIn(this.db.factoryEvents(plan.appId), plan.orderId)])
     const lines = runnerResidual(used)
     if (!lines.length) return evidence
     return { ...evidence, notVerified: [...lines, ...(evidence?.notVerified ?? []).filter((n) => !lines.includes(n))] }

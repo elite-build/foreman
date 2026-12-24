@@ -199,3 +199,15 @@ describe('Pull request station', () => {
     expect(src).not.toMatch(/\bmerge/i)
   })
 })
+
+describe('a station of the app line that ran outside the box', () => {
+  it('puts Not sealed in the body when Shape or Setup ran on host, though every station of the order ran in Docker', async () => {
+    const r = rig([verifyPass({ notVerified: ['Windows installer'] })])
+    const orderEvents = (r.kit.events as (a: string, o: string | null) => FactoryEvent[])(APP_ID, 'o1')
+    const shape = { orderId: null, kind: 'station-start', data: { station: 'shape', runner: 'host' } } as unknown as FactoryEvent
+    ;(r.kit as { events: StationKit['events'] }).events = (_app, orderId) => (orderId === null ? [shape] : orderEvents)
+    const text = bodyOf(await run(r))
+    expect(text).toContain('Not sealed: agent code ran as you')
+    expect(text).toContain('Windows installer')
+  })
+})

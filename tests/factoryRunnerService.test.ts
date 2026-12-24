@@ -7,7 +7,7 @@ import { ForemanDb } from '../src/main/db'
 import { FactoryService, STUB_STATIONS, type StationRunners } from '../src/main/factory'
 import { FactoryRunners } from '../src/main/factoryRunners'
 import type { OrderSpec } from '../src/shared/factory'
-import { NOT_SEALED, NO_METER, PARTLY_SEALED, runnerResidual } from '../src/shared/factoryRunner'
+import { NOT_SEALED, NO_METER, PARTLY_SEALED, runnerResidual, runnersIn } from '../src/shared/factoryRunner'
 import { tempDir, waitFor } from './helpers'
 
 const opened: ForemanDb[] = []
@@ -204,5 +204,47 @@ describe('a runner used after Verify still shows in the pull request', () => {
     const inputs = await gatherPublishInputs(r.svc.app(app.id)!, r.svc.orders(app.id)[0], events, { base: 'main' }, git as never)
     expect(inputs.notVerified).toEqual([NOT_SEALED, NO_METER, 'Windows installer'])
     expect(factoryDetail(r.svc as never, true, { appId: app.id, orderId: order.id }).detail?.pullRequest?.notVerified.slice(0, 2)).toEqual([NOT_SEALED, NO_METER])
+  })
+})
+
+describe('what counts as a run outside the box', () => {
+  it('puts Not sealed in Verify’s evidence when only the app line (here Shape) ran on host', async () => {
+    const r = await rig({ order: { verify: async () => ({ outcome: 'pass', commit, evidence: { notVerified: [] } as never }) } })
+    await r.svc.setRunner(null, 'host')
+    const app = await r.svc.create({ folder: path.join(r.base, 'acme'), plan: r.plan })
+    await waitFor(() => expect(r.svc.app(app.id)?.position).toMatchObject({ status: 'waiting', station: 'approve' }))
+    // Shape ran on host; Setup (after the app's approval) and the order run in Docker.
+    await r.svc.setRunner(app.id, 'docker')
+    await r.svc.approve({ appId: app.id }, r.svc.appPacket(app.id).hash)
+    await waitFor(() => expect(r.svc.orders(app.id)[0]?.position).toMatchObject({ status: 'waiting', station: 'approve' }))
+    const order = r.svc.orders(app.id)[0]
+    await r.svc.approve({ appId: app.id, orderId: order.id }, r.svc.orderPacket(order.id).hash.slice(0, 12))
+    await waitFor(() => expect(r.svc.orders(app.id)[0].position.status).toBe('done'))
+    const verify = r.svc.events(app.id, order.id).find((e) => e.kind === 'pass' && e.data.station === 'verify')!
+    expect(verify.data.notVerified).toEqual([NOT_SEALED, NO_METER])
+    expect(r.svc.events(app.id, null).filter((e) => e.kind === 'station-start').map((e) => [e.data.station, e.data.runner])).toEqual([['shape', 'host'], ['setup', undefined]])
+  })
+
+  it('records the runner on the station-start, so a station stopped before it finished still counts', async () => {
+    let release: () => void = () => undefined
+    const r = await rig({ order: { build: (ctx) => new Promise((resolve) => { release = () => resolve({ outcome: 'pass' }); ctx.signal.addEventListener('abort', () => resolve({ outcome: 'fail', reason: 'stopped' })) }) } })
+    const { app, order } = await toApprovedOrder(r, 'host')
+    await waitFor(() => expect(r.svc.events(app.id, order.id).some((e) => e.kind === 'station-start' && e.data.station === 'build')).toBe(true))
+    const start = r.svc.events(app.id, order.id).find((e) => e.kind === 'station-start' && e.data.station === 'build')!
+    expect(start.data.runner).toBe('host')
+    // Only the station-start is on record (no pass, fail or hold): it still counts.
+    expect(runnersIn([{ orderId: order.id, kind: 'station-start', data: { station: 'build', runner: 'host' } }], order.id)).toEqual(['host'])
+    release()
+  })
+
+  it('does not count a runner-set: an app switched to host and back, with nothing run there, stays sealed', () => {
+    const events = [
+      { orderId: null, kind: 'runner-set', data: { runner: 'host', from: 'docker', scope: 'app' } },
+      { orderId: null, kind: 'runner-set', data: { runner: 'docker', from: 'host', scope: 'app' } },
+      { orderId: 'o1', kind: 'pass', data: { station: 'verify' } }
+    ]
+    expect(runnersIn(events, 'o1')).toEqual([])
+    // another order's host run is not this one's
+    expect(runnersIn([{ orderId: 'o2', kind: 'pass', data: { runner: 'host' } }], 'o1')).toEqual([])
   })
 })
