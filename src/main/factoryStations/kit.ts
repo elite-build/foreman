@@ -9,6 +9,7 @@ import type { TargetProfile } from '../../shared/factoryProfiles'
 import type { DockerCli } from '../cloud/dockerProvider'
 import type { ForemanDb } from '../db'
 import type { FactoryEgress } from '../factoryEgress'
+import type { FactoryRunner } from '../../shared/factoryRunner'
 import type { FactorySandbox } from '../factorySandbox'
 import { starterFiles } from '../factoryStarters'
 import type { SecretStore } from '../secrets'
@@ -103,6 +104,8 @@ export interface StationDeps {
   secrets: SecretStore
   dataDir: string
   demo(): boolean
+  // Which runner takes a station's commands (src/main/factoryRunners.ts); absent (tests): docker.
+  runners?: { stationRunner(appId: string): FactoryRunner }
 }
 
 // D22: pinned models. Priced ids, so API mode can meter them (every one is a key of the proxy's PRICES).
