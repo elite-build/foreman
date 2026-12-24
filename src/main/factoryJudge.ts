@@ -33,6 +33,8 @@ export const FORWARDER = `const net=require('node:net');const [from,to]=process.
 interface AppStart {
   // A shell line, run in the app's container from the candidate's folder as the app's user.
   command: string
+  // The same, for a runner that is not a container: on the loopback address and the port it chose (`{port}`), with no forwarder.
+  local: string
   // The port the judge reaches the app on (the forwarder's).
   port: number
   // The judge's environment; `{host}` is the app container's name.
@@ -41,12 +43,14 @@ interface AppStart {
 
 const START: Record<string, AppStart> = {
   // The built app, on the loopback address and a port of its own; the forwarder puts it on 3100.
-  web: { command: 'node -e "$FACTORY_FORWARD" 3100 3101 & exec npm run start -- --hostname 127.0.0.1 --port 3101', port: 3100, env: { BASE_URL: 'http://{host}:3100' } },
-  api: { command: 'node -e "$FACTORY_FORWARD" 3200 3201 & PORT=3201 exec node dist/server.js', port: 3200, env: { BASE_URL: 'http://{host}:3200' } },
+  web: { command: 'node -e "$FACTORY_FORWARD" 3100 3101 & exec npm run start -- --hostname 127.0.0.1 --port 3101', local: 'exec npm run start -- --hostname 127.0.0.1 --port {port}', port: 3100, env: { BASE_URL: 'http://{host}:3100' } },
+  api: { command: 'node -e "$FACTORY_FORWARD" 3200 3201 & PORT=3201 exec node dist/server.js', local: 'PORT={port} exec node dist/server.js', port: 3200, env: { BASE_URL: 'http://{host}:3200' } },
   // Electron, with DevTools on loopback (the forwarder puts it on 9223), started again whenever it ends: a test closes it for a fresh one.
   electron: {
     command:
       'node -e "$FACTORY_FORWARD" 9223 9222 & while :; do ./node_modules/.bin/electron . --no-sandbox --disable-gpu --disable-dev-shm-usage --remote-debugging-port=9222; sleep 0.3; done',
+    // A real window on the host runner (no xvfb), restarted the same way.
+    local: 'while :; do ./node_modules/.bin/electron . --remote-debugging-port={port}; sleep 0.3; done',
     port: 9223,
     env: { FACTORY_APP_HOST: '{host}', FACTORY_APP_CDP_PORT: '9223' }
   }
@@ -93,5 +97,5 @@ export function judgeResidual(profile: string): string[] {
 export function judgeRun(profile: string, folder: string, display: boolean): BoxJudge {
   const s = START[profile]
   if (!s) throw new Error(`There is no acceptance judge for the ${profile} profile.`)
-  return { folder, app: { command: s.command, port: s.port, display, env: { FACTORY_FORWARD: FORWARDER } }, env: s.env }
+  return { folder, app: { command: s.command, local: { command: s.local }, port: s.port, display, env: { FACTORY_FORWARD: FORWARDER } }, env: s.env }
 }

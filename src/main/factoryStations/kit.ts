@@ -45,7 +45,9 @@ export interface BoxJudge {
   // Foreman's folder, mounted read-only as the judge's /work: the tests and the harness, built from git objects and the blob store.
   folder: string
   // The app: a shell line run in its container from `folder` of the BoxRun, and the port the judge reaches it on.
-  app: { command: string; port: number; display: boolean; env: Record<string, string> }
+  // `local` is how the host and WSL runners start it: a shell line with `{port}` for the port they chose, no forwarder (the app binds the
+  // loopback address, and the judge reaches it there).
+  app: { command: string; port: number; display: boolean; env: Record<string, string>; local?: { command: string } }
   // The judge's environment; `{host}` in a value is the app container's name.
   env: Record<string, string>
 }

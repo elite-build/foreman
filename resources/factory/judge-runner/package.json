@@ -1,0 +1,10 @@
+{
+  "name": "foreman-factory-judge",
+  "version": "1.0.0",
+  "private": true,
+  "description": "The acceptance judge's runner and assertion library for the host runner, at the versions resources/factory/node.Dockerfile pins (tests/factoryRunnerHost.test.ts checks them).",
+  "dependencies": {
+    "@playwright/test": "1.66.1",
+    "vitest": "3.2.7"
+  }
+}
