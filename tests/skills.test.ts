@@ -24,9 +24,23 @@ import { commit, makeRepo, tempDir } from './helpers'
 const SKILL = { name: 'pick-one-gate', description: 'When drawing mocks for a decision, give 3–4 options and mark one suggested.', body: '1. Draw 3–4 options.\n2. Mark one Suggested and say why.' }
 
 describe('skills: the file', () => {
+  it('writes the description as a quoted string, so ": ", quotes, a leading dash or a newline keep the frontmatter valid and read back', () => {
+    for (const description of ['Use when: the person picks', 'Say "done" or \'ok\'', '- starts with a dash', 'two\nlines', '# not a comment', 'ends with: ']) {
+      const text = skillText({ ...SKILL, description })
+      const line = text.split('\n')[2]
+      expect(line.startsWith('description: "')).toBe(true)
+      // The frontmatter is exactly three lines before its closing: a newline in the description can't add a key.
+      expect(text.split('\n').indexOf('---', 1)).toBe(3)
+      expect(JSON.parse(line.slice('description: '.length))).toBe(description.replace(/\s+/g, ' ').trim())
+      expect(parseSkill(text, 'pick-one-gate').description).toBe(description.replace(/\s+/g, ' ').trim())
+    }
+    // Files written before the quoting still read.
+    expect(parseSkill('---\nname: a\ndescription: Plain words\n---\n\nBody', 'a').description).toBe('Plain words')
+  })
+
   it('writes and reads a SKILL.md with its name and what it’s for, and checks one in plain words', () => {
     const text = skillText(SKILL)
-    expect(text).toBe('---\nname: pick-one-gate\ndescription: When drawing mocks for a decision, give 3–4 options and mark one suggested.\n---\n\n1. Draw 3–4 options.\n2. Mark one Suggested and say why.\n')
+    expect(text).toBe('---\nname: pick-one-gate\ndescription: "When drawing mocks for a decision, give 3–4 options and mark one suggested."\n---\n\n1. Draw 3–4 options.\n2. Mark one Suggested and say why.\n')
     expect(parseSkill(text, 'pick-one-gate')).toEqual(SKILL)
     expect(parseSkill('Just steps.', 'loose')).toEqual({ name: 'loose', description: '', body: 'Just steps.' })
     expect(() => checkSkill({ ...SKILL, name: 'Pick One' })).toThrow('lower-case letters')
