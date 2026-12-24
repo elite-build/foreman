@@ -1,0 +1,1 @@
+exports.total = (list) => list.reduce((sum, n) => sum + n, 0)

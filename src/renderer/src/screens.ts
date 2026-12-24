@@ -16,6 +16,7 @@ import {
   openAutomations,
   openCreateOrganization,
   openEmployees,
+  openFactory,
   openFlowDraft,
   openHandOffDialog,
   openMemory,
@@ -145,7 +146,7 @@ function openPaused(f: Fixture): void {
 }
 
 // The screens taken with Settings → Advanced → Experimental → Flows on; every other screen turns it off, so they look as they did.
-const FLOW_SCREENS: readonly string[] = ['automations-flows', 'automations-flow-runs', 'automations-flow-run', 'automations-flow-run-models', 'automations-flow-studio', 'automations-flow-studio-step', 'automations-flow-new', 'automations-flow-rename', 'new-workspace-flow', 'workspace-flow', 'workspace-flow-full', 'workspace-lineage']
+const FLOW_SCREENS: readonly string[] = ['automations-flows', 'automations-flow-runs', 'automations-flow-run', 'automations-flow-run-models', 'automations-flow-studio', 'automations-flow-studio-step', 'automations-flow-new', 'automations-flow-rename', 'new-workspace-flow', 'workspace-flow', 'workspace-flow-full', 'workspace-lineage', 'factory-floor', 'factory-new-app', 'factory-shape', 'factory-app-approve', 'factory-runner', 'factory-setup', 'factory-usage-limit', 'factory-order-approve', 'factory-order-paused', 'factory-pull-request', 'factory-line', 'factory-records']
 
 /** Flows on or off. A setting, so it outlives the page, like the window layout. */
 async function flowsSetting(on: boolean): Promise<void> {
@@ -176,6 +177,26 @@ async function flowTab(f: Fixture, tab: 'flow' | 'lineage'): Promise<string | nu
   button.click()
   // The graph is drawn once the tab has read the run (the Flow tab) or the history (Lineage).
   return '.side-panel .flow-run .ui-graph .ui-graph__node'
+}
+
+/**
+ * The software factory's screens (docs/research/software-factory-impl-2.md §5.2), with Flows on and the demo's factory data
+ * (main/demoFactory.ts, the `factory` part): the page open on an app, a tab picked and a section brought into view.
+ * Null in a run that seeded no factory.
+ */
+async function factoryAt(app: string, tab: string, shows: string, order?: number): Promise<string | null> {
+  const found = await waitFor(() => getState().factory?.apps.find((a) => a.app.name === app))
+  if (!found) return null
+  const route = order === undefined ? { appId: found.app.id } : { appId: found.app.id, orderId: found.orders.find((o) => o.seq === order)?.id }
+  openFactory(route)
+  if (order === undefined) {
+    const button = await waitFor(() => Array.from(document.querySelectorAll<HTMLElement>('.factory-view [role="tab"]')).find((t) => t.textContent === tab))
+    if (!button) return null
+    button.click()
+  }
+  if (!(await waitFor(element(shows)))) return null
+  document.querySelector<HTMLElement>(shows)?.scrollIntoView({ block: 'start' })
+  return shows
 }
 
 /**
@@ -796,6 +817,21 @@ const SCREENS: Record<string, (f: Fixture) => Promise<string | null> | string | 
     typeInto(describe, 'Answers billing questions from the support inbox, and hands refunds over to a person.')
     return '.new-employee .new-employee-actions'
   },
+  // The software factory, with Flows on (the `factory` part): the floor, a new app, Shape's output, the app approval, Setup,
+  // the usage limit, a work order at approval 1 / paused / at approval 2, the line and crew, and the records.
+  'factory-floor': () => factoryAt('acme-reports', 'Floor', '.factory-board'),
+  'factory-new-app': () => factoryAt('acme-reports', 'New app', '.factory-newapp'),
+  'factory-shape': () => factoryAt('shelf-api', 'App', '#factory-shape'),
+  'factory-app-approve': () => factoryAt('ledger-desk', 'App', '#factory-app-packet'),
+  // Tiny Habits runs on the host (demoFactory.ts): its work orders' cards on the floor say so.
+  'factory-runner': () => factoryAt('tiny-habits', 'Floor', '.factory-board'),
+  'factory-setup': () => factoryAt('ledger-desk', 'App', '#factory-setup'),
+  'factory-usage-limit': () => factoryAt('ledger-desk', 'Floor', '#factory-limit'),
+  'factory-order-approve': () => factoryAt('acme-reports', '', '#factory-packet', 2),
+  'factory-order-paused': () => factoryAt('ledger-desk', '', '.factory-strip', 2),
+  'factory-pull-request': () => factoryAt('acme-reports', '', '#factory-pr', 1),
+  'factory-line': () => factoryAt('acme-reports', 'Line and crew', '#factory-line'),
+  'factory-records': () => factoryAt('acme-reports', 'Records', '.factory-table'),
   // The demo's channels, each played to where it rests (main/demoEmployees.ts): only with the `channels` part.
   'channel-questions': (f) => channelAt(f, 'questions', '.channel-waiting'),
   'channel-plan': (f) => channelAt(f, 'plan', '.channel-waiting'),

@@ -12,7 +12,7 @@
 // (renderer/src/screens.ts, main/screenshots.ts) and a scenario there naming them.
 import list from './scenarios.json' with { type: 'json' }
 
-export const DEMO_PARTS = ['team', 'lumen', 'usage', 'flows', 'channels'] as const
+export const DEMO_PARTS = ['team', 'lumen', 'usage', 'factory', 'flows', 'channels'] as const
 export type DemoPart = (typeof DEMO_PARTS)[number]
 
 /** One line about each part, for `npm run dev demo list`. */

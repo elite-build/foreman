@@ -49,3 +49,6 @@ export async function makeRepo(files: Record<string, string> = { 'README.md': 'h
 export async function commit(dir: string, message: string): Promise<void> {
   await git(dir, [...IDENTITY, 'commit', '-q', '--allow-empty', '-m', message])
 }
+
+/** An app's git directory for a test: Foreman's, a sibling of the app folder, never inside it. */
+export const gitDirNextTo = (folder: string): string => `${path.resolve(folder)}.git-dir`

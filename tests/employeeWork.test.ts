@@ -1066,10 +1066,11 @@ describe('employee work: foreman.db', () => {
     const fresh = new ForemanDb(file)
     expect(tables(fresh)).toEqual(want)
     // From before the five employee work migrations (the tables; a task's json and the questions; the chains' ledgers;
-    // the outward actions; projects), nor the Langfuse ledger and the questions' json after them.
+    // the outward actions; projects), nor the Langfuse ledger, the questions' json and the factory's tables after them.
     fresh.db.exec('DROP TABLE employee_projects; DROP TABLE employee_actions; DROP TABLE employee_roots; DROP TABLE employee_questions; DROP TABLE employee_runs; DROP TABLE employee_task_transitions; DROP TABLE employee_tasks;')
+    fresh.db.exec('DROP TRIGGER factory_events_no_update; DROP TRIGGER factory_events_no_delete; DROP TABLE factory_events; DROP TABLE factory_orders; DROP TABLE factory_apps; DROP TABLE factory_settings; DROP TABLE factory_blobs;')
     fresh.db.exec('DROP TABLE langfuse_sent; DROP INDEX items_turn_end;')
-    fresh.db.exec(`PRAGMA user_version = ${SCHEMA_VERSION - 7}`)
+    fresh.db.exec(`PRAGMA user_version = ${SCHEMA_VERSION - 9}`)
     fresh.close()
     const upgraded = new ForemanDb(file)
     opened.push(upgraded)

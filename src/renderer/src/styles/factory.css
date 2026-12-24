@@ -1,0 +1,476 @@
+/* ---- the Factory page (docs/research/software-factory-impl-2.md §5.2): layout only; the controls are ui/ components ---- */
+
+/* It covers the main area like Settings and the Memory view; what is under it is hidden while it shows. */
+.factory-view {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.factory-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 0 12px 0 20px;
+  border-bottom: 1px solid var(--border);
+}
+.app.main-first.platform-darwin .factory-head {
+  padding-left: 84px;
+}
+.factory-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  white-space: nowrap;
+}
+.factory-head-end {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+.factory-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 20px;
+}
+.factory-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.factory-heading {
+  margin: 0;
+}
+.factory-asks {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.factory-ask-text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 8px 10px;
+}
+.factory-ask-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+/* The sidebar's list: a work order sits under its app, a step in. */
+.factory-orders {
+  padding-left: 16px;
+}
+.factory-floor-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.factory-floor-budget {
+  flex: 0 1 200px;
+  min-width: 120px;
+}
+.factory-floor-head .factory-heading {
+  margin-right: 4px;
+}
+.factory-floor-head > :last-child {
+  margin-left: auto;
+}
+/* Seven columns, one per station, in line order; the DOM order is the Tab order. */
+.factory-board {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(200px, 1fr));
+  gap: 12px;
+  align-items: start;
+  overflow-x: auto;
+  padding-bottom: 8px;
+}
+.factory-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.factory-col-head {
+  margin: 0;
+}
+.factory-col-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.factory-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 10px 12px;
+}
+.factory-card > .factory-budget {
+  align-self: stretch;
+}
+/* The ref stays whole (acme-reports/5, never broken at its hyphen or slash) and the title wraps beside or under it. Two
+   classes, so the wrap beats LinkButton's one-line inline-flex. */
+.factory-card .factory-card-title {
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 6px;
+  max-width: 100%;
+  text-align: left;
+}
+.factory-card-title .factory-card-ref {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+  white-space: nowrap;
+}
+/* A name too long for the column is cut short (the floor's app picker names it in full); the number never is. */
+.factory-card-ref-app {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.factory-card-ref-n {
+  flex: none;
+}
+.factory-card-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.factory-card-copy {
+  margin-top: 2px;
+}
+.factory-questions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.factory-question-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.factory-question {
+  padding: 10px 14px;
+}
+.factory-questions-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.factory-command {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.factory-new {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.factory-new-command {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+/* A work order's page: its station strip, then its packet in tabs with what to decide beside them. */
+.factory-order {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  align-items: stretch;
+}
+.factory-order > :first-child {
+  align-self: flex-start;
+}
+.factory-order-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.factory-subheading {
+  margin: 0;
+}
+.factory-strip-section,
+.factory-packet {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.factory-strip {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(110px, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0 0 4px;
+  list-style: none;
+  overflow-x: auto;
+}
+/* Two classes, so the column beats .ui-pressable's display: block; the inner space is CardButton's padding="sm". */
+.factory-strip .factory-station {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  width: 100%;
+  height: 100%;
+  text-align: left;
+}
+.factory-station-detail {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+.factory-packet-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(220px, 300px);
+  gap: 16px;
+  align-items: start;
+}
+.factory-packet-tabs {
+  min-width: 0;
+}
+.factory-packet-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 12px;
+}
+.factory-scenarios,
+.factory-answers,
+.factory-names {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.factory-names {
+  flex-direction: row;
+  flex-wrap: wrap;
+}
+.factory-scenario {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: 8px;
+  padding: 10px 14px;
+}
+.factory-answer {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 14px;
+}
+.factory-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 6px 14px;
+  margin: 0;
+}
+.factory-facts dd {
+  margin: 0;
+}
+.factory-hash {
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+.factory-packet-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 12px 14px;
+}
+.factory-side-command {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+}
+/* Approval 2, the pull request document (mock 06 A). */
+.factory-pr {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.factory-pr-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.factory-pr-decide {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+.factory-prewrap {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.factory-result {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 14px;
+}
+.factory-result-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.factory-pr-notverified ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+}
+/* The app's own pages: a new app, Shape's output, the app approval, Setup and the usage limit (mocks 09 to 13). */
+.factory-newapp {
+  max-width: 760px;
+}
+.factory-target {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.factory-files,
+.factory-feature-list,
+.factory-budgets {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.factory-file {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 14px;
+}
+.factory-budgets li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+/* A budget: its meter with the same amount in words beside it, so it never rests on the bar's colour or length alone. */
+.factory-budget {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+}
+.factory-budget > .ui-meter {
+  flex: 1 1 120px;
+  min-width: 80px;
+}
+.factory-budgets .factory-budget {
+  flex: 1 1 240px;
+  max-width: 480px;
+}
+.factory-resumes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.factory-list {
+  margin: 0;
+  padding-left: 18px;
+}
+.factory-setup-verify {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+.factory-setup-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+}
+/* The line and records tables: a caption and headers, one plain divider between rows. */
+.factory-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+.factory-table th,
+.factory-table td {
+  padding: 8px 10px;
+  text-align: left;
+  vertical-align: top;
+}
+.factory-table tbody th,
+.factory-table tbody td {
+  border-top: 1px solid var(--border);
+}
+.factory-table .num {
+  text-align: right;
+}
+/* A model name in a cell stays on one line (claude-sonnet-5-5, never split at a hyphen). */
+.factory-table .factory-nowrap {
+  white-space: nowrap;
+}
+.factory-crew {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.factory-record-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+.factory-record-detail {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 0 8px 12px;
+  min-width: 0;
+}
+@media (max-width: 900px) {
+  .factory-packet-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .factory-board {
+    grid-template-columns: minmax(0, 1fr);
+    overflow-x: visible;
+  }
+}

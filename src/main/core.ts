@@ -140,6 +140,17 @@ import { EmployeeService } from './employees'
 import { EmployeeWorkService, type EmployeeLaunchPlan } from './employeeWork'
 import { isRunGoing, type EmployeeTask } from '../shared/employeeWork'
 import { ProjectService } from './projects'
+import { FactoryService, MODEL_NOT_READY } from './factory'
+import { factoryDetail, factoryOverview } from './factoryView'
+import { FactoryEgress, FactoryKeyStore } from './factoryEgress'
+import { FactoryPublishing } from './factoryPublishing'
+import { FactorySandbox } from './factorySandbox'
+import { FactoryRunners } from './factoryRunners'
+import { runnerChecks } from './factoryRunnerChecks'
+import { makeStations } from './factoryStations'
+import { appGitDir } from './factoryStations/appGit'
+import { createStationKit } from './factoryStations/kit'
+import { dockerCli } from './cloud/dockerProvider'
 import { EmployeeTriggerService } from './employeeTriggers'
 import { EmployeeEventService } from './employeeEvents'
 import { TidyUpService } from './tidyUp'
@@ -414,6 +425,24 @@ export class Core {
   readonly employeeWork: EmployeeWorkService
   // Projects (docs/ai-employees.md §15): planned by the organization's program manager, its parts run as employee tasks.
   readonly projects: ProjectService
+  // The experimental software factory, CLI only (docs/research/software-factory-impl.md), behind the Flows switch.
+  readonly factory: FactoryService
+  // Where its work orders run, and the doctor that proves it sealed (orders don't start until it has passed).
+  readonly factorySandbox: FactorySandbox
+  // Which runner each factory app's work uses, and the gate for it (decision 2026-12-24).
+  readonly factoryRunners: FactoryRunners
+  // The egress proxy a work order's model and npm traffic goes through, and where its model key is kept (docs/research/software-factory-impl.md §5).
+  readonly factoryEgress: FactoryEgress
+  readonly factoryKey: FactoryKeyStore
+  // Per-app publishing to the app's own repository (an opt-in per app), for `foreman factory publishing` and `publish`.
+  readonly factoryPublishing: FactoryPublishing
+  // Where an app's git directory is: Foreman's data folder, outside the app folder (factoryStations/appGit.ts).
+  readonly factoryGitDir: (appId: string) => string
+  // The proxy's built bundle (out/main/factoryProxy.js); set by index.ts, which knows where the build is. Null: not built.
+  factoryProxyBundle: () => string | null = () => null
+  // Set by index.ts in the dev demo only (never in a packaged build): the factory's line is frozen, its doctor answers with a
+  // recording, and no Docker command or egress proxy is started.
+  demoMode = false
   // AI employees' triggers, fired by the schedule clock (docs/ai-employees.md §8).
   readonly employeeTriggers: EmployeeTriggerService
   // Event triggers (docs/ai-employees.md §8): what each source shows, heard by the employees that listen.
@@ -1081,6 +1110,55 @@ export class Core {
       },
       closeReport: (workspaceId, reportId, how) => this.agentReports.close(workspaceId, reportId, how),
       changed
+    })
+    this.factorySandbox = new FactorySandbox(dockerCli, { bundle: () => this.factoryProxyBundle(), demo: () => this.demoMode })
+    this.factoryKey = new FactoryKeyStore(secrets)
+    this.factoryRunners = new FactoryRunners({ db: () => store.db, sandbox: this.factorySandbox, checks: runnerChecks({ dataDir: store.dir, key: () => this.factoryKey.get() }) })
+    this.factoryPublishing = new FactoryPublishing({ db: () => store.db, dataDir: store.dir })
+    this.factoryGitDir = (appId) => appGitDir(store.dir, appId)
+    this.factoryEgress = new FactoryEgress({
+      cli: dockerCli,
+      image: () => this.factorySandbox.pass()?.imageId ?? null,
+      bundle: () => this.factoryProxyBundle(),
+      modelKey: () => this.factoryKey.get()?.key ?? null,
+      // What the run may still spend. Subscription mode: model calls, the least of the work order's and the app's, with no
+      // monthly term. API mode: the app's limit, and the monthly cap less this month's metered spend (no key: no budget).
+      budget: (run) => {
+        const key = this.factoryKey.get()
+        return this.factory.egressBudget(run, key ? { mode: key.mode ?? 'api', monthlyCapCents: key.monthlyCapCents } : null)
+      },
+      record: (run, lines) => this.factory.recordSpend(run, lines),
+      demo: () => this.demoMode
+    })
+    const stationKit = createStationKit({ db: () => store.db, cli: dockerCli, sandbox: this.factorySandbox, egress: this.factoryEgress, secrets, dataDir: store.dir, demo: () => this.demoMode, runners: this.factoryRunners })
+    this.factory = new FactoryService({
+      db: () => store.db,
+      enabled: () => store.state.settings.flows,
+      now: () => Date.now(),
+      sandboxReady: (appId) => this.factoryRunners.ready(appId),
+      runners: this.factoryRunners,
+      sweep: () => this.factoryEgress.sweep(),
+      // Apps made before the git directory moved out of the app folder: moved once, before any station runs.
+      migrate: async (apps) => {
+        if (this.demoMode) return
+        for (const app of apps) {
+          try {
+            await stationKit.git(app).adoptLegacy()
+          } catch (err) {
+            console.error(`Factory: couldn’t move the git history of ${app.name} out of its folder:`, err)
+          }
+        }
+      },
+      frozen: () => this.demoMode,
+      stations: makeStations(stationKit),
+      halted: () => stationKit.halted(),
+      // On the host the agent uses the owner's own Claude login (the doctor checks it), so no factory credential is needed.
+      modelReady: (appId) => (this.factoryRunners.of(appId) === 'host' || this.factoryKey.get() ? null : MODEL_NOT_READY),
+      budgetMode: () => this.factoryKey.get()?.mode ?? 'api'
+    })
+    // The window's Factory mode asks again when an app's records change (only while Flows is on).
+    this.factory.onChange((appId) => {
+      if (store.state.settings.flows) host.broadcast({ type: 'factory-changed', appId })
     })
     this.projects = new ProjectService({
       state: () => store.state,
@@ -4424,6 +4502,8 @@ export class Core {
     listPersonas: async (repoId) => this.listPersonas(repoId),
     savePersonalPersona: async (input) => this.savePersonalPersona(input),
     deletePersonalPersona: async (id) => this.deletePersonalPersona(id),
+    factoryOverview: async () => factoryOverview(this.factory, Boolean(this.store.state.settings.flows)),
+    factoryDetail: async (input) => factoryDetail(this.factory, Boolean(this.store.state.settings.flows), input),
     flowRunPreview: async (input) => this.flowRunPreview(input),
     startFlowRun: async (input) => this.startFlowRun(input),
     stopFlowRun: async (runId) => {
@@ -5363,6 +5443,8 @@ export class Core {
     this.employeeWork.closeDown()
     this.autoArchive.stop()
     this.limitResume.stopTimer()
+    // The factory's usage-limit resumes; the next start re-arms them from the rows.
+    this.factory.close()
     if (this.powerTimer) clearInterval(this.powerTimer)
     await this.net.close()
     this.data.stop()

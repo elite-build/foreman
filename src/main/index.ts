@@ -37,6 +37,7 @@ import { launchPaths } from './dropFolders'
 import { spawn } from 'node:child_process'
 import { HOST_FLAG, hostArgs, hostDir } from './agentHost/protocol'
 import { readHostBundle, type HostBundle } from './agentHost/sandboxPackage'
+import { readFactoryProxyBundle } from './factoryEgress'
 import { AppTray } from './tray'
 import { parseHeadless, quitsWhenWindowsClose, trayWanted, type HeadlessFacts } from './headless'
 import { installNotes, launchArgs, parseDataDir, parseService, readRelaunchNote, RELAUNCH_FILE, relaunchNote, restartArgs, SERVICE_FLAG, serviceLaunch, ServiceManager, serviceUpdateDue, systemServiceDeps, type ServiceFacts } from './service'
@@ -734,6 +735,8 @@ async function main(): Promise<void> {
     showWindow: () => void showWindow(),
     setMenuState
   })
+  // The demo's factory stays as it was seeded: a frozen line, a recorded doctor, no Docker (never set in a packaged build).
+  if (demoRoot) core.demoMode = true
   core.ensureChats()
   // #19: the previews' files, answered only from the workspace's own worktree (main/previewProtocol.ts).
   protocol.handle(PREVIEW_SCHEME, (request) => core!.preview.handle(request.url, request.method))
@@ -742,6 +745,9 @@ async function main(): Promise<void> {
   // Cloud workspaces: the agent host files uploaded to sandboxes (built next to this file).
   let hostBundle: HostBundle | null | undefined
   core.sandboxes.hostBundle = () => (hostBundle === undefined ? (hostBundle = readHostBundle(here, app.getVersion())) : hostBundle)
+  // The software factory's egress proxy, built next to this file (factoryProxy/main.ts); read when first asked, so a dev run before the first build just says it isn't built.
+  let proxyBundle: string | null | undefined
+  core.factoryProxyBundle = () => (proxyBundle === undefined ? (proxyBundle = readFactoryProxyBundle(here)) : proxyBundle)
   core.addLaunchFolders(pendingLaunchFolders.splice(0))
   const api = core.api as unknown as Record<string, (...args: unknown[]) => unknown>
   const signals = core.signals as unknown as Record<string, (...args: unknown[]) => void>
@@ -1020,7 +1026,13 @@ async function main(): Promise<void> {
       return { file }
     },
     // `foreman service`: not in the demo, whose data folder and scripted agents a login item mustn't start.
-    service: demoRoot ? undefined : serviceHost(started)
+    service: demoRoot ? undefined : serviceHost(started),
+    factory: started.factory,
+    factorySandbox: started.factorySandbox,
+    factoryRunners: demoRoot ? undefined : started.factoryRunners,
+    factoryKey: started.factoryKey,
+    factoryPublishing: demoRoot ? undefined : started.factoryPublishing,
+    factoryGitDir: started.factoryGitDir
   }
   // The assistant's Run button runs commands against the same host, in process.
   started.assistant.attachCli(cliHost)
@@ -1091,6 +1103,8 @@ async function main(): Promise<void> {
   core.markEmployeeChats()
   // Projects whose task closed while Foreman was closed go on from it (docs/ai-employees.md §15).
   void core.projects.recover()
+  // The software factory puts apps that were mid-line back to work (nothing while Settings → Flows is off; the CLI starts it again once it is on).
+  void core.factory.start().catch((err: unknown) => console.error('Factory:', err))
   // The demo: flow runs going from the start (main/demoRun.ts), and channels its director keeps moving (main/demoEmployees.ts).
   // Each only when the scenario has its part (shared/scenarios.ts).
   if (demoWith?.parts.includes('flows')) void startDemoRun(core, store).catch((err: unknown) => console.error(`[demo] Could not start the demo's flow runs: ${err instanceof Error ? err.message : String(err)}`))

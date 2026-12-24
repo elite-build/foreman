@@ -11,6 +11,11 @@ import type { CallerIdentity, RecordInput } from '../agentReports'
 import type { FlowRun, FlowRunOrigin, FlowRunStart } from '../../shared/flows'
 import type { TurnCap } from '../../shared/agentAccess'
 import type { ServiceState } from '../service'
+import type { FactoryService } from '../factory'
+import type { FactorySandbox } from '../factorySandbox'
+import type { FactoryKeyStore } from '../factoryEgress'
+import type { FactoryPublishing } from '../factoryPublishing'
+import type { FactoryRunners } from '../factoryRunners'
 import type { UpdateOutcome } from '../serviceUpdate'
 
 export interface CliHost {
@@ -86,6 +91,18 @@ export interface CliHost {
   // The background service (src/main/service.ts), for `foreman service`. Absent (tests, the demo): the commands say
   // this Foreman can't install one.
   service?: ServiceHost
+  // The software factory (src/main/factory.ts), for `foreman factory`. Absent (tests): the commands say this Foreman has none.
+  factory?: FactoryService
+  // The sandbox the factory's work orders run in, for `foreman factory doctor`.
+  factorySandbox?: FactorySandbox
+  // Where the factory's model API key is kept (an app secret), for `foreman factory key`.
+  factoryKey?: FactoryKeyStore
+  // Per-app publishing to the app's own repository (src/main/factoryPublishing.ts), for `foreman factory publishing` and `publish`.
+  factoryPublishing?: FactoryPublishing
+  // Which runner each factory app uses (`foreman factory runner`), and the doctor for each.
+  factoryRunners?: FactoryRunners
+  // Where Foreman keeps an app's git directory (outside the app folder), for the plan's read of the verified commit.
+  factoryGitDir?: (appId: string) => string
 }
 
 export interface ServiceHost {

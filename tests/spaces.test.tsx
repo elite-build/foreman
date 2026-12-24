@@ -156,6 +156,41 @@ describe('the rail’s space switcher', () => {
     expect(within(card).queryByRole('button', { name: /XYZ/ })).toBeNull()
     expect(document.querySelectorAll('.rail-space-card')).toHaveLength(1)
   })
+
+  describe('the Factory tile', () => {
+    afterEach(() => {
+      delete fakeState.factory
+    })
+
+    it('stands alone in Personal, picks the mode from the keyboard, and shows what needs you', async () => {
+      const user = userEvent.setup()
+      setSnapshot([])
+      fakeState.factory = { enabled: true, apps: [], needsYou: 2 }
+      const onPickMode = vi.fn()
+      render(<SpaceTiles modes={['factory', 'work']} mode="work" onPickMode={onPickMode} />)
+      expect(screen.queryByRole('button', { name: 'Team' })).toBeNull()
+      const tile = screen.getByRole('button', { name: 'Factory · 2 need you' })
+      expect(tile.textContent).toContain('2')
+      tile.focus()
+      await user.keyboard('{Enter}')
+      expect(onPickMode).toHaveBeenCalledWith('factory')
+    })
+
+    it('sits next to Channels in an organization, marked current when picked', () => {
+      setSnapshot([org('o1', 'Foreman')])
+      fakeState.space = 'o1'
+      render(<SpaceTiles modes={['team', 'channels', 'factory', 'work']} mode="factory" />)
+      const tile = screen.getByRole('button', { name: 'Factory' })
+      expect(tile.getAttribute('aria-current')).toBe('page')
+      expect(screen.getByRole('button', { name: 'Channels' }).getAttribute('aria-current')).toBeNull()
+    })
+
+    it('is not there while Flows is off (the modes leave it out)', () => {
+      setSnapshot([])
+      render(<SpaceTiles modes={['work']} />)
+      expect(screen.queryByRole('button', { name: /Factory/ })).toBeNull()
+    })
+  })
 })
 
 describe('the sidebar’s New list', () => {

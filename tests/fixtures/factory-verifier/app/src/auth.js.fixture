@@ -1,0 +1,1 @@
+exports.login = (user, password) => user === 'admin' && password === 'secret'

@@ -10,7 +10,7 @@
 // `npm run dev demo <scenario> [--with <part,…>] [--without <part,…>]` starts it with less (shared/scenarios.ts): only the
 // parts the scenario names are seeded and set moving, in a folder of the scenario's own, and it opens on the scenario's
 // screen. `npm run dev demo list` prints the scenarios and parts.
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { DATA_PARTS, DEMO_PARTS, scenarioFromEnv, type DemoPart, type Resolved } from '../shared/scenarios'
 
@@ -29,7 +29,11 @@ const MARKER = '.foreman-demo'
 // 5: Acme has Ada as its program manager: options with what each means and her pick, what she learned from you, a pull
 // request followed to ready, and her morning check posted in a channel and on her Triggers tab.
 // 6: Ada has skills on a Skills tab, one written by you and one she proposed; Max proposes one in Needs you.
-export const DEMO_VERSION = 6
+// 7: the software factory's apps and work orders (demoFactory.ts).
+// 8: the factory's evidence in the shared schema (scenario variations, severities low/medium/high/info).
+// 9: the factory's app pages: ledger-desk (Electron, past Setup, a work order paused at the usage limit) and shelf-api (Shape's questions open).
+// 10: the factory's budgets in turns, not dollars, and tiny-habits on the host runner.
+export const DEMO_VERSION = 10
 const READY = `ready ${DEMO_VERSION}`
 
 /** What this launch was asked to start with: `full` unless a scenario is named. A name nobody knows ends the launch. */
@@ -61,6 +65,28 @@ function marker(root: string): string | null {
 }
 
 /**
+ * Electron 45's Node (24.22) won't delete a read-only file on Windows, which every git object is, so a reset of a demo
+ * holding repositories failed with EPERM. On that error the tree is made writable and deleted again.
+ */
+function removeTree(target: string): void {
+  const remove = (): void => rmSync(target, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+  try {
+    remove()
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'EPERM') throw err
+    makeWritable(target)
+    remove()
+  }
+}
+
+function makeWritable(target: string): void {
+  const stat = lstatSync(target, { throwIfNoEntry: false })
+  if (!stat || stat.isSymbolicLink()) return
+  if (stat.isDirectory()) for (const name of readdirSync(target)) makeWritable(path.join(target, name))
+  else if (!(stat.mode & 0o200)) chmodSync(target, 0o666)
+}
+
+/**
  * Before the app is ready (Electron then holds files in the data folder): keep a seeded demo ('outdated' when an earlier
  * version of the demo data seeded it), or empty the folder and claim it for seeding: on a reset, after a seeding that
  * never finished, or the first time. A folder that has files but isn't a demo's is refused, never deleted.
@@ -79,7 +105,7 @@ export function claimDemoFolder(root: string, reset: boolean): 'kept' | 'outdate
   for (const name of readdirSync(root)) {
     if (name === MARKER) continue
     try {
-      rmSync(path.join(root, name), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+      removeTree(path.join(root, name))
     } catch (err) {
       throw new Error(`Could not empty ${root} (${err instanceof Error ? err.message : String(err)}). Close whatever has a file open in it, then start the demo again.`)
     }

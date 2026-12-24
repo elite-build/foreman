@@ -26,6 +26,8 @@ Foreman runs on your computer. There is no Foreman account or cloud service: wor
 
 **Flows.** Write a way of working down once as a graph of agent steps: loops that run until the checks pass or a review comes back clean, and gates where you decide whether to go on. Start from one of eleven built-in flows, give each step a persona (architect, developer, QA engineer and seven more), or describe who does what and let the assistant draft the flow. Flows are experimental: turn them on in **Settings → Advanced → Experimental → Flows**.
 
+**Software factory.** Hand a plan and an empty folder to a line of stations that builds a web, Electron or API app in a sealed container, with you approving the app and each pull request. It is experimental and behind the Flows switch; see [Using the software factory](docs/software-factory.md).
+
 ![A flow's page in Automations: its graph of steps, loops and a gate, with the assistant under it](docs/images/flow-light.png)
 
 Run a flow from Automations, **New workspace**, a schedule or `foreman flow run`, and follow it on the workspace's **Flow** tab. **Full screen** puts the run in the middle of the workspace with the chat beside it.

@@ -45,7 +45,7 @@ export const METHOD_SCOPES = {
   archivePreview: 'read', archivedWork: 'read', archivedDiff: 'read', dockerContainers: 'read', exportInfo: 'read', stopReview: 'read',
   searchChats: 'read', searchNotes: 'read', getSetupLog: 'read', getSetupStepLogs: 'read', prepareHandOff: 'read',
   getChat: 'read', pendingApprovals: 'read', slashCommands: 'read', mcpStatus: 'read', repoMcp: 'read', attentionHistory: 'read',
-  refreshPullRequest: 'read', scheduleFingerprint: 'read', listFlows: 'read', listPersonas: 'read', flowRunPreview: 'read',
+  refreshPullRequest: 'read', scheduleFingerprint: 'read', listFlows: 'read', listPersonas: 'read', factoryOverview: 'read', factoryDetail: 'read', flowRunPreview: 'read',
   listFlowRuns: 'read', workspaceLineage: 'read', lineageFlowDraft: 'read',
   listFiles: 'read', readFile: 'read', listDir: 'read', readImage: 'read', readImageAt: 'read', searchFiles: 'read', alertFile: 'read',
   getDiff: 'read', diffSources: 'read', branchCommits: 'read', branchCommitCount: 'read', getAlertDiff: 'read', workspaceUsage: 'read',
@@ -246,7 +246,7 @@ type Reach = 'always' | 'chat' | 'terminal' | 'window'
 
 const EVENT_REACH = {
   state: 'always', approval: 'always', 'approval-resolved': 'always', notify: 'always', 'attention-history': 'always',
-  'archive-progress': 'always', 'assistant-threads': 'always',
+  'archive-progress': 'always', 'assistant-threads': 'always', 'factory-changed': 'always',
   // Agents on this computer: the same as agentAccessInfo (read), which holds no codes.
   'agent-access': 'always',
   // The link to the hub, for Settings in the window only; the GitHub code is fetched, not broadcast.

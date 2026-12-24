@@ -1,0 +1,4 @@
+{"type":"system","subtype":"init","session_id":"s4"}
+{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":1798038000,"rateLimitType":"five_hour"}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"You've hit your limit · resets 2:30pm (Europe/London)"}]}}
+{"type":"result","subtype":"success","is_error":true,"api_error_status":429,"num_turns":1,"result":"You've hit your limit · resets 2:30pm (Europe/London)","session_id":"s4"}

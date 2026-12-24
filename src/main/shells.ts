@@ -130,3 +130,36 @@ export function listWslDistros(wslExe: string, timeoutMs = 5000): Promise<{ dist
     })
   })
 }
+
+/**
+ * Git for Windows' own `sh.exe` (the host runner's `sh -c`): in `<Git>\bin` or `<Git>\usr\bin`, found from the usual install
+ * folders and from a git.exe on PATH. Never the `sh` or `bash` WSL puts in System32 or WindowsApps. Windows paths throughout.
+ */
+export function findGitSh(probe: ShellProbe): string | null {
+  const { env } = probe
+  const programFiles = [env.ProgramFiles, env.ProgramW6432, env['ProgramFiles(x86)']].filter((dir): dir is string => Boolean(dir))
+  const roots = [
+    ...programFiles.map((dir) => win.join(dir, 'Git')),
+    env.LOCALAPPDATA && win.join(env.LOCALAPPDATA, 'Programs', 'Git'),
+    env.USERPROFILE && win.join(env.USERPROFILE, 'scoop', 'apps', 'git', 'current')
+  ]
+  const git = lookPath('git.exe', probe)
+  if (git) {
+    let dir = win.dirname(git)
+    if (/\\mingw(32|64)\\bin$/i.test(dir)) dir = win.dirname(win.dirname(dir))
+    else if (/\\(cmd|bin)$/i.test(dir)) dir = win.dirname(dir)
+    roots.push(dir)
+  }
+  for (const root of roots) {
+    if (!root) continue
+    const found = first(probe, [win.join(root, 'usr', 'bin', 'sh.exe'), win.join(root, 'bin', 'sh.exe')])
+    if (found) return found
+  }
+  return null
+}
+
+/** The folder of Git for Windows' Unix tools, `<Git>\usr\bin`, for the PATH of a run that uses its `sh` (cat, sed and the rest). */
+export function gitUnixBin(sh: string): string {
+  const dir = win.dirname(sh)
+  return /\\usr\\bin$/i.test(dir) ? dir : win.join(win.dirname(dir), 'usr', 'bin')
+}
