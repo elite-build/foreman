@@ -576,6 +576,9 @@ export async function seedFactory(seed: OrganizationSeed): Promise<void> {
   // Resets in the future of the fixture's own clock. No timer is armed: the pause is written as the line writes it, minus arm().
   const resetsAt = minutesAgo(-95)
   lgo(2, { kind: 'pause', reason: usageLimitReason(resetsAt) }, { patch: { pausedFor: { usageLimit: true, resetsAt }, turnsUsed: 47 }, data: { usageLimit: true, resetsAt } })
+  // The app's budget counts its work orders' turns, as the service does on each call: work order 2's 47.
+  const ledgerApp = service.app(ledger.id)!
+  db.putFactoryApp({ ...ledgerApp, turnsUsed: 47 }, '', appPhase(ledgerApp.position, service.orders(ledger.id)))
 
   // ---- Shelf API: Shape has asked its questions and nobody has answered ----
   const shelfFolder = path.join(root, SHELF_NAME)

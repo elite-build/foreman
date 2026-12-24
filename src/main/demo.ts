@@ -32,7 +32,8 @@ const MARKER = '.foreman-demo'
 // 7: the software factory's apps and work orders (demoFactory.ts).
 // 8: the factory's evidence in the shared schema (scenario variations, severities low/medium/high/info).
 // 9: the factory's app pages: ledger-desk (Electron, past Setup, a work order paused at the usage limit) and shelf-api (Shape's questions open).
-export const DEMO_VERSION = 9
+// 10: the factory's budgets in turns, not dollars, and tiny-habits on the host runner.
+export const DEMO_VERSION = 10
 const READY = `ready ${DEMO_VERSION}`
 
 /** What this launch was asked to start with: `full` unless a scenario is named. A name nobody knows ends the launch. */
