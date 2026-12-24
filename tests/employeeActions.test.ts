@@ -20,7 +20,7 @@ import { EmployeeTools } from '../src/main/employeeTools'
 import { EmployeeWorkService, type EmployeeWorkHost } from '../src/main/employeeWork'
 import { defaultSettings, type PersistedState } from '../src/main/store'
 import { staticCapabilities } from '../src/shared/agentCatalog'
-import { actionPolicy, applyEdits, newsText, publishesFromShell, type EmployeeAction, type SlackPostPayload } from '../src/shared/employeeActions'
+import { actionPolicy, applyEdits, NO_MERGE_PUBLISHER_REFUSAL, newsText, publishesFromShell, type EmployeeAction, type SlackPostPayload } from '../src/shared/employeeActions'
 import { continuationMessage, employeeActivity, type EmployeeRun } from '../src/shared/employeeWork'
 import { defaultEmployee, type EmployeeActionPolicy, type EmployeeDefinition, type EmployeeSummary } from '../src/shared/employees'
 import type { Organization } from '../src/shared/organizations'
@@ -598,6 +598,7 @@ describe('outward actions in a project (docs/ai-employees.md §15): only the pub
     const r = await rig({ actions: { push: 'allowed', 'pull-request': 'allowed' } })
     const run = await beginPart(r, { may: false, refusal: 'Foreman refused this: only the part “Open the PR” (pr) pushes.' })
     expect(r.work.brief(run.id)?.noPublish).toBe('Foreman refused this: only the part “Open the PR” (pr) pushes.')
+    expect(r.work.brief(run.id)?.noMerge).toBeUndefined()
     expect(r.work.brief(run.id)?.system).toContain('In this project only the part its plan names as publisher pushes the branch')
     const out = await r.actions.requestPush(run.sessionId!, {})
     expect(out).toEqual({ text: 'Foreman refused this: only the part “Open the PR” (pr) pushes.', isError: true })
@@ -611,6 +612,8 @@ describe('outward actions in a project (docs/ai-employees.md §15): only the pub
     const r = await rig({ actions: { push: 'allowed' } })
     const run = await beginPart(r, { may: true })
     expect(r.work.brief(run.id)?.noPublish).toBeUndefined()
+    // It publishes, so its shell is held from merging what it opens, or pushing to the default branch (§15).
+    expect(r.work.brief(run.id)).toMatchObject({ noMerge: NO_MERGE_PUBLISHER_REFUSAL, noMergeBranches: ['main'] })
     const out = await r.actions.requestPush(run.sessionId!, {})
     expect(out.isError).toBeUndefined()
     expect(r.send.push).toHaveBeenCalledTimes(1)

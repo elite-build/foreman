@@ -253,7 +253,7 @@ export function followBody(input: { title: string; number: number; url: string; 
       ...(input.action.failing.length
         ? [input.gitlab ? '- Read the failed jobs’ logs (glab ci view, or the pipeline’s page), find the cause, and fix the code or the test.' : `- Read the failing checks (gh pr checks ${input.number}) and their logs (gh run view <run id> --log-failed), find the cause, and fix the code or the test.`]
         : []),
-      ...(input.action.conflict ? ['- Merge the base branch into this branch, resolve each conflict keeping both sides’ intent, and run what checks you can. Don’t rebase or force-push.'] : []),
+      ...(input.action.conflict ? ['- Merge the base branch into this branch without checking it out (git fetch, then git merge origin/<base branch>), resolve each conflict keeping both sides’ intent, and run what checks you can. Don’t rebase or force-push.'] : []),
       '- Commit, and push to the same branch.'
     )
   } else {

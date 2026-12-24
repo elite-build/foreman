@@ -103,7 +103,7 @@ import {
   type EmployeeWorkView,
   type PinnedFile
 } from '../shared/employeeWork'
-import { ACTION_KEEPS_WORKSPACE, ACTION_NEEDS_PERSON, actionSummary, NO_MERGE_REFUSAL, type EmployeeAction, type EmployeeActionNews } from '../shared/employeeActions'
+import { ACTION_KEEPS_WORKSPACE, ACTION_NEEDS_PERSON, actionSummary, NO_MERGE_PUBLISHER_REFUSAL, NO_MERGE_REFUSAL, type EmployeeAction, type EmployeeActionNews } from '../shared/employeeActions'
 import { employeePath, employeePromptPath, employeeStatus, type EmployeeDefinition, type EmployeeSummary } from '../shared/employees'
 import { jobPromptVersion } from '../shared/employeePrompts'
 import { askPersonItems, memoryConflictNote, type AskPersonInput } from '../shared/employeeTools'
@@ -1112,7 +1112,9 @@ export class EmployeeWorkService {
       memory: pinnedFiles.filter((f) => f.text !== null && f.text.trim()).map((f) => ({ path: f.path, commit: f.commit, chars: f.chars, cut: f.cut })),
       memoryWrites: { scopes: [...d.access.memory_write], readOnly: ctx.memoryReadOnly, files: [...(contract?.writes ?? [])], folders: [...(contract?.writesUnder ?? [])] },
       ...(rule && !rule.may ? { noPublish: rule.refusal } : {}),
-      ...(own?.project?.pr ? { noMerge: NO_MERGE_REFUSAL, noMergeBranches: [ctx.repo.defaultBranch] } : {}),
+      // The publisher on its followed pull request, and its part that opens it: held from merging it (§15). Another part
+      // can’t publish at all (noPublish refuses that and more); in a plan older than its publisher, any part may.
+      ...(own?.project?.pr ? { noMerge: NO_MERGE_REFUSAL, noMergeBranches: [ctx.repo.defaultBranch] } : own?.project && (!rule || rule.may) ? { noMerge: NO_MERGE_PUBLISHER_REFUSAL, noMergeBranches: [ctx.repo.defaultBranch] } : {}),
       skills
     }
   }
