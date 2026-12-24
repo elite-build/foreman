@@ -299,13 +299,15 @@ export function checkTidyDraft(
     const mine = meaningful(text)
     if (cited.length && mine.size && text.length <= TIDY_LINE_CHARS) {
       const person = meaningful(cited.map((w) => `${w.said} ${w.asked ?? ''}`).join(' '))
-      const old = kind === 'merge' ? meaningful(from.map((n) => lines[n]?.text ?? '').join(' ')) : new Set<string>()
-      // Theirs: the words it shares with the person (or, for a merge, its old lines). The reply's: words only the reply has.
-      // A line with as many of the reply's words as theirs is the reply's, however many of theirs it borrows.
+      const old = kind === 'add' ? new Set<string>() : meaningful(from.map((n) => lines[n]?.text ?? '').join(' '))
+      // Theirs: the words it shares with the person or keeps from the lines it merges or replaces. The reply's: words only
+      // the reply has. A line with as many of the reply's words as theirs is the reply's, however many of theirs it borrows.
+      // A merge may say only what its old lines said; a replaced or added line holds some of the person's own words.
+      const fromPerson = [...mine].filter((x) => person.has(x)).length
       const theirs = [...mine].filter((x) => person.has(x) || old.has(x)).length
       const reply = meaningful(cited.map((w) => w.reply ?? '').join(' '))
       const replys = [...mine].filter((x) => reply.has(x) && !person.has(x) && !old.has(x)).length
-      if (!theirs || (replys && replys >= theirs)) {
+      if (!(kind === 'merge' ? theirs : fromPerson) || (replys && replys >= theirs)) {
         const fromReply = replys > 0
         reject(fromReply ? 'from-reply' : 'not-from-words', `“${text.slice(0, 80)}” ${fromReply ? 'comes from an employee’s reply' : 'holds none of what the person said'}.`)
       }

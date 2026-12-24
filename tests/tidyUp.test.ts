@@ -174,6 +174,15 @@ describe('tidy-up: checking the draft', () => {
     // The reply's line padded with some of the person's words is still the reply's.
     expect(codes({ text: 'Mocks come first, and the person never needs to check pull requests.', words: ['w1'] })).toEqual(['from-reply'])
     expect(codes({ text: 'Never check pull requests before anyone builds.', words: ['w1'] })).toEqual(['from-reply'])
+    // A replacement keeps the words of the line it replaces, even when the reply uses them too.
+    const opus = tidyInputs([{ kind: 'answer', where: '#billing', at: '2026-12-20T10:00:00.000Z', said: 'Opus for anything that changes code.', reply: 'Switching every build step to Opus, as you said.' }])
+    const stepLine = '- 2026-12-02: Use Sonnet for every build step.'
+    const replace = (text: string) => checkTidyDraft(`${BIG}\n${stepLine}\n`, JSON.stringify({ replace: [{ from: 12, text, words: ['w1'] }] }), { ...ctx, words: opus })
+    const swapped = replace('Use Opus for every build step.')
+    expect(swapped.ok ? [] : swapped.rejects.map((r) => r.code)).toEqual([])
+    // But it still needs some of the person's words: the old line's alone aren't a source.
+    const kept = replace('Use Sonnet for every build step and skip review.')
+    expect(kept.ok ? [] : kept.rejects.map((r) => r.code)).toEqual(['not-from-words'])
     // The prompt marks replies as context, never a source.
     expect(tidyPrompt({ name: 'Priya', memory: memoryLines(MEMORY), words })).toContain('(context only, never a source) Priya replied:')
   })
