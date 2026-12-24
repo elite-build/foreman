@@ -12,14 +12,14 @@ const runner: Run = async (ctx) => {
   const [app, value] = ctx.args
   if (dflt !== undefined) {
     if (app) throw usageError('Give an app or --default, not both.', USAGE)
-    printText(ctx, await ctx.send<{ text: string }>('factory-runner-set', { runner: dflt, acceptNoSandbox: accept }))
+    printText(ctx, await ctx.send<{ text: string }>('factory-runner-set', { runner: dflt, acceptNoSandbox: accept }, { waiting: true }))
     return
   }
   if (value === undefined) {
     printText(ctx, await ctx.send<{ text: string }>('factory-runner', app ? { app } : {}))
     return
   }
-  printText(ctx, await ctx.send<{ text: string }>('factory-runner-set', { app, runner: value, acceptNoSandbox: accept }))
+  printText(ctx, await ctx.send<{ text: string }>('factory-runner-set', { app, runner: value, acceptNoSandbox: accept }, { waiting: true }))
 }
 
 const wslSetup: Run = async (ctx) => {

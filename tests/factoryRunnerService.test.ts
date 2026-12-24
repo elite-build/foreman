@@ -181,3 +181,28 @@ describe('the pull request says it too', () => {
     expect(page.detail?.pullRequest?.notVerified[0]).toBe(NOT_SEALED)
   })
 })
+
+describe('a runner used after Verify still shows in the pull request', () => {
+  it('lists Not sealed when only Review ran on host, though Verify’s own list has none', async () => {
+    const { gatherPublishInputs } = await import('../src/main/factoryPublish')
+    const { factoryDetail } = await import('../src/main/factoryView')
+    const r = await rig({
+      order: {
+        verify: async (ctx) => {
+          await r.svc.setRunner(ctx.app.id, 'host')
+          return { outcome: 'pass', commit, evidence: { notVerified: ['Windows installer'] } as never }
+        },
+        review: async () => ({ outcome: 'pass', commit })
+      }
+    })
+    const { app, order } = await toApprovedOrder(r)
+    await waitFor(() => expect(r.svc.orders(app.id)[0].position.status).toBe('done'))
+    const events = r.svc.events(app.id)
+    const verify = events.find((e) => e.kind === 'pass' && e.data.station === 'verify' && e.orderId === order.id)!
+    expect(verify.data.notVerified).toEqual(['Windows installer'])
+    const git = { commit: async () => undefined, changedFiles: async () => [] }
+    const inputs = await gatherPublishInputs(r.svc.app(app.id)!, r.svc.orders(app.id)[0], events, { base: 'main' }, git as never)
+    expect(inputs.notVerified).toEqual([NOT_SEALED, NO_METER, 'Windows installer'])
+    expect(factoryDetail(r.svc as never, true, { appId: app.id, orderId: order.id }).detail?.pullRequest?.notVerified.slice(0, 2)).toEqual([NOT_SEALED, NO_METER])
+  })
+})

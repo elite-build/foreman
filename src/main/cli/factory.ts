@@ -372,7 +372,7 @@ const stop: MethodDef = {
 
 const doctor: MethodDef = {
   tier: 'act',
-  async handle(host, params): Promise<FactoryDoctorResult> {
+  async handle(host, params, ctx): Promise<FactoryDoctorResult> {
     const factory = await factoryOn(host)
     if (!host.factorySandbox) throw new CliCodedError('not-supported', 'This Foreman has no sandbox to check.')
     // The runner each app uses is checked (the factory's default when there are no apps), or the one app's; Docker's checks keep their own names.
@@ -383,7 +383,10 @@ const doctor: MethodDef = {
     )
     const items: DoctorItem[] = []
     for (const runner of FACTORY_RUNNERS.filter((r) => used.has(r))) {
-      const found = runner === 'docker' || !runners ? await host.factorySandbox.doctor() : await runners.doctor(runner)
+      const onOutput = (chunk: string): void => {
+        for (const line of chunk.split(/\r?\n/)) if (line.trim()) ctx.progress(line.trimEnd())
+      }
+      const found = runner === 'docker' || !runners ? await host.factorySandbox.doctor({ onOutput }) : await runners.doctor(runner, { onOutput })
       items.push(...(runner === 'docker' ? found : found.map((i) => ({ ...i, name: i.name.startsWith(runner) ? i.name : `${runner}: ${i.name}` }))))
     }
     const unsealed = [...used].filter((r) => r !== 'docker')

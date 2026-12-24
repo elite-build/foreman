@@ -41,3 +41,16 @@ export function runnerOfSettings(read: (key: string) => unknown, appId: string |
   const fallback = read(DEFAULT_RUNNER_SETTING)
   return isFactoryRunner(fallback) ? fallback : 'docker'
 }
+
+/** The runners outside the sealed box that the stations of an order and of its app line used, from their events' `runner` data. */
+export function runnersIn(events: readonly { orderId: string | null; data: Record<string, unknown> }[], orderId: string): FactoryRunner[] {
+  const used = new Set<FactoryRunner>()
+  for (const e of events) if ((e.orderId === orderId || e.orderId === null) && (e.data.runner === 'host' || e.data.runner === 'wsl')) used.add(e.data.runner)
+  return [...used]
+}
+
+/** `notVerified` with what the runners used leave unsealed first (never twice), whichever station recorded the list. */
+export function withRunnerResidual(notVerified: readonly string[], used: Iterable<FactoryRunner>): string[] {
+  const lines = runnerResidual(used)
+  return [...lines, ...notVerified.filter((n) => !lines.includes(n))]
+}

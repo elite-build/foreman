@@ -1,5 +1,6 @@
 // Main side of the plan: gathers what a publish dry run needs from the records and from the one commit object in the app folder
 // (docs/research/software-factory-impl.md §5.8). Nothing here pushes, fetches or calls GitHub, and nothing is written.
+import { runnersIn, withRunnerResidual } from '../shared/factoryRunner'
 import { execFile, execFileSync } from 'node:child_process'
 import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
@@ -292,7 +293,8 @@ export async function gatherPublishInputs(app: FactoryApp, order: FactoryOrder, 
   const commit = sha && SHA.test(sha) ? await git.commit(sha) : undefined
   const changedFiles = commit && commit.sha === sha ? await git.changedFiles(sha as string) : []
   const findings = Array.isArray(review?.findings) ? (review.findings as unknown[]).filter(isObj).filter((f) => str(f.severity) && str(f.text)).map((f) => ({ severity: f.severity as string, text: f.text as string })) : []
-  const notVerified = Array.isArray(verify?.notVerified) ? (verify.notVerified as unknown[]).filter(str) : []
+  // Verify's list, with what every station of the order and of its app line left unsealed (a Review that ran on host after a Verify in Docker).
+  const notVerified = withRunnerResidual(Array.isArray(verify?.notVerified) ? (verify.notVerified as unknown[]).filter(str) : [], runnersIn(events, order.id))
   const howToTry = str(verify?.howToTry) ? verify.howToTry : undefined
   const unmetered = order.spentCents === 0 && !order.meteredMicros
   return {

@@ -22,7 +22,7 @@ import {
 } from '../shared/factoryView'
 import { MAX_TRIES, ORDER_LINE, ORDER_STATIONS, type FactoryApp, type FactoryEvent, type FactoryOrder, type TestOutcome } from '../shared/factory'
 import { FACTORY_FROZEN } from '../shared/factoryPaths'
-import { runnerResidual } from '../shared/factoryRunner'
+import { runnerResidual, runnersIn, withRunnerResidual } from '../shared/factoryRunner'
 import { BUILT_IN_PROFILES } from '../shared/factoryProfiles'
 import { appRecords, appScorecard, orderRecord } from '../shared/factoryRecords'
 import { appRefOf, appRow, orderRow } from './cli/factory'
@@ -155,7 +155,7 @@ function pullRequestView(app: FactoryApp, order: FactoryOrder, ref: string, even
   )
   const recorded = (Array.isArray(verify.notVerified) ? verify.notVerified : []).filter(text)
   // Verify copies the target's list into its evidence; an older record without it falls back to the target's own.
-  const notVerified = recorded.length ? recorded : (BUILT_IN_PROFILES.find((p) => p.name === app.profile?.name)?.notVerified ?? [])
+  const notVerified = withRunnerResidual(recorded.length ? recorded : (BUILT_IN_PROFILES.find((p) => p.name === app.profile?.name)?.notVerified ?? []), runnersIn(events, order.id))
   const receipt = isObj(ci?.ciReceipt) ? ci.ciReceipt : undefined
   const planHash = order.publish?.planHash
   return {

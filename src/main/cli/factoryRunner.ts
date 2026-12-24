@@ -9,6 +9,12 @@ import type { CliHost } from './host'
 import { CliCodedError } from './host'
 import { flagParam, invalid, paramsObject, textParam, type MethodDef } from './kit'
 import { refused } from './refs'
+import type { CliContext } from './methods'
+
+/** The lines of a chunk of output, each sent to the terminal as a progress line (version 2 requests only; --quiet hides them). */
+export const progressLines = (ctx: Pick<CliContext, 'progress'>) => (chunk: string): void => {
+  for (const line of chunk.split(/\r?\n/)) if (line.trim()) ctx.progress(line.trimEnd())
+}
 
 async function runnersOn(host: CliHost): Promise<{ factory: FactoryService; runners: FactoryRunners }> {
   if (!host.state().settings.flows) throw refused(FACTORY_OFF, '`foreman settings set experimental.flows on` does the same.')
@@ -37,7 +43,7 @@ const show: MethodDef = {
 
 const set: MethodDef = {
   tier: 'admin',
-  async handle(host, params): Promise<FactoryRunnerResult> {
+  async handle(host, params, ctx): Promise<FactoryRunnerResult> {
     const { factory, runners } = await runnersOn(host)
     const p = paramsObject(params)
     const word = textParam(p, 'app', { optional: true })
@@ -56,7 +62,8 @@ const set: MethodDef = {
     }
     await wrap(() => factory.setRunner(target?.id ?? null, runner))
     if (runner === 'host') {
-      const problems = (await runners.doctor('host')).filter((i) => i.status === 'problem')
+      ctx.progress('Checking the host (the first time this installs the acceptance judge’s runner, which takes a few minutes)…')
+      const problems = (await runners.doctor('host', { onOutput: progressLines(ctx) })).filter((i) => i.status === 'problem')
       notes.push(problems.length ? `Not ready yet: ${problems.map((i) => `${i.name}: ${i.detail}`).join('; ')}. Work orders wait until \`foreman factory doctor\` passes.` : 'The host doctor passed: work orders may start.')
     } else if (runner === 'wsl') notes.push(WSL_NOTICE)
     const out = describe(factory, target?.id)
@@ -67,11 +74,11 @@ const set: MethodDef = {
 
 const wslSetup: MethodDef = {
   tier: 'admin',
-  async handle(host): Promise<FactoryRunnerResult> {
+  async handle(host, _params, ctx): Promise<FactoryRunnerResult> {
     const { factory, runners } = await runnersOn(host)
     const unavailable = runners.unavailable('wsl')
     if (unavailable) throw refused(unavailable)
-    const steps = await runners.setupWsl({ onOutput: (c) => process.stderr.write(c) })
+    const steps = await runners.setupWsl({ onOutput: progressLines(ctx) })
     const failed = steps.find((s) => s.status === 'problem')
     const lines = steps.map((s) => `${s.status === 'ok' ? 'ok     ' : 'PROBLEM'}  ${s.name}: ${s.detail}`)
     if (failed) throw refused([...lines, '', `Setup stopped at “${failed.name}”. Run it again to go on from there.`].join('\n'))

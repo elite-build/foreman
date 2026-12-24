@@ -7,6 +7,7 @@ import { appendFile, mkdir } from 'node:fs/promises'
 import path from 'node:path'
 import type { DoctorItem } from '../cli/protocol'
 import { judgePins, type RunnerExec } from './factoryHostChecks'
+import { agentCommand } from './factoryStations/agent'
 import { dockerfileArgs } from './factoryImage'
 import type { SetupStep } from './factoryRunners'
 import { listWslDistros } from './shells'
@@ -18,6 +19,8 @@ export const WSL_FACTORY_UID = 1998
 export const WSL_JUDGE_USER = 'factory-judge'
 export const WSL_JUDGE_UID = Number(dockerfileArgs().JUDGE_UID)
 export const WSL_WORK_ROOT = '/work'
+// The program the agent station runs (agentCommand's first word), checked at its pin.
+const CLAUDE_CODE_COMMAND = agentCommand({ model: 'm', maxTurns: 1, persona: '', tools: 'read' }).slice(0, 1)
 export const WSL_BROWSERS = '/opt/ms-playwright'
 export const WSL_JUDGE_DIR = '/opt/factory-judge'
 
@@ -157,13 +160,15 @@ export async function wslChecks(d: WslDeps): Promise<DoctorItem[]> {
     const r = await as('root', ['id', '-u', user])
     items.push(r.code === 0 && r.stdout.trim() === String(uid) ? ok(`user ${user}`, `uid ${uid}`) : problem(`user ${user}`, r.code === 0 ? `its uid is ${r.stdout.trim()}, not ${uid}` : `there is no user ${user}`, SETUP_FIX))
   }
-  const versions: [string, string, string[], string, string][] = [
-    ['node', WSL_FACTORY_USER, ['node', '--version'], `v${pins.node}`, 'node'],
-    ['claude', WSL_FACTORY_USER, ['claude', '--version'], pins.claude, 'claude'],
-    ['judge runner (vitest)', WSL_JUDGE_USER, [`${WSL_JUDGE_DIR}/node_modules/.bin/vitest`, '--version'], pins.vitest, 'vitest'],
-    ['judge runner (playwright)', WSL_JUDGE_USER, [`${WSL_JUDGE_DIR}/node_modules/.bin/playwright`, '--version'], pins.playwright, 'playwright']
+  const judgeBin = (tool: string): string[] => [`${WSL_JUDGE_DIR}/node_modules/.bin/${tool}`, '--version']
+  // What is installed in the distro, each as the user that runs it: the program, and the version the factory image pins.
+  const versions: { name: string; user: string; argv: string[]; want: string }[] = [
+    { name: 'node', user: WSL_FACTORY_USER, argv: ['node', '--version'], want: `v${pins.node}` },
+    { name: 'claude', user: WSL_FACTORY_USER, argv: [...CLAUDE_CODE_COMMAND, '--version'], want: pins.claude },
+    { name: 'judge runner (vitest)', user: WSL_JUDGE_USER, argv: judgeBin('vitest'), want: pins.vitest },
+    { name: 'judge runner (playwright)', user: WSL_JUDGE_USER, argv: judgeBin('playwright'), want: pins.playwright }
   ]
-  for (const [name, user, argv, want] of versions) {
+  for (const { name, user, argv, want } of versions) {
     const r = await as(user, argv)
     const got = /\d+\.\d+\.\d+/.exec(r.stdout)?.[0]
     const wanted = /\d+\.\d+\.\d+/.exec(want)?.[0]

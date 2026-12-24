@@ -417,6 +417,9 @@ describe.runIf(process.env.FOREMAN_HOST_TESTS === '1')('the host runner on this 
     expect(verdict.verdict).toBe('pass')
     expect(verdict.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/)
     expect(verdict.cwd).toBe(path.basename(judgeFolder))
+    // the junction put in the judge's folder is removed, never what it points at: the judge runner's own files are still there
+    expect(existsSync(path.join(nodeModules, '.bin'))).toBe(true)
+    expect(existsSync(path.join(judgeFolder, 'node_modules'))).toBe(false)
   })
 })
 
