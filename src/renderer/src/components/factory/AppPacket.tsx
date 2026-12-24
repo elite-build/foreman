@@ -56,6 +56,10 @@ export function AppPacket({ view, page }: { view: FactoryAppView; page: FactoryA
             <dd>
               <Tag mono>{page.target}</Tag>
             </dd>
+            <dt>{t('factory.runner.label')}</dt>
+            <dd>
+              <Tag tone={page.runner === 'host' ? 'warn' : page.runner === 'wsl' ? 'info' : 'neutral'}>{t(`factory.runner.${page.runner}`)}</Tag>
+            </dd>
             <dt>{t('factory.appPacket.budget')}</dt>
             <dd>{packet.turnLimit !== undefined ? t('factory.appPacket.turns', { turns: packet.turnLimit }) : t('factory.none')}</dd>
             {page.shape?.estimate?.turns !== undefined && (
@@ -67,6 +71,7 @@ export function AppPacket({ view, page }: { view: FactoryAppView; page: FactoryA
             <dt>{t('factory.appPacket.answers')}</dt>
             <dd>{t('factory.appPacket.answerCount', { count: packet.answers.length })}</dd>
           </dl>
+          {page.runner !== 'docker' && <Callout tone="warn">{t(`factory.runner.note.${page.runner}`)}</Callout>}
           {packet.answers.length > 0 && (
             <ul className="factory-answers">
               {packet.answers.map((a) => (

@@ -3,6 +3,7 @@
 // *count* of withheld variations (their text never leaves main). Pure, so main, the renderer and the tests share it.
 import type { FactoryAppRow, FactoryOrderRow } from './cli/factory'
 import type { FactoryScenario, OrderStation, TestOutcome } from './factory'
+import type { FactoryRunner } from './factoryRunner'
 import type { OrderRecord, Scorecard } from './factoryRecords'
 
 export interface FactoryOrderView extends FactoryOrderRow {
@@ -152,6 +153,8 @@ export interface FactoryShapeFileView {
 /** What the app's own pages read (mocks 10, 11 and 12): Shape's result, the app packet and Setup's result. */
 export interface FactoryAppPageView {
   folder: string
+  // Where the app's work runs (decision 2026-12-24); docker is the sealed default.
+  runner: FactoryRunner
   plan: { path: string; sha256: string; bytes: number }
   // The target as resolved (Shape turns `auto` into a choice).
   target: string

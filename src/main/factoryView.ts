@@ -22,6 +22,7 @@ import {
 } from '../shared/factoryView'
 import { MAX_TRIES, ORDER_LINE, ORDER_STATIONS, type FactoryApp, type FactoryEvent, type FactoryOrder, type TestOutcome } from '../shared/factory'
 import { FACTORY_FROZEN } from '../shared/factoryPaths'
+import { runnerResidual } from '../shared/factoryRunner'
 import { BUILT_IN_PROFILES } from '../shared/factoryProfiles'
 import { appRecords, appScorecard, orderRecord } from '../shared/factoryRecords'
 import { appRefOf, appRow, orderRow } from './cli/factory'
@@ -29,7 +30,7 @@ import { BOX_STATIONS, sha256Hex, type FactoryService } from './factory'
 import { FACTORY_MODELS } from './factoryStations/kit'
 import { STATION_LIMITS, type AgentStation } from './factoryStations/prompts'
 
-type Source = Pick<FactoryService, 'apps' | 'orders' | 'events' | 'holdOfApp' | 'holdOfOrder' | 'orderPacket' | 'appPacket'>
+type Source = Pick<FactoryService, 'apps' | 'orders' | 'events' | 'holdOfApp' | 'holdOfOrder' | 'orderPacket' | 'appPacket'> & Partial<Pick<FactoryService, 'runnerOf'>>
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 const text = (v: unknown): v is string => typeof v === 'string' && v.length > 0
@@ -93,8 +94,10 @@ function appPage(app: FactoryApp, view: FactoryAppView, factory: Source): Factor
   const refs = new Map(view.orders.map((o) => [o.seq, o.ref]))
   const questions = new Map((app.shape?.questions ?? []).map((q) => [q.id, q.text]))
   const verifies = profile ? [...profile.checks.map((c) => c.name), ...(profile.realInterface ? [profile.realInterface.kind] : [])] : []
+  const runner = factory.runnerOf?.(app.id) ?? 'docker'
   return {
     folder: app.folder,
+    runner,
     plan: { path: app.plan.path, sha256: app.plan.sha256, bytes: app.plan.bytes },
     target: app.target,
     ...(app.shape ? { shape: { files: shapeFiles(app), coverage: app.shape.planCoverage, ...(app.shape.estimate ? { estimate: app.shape.estimate } : {}) } } : {}),
@@ -106,7 +109,8 @@ function appPage(app: FactoryApp, view: FactoryAppView, factory: Source): Factor
       answers: Object.entries(app.answers ?? {}).map(([id, a]) => ({ id, question: questions.get(id) ?? id, text: a.text, recommended: a.recommended }))
     },
     verifies,
-    notVerified: profile ? [...profile.notVerified] : [],
+    // What the runner leaves unsealed comes first, as it will in each work order's evidence.
+    notVerified: [...runnerResidual([runner]), ...(profile ? profile.notVerified : [])],
     ...(app.setup ? { setup: { commit: app.setup.commit, checks: app.setup.checks.map((c) => ({ name: c.name, outcome: c.outcome, ms: c.ms })) } } : {})
   }
 }

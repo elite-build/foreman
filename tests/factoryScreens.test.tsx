@@ -177,6 +177,22 @@ describe('the board', () => {
     expect(within(column('Build')).getByText('Writing the code.')).toBeTruthy()
   })
 
+  it('tags a card with where the app runs when that is not the sealed box, and only then', () => {
+    fakeState.factory = overview([app({}, [build, order()])])
+    const first = render(<FactoryView />)
+    expect(within(column('Build')).queryByText('On host')).toBeNull()
+    expect(within(column('Build')).queryByText('On WSL')).toBeNull()
+    first.unmount()
+    fakeState.factory = overview([app({ runner: 'host' }, [build, order()])])
+    const second = render(<FactoryView />)
+    expect(within(column('Build')).getByText('On host')).toBeTruthy()
+    expect(within(column('Approve')).getByText('On host')).toBeTruthy()
+    second.unmount()
+    fakeState.factory = overview([app({ runner: 'wsl' }, [build])])
+    render(<FactoryView />)
+    expect(within(column('Build')).getByText('On WSL')).toBeTruthy()
+  })
+
   it('says in words that a card needs you, and says so in an empty column', () => {
     fakeState.factory = overview([app({}, [build, order()])])
     render(<FactoryView />)
@@ -671,6 +687,7 @@ describe('the app pages (mocks 09 to 13)', () => {
     folder: 'C:\\apps\\ledger',
     plan: { path: 'C:\\apps\\ledger\\plan.md', sha256: 'a'.repeat(64), bytes: 400 },
     target: 'electron',
+    runner: 'docker',
     shape: {
       files: [
         { name: 'spec', path: 'factory/spec.md', text: '# ledger: product spec', changed: false },
@@ -751,6 +768,23 @@ describe('the app pages (mocks 09 to 13)', () => {
     expect(await screen.findByText(/Shape read your plan \(plan\.md, never changed\) and wrote its files in ~\\AppData\\Local\\Temp\\factory\\ledger\./)).toBeTruthy()
     expect(screen.getByText('~\\AppData\\Local\\Temp\\factory\\ledger')).toBeTruthy()
     expect(document.body.textContent?.toLowerCase()).not.toContain('users\\yatin')
+  })
+
+  it('says where the app runs on its page, and warns in words when that is not the sealed box', async () => {
+    const waiting = app({ station: 'approve', status: 'waiting' }, [])
+    let user = open({ app: waiting.app, orders: [] }, page())
+    const first = render(<FactoryView />)
+    await user.click(screen.getByRole('tab', { name: 'App' }))
+    expect(await screen.findByText('Docker (sealed)')).toBeTruthy()
+    expect(screen.queryByText(/^Not sealed:/)).toBeNull()
+    first.unmount()
+    const host = app({ station: 'approve', status: 'waiting', runner: 'host' }, [])
+    user = open({ app: host.app, orders: [] }, page({ runner: 'host', notVerified: ['Not sealed: agent code ran as you, with your files and logins, and the app could have answered the judge itself.', 'Code signing'] }))
+    render(<FactoryView />)
+    await user.click(screen.getByRole('tab', { name: 'App' }))
+    expect(await screen.findByText('This computer (not sealed)')).toBeTruthy()
+    expect(screen.getByText(/^Not sealed: the agent and the code it writes run on this computer as you/)).toBeTruthy()
+    expect(screen.getByText(/^Not sealed: agent code ran as you/)).toBeTruthy()
   })
 
   it('shows the app packet hash exactly and an approve command that carries it, only while waiting and answered', async () => {

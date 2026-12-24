@@ -98,7 +98,7 @@ export function FactoryBoard({ apps, selectedId, onPage }: { apps: readonly Fact
               ) : (
                 <ul className="factory-col-list">
                   {here.map((o) => (
-                    <OrderCard key={o.id} appId={app.id} order={o} />
+                    <OrderCard key={o.id} appId={app.id} order={o} runner={app.runner} />
                   ))}
                 </ul>
               )}
@@ -122,7 +122,7 @@ function CardRef({ value }: { value: string }) {
   )
 }
 
-function OrderCard({ appId, order }: { appId: string; order: FactoryOrderView }) {
+function OrderCard({ appId, order, runner }: { appId: string; order: FactoryOrderView; runner?: 'wsl' | 'host' }) {
   const t = useT()
   const status = shownStatus(order)
   const tries = order.tries[order.station] ?? 0
@@ -137,6 +137,8 @@ function OrderCard({ appId, order }: { appId: string; order: FactoryOrderView })
       {reason && <span className="faint small">{reason}</span>}
       <Budget row={order} label={order.ref} />
       {tries > 0 && <Tag>{t('factory.tries', { n: Math.min(tries, MAX_TRIES), max: MAX_TRIES })}</Tag>}
+      {/* Work outside the sealed box says so on its card: the word, with a warn glyph, never colour alone. */}
+      {runner && <Tag tone={runner === 'host' ? 'warn' : 'info'}>{t(runner === 'host' ? 'factory.runner.tag.host' : 'factory.runner.tag.wsl')}</Tag>}
       {order.needsYou && order.command && (
         <span className="factory-card-copy">
           <CopyCommand command={order.command} forRef={order.ref} />
