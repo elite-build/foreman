@@ -333,7 +333,8 @@ export function checkTidyDraft(
   // Re-adding a line retired in the last 14 days needs the person's own words to have asked for it.
   const now = ctx.now ?? Date.parse(`${ctx.today}T12:00:00Z`)
   for (const a of [...added, ...replaced, ...merged]) {
-    const said = a.words.map((w) => byId.get(w)?.said ?? '')
+    // Words said before a line was retired can't ask for it again: Undo reads the same words again, and they wrote it.
+    const said = a.words.map((w) => byId.get(w)).filter((w): w is TidyWords => Boolean(w)).map((w) => ({ text: w.said, at: w.at }))
     if (reAddBlocked(a.text, ctx.retired ?? [], now, said)) reject('re-added', `“${a.text.slice(0, 80)}” was retired in the last 14 days and the person didn’t ask for it again.`)
   }
   if (rejects.length) return { ok: false, rejects: dedupe(rejects) }
@@ -400,14 +401,16 @@ function dedupe(rejects: TidyReject[]): TidyReject[] {
 
 /**
  * A line a run (or a tidy-up) would write back that the tidy-up (or the person's Forget) retired in the last 14 days:
- * kept out, unless the person's own words (`said`) asked for it, which they did when they hold its words.
+ * kept out, unless the person's own words (`said`) asked for it, which they did when they hold its words. Words with a
+ * time count only when said after the line was retired (those before it are what wrote it).
  */
-export function reAddBlocked(line: string, retired: readonly { text: string; at: string }[], now: number, said: readonly string[]): boolean {
+export function reAddBlocked(line: string, retired: readonly { text: string; at: string }[], now: number, said: readonly (string | { text: string; at: string })[]): boolean {
   const key = lineKey(line)
   if (!key) return false
-  const hit = retired.some((r) => now - Date.parse(r.at) <= READD_GUARD_MS && lineKey(r.text) === key)
-  if (!hit) return false
-  return !said.some((s) => lineKey(`- ${s}`).includes(key))
+  const hits = retired.filter((r) => now - Date.parse(r.at) <= READD_GUARD_MS && lineKey(r.text) === key)
+  if (!hits.length) return false
+  const latest = Math.max(...hits.map((r) => Date.parse(r.at)))
+  return !said.some((s) => (typeof s === 'string' || Date.parse(s.at) > latest) && lineKey(`- ${typeof s === 'string' ? s : s.text}`).includes(key))
 }
 
 /** The lines of a run's new MEMORY.md text that the guard keeps out (lines it didn't have before only). */

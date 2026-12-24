@@ -185,6 +185,10 @@ describe('tidy-up: checking the draft', () => {
     // The person said it again: it may come back.
     const asked = tidyInputs([{ kind: 'message', where: '#x', at: '2026-12-22T00:00:00Z', said: 'Please use Sonnet for builds again.' }])
     expect(checkTidyDraft(MEMORY, JSON.stringify({ add: [{ text: 'Use Sonnet for builds.', words: ['w1'] }] }), { ...ctx, words: asked, retired }).ok).toBe(true)
+    // The same words said before it was retired (an Undo reads them again: they are what wrote it) don't ask for it again.
+    const before = tidyInputs([{ kind: 'message', where: '#x', at: '2026-12-19T00:00:00Z', said: 'Please use Sonnet for builds again.' }])
+    const again = checkTidyDraft(MEMORY, JSON.stringify({ add: [{ text: 'Use Sonnet for builds.', words: ['w1'] }] }), { ...ctx, words: before, retired })
+    expect(again.ok ? [] : again.rejects.map((r) => r.code)).toEqual(['re-added'])
     // After 14 days the guard is over.
     expect(reAddBlocked('Use Sonnet for builds.', retired, Date.parse('2027-01-05T00:00:00Z'), [])).toBe(false)
     // A run's write: only lines it didn't have before are looked at.
