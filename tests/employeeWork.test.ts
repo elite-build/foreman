@@ -1220,6 +1220,17 @@ describe('employee work: projects and follow-ups (docs/ai-employees.md §15)', (
     expect(f.db.employeeTask(task.id)!.result!.artifacts).toEqual([`${mocks}1-a.html`, 'docs/elsewhere.md', ARTIFACT])
   })
 
+  it('refuses to wake the publisher on its pull request when its agent has no hook to hold it from merging', async () => {
+    const f = await rig()
+    const base = definition('e-max1', 'Max')
+    f.definitions.set('e-max1', { ...base, model: { ...base.model, agent: 'codex' } })
+    const task = await stage(f, { requestId: 'project:p1:follow-up:pr', contract: {}, project: { id: 'p1', kind: 'follow-up', round: 1, partId: 'reqs', pr: true } })
+    await settle()
+    expect(f.db.employeeTask(task.id)).toMatchObject({ state: 'waiting', waitingOn: 'person' })
+    expect(f.db.employeeTask(task.id)!.reason).toMatch(/only claude can be held from merging/)
+    expect(f.launches).toHaveLength(0)
+  })
+
   it('holds a follow-up asked while the same employee’s project task runs until that run ends, then runs it', async () => {
     const f = await rig()
     const part = await stage(f)
