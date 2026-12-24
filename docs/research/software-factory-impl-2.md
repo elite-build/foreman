@@ -620,6 +620,10 @@ The real `verify.ts`, `pullRequest.ts` and `AppGit` run against real git, with a
 hash. `tests/factoryLine.e2e.test.ts` runs every real station on fakes, from `new` to a dry-run PR, killing and
 restarting once per station. It also takes one usage-limit pause that resumes by itself at a fake reset time.
 
+### 4.11 Runners (2026-12-24, decision 2026-12-24)
+
+`createBox` takes the run and hands it to one of three runners by the app's setting: `dockerRunner` (4.1, moved as it was), `hostRunner` or `wslRunner`. The stations don't change, since every command still goes through `kit.box.run(BoxRun)`. The setting is `runner:<app>` and `runner:default` in `factory_settings` (default docker), written by `FactoryService.setRunner` with a `runner-set` event. `gate` reads the runner once at a station-start and pins it until `finish` (`FactoryRunners.pin`), asks `FactoryRunners.ready(appId)` (docker: the sandbox's pass; host and wsl: their own doctor's) and skips the model-credential gate for host. A station that ran outside the box records `runner` in its events; Verify's `notVerified` gets `Not sealed` or `Partly sealed` first for every runner the order's stations used. Host and wsl never call the proxy, so no spend or turn meter runs (`No meter` is listed with them). `BoxJudge.app.local` is how host and wsl start the app on a chosen loopback port with no forwarder. The host's copy of the judge runner is `resources/factory/judge-runner` (package.json and lockfile at the image's pins, checked by a test). Open: WSL's `WSLENV` forwarding with interop off, `wsl --install --name`, drvfs with automount off and Electron under WSL were written from documentation and not run on a real distro; the owner's first `wsl-setup` is that check.
+
 ## 5. Month 4
 
 ### 5.1 The Electron and API profiles (K2)

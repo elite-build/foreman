@@ -12,6 +12,48 @@ Turn on **Settings → Advanced → Experimental → Flows**, or run `foreman se
 
 Start Docker, then run `foreman factory doctor`. It starts a container as a work order would and checks from inside that it is sealed. The first run builds the factory image, which takes minutes. Orders do not start until it has passed, so run it once after each start of Foreman. The app's git history is not in the box at all (see below), and the doctor proves it: nothing of it is mounted, and a `.GIT/config` and a `GIT~1/config` written into the app folder leave it unchanged.
 
+## Where agents run
+
+Each app has a **runner**: where its agent and its commands run. `docker` is the default and the only sealed one. Choose one app at a time, or set a default for apps that have no choice of their own. See [the decision](decisions.md) for why the other two exist.
+
+| | **docker** (default) | **wsl** | **host** |
+|---|---|---|---|
+| What the agent's code can reach | Only the app's folder. The internet only through the allowlist proxy. | Only the app's folder (mounted into a dedicated distro `foreman-factory`), not your Windows drives, programs or PATH. **The whole internet, unrestricted.** | **Everything you can reach:** your files, your logins (Claude, git, gh), the network, and Foreman's data folder, where each app's git history lives. |
+| Model credential | The subscription token (or API key) stays in the proxy. The container never sees it. | The same token, passed as `CLAUDE_CODE_OAUTH_TOKEN` in the run's environment. **The agent's code can read it**, unlike in Docker. | Your own Claude login on this computer. No `claude setup-token` and no factory key. |
+| Memory | Docker Desktop's VM, about 1.5 to 2 GB, plus the containers. | The WSL VM (shared with any other WSL use). | Nothing beyond the work itself. |
+| Sealed? | Yes. | Partly: no internet allowlist, and the token is in the agent's environment. | No. The app under test can answer the acceptance judge itself. |
+| Switch to it | `foreman factory runner <app> docker` | Once: `foreman factory runner wsl-setup`, then `foreman factory runner <app> wsl` | `foreman factory runner <app> host --i-accept-no-sandbox` |
+
+`foreman factory runner` shows the default and every app's runner; `foreman factory runner <app>` shows one. `--default <runner>` sets the default instead of an app. Only you can set it: an agent can't move its own app out of the box. Each change is a `runner-set` record. A work order that is running keeps its runner until its station ends, and the next station uses the new one. On macOS and Linux `host` means this computer and `wsl` is refused.
+
+`foreman factory doctor [<app>]` checks the runner each app uses, and no station starts until that runner has passed.
+
+- **docker:** as above.
+- **host:** `claude` is found and signed in (`claude auth status`), `node`, `npm` and `git` are present and, on Windows, Git for Windows' `sh`. The doctor also installs Foreman's own copy of the acceptance judge's runner into `<data folder>/factory/judge` (`npm ci` at the versions the Docker image pins, then Chromium for Playwright). It does that only here, never during a station, and only once.
+- **wsl:** the distro `foreman-factory` exists (an exact name: another distro called `factory` is not it), `/etc/wsl.conf` has automount, interop and appendWindowsPath off, node, claude and the judge runner are at their pinned versions, and the users `factory` and `factory-judge` exist.
+
+### Host
+
+`sh -c` lines run with Git for Windows' `sh` on Windows (and `/bin/sh` elsewhere); nothing runs through a shell otherwise, and `claude` is the real executable. The environment is Foreman's agent base with every `FOREMAN_*` variable, the launch and CLI tokens, `GH_TOKEN`, `GITHUB_TOKEN` and `GITLAB_TOKEN` removed, so a host run can't act as Foreman or push. It still reads your `~/.claude` settings, hooks and CLAUDE.md. The timeout and abort kill the whole process tree. Memory and pid limits do not apply, `display` is ignored (an Electron app opens a real window on your desktop), and there is no spend or turn meter, since the proxy is what counted: only each run's own turn limit holds. A judged run starts the app as a child process on a free localhost port and runs the judge from Foreman's own copy, with the verdict taken only from the judge's output, as in Docker. Foreman still keeps the app's git directory in its data folder and checks the app's folder before every run, but a host agent can reach that data folder.
+
+### WSL
+
+`foreman factory runner wsl-setup` creates the distro (`wsl --install Ubuntu-24.04 --name foreman-factory --no-launch`), writes `/etc/wsl.conf`, creates the users `factory` and `factory-judge` (uid 1999), installs Node, Claude Code and the judge runner at the versions of the Docker image, and stops the distro. It downloads several hundred megabytes and prints each step (also in `<data folder>/factory/wsl-setup.log`). Each run mounts only the run's folder at `/work/<run id>` with `mount -t drvfs`, runs `wsl.exe -d foreman-factory -u factory --cd /work/<run id> --exec <command>` with no shell, and unmounts when it ends. A judged run starts the app as `factory` on a free port and runs the judge as `factory-judge` on a read-only mount, reaching the app at `127.0.0.1`. The model token goes in the `WSLENV` environment of the call, never on a command line.
+
+### Docker's memory
+
+To cap Docker Desktop's VM, create `%UserProfile%\.wslconfig` with:
+
+```
+[wsl2]
+memory=4GB
+processors=4
+```
+
+then run `wsl --shutdown` and start Docker Desktop again. The same file limits the `foreman-factory` distro, since WSL runs every distro in one VM.
+
+Work on host or WSL says so: the work order's evidence, its pull request body and the Pull request page list **Not sealed** or **Partly sealed** first under "Not verified", and the Factory screens show the runner on the app's page and a tag on each board card.
+
 ## Where the history lives
 
 Foreman keeps each app's git history in its own data folder (`factory/git/<app id>.git`, a bare repository), not in the app's folder. The folder holds your files and nothing else: no `.git`, and the factory refuses to run while it holds one, in any case (`.git`, `.GIT`), under its Windows short name (`GIT~1`) or as a file, or while it holds a link (a symlink or a junction, which could point at a network share). Docker Desktop on Windows and macOS has a case-insensitive disk, so a box could otherwise reach a `.git` in the folder through another name; that is why the history is kept out of reach. The app's code is published from Foreman's own copy (a mirror in the same data folder) as `factory/*` branches. To work in the folder with your own git, clone the `factory/*` branch from your GitHub repository into a folder of your own instead of running `git init` in the app's folder. An app made by an earlier Foreman has its `.git` moved out of the folder once, the next time Foreman starts, before any work runs.

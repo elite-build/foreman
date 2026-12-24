@@ -34,9 +34,21 @@ A heading with the date and the decision as a statement, then four short paragra
 
 Don't delete or rewrite an entry that no longer holds. Add a new entry, and put `**Superseded** by <new entry's heading>.` as the old entry's first line.
 
+## 2026-12-24: The owner may run an app's factory work on WSL or directly on the host; Docker stays the default
+
+**Narrows** 2026-12-23 (repository code only in a sealed container): an app may choose another runner, one by one.
+
+**Decision.** Each app has a runner (`foreman factory runner`), with a factory-wide default that starts as docker. `wsl` runs the work in a dedicated distro (`foreman-factory`) that sees only the work folder, with unrestricted internet and the model token in the agent's environment. `host` runs it on the owner's computer, as the owner, with their own Claude login. Setting a runner is admin tier and never an agent's; host needs `--i-accept-no-sandbox`. Work done outside the box says "Not sealed" or "Partly sealed" first in its evidence, its pull request and its pages.
+
+**Why.** Docker Desktop's VM costs about 1.5 to 2 GB of RAM, and the owner wants their normal Claude login without `claude setup-token`. They accept that the host is not sealed.
+
+**Turned down.** Removing Docker, or making host the default: the box is the only runner that keeps credentials out of the agent's reach. Passing the owner's `gh` or git logins to host runs: only Foreman's process publishes.
+
+**Revisit when.** The owner never uses docker, or a run on host or WSL hurts them (then drop it, or default to docker only for unfamiliar plans).
+
 ## 2026-12-23: The software factory runs repository code only in a sealed container; the model credential stays in a proxy, and only Foreman's own process publishes
 
-**Narrows** 2026-11-17 (an AI employee has what a workspace's agent has, and no limits) for factory work orders only.
+**Narrows** 2026-11-17 (an AI employee has what a workspace's agent has, and no limits) for factory work orders only. **Narrowed by** 2026-12-24 (an app may run on WSL or the host).
 
 **Decision.** A factory work order's steps run in a container with no host mounts but the app's folder (which holds no `.git`: the app's history is in Foreman's data folder, out of any container's reach, because a case-insensitive disk lets `.GIT` or `GIT~1` reach a mounted `.git`), no Docker socket, no Foreman pipe and an internal network. Its only way out is an egress proxy that allows listed hosts, holds the model credential (the owner's Claude subscription token by default, or an API key) and keeps a hard token budget. Publishing pushes the verified commit to the app's own repository with the owner's GitHub login, from Foreman's process, never the container's, as a draft PR. Foreman never merges. For now the owner runs every push: the Pull request station only stores the plan and its hash, and `foreman factory publish <order> --plan <hash>` is what pushes.
 
