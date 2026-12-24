@@ -21,6 +21,7 @@ import { ENV_METHODS } from './env'
 import { FACTORY_METHODS } from './factory'
 import { FACTORY_CONTROL_METHODS } from './factoryControl'
 import { FACTORY_PUBLISHING_METHODS } from './factoryPublishing'
+import { FACTORY_RUNNER_METHODS } from './factoryRunner'
 import { FACTORY_RECORDS_METHODS } from './factoryRecords'
 import { FLOW_METHODS } from './flows'
 import { LINEAGE_METHODS } from './lineage'
@@ -134,6 +135,7 @@ export const METHODS: Record<string, CliMethod> = {
   ...FACTORY_CONTROL_METHODS,
   ...FACTORY_RECORDS_METHODS,
   ...FACTORY_PUBLISHING_METHODS,
+  ...FACTORY_RUNNER_METHODS,
   ...LINEAGE_METHODS,
   // Personas (who a flow's step is): reads in read, add/remove of personal ones in act.
   ...PERSONA_METHODS,

@@ -1029,6 +1029,7 @@ async function main(): Promise<void> {
     service: demoRoot ? undefined : serviceHost(started),
     factory: started.factory,
     factorySandbox: started.factorySandbox,
+    factoryRunners: demoRoot ? undefined : started.factoryRunners,
     factoryKey: started.factoryKey,
     factoryPublishing: demoRoot ? undefined : started.factoryPublishing,
     factoryGitDir: started.factoryGitDir

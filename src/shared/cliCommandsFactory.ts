@@ -4,6 +4,7 @@ import { TARGET_CHOICES } from './factoryProfiles'
 import type { CommandSpec } from './cliCommands'
 import { FACTORY_CONTROL_COMMANDS } from './cliCommandsFactoryControl'
 import { FACTORY_PUBLISHING_COMMANDS } from './cliCommandsFactoryPublishing'
+import { FACTORY_RUNNER_COMMANDS } from './cliCommandsFactoryRunner'
 import { FACTORY_RECORDS_COMMANDS } from './cliCommandsFactoryRecords'
 import { APP_REF, FACTORY_OFF_NOTE, STDIN_SECRET, TARGET_REF } from './cliCommandsFactoryKit'
 
@@ -29,6 +30,7 @@ ${FACTORY_OFF_NOTE}`
 
 const DOCTOR_DETAILS = `Starts a sealed container exactly as a work order would be, on a throwaway internal network and an empty folder, and checks from inside it: not root, no capabilities, no sudo, a read-only root, only the app folder mounted from this computer, no docker.sock, no home or keyring folders of this computer, no route out, no internet, no outside DNS, and neither this computer's gateway nor its loopback reachable. It then starts the factory's proxy on its own networks and checks through it: a host off the list, this computer and the model API by tunnel are refused, npm is reached, and the model route replaces the key the container sends and refuses batches, files and web tools. It removes the container, network and folder afterwards.
 Work orders do not start until this has passed on the current Docker daemon since Foreman started: run it once after each start. The first run builds the sandbox image, which takes minutes and fetches from the network. Docker must be running on this computer (a remote daemon is refused).
+Each app's runner is checked (foreman factory runner): docker as above; host: claude found and logged in, node, npm and git present, and on Windows Git's sh, plus Foreman's own copy of the acceptance judge's runner (installed here with npm ci, once); wsl: the foreman-factory distro, its /etc/wsl.conf, the pinned node, claude and judge versions and the factory user. No work order starts on a runner that hasn't passed.
 Exit codes: 0 every check passed, 1 a check failed or Docker isn't usable. With --json: { items: [{ name, status, detail, fix? }], text }.
 ${FACTORY_OFF_NOTE}`
 
@@ -142,8 +144,8 @@ ${FACTORY_OFF_NOTE}`,
     path: ['factory', 'doctor'],
     group: 'work',
     summary: 'Prove the work-order sandbox is sealed, from inside a real container',
-    usage: 'foreman factory doctor',
-    args: [],
+    usage: 'foreman factory doctor [<app>]',
+    args: [{ name: 'app', required: false, help: 'Check only this app’s runner (every runner in use when left out)' }],
     options: {},
     examples: ['foreman factory doctor', 'foreman factory doctor --json'],
     exitCodes: { 1: 'A check failed, or Docker isn’t running on this computer', 7: 'The factory is off' },
@@ -215,4 +217,4 @@ ${FACTORY_OFF_NOTE}`,
   }
 ]
 
-export const FACTORY_COMMANDS: CommandSpec[] = [...FACTORY_CORE_COMMANDS, ...FACTORY_CONTROL_COMMANDS, ...FACTORY_RECORDS_COMMANDS, ...FACTORY_PUBLISHING_COMMANDS]
+export const FACTORY_COMMANDS: CommandSpec[] = [...FACTORY_CORE_COMMANDS, ...FACTORY_CONTROL_COMMANDS, ...FACTORY_RECORDS_COMMANDS, ...FACTORY_PUBLISHING_COMMANDS, ...FACTORY_RUNNER_COMMANDS]

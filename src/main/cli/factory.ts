@@ -20,6 +20,8 @@ import type {
   FactoryWaitResult
 } from '../../shared/cli/factory'
 import { PUBLISH_NEEDS_PLAN } from '../../shared/cli/factory'
+import type { DoctorItem } from '../../cli/protocol'
+import { FACTORY_RUNNERS, type FactoryRunner } from '../../shared/factoryRunner'
 import { FactoryError, holdAsk, type FactoryHold, type FactoryService } from '../factory'
 import { factoryKeyProblem } from '../factoryEgress'
 import { HardenedGit, publishDryRun } from '../factoryPublish'
@@ -101,7 +103,7 @@ export function findTarget(factory: FactoryService, word: string): Target {
 const APP_DONE: LinePosition<AppStation> = { station: 'setup', status: 'done', tries: {} }
 
 /** What holds a line back: the factory's, as `holdOfOrder` and `holdOfApp` give them. */
-export type FactoryHolds = Pick<FactoryService, 'holdOfApp' | 'holdOfOrder'>
+export type FactoryHolds = Pick<FactoryService, 'holdOfApp' | 'holdOfOrder'> & Partial<Pick<FactoryService, 'runnerOf'>>
 
 /** A work order's row. `hold` is what keeps it queued, or stopped at a station-start (a gate: the doctor, the key, a halt). */
 export function orderRow(order: FactoryOrder, appRef: string, hold?: FactoryHold): FactoryOrderRow {
@@ -132,8 +134,10 @@ export function appRow(app: FactoryApp, orders: FactoryOrder[], appRef: string, 
   const hold =
     app.position.status !== 'done' ? (going(app.position.status) ? holds.holdOfApp(app.id) : undefined) : current && going(current.position.status) ? holds.holdOfOrder(current.id) : undefined
   const needs = hold ? holdAsk(hold) : needsYou(appRef, app.position, current, app.pausedFor)
+  const runner = holds.runnerOf?.(app.id)
   return {
     id: app.id,
+    ...(runner === 'wsl' || runner === 'host' ? { runner } : {}),
     name: app.name,
     folder: app.folder,
     phase: appPhase(app.position, orders),
@@ -368,16 +372,28 @@ const stop: MethodDef = {
 
 const doctor: MethodDef = {
   tier: 'act',
-  async handle(host): Promise<FactoryDoctorResult> {
+  async handle(host, params): Promise<FactoryDoctorResult> {
     const factory = await factoryOn(host)
     if (!host.factorySandbox) throw new CliCodedError('not-supported', 'This Foreman has no sandbox to check.')
-    const items = await host.factorySandbox.doctor()
+    // The runner each app uses is checked (the factory's default when there are no apps), or the one app's; Docker's checks keep their own names.
+    const runners = host.factoryRunners
+    const word = textParam(paramsObject(params), 'app', { optional: true })
+    const used = new Set<FactoryRunner>(
+      !runners ? ['docker'] : word ? [runners.of(findApp(factory.apps(), word).id)] : factory.apps().length ? factory.apps().map((a) => runners.of(a.id)) : [runners.defaultRunner()]
+    )
+    const items: DoctorItem[] = []
+    for (const runner of FACTORY_RUNNERS.filter((r) => used.has(r))) {
+      const found = runner === 'docker' || !runners ? await host.factorySandbox.doctor() : await runners.doctor(runner)
+      items.push(...(runner === 'docker' ? found : found.map((i) => ({ ...i, name: i.name.startsWith(runner) ? i.name : `${runner}: ${i.name}` }))))
+    }
+    const unsealed = [...used].filter((r) => r !== 'docker')
     // Held work orders look again now: they start when it passed, and say why not when it didn't.
     factory.recheck()
     const problems = items.filter((i) => i.status === 'problem')
     const lines = columns(items.map((i) => [i.status, i.name, i.detail]))
     if (problems.length) lines.push('', `${problems.length} ${problems.length === 1 ? 'problem' : 'problems'}; work orders will not start until this passes:`, ...problems.map((p) => `  ${p.name}: ${p.detail}${p.fix ? `. ${p.fix}` : ''}`))
     else if (host.factorySandbox.isDemo) lines.push('', 'This is a recording made for the demo: no Docker was asked, and no work order will start.')
+    else if (unsealed.length) lines.push('', `Every check passed. Work orders may start, but on ${unsealed.join(' and ')} they are ${unsealed.includes('host') ? 'not sealed' : 'only partly sealed'}.`)
     else lines.push('', 'The sandbox is sealed: every check passed. Work orders may start.')
     return { items, text: lines.join('\n') }
   }

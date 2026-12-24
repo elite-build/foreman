@@ -10,7 +10,7 @@ The `foreman` command drives the running Foreman app from a terminal: start work
 foreman · drives the running Foreman app
 
 Work           run, wait, send, cancel, resume-at, checks, status, report, review, decide, ask,
-               new, approvals, approve, deny, stopped, factory (30 commands: foreman help factory)
+               new, approvals, approve, deny, stopped, factory (32 commands: foreman help factory)
 Workspaces     export, import, ws (22 commands: foreman help ws)
 Chats          tabs, tab new|set|close|reopen|fork, chat, queue, rewind, resume-now, mcp, slash,
                search
@@ -929,7 +929,10 @@ The software factory is experimental: every factory command answers “The facto
 Prove the work-order sandbox is sealed, from inside a real container
 
 Usage:
-  foreman factory doctor
+  foreman factory doctor [<app>]
+
+Arguments:
+  <app>        Check only this app’s runner (every runner in use when left out) (optional)
 
 Common options:
       --json   Print the result as JSON (FOREMAN_JSON=1 does the same)
@@ -948,6 +951,7 @@ Exit codes:
 
 Starts a sealed container exactly as a work order would be, on a throwaway internal network and an empty folder, and checks from inside it: not root, no capabilities, no sudo, a read-only root, only the app folder mounted from this computer, no docker.sock, no home or keyring folders of this computer, no route out, no internet, no outside DNS, and neither this computer's gateway nor its loopback reachable. It then starts the factory's proxy on its own networks and checks through it: a host off the list, this computer and the model API by tunnel are refused, npm is reached, and the model route replaces the key the container sends and refuses batches, files and web tools. It removes the container, network and folder afterwards.
 Work orders do not start until this has passed on the current Docker daemon since Foreman started: run it once after each start. The first run builds the sandbox image, which takes minutes and fetches from the network. Docker must be running on this computer (a remote daemon is refused).
+Each app's runner is checked (foreman factory runner): docker as above; host: claude found and logged in, node, npm and git present, and on Windows Git's sh, plus Foreman's own copy of the acceptance judge's runner (installed here with npm ci, once); wsl: the foreman-factory distro, its /etc/wsl.conf, the pinned node, claude and judge versions and the factory user. No work order starts on a runner that hasn't passed.
 Exit codes: 0 every check passed, 1 a check failed or Docker isn't usable. With --json: { items: [{ name, status, detail, fix? }], text }.
 The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy; nothing is published unless you turn publishing on for an app and run `foreman factory publish` yourself.
 ```
@@ -1649,6 +1653,73 @@ Exit codes:
 
 Reads the draft pull request Foreman opened for a work order, with gh, and prints its head commit, state, merge commit and checks. It changes nothing on GitHub. A draft pull request has CI only if the repository's workflows run on drafts: GitHub starts `pull_request` workflows for a draft unless the workflow skips it, and a push to the factory/* branch may start others, so there may be no checks to show.
 Exit codes: 0 read, 7 nothing was published or gh could not read it, 8 no such work order.
+The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy; nothing is published unless you turn publishing on for an app and run `foreman factory publish` yourself.
+```
+
+### foreman factory runner
+
+```text
+Show or set where an app’s factory work runs: docker (sealed), wsl or host
+
+Usage:
+  foreman factory runner [<app> [docker|wsl|host]] [--default docker|wsl|host] [--i-accept-no-sandbox]
+
+Arguments:
+  <app>                      An app’s id, name or folder (all apps and the default when left out) (optional)
+  <runner>                   docker, wsl or host (the app’s current runner is shown when left out) (one of: docker, wsl, host) (optional)
+
+Options:
+      --default <runner>     Set the factory-wide default runner, for apps without a setting of their own (one of: docker, wsl, host)
+      --i-accept-no-sandbox  Needed for host: you accept that the work is not sealed and runs on this computer as you
+
+Common options:
+      --json                 Print the result as JSON (FOREMAN_JSON=1 does the same)
+  -q, --quiet                Hide progress lines and notes
+  -y, --yes                  Answer yes to confirmations
+  -h, --help                 Show this command’s help
+
+Examples:
+  foreman factory runner
+  foreman factory runner acme
+  foreman factory runner acme wsl
+  foreman factory runner acme host --i-accept-no-sandbox
+  foreman factory runner --default docker
+
+Exit codes:
+  2  A missing or unusable option, or host without --i-accept-no-sandbox
+  7  The factory is off, or the runner can’t be used here (wsl before wsl-setup, or off Windows)
+  8  No such app
+  Every code: foreman help exit-codes
+
+Where an app's work orders run their agent and their commands (the "runner"). docker is the default and the only sealed one: a container with no host mounts but the app's folder, no way out but an allowlisting proxy that holds the model credential. wsl runs the work in a dedicated WSL distro (foreman-factory, set up by `foreman factory runner wsl-setup`) that sees only the work folder: it uses less memory than Docker Desktop, but it has unrestricted internet access and the model token is in the agent's environment. host runs everything directly on this computer, as you, with your own Claude login and no container: no sealing at all, and it needs --i-accept-no-sandbox. On macOS and Linux host means this computer and wsl is refused.
+With <app> and a runner it sets that app's; with --default and a runner it sets the factory's default, which every app without a setting of its own uses (a new factory starts on docker). With only <app> it shows that app's runner, and with nothing it shows the default and every app's. A change is recorded as a runner-set event. A work order that is running keeps its runner until its station ends; the next station uses the new one.
+Work done on host or wsl says so in the work order's evidence ("Not sealed" or "Partly sealed") and in its pull request. `foreman factory doctor` checks the chosen runner, and no station starts until it passes. Exit codes: 0 done, 2 a missing or unusable option, 7 the factory is off or the runner can't be used here, 8 no such app. Never from an agent turn: an agent must not move its own app out of the box.
+The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy; nothing is published unless you turn publishing on for an app and run `foreman factory publish` yourself.
+```
+
+### foreman factory runner wsl-setup
+
+```text
+Create and set up the foreman-factory WSL distro the wsl runner uses (Windows)
+
+Usage:
+  foreman factory runner wsl-setup
+
+Common options:
+      --json   Print the result as JSON (FOREMAN_JSON=1 does the same)
+  -q, --quiet  Hide progress lines and notes
+  -y, --yes    Answer yes to confirmations
+  -h, --help   Show this command’s help
+
+Examples:
+  foreman factory runner wsl-setup
+
+Exit codes:
+  1  A step failed
+  7  The factory is off, or this is not Windows
+  Every code: foreman help exit-codes
+
+Creates the WSL distro the wsl runner uses, once, and prints each step. It installs Ubuntu 24.04 as a distro named foreman-factory (your other distros are not touched), writes /etc/wsl.conf there with the Windows drives not mounted, Windows programs not runnable and the Windows PATH off, creates the users factory (runs the agent and the app) and factory-judge (uid 1999, runs the acceptance tests), installs Node and Claude Code at the versions the Docker image pins and the acceptance judge's runner, then stops the distro. It downloads several hundred megabytes and can take many minutes; progress is also written to <data folder>/factory/wsl-setup.log. Run it again to repair a distro that is half done. Windows only. Exit codes: 0 done, 1 a step failed (the reply says which), 7 the factory is off or this is not Windows. Never from an agent turn.
 The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy; nothing is published unless you turn publishing on for an app and run `foreman factory publish` yourself.
 ```
 

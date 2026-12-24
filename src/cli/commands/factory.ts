@@ -10,6 +10,7 @@ import type { Run } from '../command'
 import { noMoreWords, printText, str, wholeOption } from './automationKit'
 import { factoryControlRunners } from './factoryControl'
 import { factoryPublishingRunners } from './factoryPublishing'
+import { factoryRunnerRunners } from './factoryRunner'
 import { factoryRecordsRunners } from './factoryRecords'
 import { readSecret } from './input'
 
@@ -100,9 +101,9 @@ const stop: Run = async (ctx) => {
 }
 
 const doctor: Run = async (ctx) => {
-  noMoreWords(ctx, 0, 'foreman factory doctor')
+  noMoreWords(ctx, 1, 'foreman factory doctor [<app>]')
   // The first run builds the sandbox image (minutes), so the call isn't cut short.
-  const result = await ctx.send<FactoryDoctorResult>('factory-doctor', {}, { waiting: true })
+  const result = await ctx.send<FactoryDoctorResult>('factory-doctor', ctx.args[0] ? { app: ctx.args[0] } : {}, { waiting: true })
   printText(ctx, result)
   if (result.items.some((i) => i.status === 'problem')) process.exitCode = 1
 }
@@ -163,4 +164,4 @@ const factoryCoreRunners: Record<string, Run> = {
   'factory publish': publish
 }
 
-export const factoryRunners: Record<string, Run> = { ...factoryCoreRunners, ...factoryControlRunners, ...factoryRecordsRunners, ...factoryPublishingRunners }
+export const factoryRunners: Record<string, Run> = { ...factoryCoreRunners, ...factoryControlRunners, ...factoryRecordsRunners, ...factoryPublishingRunners, ...factoryRunnerRunners }

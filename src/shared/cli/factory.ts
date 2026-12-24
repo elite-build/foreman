@@ -23,6 +23,8 @@ export interface FactoryOrderRow {
 }
 export interface FactoryAppRow {
   id: string
+  // Where the app's work runs, when it isn't the sealed docker box (decision 2026-12-24); absent means docker.
+  runner?: 'wsl' | 'host'
   name: string
   folder: string
   phase: AppPhase
@@ -126,6 +128,15 @@ export interface FactoryPublishResult {
   published?: { url: string; head: string }
   text: string
 }
+/** `foreman factory runner`: the default and each app's runner, or the one just set. */
+export interface FactoryRunnerResult {
+  default: string
+  apps: { app: string; runner: string; own: boolean }[]
+  text: string
+  // `wsl-setup`: each step and whether it worked.
+  steps?: { name: string; status: 'ok' | 'problem'; detail: string }[]
+}
+
 /** `foreman factory publishing on|off|status`. */
 export interface FactoryPublishingResult {
   app: string

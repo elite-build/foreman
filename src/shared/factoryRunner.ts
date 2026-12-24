@@ -33,3 +33,11 @@ export const WSL_NOTICE =
 
 export const RUNNER_REFUSED_HERE = (runner: FactoryRunner, platform: string): string | null =>
   runner === 'wsl' && platform !== 'win32' ? 'The wsl runner needs Windows with WSL. On this computer use docker or host.' : null
+
+/** An app's runner from the stored settings: its own, else the factory's default, else docker. `read` is the settings table. */
+export function runnerOfSettings(read: (key: string) => unknown, appId: string | undefined): FactoryRunner {
+  const own = appId === undefined ? undefined : read(runnerSetting(appId))
+  if (isFactoryRunner(own)) return own
+  const fallback = read(DEFAULT_RUNNER_SETTING)
+  return isFactoryRunner(fallback) ? fallback : 'docker'
+}

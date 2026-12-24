@@ -41,6 +41,7 @@ import {
   type PausedFor
 } from '../shared/factory'
 import { RESUME_BUFFER_MS } from '../shared/usageLimit'
+import { DEFAULT_RUNNER_SETTING, isFactoryRunner, runnerOfSettings, runnerResidual, runnerSetting, type FactoryRunner } from '../shared/factoryRunner'
 import { BUILT_IN_PROFILES, TARGET_CHOICES, WEB_PROFILE, profileFingerprintText } from '../shared/factoryProfiles'
 import type { ForemanDb } from './db'
 import type { EgressBudget, EgressRun } from './factoryEgress'
@@ -178,7 +179,10 @@ export interface FactoryHost {
   stations?: StationRunners
   // null when the sandbox's doctor has passed on this daemon in this process; otherwise why work orders may not start.
   // Absent (tests, F2): orders start as before.
-  sandboxReady?: () => Promise<string | null>
+  sandboxReady?: (appId: string) => Promise<string | null>
+  // Which runner an app's stations run in (decision 2026-12-24), asked at each station-start. `pin` holds the answer until the station ends
+  // (`unpin`), so a change of the setting takes effect at the next station. Absent (tests): docker.
+  runners?: { pin(appId: string): FactoryRunner; unpin(appId: string): void }
   // Settles the egress proxies a crashed or closed Foreman left behind, and removes the doctor's leftovers. Awaited by
   // start() before recovery; an error is logged.
   sweep?: () => Promise<void>
@@ -191,7 +195,7 @@ export interface FactoryHost {
   // The kill switch: why the factory is halted, or null. Gates every admission and every station-start (D34).
   halted?: () => string | null
   // null when the factory holds a model credential; otherwise what to do about it. Gates the MODEL_STATIONS.
-  modelReady?: () => Promise<string | null> | string | null
+  modelReady?: (appId: string) => Promise<string | null> | string | null
   // Starts a timer and returns what cancels it. Default: setTimeout, which doesn't keep the process alive. Tests inject.
   timer?: (run: () => void, ms: number) => () => void
   // What the stored model credential makes the budget: model calls ('subscription') or dollars ('api', the default).
@@ -228,6 +232,8 @@ interface Plan {
   recovered: boolean
   attempt: number
   feedback?: string
+  // The runner this station started on, when it isn't docker.
+  runner?: FactoryRunner
 }
 
 const hex = /^[0-9a-f]{12,64}$/
@@ -1224,6 +1230,49 @@ export class FactoryService {
     return this.held
   }
 
+  /** The runner an app's work is set to (its own setting, else the factory's default, else docker). */
+  runnerOf(appId: string): FactoryRunner {
+    return runnerOfSettings((k) => this.db.factorySetting(k), appId)
+  }
+
+  /** True when the app has a runner setting of its own (not just the factory's default). */
+  hasOwnRunner(appId: string): boolean {
+    return isFactoryRunner(this.db.factorySetting(runnerSetting(appId)))
+  }
+
+  /** The factory-wide default runner. */
+  defaultRunner(): FactoryRunner {
+    return runnerOfSettings((k) => this.db.factorySetting(k), undefined)
+  }
+
+  /**
+   * Sets an app's runner, or the factory's default when `appId` is null (then every app without a setting of its own is changed).
+   * Each change is a `runner-set` event on the app. A station already running keeps its runner until it ends.
+   */
+  async setRunner(appId: string | null, runner: FactoryRunner): Promise<{ changed: string[] }> {
+    const out = await this.serial(async () => {
+      this.requireOn()
+      const at = this.iso()
+      const changed: string[] = []
+      this.tx(() => {
+        const apps = appId === null ? this.liveApps() : [this.mustApp(appId)]
+        const before = new Map(apps.map((a) => [a.id, this.runnerOf(a.id)]))
+        this.db.putFactorySetting(appId === null ? DEFAULT_RUNNER_SETTING : runnerSetting(appId), runner)
+        for (const a of apps) {
+          const from = before.get(a.id)
+          if (from === runner) continue
+          changed.push(a.id)
+          this.db.appendFactoryEvent({ appId: a.id, orderId: null, kind: 'runner-set', data: { runner, from, scope: appId === null ? 'default' : 'app' }, at })
+          this.pending.add(a.id)
+        }
+      })
+      return { changed }
+    })
+    // Outside the queue, like unhalt: held work looks at its gate again, now for the new runner.
+    this.recheck()
+    return out
+  }
+
   /** What holds a work order back at its admission or a station-start, or undefined. */
   holdOfOrder(orderId: string): FactoryHold | undefined {
     return this.holds.get(orderId)
@@ -1275,7 +1324,7 @@ export class FactoryService {
   }
 
   /** The first gate that holds `station` back, or null. Halted first, then the sandbox, then the model credential. */
-  private async gate(station: string): Promise<FactoryHold | null> {
+  private async gate(station: string, appId: string): Promise<FactoryHold | null> {
     const why = (what: string) => (err: unknown) => `${what} couldn’t be consulted: ${err instanceof Error ? err.message : String(err)}`
     // A hook that throws (even synchronously) holds the line instead of ending its pump; an unreadable switch holds it too.
     const consult = <T>(hook: () => Promise<T> | T): Promise<T> => Promise.resolve().then(hook)
@@ -1283,12 +1332,12 @@ export class FactoryService {
     const halted = await consult(() => this.halted()).catch(why('the kill switch'))
     if (halted !== null) return { gate: 'halted', reason: halted }
     if (BOX_STATIONS.includes(station) && host.sandboxReady) {
-      const hold = await consult(() => host.sandboxReady?.() ?? null).catch(why('the doctor'))
+      const hold = await consult(() => host.sandboxReady?.(appId) ?? null).catch(why('the doctor'))
       this.held = hold
       if (hold !== null) return { gate: 'sandbox', reason: hold }
     }
     if (MODEL_STATIONS.includes(station) && host.modelReady) {
-      const hold = await consult(() => host.modelReady?.() ?? null).catch(why('the model credential'))
+      const hold = await consult(() => host.modelReady?.(appId) ?? null).catch(why('the model credential'))
       if (hold !== null) return { gate: 'model', reason: hold }
     }
     return null
@@ -1322,7 +1371,7 @@ export class FactoryService {
     if (position.status === 'queued') {
       // A precondition of the service, not a rule of the line: a line is admitted only once nothing holds it back. It stays
       // queued until then.
-      const hold = await this.gate(line.stations[0])
+      const hold = await this.gate(line.stations[0], appId)
       if (hold) {
         this.holds.set(key, hold)
         return 'end'
@@ -1340,7 +1389,7 @@ export class FactoryService {
     }
     const station = position.station
     // The same gates at every station, not only the first: the sandbox, the credential or the switch may have changed since.
-    const hold = await this.gate(station)
+    const hold = await this.gate(station, appId)
     if (hold) {
       this.holds.set(key, hold)
       return 'end'
@@ -1356,7 +1405,9 @@ export class FactoryService {
     this.active.set(appId, controller)
     const target = (line.failTo as Record<string, string | undefined>)[station] ?? station
     const attempt = ((position.tries as Record<string, number | undefined>)[target] ?? 0) + 1
-    return { appId, orderId: order?.id, station, controller, recovered, attempt, ...(feedback ? { feedback } : {}) }
+    // The runner is read once, here, and held until the station ends: a change meanwhile applies to the next station.
+    const runner = BOX_STATIONS.includes(station) ? this.host.runners?.pin(appId) : undefined
+    return { appId, orderId: order?.id, station, controller, recovered, attempt, ...(feedback ? { feedback } : {}), ...(runner && runner !== 'docker' ? { runner } : {}) }
   }
 
   private async runStation(plan: Plan): Promise<StationResult> {
@@ -1375,6 +1426,7 @@ export class FactoryService {
 
   /** The result of a station, under the queue. Dropped when the line was stopped meanwhile. */
   private finish(plan: Plan, result: StationResult): void {
+    this.host.runners?.unpin(plan.appId)
     if (this.active.get(plan.appId) === plan.controller) this.active.delete(plan.appId)
     const app = this.db.factoryApp(plan.appId)
     if (!app) return
@@ -1391,15 +1443,17 @@ export class FactoryService {
     const reopen = (reopenWhen: string) => ({ data: { reopenWhen }, patch: { reopenWhen } })
     // Evidence is checked whatever its type says; a fail or a hold keeps its reason and drops evidence it can't use.
     const checked = evidenceOf(station, result.evidence)
+    // A station that ran outside the sealed box says so in its own events, and Verify's evidence says so for the whole order.
+    const ran = plan.runner ? { runner: plan.runner } : {}
     const fail = (reason: string, evidence?: Evidence) =>
-      this.apply(plan.appId, plan.orderId, { kind: 'fail', station, reason }, { spentCents, ...(evidence ? { data: { ...evidence } } : {}), blocked: reopen(DEFAULT_REOPEN_WHEN) })
+      this.apply(plan.appId, plan.orderId, { kind: 'fail', station, reason }, { spentCents, ...(evidence || ran ? { data: { ...evidence, ...ran } } : {}), blocked: reopen(DEFAULT_REOPEN_WHEN) })
     if (result.outcome === 'fail') {
       return fail(checked.problems.length ? `${result.reason} (Its evidence was dropped: ${checked.problems.join(' ')})` : result.reason, checked.evidence)
     }
     if (result.outcome === 'hold') {
       const reopenWhen = typeof result.reopenWhen === 'string' && result.reopenWhen.trim() ? result.reopenWhen : DEFAULT_REOPEN_WHEN
       const reason = checked.problems.length ? `${result.reason} (Its evidence was dropped: ${checked.problems.join(' ')})` : result.reason
-      const data = { ...(checked.evidence ?? {}), reopenWhen }
+      const data = { ...(checked.evidence ?? {}), ...ran, reopenWhen }
       return this.apply(plan.appId, plan.orderId, { kind: 'hold', station, reason }, { data, patch: { reopenWhen } })
     }
     if (checked.problems.length) return fail(`The ${station} station gave evidence that can’t be used. ${checked.problems.join(' ')}`)
@@ -1417,7 +1471,7 @@ export class FactoryService {
     }
     // Verify's and Review's commit: kept only as a full commit id, on the order and in the pass event.
     const commit = order && (station === 'verify' || station === 'review') && /^[0-9a-f]{40}$/.test(result.commit ?? '') ? result.commit : undefined
-    const evidence = checked.evidence
+    const evidence = order && station === 'verify' ? this.withRunnerResidual(plan, checked.evidence) : checked.evidence
     // Each key the station may write (STATION_WRITES); a key from another station is dropped.
     const writes = this.writesOf(order ? 'order' : 'app', station, order ? result.order : result.app)
     // A pass into a person station: what the station wrote comes first, then the packet is built from the rows just
@@ -1435,11 +1489,20 @@ export class FactoryService {
       const packet = this.packetForNext(plan.appId, plan.orderId, station)
       this.apply(plan.appId, plan.orderId, { kind: 'pass', station, ...(packet ? { packet } : {}) }, {
           spentCents,
-          ...(result.note || commit || evidence ? { data: { ...evidence, ...(result.note ? { note: result.note } : {}), ...(commit ? { commit } : {}) } } : {}),
+          ...(result.note || commit || evidence || plan.runner ? { data: { ...evidence, ...ran, ...(result.note ? { note: result.note } : {}), ...(commit ? { commit } : {}) } } : {}),
           // A pass without a commit clears an older one: a stale commit must never stand for the new run's evidence.
           ...(order && (station === 'verify' || station === 'review') ? { patch: station === 'verify' ? { verifiedCommit: commit } : { reviewedCommit: commit } } : {})
         })
     })
+  }
+
+  /** Verify's evidence with the runner residual first in `notVerified`: every runner this order's stations used (the events say which), not today's setting. */
+  private withRunnerResidual(plan: Plan, evidence: Evidence | undefined): Evidence | undefined {
+    const used = new Set<FactoryRunner>(plan.runner ? [plan.runner] : [])
+    for (const e of this.db.factoryEvents(plan.appId, { orderId: plan.orderId ?? null })) if (e.data.runner === 'host' || e.data.runner === 'wsl') used.add(e.data.runner)
+    const lines = runnerResidual(used)
+    if (!lines.length) return evidence
+    return { ...evidence, notVerified: [...lines, ...(evidence?.notVerified ?? []).filter((n) => !lines.includes(n))] }
   }
 
   /** The station's own keys of what it asked to write onto its app or order; any other key is dropped. */

@@ -145,6 +145,8 @@ import { factoryDetail, factoryOverview } from './factoryView'
 import { FactoryEgress, FactoryKeyStore } from './factoryEgress'
 import { FactoryPublishing } from './factoryPublishing'
 import { FactorySandbox } from './factorySandbox'
+import { FactoryRunners } from './factoryRunners'
+import { runnerChecks } from './factoryRunnerChecks'
 import { makeStations } from './factoryStations'
 import { appGitDir } from './factoryStations/appGit'
 import { createStationKit } from './factoryStations/kit'
@@ -424,6 +426,8 @@ export class Core {
   readonly factory: FactoryService
   // Where its work orders run, and the doctor that proves it sealed (orders don't start until it has passed).
   readonly factorySandbox: FactorySandbox
+  // Which runner each factory app's work uses, and the gate for it (decision 2026-12-24).
+  readonly factoryRunners: FactoryRunners
   // The egress proxy a work order's model and npm traffic goes through, and where its model key is kept (docs/research/software-factory-impl.md §5).
   readonly factoryEgress: FactoryEgress
   readonly factoryKey: FactoryKeyStore
@@ -1095,6 +1099,7 @@ export class Core {
     })
     this.factorySandbox = new FactorySandbox(dockerCli, { bundle: () => this.factoryProxyBundle(), demo: () => this.demoMode })
     this.factoryKey = new FactoryKeyStore(secrets)
+    this.factoryRunners = new FactoryRunners({ db: () => store.db, sandbox: this.factorySandbox, checks: runnerChecks({ dataDir: store.dir, key: () => this.factoryKey.get() }) })
     this.factoryPublishing = new FactoryPublishing({ db: () => store.db, dataDir: store.dir })
     this.factoryGitDir = (appId) => appGitDir(store.dir, appId)
     this.factoryEgress = new FactoryEgress({
@@ -1111,12 +1116,13 @@ export class Core {
       record: (run, lines) => this.factory.recordSpend(run, lines),
       demo: () => this.demoMode
     })
-    const stationKit = createStationKit({ db: () => store.db, cli: dockerCli, sandbox: this.factorySandbox, egress: this.factoryEgress, secrets, dataDir: store.dir, demo: () => this.demoMode })
+    const stationKit = createStationKit({ db: () => store.db, cli: dockerCli, sandbox: this.factorySandbox, egress: this.factoryEgress, secrets, dataDir: store.dir, demo: () => this.demoMode, runners: this.factoryRunners })
     this.factory = new FactoryService({
       db: () => store.db,
       enabled: () => store.state.settings.flows,
       now: () => Date.now(),
-      sandboxReady: () => this.factorySandbox.ready(),
+      sandboxReady: (appId) => this.factoryRunners.ready(appId),
+      runners: this.factoryRunners,
       sweep: () => this.factoryEgress.sweep(),
       // Apps made before the git directory moved out of the app folder: moved once, before any station runs.
       migrate: async (apps) => {
@@ -1132,7 +1138,8 @@ export class Core {
       frozen: () => this.demoMode,
       stations: makeStations(stationKit),
       halted: () => stationKit.halted(),
-      modelReady: () => (this.factoryKey.get() ? null : MODEL_NOT_READY),
+      // On the host the agent uses the owner's own Claude login (the doctor checks it), so no factory credential is needed.
+      modelReady: (appId) => (this.factoryRunners.of(appId) === 'host' || this.factoryKey.get() ? null : MODEL_NOT_READY),
       budgetMode: () => this.factoryKey.get()?.mode ?? 'api'
     })
     // The window's Factory mode asks again when an app's records change (only while Flows is on).

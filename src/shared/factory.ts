@@ -526,6 +526,8 @@ export type FactoryEventKind =
   | 'budget-raised'
   | 'halted'
   | 'unhalted'
+  // { runner, from, scope: 'app' | 'default' }: an app's runner setting changed (decision 2026-12-24)
+  | 'runner-set'
   | 'discarded'
   | 'review-note'
   // { name, sha256, bytes }
