@@ -200,6 +200,16 @@ describe('skills: the Skills tab’s service, through the memory service', () =>
     }
   })
 
+  it('keeps a proposed new skill under the name the person gave it in Edit…', async () => {
+    const { memory } = await rig()
+    const proposed = await memory.propose('o1', 'run-1', { kind: 'write', path: skillPath('e-uma1', 'pick-one-gate'), text: skillText(SKILL), expectedBlob: null }, { employeeId: 'e-uma1', taskId: 't1', why: 'Again.' })
+    if (!proposed.ok) throw new Error('not proposed')
+    const kept = await memory.keepProposal('o1', proposed.id, skillText({ ...SKILL, name: 'choose-one-gate' }))
+    expect(kept.ok).toBe(true)
+    expect((await memory.read('o1', skillPath('e-uma1', 'choose-one-gate'))).text).toContain('name: choose-one-gate')
+    expect((await memory.read('o1', skillPath('e-uma1', 'pick-one-gate'))).text).toBeUndefined()
+  })
+
   it('keeps an employee’s proposed skill with the person’s edits in the one commit that keeps it, and says who proposed it', async () => {
     const { root, db, memory, skills } = await rig()
     const proposed = await memory.propose('o1', 'run-1', { kind: 'write', path: skillPath('e-uma1', 'pick-one-gate'), text: skillText(SKILL), expectedBlob: null }, { employeeId: 'e-uma1', taskId: 't1', why: 'You picked from options 4 times.' })
