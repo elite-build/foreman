@@ -18,7 +18,7 @@ export interface ExecResult {
   stdout: string
   stderr: string
 }
-export type RunnerExec = (file: string, args: string[], o?: { cwd?: string; env?: Record<string, string>; timeoutMs?: number; shell?: boolean; onOutput?: (chunk: string) => void }) => Promise<ExecResult>
+export type RunnerExec = (file: string, args: string[], o?: { cwd?: string; env?: Record<string, string>; timeoutMs?: number; shell?: boolean; stdin?: string; onOutput?: (chunk: string) => void }) => Promise<ExecResult>
 
 /** Runs a program to its end, never through a shell unless `shell` is asked for (npm.cmd on Windows, with arguments of Foreman's own). */
 export const realExec: RunnerExec = (file, args, o = {}) =>
@@ -27,6 +27,8 @@ export const realExec: RunnerExec = (file, args, o = {}) =>
       const code = err ? (typeof (err as { code?: unknown }).code === 'number' ? (err as { code: number }).code : null) : 0
       resolve({ code, stdout, stderr: err && code === null ? `${stderr}${err.message}` : stderr })
     })
+    child.stdin?.on('error', () => undefined)
+    child.stdin?.end(o.stdin ?? '')
     if (o.onOutput) {
       child.stdout?.on('data', (c: string) => o.onOutput?.(c))
       child.stderr?.on('data', (c: string) => o.onOutput?.(c))

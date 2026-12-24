@@ -16,10 +16,9 @@ import { realProbe, findGitSh, gitUnixBin } from '../shells'
 import { realAppFolder } from '../factorySandbox'
 import { JUDGE_BIN } from '../factoryJudge'
 import { appGitDir, createAppGit } from './appGit'
-import { DEFAULT_OUTPUT_BYTES, STREAM_END_MS, Tail, collect } from './boxIo'
+import { DEFAULT_OUTPUT_BYTES, attach, supervise, type RunChild, type Started } from './boxIo'
 import { resolveProfile } from './profile'
 import type { BoxJudge, BoxResult, BoxRun, StationDeps } from './kit'
-import type { Readable, Writable } from 'node:stream'
 
 // How much of the app's own output a judged run keeps.
 const APP_LOG_BYTES = 16 * 1024
@@ -37,14 +36,7 @@ export function hostEnv(base: Record<string, string>): Record<string, string> {
   return env
 }
 
-export interface HostChild {
-  pid?: number
-  stdin: Writable
-  stdout: Readable
-  stderr: Readable
-  exited: Promise<number>
-  kill(): void
-}
+export type HostChild = RunChild
 /** Everything the runner asks of the computer, so a test can describe any one. */
 export interface HostIo {
   platform: string
@@ -150,59 +142,17 @@ export function createHostRunner(deps: StationDeps, io: HostIo = realHostIo(deps
   // Children that have exited: their pid may belong to another process by now, so a kill never goes to it.
   const finished = new WeakSet<HostChild>()
 
-  interface Started {
-    child: HostChild
-    out: Tail
-    err: Tail
-    ended: Promise<unknown>
-  }
-  function start(argv: readonly string[], r: BoxRun, cwd: string, env: Record<string, string>, o: { stdin?: string; max: number }): Started {
+  function start(argv: readonly string[], cwd: string, env: Record<string, string>, o: { stdin?: string; max: number }): Started {
     const cmd = hostCommand(argv, io)
     const runEnv = cmd.unixBin ? withPathFirst(env, cmd.unixBin, sep) : env
     const child = io.spawn(cmd.file, cmd.args, { cwd, env: runEnv })
     void child.exited.then(() => finished.add(child))
-    const out = new Tail(o.max)
-    const err = new Tail(o.max)
-    const ended = Promise.all([collect(child.stdout, out), collect(child.stderr, err)])
-    child.stdin.on('error', () => undefined)
-    child.stdin.end(o.stdin ?? '')
-    return { child, out, err, ended }
+    return attach(child, o)
   }
 
-  /** The whole tree of a child, gone: the process and everything it started. */
+  /** The whole tree of each child, gone: the process and everything it started. */
   async function killAll(children: HostChild[]): Promise<void> {
     await Promise.all(children.filter((c) => !finished.has(c)).map((c) => (c.pid !== undefined ? io.killTree(c.pid) : Promise.resolve()).catch(() => undefined).then(() => c.kill())))
-  }
-
-  /** Waits for `main` with the run's timeout and abort killing every process in `all`. */
-  async function supervise(main: Started, all: () => HostChild[], r: BoxRun): Promise<BoxResult> {
-    let timedOut = false
-    let aborted = false
-    let killed = false
-    const kill = (): void => {
-      if (killed) return
-      killed = true
-      void killAll(all())
-    }
-    const timer = setTimeout(() => {
-      timedOut = true
-      kill()
-    }, r.timeoutMs)
-    const onAbort = (): void => {
-      aborted = true
-      kill()
-    }
-    r.signal.addEventListener('abort', onAbort, { once: true })
-    if (r.signal.aborted) onAbort()
-    let code: number
-    try {
-      code = await main.child.exited
-    } finally {
-      clearTimeout(timer)
-      r.signal.removeEventListener('abort', onAbort)
-    }
-    await Promise.race([main.ended, new Promise<void>((resolve) => setTimeout(resolve, STREAM_END_MS).unref?.())])
-    return { code: timedOut || aborted ? null : code, stdout: main.out.text(), stderr: main.err.text(), timedOut, aborted }
   }
 
   async function runJudged(r: BoxRun, j: BoxJudge, folder: string, env: Record<string, string>): Promise<BoxResult> {
@@ -218,12 +168,12 @@ export function createHostRunner(deps: StationDeps, io: HostIo = realHostIo(deps
       Object.entries(j.env).map(([k, v]) => [k, v === String(j.app.port) ? String(port) : v.replaceAll('{host}', LOOPBACK).replaceAll(`:${j.app.port}`, `:${port}`)])
     )
     const max = r.maxOutputBytes ?? DEFAULT_OUTPUT_BYTES
-    const app = start(['sh', '-c', j.app.local.command.replaceAll('{port}', String(port))], r, folder, appEnv, { max: APP_LOG_BYTES })
+    const app = start(['sh', '-c', j.app.local.command.replaceAll('{port}', String(port))], folder, appEnv, { max: APP_LOG_BYTES })
     let judge: Started | undefined
     const unlink = await io.linkModules(judgeFolder, path.join(judgeDir, 'node_modules'))
     try {
-      judge = start(hostJudgeCommand(r.command, judgeDir), r, judgeFolder, { ...env, ...judgeEnv }, { max })
-      const result = await supervise(judge, () => [app.child, ...(judge ? [judge.child] : [])], r)
+      judge = start(hostJudgeCommand(r.command, judgeDir), judgeFolder, { ...env, ...judgeEnv }, { max })
+      const result = await supervise(judge, () => void killAll([app.child, ...(judge ? [judge.child] : [])]), r)
       return { ...result, appLog: `${app.out.text()}${app.err.text()}`.slice(-APP_LOG_BYTES) }
     } finally {
       // The app and everything it started, whatever happened (a judge that threw, a station that was aborted).
@@ -246,9 +196,9 @@ export function createHostRunner(deps: StationDeps, io: HostIo = realHostIo(deps
       if (r.proxy !== 'none') throw new Error('A judged run reaches nothing outside: its proxy must be none.')
       return runJudged(r, r.judge, folder, env)
     }
-    const started = start(r.command, r, folder, env, { stdin: r.stdin, max: r.maxOutputBytes ?? DEFAULT_OUTPUT_BYTES })
+    const started = start(r.command, folder, env, { ...(r.stdin !== undefined ? { stdin: r.stdin } : {}), max: r.maxOutputBytes ?? DEFAULT_OUTPUT_BYTES })
     try {
-      return await supervise(started, () => [started.child], r)
+      return await supervise(started, () => void killAll([started.child]), r)
     } finally {
       // A command that left something running (a dev server, a watcher) leaves it no longer: its tree is killed with the run.
       await killAll([started.child])
