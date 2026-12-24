@@ -38,11 +38,11 @@ Don't delete or rewrite an entry that no longer holds. Add a new entry, and put 
 
 **Narrows** 2026-12-23 (repository code only in a sealed container): an app may choose another runner, one by one.
 
-**Decision.** Each app has a runner (`foreman factory runner`), with a factory-wide default that starts as docker. `wsl` runs the work in a dedicated distro (`foreman-factory`) that sees only the work folder, with unrestricted internet and the model token in the agent's environment. `host` runs it on the owner's computer, as the owner, with their own Claude login. Setting a runner is admin tier and never an agent's; host needs `--i-accept-no-sandbox`. Work done outside the box says "Not sealed" or "Partly sealed" first in its evidence, its pull request and its pages.
+**Decision.** Each app has a runner (`foreman factory runner`), with a factory-wide default that starts as docker. `wsl` runs the work in a dedicated distro (`foreman-factory`) that sees only the work folder, with unrestricted internet and the model token in the agent's environment. `host` runs it on the owner's computer, as the owner, with their own Claude login. Setting a runner is admin tier and never an agent's; host needs `--i-accept-no-sandbox`. Work done outside the box says "Not sealed" or "Partly sealed" first in its evidence, its pull request and its pages. On host that label is the only protection, and only as good as the records: the agent runs as the owner, so the `foreman` command it can run (which reads its token from the data folder) is the owner at a terminal and can approve, publish, change runners and rewrite the records, and `gh`'s and Git's stored logins work. That can't be closed while the agent is the owner's own process; host is for apps and plans the owner trusts.
 
 **Why.** Docker Desktop's VM costs about 1.5 to 2 GB of RAM, and the owner wants their normal Claude login without `claude setup-token`. They accept that the host is not sealed.
 
-**Turned down.** Removing Docker, or making host the default: the box is the only runner that keeps credentials out of the agent's reach. Passing the owner's `gh` or git logins to host runs: only Foreman's process publishes.
+**Turned down.** Removing Docker, or making host the default: the box is the only runner that keeps credentials out of the agent's reach. Passing the owner's `gh` or git tokens to host runs in the environment (their stored logins can't be withheld). Running WSL runs side by side: every app's run is the same Linux user, so they take turns.
 
 **Revisit when.** The owner never uses docker, or a run on host or WSL hurts them (then drop it, or default to docker only for unfamiliar plans).
 

@@ -10,8 +10,9 @@ export const runnerSetting = (appId: string): string => `runner:${appId}`
 export const DEFAULT_RUNNER_SETTING = 'runner:default'
 
 /** What an order's evidence says when work ran outside the sealed box. First in `notVerified`, so the pull request opens with it. */
-export const NOT_SEALED = 'Not sealed: agent code ran as you, with your files and logins, and the app could have answered the judge itself.'
-export const PARTLY_SEALED = 'Partly sealed: the WSL distro has no internet allowlist, and the model token was in the agent’s environment.'
+export const NOT_SEALED =
+  'Not sealed: agent code ran as you, with your files and logins. It could have run the foreman command as you (approving, publishing, changing runners) and rewritten Foreman’s records, this one included, and the app could have answered the judge itself.'
+export const PARTLY_SEALED = 'Partly sealed: the WSL distro has no internet allowlist, the model token was in the agent’s environment, and it shares one Linux VM with your other WSL distros and Docker Desktop.'
 /** Said where host and WSL runs have no meter: the proxy is what counts a run’s cost and turns. */
 export const NO_METER = 'No spend or turn meter ran: only each run’s own turn limit applied.'
 
@@ -27,9 +28,9 @@ export function runnerResidual(used: Iterable<FactoryRunner>): string[] {
 
 /** What `host` means, said in plain words wherever it is chosen. */
 export const NO_SANDBOX_NOTICE =
-  'The host runner is not sealed. The agent and the code it writes run on this computer as you: they can read and change your files, use your logins (Claude, git, gh) and reach the network, and the app under test can answer the acceptance judge itself. Foreman’s git history for the app stays in its data folder, which that code can reach. Only choose it for apps and plans you trust.'
+  'The host runner is not sealed. The agent and the code it writes run on this computer as you: they can read and change your files, use your logins (Claude, git, gh) and reach the network, and the app under test can answer the acceptance judge itself. It can also run the foreman command as you (the command reads its token from Foreman’s data folder, which that code can reach), so it can approve and publish its own work orders, change any app’s runner and rewrite Foreman’s records, the Not sealed label included. Only choose it for apps and plans you trust.'
 export const WSL_NOTICE =
-  'The WSL runner is partly sealed. Work runs in a dedicated distro (foreman-factory) that sees only the work folder, but it has unrestricted internet access, and the model token is in the agent’s environment, so the agent’s code can read it.'
+  'The WSL runner is partly sealed. Work runs in a dedicated distro (foreman-factory) that sees only the work folder, but it has unrestricted internet access, and the model token is in the agent’s environment, so the agent’s code can read it. Runs take turns: one in the distro at a time, whichever app.'
 
 export const RUNNER_REFUSED_HERE = (runner: FactoryRunner, platform: string): string | null =>
   runner === 'wsl' && platform !== 'win32' ? 'The wsl runner needs Windows with WSL. On this computer use docker or host.' : null
