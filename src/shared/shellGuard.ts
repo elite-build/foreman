@@ -87,18 +87,30 @@ const PREFIX_PROGRAMS = new Set(['env', 'sudo', 'command', 'exec', 'time', 'nohu
 
 /** The index of the program a simple command runs, past assignments (`X=1`) and prefixes (`env`, `sudo`, `command`). -1: none. */
 function programAt(words: string[]): number {
+  let prefixed = false
+  let first = -1
   for (let i = 0; i < words.length; i++) {
     const w = words[i]
     if (/^[A-Za-z_]\w*=/.test(w)) continue
-    if (PREFIX_PROGRAMS.has(programName(w))) continue
+    if (PREFIX_PROGRAMS.has(programName(w))) {
+      prefixed = true
+      continue
+    }
     // The options of a prefix (`env -i`, `sudo -u root`, `nice -n 5`) aren't the program.
     if (i > 0 && (w.startsWith('-') || (/^\d+$/.test(w) && /^-n$/.test(words[i - 1])))) continue
     // `timeout 10s gh …`: its duration isn't the program either.
     if (i > 0 && /^\d+(?:\.\d+)?[smhd]?$/.test(w) && programName(words[i - 1]) === 'timeout') continue
-    return i
+    if (!prefixed) return i
+    // After a prefix, an option's value (`sudo -u root`, `xargs -I {}`, `timeout -s KILL 10`) may look like the program:
+    // a program the guard reads, further on, is the one it runs.
+    if (first < 0) first = i
+    if (GUARDED_PROGRAMS.test(programName(w))) return i
   }
-  return -1
+  return first
 }
+
+/** The programs `refuses` reads, and the wrappers whose command it reads. */
+const GUARDED_PROGRAMS = /^(?:gh|glab|hub|git|curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod|xh|xhs|aria2c|(?:ba|z|da|k|a)?sh|cmd|powershell|pwsh|eval|find)$/
 
 /** A program as typed or by its path: `/usr/bin/git`, `C:\Program Files\Git\cmd\git.exe` → `git`. */
 function programName(word: string): string {
@@ -226,7 +238,9 @@ function gitPushes(args: readonly string[], protectedBranches: readonly string[]
   if (sub === 'send-pack') return true
   if (sub === 'config') return rest.some((a) => PUSH_CONFIG.test(a))
   // On the default branch a plain `git push` goes to it, so the publisher stays off it (restoring a file from it, after `--`, is fine).
-  if (sub === 'checkout' || sub === 'switch' || sub === 'branch' || sub === 'worktree') {
+  if (sub === 'checkout' || sub === 'switch' || sub === 'branch' || sub === 'worktree' || sub === 'symbolic-ref') {
+    // Listing branches (`git branch --merged main`, `--contains main`) moves nothing.
+    if (sub === 'branch' && rest.some((a) => /^(?:--(?:no-)?merged|--(?:no-)?contains|--points-at|--list|-l|-a|-r|--all|--remotes|--show-current)(?:=|$)/.test(a))) return false
     const dash = rest.indexOf('--')
     const { positional, flags } = readArgs(dash >= 0 ? rest.slice(0, dash) : rest, CHECKOUT_VALUES)
     // `git checkout main -- file` restores a file and stays on the branch: only a new branch's name counts then.

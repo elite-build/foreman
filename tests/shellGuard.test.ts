@@ -127,7 +127,11 @@ describe('the publisher on its followed pull request: what its shell refuses', (
       'xargs -n 1 gh pr merge < prs.txt',
       'watch -n 5 gh pr merge 42',
       'find . -maxdepth 0 -exec gh pr merge 42 \\;',
-      'find . -execdir git push origin HEAD:main +'
+      'find . -execdir git push origin HEAD:main +',
+      'echo 42 | xargs -I {} gh pr merge {}',
+      'timeout -s KILL 10 gh pr merge 42',
+      'sudo -u root gh pr merge 42',
+      'git symbolic-ref HEAD refs/heads/main'
     ])
       expect([cmd, refused(cmd, ['trunk'])]).toEqual([cmd, true])
     // What a publisher does every day stays allowed.
@@ -142,7 +146,12 @@ describe('the publisher on its followed pull request: what its shell refuses', (
       'gh api graphql -f query=\'query($n: Int!) { repository(owner: "o", name: "r") { pullRequest(number: $n) { title } } }\' -F n=42',
       'timeout 600 npm test',
       'find . -name "*.snap" -exec rm {} \\;',
-      'bash -c -- "npm test"'
+      'bash -c -- "npm test"',
+      'git branch --merged main',
+      'git branch --contains main',
+      'git symbolic-ref --short HEAD',
+      'sudo -u me npm test',
+      'xargs -I {} rm {}'
     ])
       expect([cmd, refused(cmd, ['trunk'])]).toEqual([cmd, false])
     // A default branch Foreman doesn't know ('' for a repository without one) protects nothing extra.
