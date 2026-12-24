@@ -141,7 +141,7 @@ export function localDay(at: number, zone: string): string {
   }
 }
 
-export const morningTiming =(view: MorningCheckView): string => `${view.time}|${view.days.join(',')}|${view.zone}`
+export const morningTiming = (view: MorningCheckView): string => `${view.time}|${view.days.join(',')}|${view.zone}`
 
 export interface MorningContext {
   now: number
