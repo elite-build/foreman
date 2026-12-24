@@ -22,6 +22,18 @@ export function trustedCommenter(association: string | undefined, author: string
   return Boolean(prAuthor && author.toLowerCase() === prAuthor.toLowerCase())
 }
 
+/**
+ * Whether a failed read of the review was a rate limit (HTTP 403 or 429, "rate limit", abuse or secondary limits, or a
+ * retry-after or exhausted x-ratelimit header in what gh printed), and how long to leave it alone: 2 minutes doubling to
+ * an hour with each limit in a row (`step`, from the last), or `Retry-After` seconds when it says. Null: not a limit.
+ */
+export function rateLimitWait(message: string, previousStep = 0): { step: number; ms: number } | null {
+  if (!/rate limit|abuse detection|secondary rate|too many requests|\b(?:http|status)[ :]*(?:403|429)\b|x-ratelimit-remaining:\s*0|retry-after/i.test(message)) return null
+  const step = Math.min(previousStep ? previousStep * 2 : 2 * 60_000, 60 * 60_000)
+  const header = /retry-after:\s*(\d+)/i.exec(message)
+  return { step, ms: Math.min(Math.max(step, header ? Number(header[1]) * 1000 : 0), 60 * 60_000) }
+}
+
 /** At most this much of the review the publisher is woken with (others' comments and change requests). */
 const MAX_REVIEW_ITEMS = 10
 const MAX_REVIEW_TEXT = 1_500

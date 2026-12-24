@@ -119,7 +119,7 @@ import {
   withOwnersResolved
 } from '../shared/projects'
 import type { Loadout } from '../shared/agents'
-import { followBody, prLook, resumeFollow, startFollow, stepFollow, stopFollow, type PrFollowAction, type PrReviewItem } from '../shared/prFollow'
+import { followBody, prLook, rateLimitWait, resumeFollow, startFollow, stepFollow, stopFollow, type PrFollowAction, type PrReviewItem } from '../shared/prFollow'
 import { KEEP_MORNINGS, type MorningPost } from '../shared/morningCheck'
 import type { PullRequestInfo } from '../shared/types'
 import type { ForemanDb } from './db'
@@ -846,9 +846,25 @@ export class ProjectService implements EmployeeProjectHooks {
     if (!this.host.prReview) return always ? [] : undefined
     const now = this.host.now?.() ?? Date.now()
     if (!always && now - (this.reviewRead.get(workspaceId) ?? 0) < REVIEW_READ_MS) return undefined
+    // After a rate limit the next read waits out the backoff (it doubles each time, up to an hour).
+    const back = this.reviewBackoff.get(workspaceId)
+    if (!always && back && now < back.until) return undefined
     this.reviewRead.set(workspaceId, now)
-    return this.host.prReview(workspaceId, pr).catch(() => undefined)
+    return this.host.prReview(workspaceId, pr).then(
+      (items) => {
+        this.reviewBackoff.delete(workspaceId)
+        return items
+      },
+      (err: unknown) => {
+        const wait = rateLimitWait(err instanceof Error ? err.message : String(err), back?.step)
+        if (wait) this.reviewBackoff.set(workspaceId, { step: wait.step, until: now + wait.ms })
+        return undefined
+      }
+    )
   }
+
+  /** Per followed workspace: how long the review reads wait after a rate limit, and until when. */
+  private reviewBackoff = new Map<string, { step: number; until: number }>()
 
   /** Inside the queue: one look at the project's pull request. */
   private async observe(projectId: string, workspaceId: string, pr: PullRequestInfo, head: string): Promise<void> {

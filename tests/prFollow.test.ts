@@ -4,7 +4,7 @@
 // rule that lets them push.
 import { describe, expect, it } from 'vitest'
 import { mergesFromShell, publishesFromShell } from '../src/shared/employeeActions'
-import { followBody, MAX_FIX_ROUNDS, prLook, resumeFollow, startFollow, stepFollow, stopFollow, trustedCommenter, type PrFollow, type PrLook } from '../src/shared/prFollow'
+import { followBody, MAX_FIX_ROUNDS, prLook, rateLimitWait, resumeFollow, startFollow, stepFollow, stopFollow, trustedCommenter, type PrFollow, type PrLook } from '../src/shared/prFollow'
 import { publishRule, type ProjectPlan } from '../src/shared/projects'
 import type { PullRequestInfo } from '../src/shared/types'
 
@@ -70,6 +70,16 @@ describe('following a pull request: the step', () => {
     expect(fifth.follow.log).toHaveLength(fourth.follow.log.length)
     const tomorrow = stepFollow(fifth.follow, look({ review: [{ id: 'c4', author: 'maria', body: 'again', kind: 'comment' }] }), { running: false, at: '2026-12-24T09:00:00.000Z' })
     expect(tomorrow.action).toMatchObject({ kind: 'answer' })
+  })
+
+  it('backs off the review poll after a rate limit, doubling to an hour, and honours Retry-After', () => {
+    for (const m of ['gh: API rate limit exceeded (HTTP 403)', 'HTTP 429: too many requests', 'You have exceeded a secondary rate limit', 'x-ratelimit-remaining: 0'])
+      expect(rateLimitWait(m), m).not.toBeNull()
+    expect(rateLimitWait('Could not resolve to a PullRequest')).toBeNull()
+    expect(rateLimitWait('HTTP 403', 0)).toEqual({ step: 120_000, ms: 120_000 })
+    expect(rateLimitWait('HTTP 403', 120_000)).toEqual({ step: 240_000, ms: 240_000 })
+    expect(rateLimitWait('HTTP 403', 3_000_000)?.ms).toBe(3_600_000)
+    expect(rateLimitWait('HTTP 429\nRetry-After: 600', 0)?.ms).toBe(600_000)
   })
 
   it('wakes only for people who direct the work or wrote the pull request', () => {

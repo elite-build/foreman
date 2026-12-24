@@ -1950,6 +1950,53 @@ describe('projects: the publisher follows its pull request (shared/prFollow.ts)'
     expect(r.get(r.id).follow?.log.map((l) => l.kind)).toEqual(['following', 'round', 'passed', 'ready'])
   })
 
+  it('leaves the review alone for longer after each rate limit, and reads again once it is over', async () => {
+    let calls = 0
+    let limited = true
+    const r = await rig({
+      host: {
+        prLook: () => undefined,
+        prReview: async () => {
+          calls++
+          if (limited) throw new Error('gh: API rate limit exceeded (HTTP 403)')
+          return []
+        }
+      }
+    })
+    r.writers.add('e-rav1')
+    const project = await r.start({ requirement: 'Export reports to CSV' })
+    await r.plan({ summary: 's', size: 'small', parts: [{ id: 'build', title: 'Build', owner: 'Ravi', brief: 'Build it.', writes: 'build.md', publishes: true }] })
+    await r.service.decide(project.id, r.get(project.id).waits[0].id, 'approve')
+    r.db.putProject({ ...r.db.project(project.id)!, workspaceId: 'ws-1' })
+    const build = r.task(r.last())
+    r.db.putEmployeeAction({
+      id: 'a-pr', orgId: 'o1', employeeId: 'e-rav1', taskId: build.id, runId: 'r', repoId: 'site', kind: 'pull-request', policy: 'allowed', state: 'sent', key: 'k', via: 'shell',
+      payload: { kind: 'pull-request', workspaceId: 'ws-1', branch: 'ravi/export', base: 'main', head: 'h1', ahead: 1, commits: [], title: 'Export', body: '', repo: 'site', remote: 'origin', remoteUrl: 'github.com/acme/site', connection: 'gh' },
+      result: { link: 'https://github.com/acme/site/pull/42' }, createdAt: build.createdAt, updatedAt: build.createdAt, sentAt: build.createdAt
+    } as unknown as EmployeeAction)
+    await r.close(build.id)
+    const look = async () => {
+      r.service.prObserved('ws-1', { kind: 'ok', pr: { number: 42, url: 'https://github.com/acme/site/pull/42', title: 'Export', state: 'OPEN', isDraft: false, mergeable: 'MERGEABLE', baseRefName: 'main', checks: [] }, headRefOid: 'h1' })
+      await settle()
+    }
+    await look() // following starts (its first look always reads)
+    const first = calls
+    // The first read was limited: it waits 2 minutes, though the plain interval is the same.
+    r.clock.now += 3 * 60_000
+    await look()
+    expect(calls).toBe(first + 1) // limited again: the wait doubles to 4 minutes
+    r.clock.now += 3 * 60_000
+    await look()
+    expect(calls).toBe(first + 1) // still inside it
+    limited = false
+    r.clock.now += 2 * 60_000
+    await look()
+    expect(calls).toBe(first + 2) // over: read, and the backoff is forgotten
+    r.clock.now += 3 * 60_000
+    await look()
+    expect(calls).toBe(first + 3)
+  })
+
   it('doesn’t take a teammate’s push as its own while a follow-up waits on the person, but does take what its run pushed before it asked', async () => {
     const r = await published()
     await r.observe(pr(), 'h1')
