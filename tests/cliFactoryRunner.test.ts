@@ -186,3 +186,43 @@ describe('the runner gate and pin', () => {
     expect(await bad.runners.ready(bid)).toContain('found: claude: x')
   })
 })
+
+describe('the gate, keyed by runner both ways', () => {
+  const runnersWith = (sandboxReady: string | null, settings: Record<string, unknown>) =>
+    new FactoryRunners({
+      db: () => ({ factorySetting: (k: string) => settings[k] }) as unknown as ForemanDb,
+      sandbox: { ready: async () => sandboxReady, doctor: async () => [], isDemo: false },
+      checks: { host: async () => [], wsl: async () => [{ name: 'distro', status: 'problem', detail: 'none' }], setupWsl: async () => [], setupHost: async () => [] },
+      platform: 'win32'
+    })
+
+  it('a host doctor pass does not unlock a docker app, and a docker pass does not unlock host or wsl', async () => {
+    const held = runnersWith('the sandbox doctor has not passed', { 'runner:d': 'docker', 'runner:h': 'host', 'runner:w': 'wsl' })
+    await held.doctor('host')
+    expect(await held.ready('h')).toBeNull()
+    expect(await held.ready('d')).toBe('the sandbox doctor has not passed')
+    // an app with no setting of its own, and an unreadable one, are docker
+    expect(await held.ready('none')).toBe('the sandbox doctor has not passed')
+    const open = runnersWith(null, { 'runner:h': 'host', 'runner:w': 'wsl', 'runner:x': 'podman' })
+    expect(await open.ready('x')).toBeNull()
+    expect(open.of('x')).toBe('docker')
+    expect(await open.ready('h')).toContain('has not run yet for the host runner')
+    await open.doctor('wsl')
+    expect(await open.ready('w')).toContain('found: distro: none')
+  })
+})
+
+describe('who may set a runner', () => {
+  it('refuses a call with a turn token, and a call without the launch token, and serves only the command that holds it', () => {
+    const host = stubHost({ cliToken: () => 'the-token' })
+    const turn = { sessionId: 's1', turnId: 't', token: 'k' }
+    const set = (request: Record<string, unknown>) => tierCheck('factory-runner-set', 'admin', { v: 2, method: 'factory-runner-set', ...request } as never, host)
+    expect(set({ caller: turn, token: 'the-token' })).toMatchObject({ code: 'refused' })
+    expect(set({})).toMatchObject({ code: 'refused' })
+    expect(set({ token: 'not-it' })).toMatchObject({ code: 'refused' })
+    // Version 1 never had the method, so it is refused there too.
+    expect(tierCheck('factory-runner-set', 'admin', { method: 'factory-runner-set' } as never, host)).toMatchObject({ code: 'refused' })
+    // The token alone is what passes: any process of the owner that can read the data folder (a host agent included) holds it.
+    expect(set({ token: 'the-token' })).toBeNull()
+  })
+})
