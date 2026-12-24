@@ -761,7 +761,7 @@ export const CHANNEL_SCREENS = ['channel-questions', 'channel-plan', 'channel-ch
  * The software factory's screens (renderer/src/screens.ts factoryAt), taken only by a run whose scenario has the `factory`
  * part (shared/scenarios.ts: `npm run screens -- --scenario factory`), since the fixture alone holds no factory.
  */
-export const FACTORY_SCREENS = ['factory-floor', 'factory-new-app', 'factory-shape', 'factory-app-approve', 'factory-setup', 'factory-usage-limit', 'factory-order-approve', 'factory-order-paused', 'factory-pull-request', 'factory-line', 'factory-records'] as const
+export const FACTORY_SCREENS = ['factory-floor', 'factory-new-app', 'factory-shape', 'factory-app-approve', 'factory-runner', 'factory-setup', 'factory-usage-limit', 'factory-order-approve', 'factory-order-paused', 'factory-pull-request', 'factory-line', 'factory-records'] as const
 
 // The screens also taken in each colour-vision mode and at 200% (Tiles: the tightest layout at 200%).
 const FOCUS: readonly string[] = ['home', 'workspace-chat', 'tiles', 'settings-agents']

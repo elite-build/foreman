@@ -146,7 +146,7 @@ function openPaused(f: Fixture): void {
 }
 
 // The screens taken with Settings → Advanced → Experimental → Flows on; every other screen turns it off, so they look as they did.
-const FLOW_SCREENS: readonly string[] = ['automations-flows', 'automations-flow-runs', 'automations-flow-run', 'automations-flow-run-models', 'automations-flow-studio', 'automations-flow-studio-step', 'automations-flow-new', 'automations-flow-rename', 'new-workspace-flow', 'workspace-flow', 'workspace-flow-full', 'workspace-lineage', 'factory-floor', 'factory-new-app', 'factory-shape', 'factory-app-approve', 'factory-setup', 'factory-usage-limit', 'factory-order-approve', 'factory-order-paused', 'factory-pull-request', 'factory-line', 'factory-records']
+const FLOW_SCREENS: readonly string[] = ['automations-flows', 'automations-flow-runs', 'automations-flow-run', 'automations-flow-run-models', 'automations-flow-studio', 'automations-flow-studio-step', 'automations-flow-new', 'automations-flow-rename', 'new-workspace-flow', 'workspace-flow', 'workspace-flow-full', 'workspace-lineage', 'factory-floor', 'factory-new-app', 'factory-shape', 'factory-app-approve', 'factory-runner', 'factory-setup', 'factory-usage-limit', 'factory-order-approve', 'factory-order-paused', 'factory-pull-request', 'factory-line', 'factory-records']
 
 /** Flows on or off. A setting, so it outlives the page, like the window layout. */
 async function flowsSetting(on: boolean): Promise<void> {
@@ -823,6 +823,8 @@ const SCREENS: Record<string, (f: Fixture) => Promise<string | null> | string | 
   'factory-new-app': () => factoryAt('acme-reports', 'New app', '.factory-newapp'),
   'factory-shape': () => factoryAt('shelf-api', 'App', '#factory-shape'),
   'factory-app-approve': () => factoryAt('ledger-desk', 'App', '#factory-app-packet'),
+  // Tiny Habits runs on the host (demoFactory.ts): its work orders' cards on the floor say so.
+  'factory-runner': () => factoryAt('tiny-habits', 'Floor', '.factory-board'),
   'factory-setup': () => factoryAt('ledger-desk', 'App', '#factory-setup'),
   'factory-usage-limit': () => factoryAt('ledger-desk', 'Floor', '#factory-limit'),
   'factory-order-approve': () => factoryAt('acme-reports', '', '#factory-packet', 2),
