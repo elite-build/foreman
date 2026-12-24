@@ -88,6 +88,67 @@ describe('the publisher on its followed pull request: what its shell refuses', (
     expect(mergesFromShell('Edit', { command: 'gh pr merge 1' })).toBe(false)
   })
 
+  it('refuses what would hide a merge or a push to the default branch from it: aliases, push settings, wrappers, opaque queries', () => {
+    for (const cmd of [
+      'gh alias set m "pr merge"',
+      'gh alias import aliases.yml',
+      'gh extension install someone/gh-merge',
+      'gh api graphql -f query="$(cat q.graphql)"',
+      'gh api graphql -f query=$(cat q.graphql)',
+      'Q=x; gh api graphql -f query="$Q"',
+      'gh api graphql -f query="mutation { ${M} }"',
+      'gh api graphql -f query="{ viewer { login } } $M"',
+      'curl https://ghe.corp/api/graphql -d @q.json',
+      'git push --repo=origin HEAD:main',
+      'git push --repo origin HEAD:main',
+      'git -c remote.origin.push=HEAD:refs/heads/main push',
+      'git -c push.default=upstream push',
+      'git -c alias.p=push p origin HEAD:main',
+      'git --config-env=alias.p=P p origin HEAD:main',
+      'git config remote.origin.push HEAD:main',
+      'git config --global alias.p push',
+      'git send-pack origin HEAD:main',
+      'git checkout main && git merge feature && git push',
+      'git switch main',
+      'git checkout -b main',
+      'git checkout --track origin/main',
+      'git branch -u origin/main',
+      'git branch -m feature main',
+      'git worktree add ../x main',
+      'git checkout trunk',
+      'bash -c -- "gh pr merge 42"',
+      'sh -ce "gh pr merge 42"',
+      'powershell -com "gh pr merge 42"',
+      'powershell -EncodedCommand ZwBoACAAcAByACAAbQBlAHIAZwBlACAANAAyAA==',
+      'pwsh -enc ZwBoACAAcAByACAAbQBlAHIAZwBlACAANAAyAA==',
+      'timeout 10 gh pr merge 42',
+      'timeout 1.5m gh pr merge 42',
+      'echo 42 | xargs gh pr merge',
+      'xargs -n 1 gh pr merge < prs.txt',
+      'watch -n 5 gh pr merge 42',
+      'find . -maxdepth 0 -exec gh pr merge 42 \\;',
+      'find . -execdir git push origin HEAD:main +'
+    ])
+      expect([cmd, refused(cmd, ['trunk'])]).toEqual([cmd, true])
+    // What a publisher does every day stays allowed.
+    for (const cmd of [
+      'git checkout main -- package-lock.json',
+      'git checkout -b fix-tests',
+      'git switch feature',
+      'git branch --show-current',
+      'git merge origin/main',
+      'git config user.name',
+      'git -c core.quotepath=off status',
+      'gh api graphql -f query=\'query($n: Int!) { repository(owner: "o", name: "r") { pullRequest(number: $n) { title } } }\' -F n=42',
+      'timeout 600 npm test',
+      'find . -name "*.snap" -exec rm {} \\;',
+      'bash -c -- "npm test"'
+    ])
+      expect([cmd, refused(cmd, ['trunk'])]).toEqual([cmd, false])
+    // A default branch Foreman doesn't know ('' for a repository without one) protects nothing extra.
+    expect(refused('git push origin HEAD:', [''])).toBe(false)
+  })
+
   it('also refuses a push to the repository’s own default branch', () => {
     expect(refused('git push origin HEAD:develop', ['develop'])).toBe(true)
     expect(refused('git push origin HEAD:develop')).toBe(false)
