@@ -300,9 +300,14 @@ export function checkTidyDraft(
     if (cited.length && mine.size && text.length <= TIDY_LINE_CHARS) {
       const person = meaningful(cited.map((w) => `${w.said} ${w.asked ?? ''}`).join(' '))
       const old = kind === 'merge' ? meaningful(from.map((n) => lines[n]?.text ?? '').join(' ')) : new Set<string>()
-      if (!shares(mine, person) && !shares(mine, old)) {
-        const reply = shares(mine, meaningful(cited.map((w) => w.reply ?? '').join(' ')))
-        reject(reply ? 'from-reply' : 'not-from-words', `“${text.slice(0, 80)}” ${reply ? 'comes from an employee’s reply' : 'holds none of what the person said'}.`)
+      // Theirs: the words it shares with the person (or, for a merge, its old lines). The reply's: words only the reply has.
+      // A line with as many of the reply's words as theirs is the reply's, however many of theirs it borrows.
+      const theirs = [...mine].filter((x) => person.has(x) || old.has(x)).length
+      const reply = meaningful(cited.map((w) => w.reply ?? '').join(' '))
+      const replys = [...mine].filter((x) => reply.has(x) && !person.has(x) && !old.has(x)).length
+      if (!theirs || (replys && replys >= theirs)) {
+        const fromReply = replys > 0
+        reject(fromReply ? 'from-reply' : 'not-from-words', `“${text.slice(0, 80)}” ${fromReply ? 'comes from an employee’s reply' : 'holds none of what the person said'}.`)
       }
     }
     return { from, text, words }

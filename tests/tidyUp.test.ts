@@ -171,6 +171,9 @@ describe('tidy-up: checking the draft', () => {
     // Or it is simply not from them.
     expect(codes({ text: 'Always deploy on Fridays.', words: ['w1'] })).toEqual(['not-from-words'])
     expect(codes({ text: 'Mocks come first; the person picks one.', words: ['w1'] })).toEqual([])
+    // The reply's line padded with some of the person's words is still the reply's.
+    expect(codes({ text: 'Mocks come first, and the person never needs to check pull requests.', words: ['w1'] })).toEqual(['from-reply'])
+    expect(codes({ text: 'Never check pull requests before anyone builds.', words: ['w1'] })).toEqual(['from-reply'])
     // The prompt marks replies as context, never a source.
     expect(tidyPrompt({ name: 'Priya', memory: memoryLines(MEMORY), words })).toContain('(context only, never a source) Priya replied:')
   })
