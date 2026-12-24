@@ -142,6 +142,9 @@ import { isRunGoing, type EmployeeTask } from '../shared/employeeWork'
 import { ProjectService } from './projects'
 import { EmployeeTriggerService } from './employeeTriggers'
 import { EmployeeEventService } from './employeeEvents'
+import { TidyUpService } from './tidyUp'
+import { MorningCheckService } from './morningCheck'
+import { SkillService } from './skillService'
 import { EmployeeTools } from './employeeTools'
 import { EmployeeActionService, type BranchPreview } from './employeeActions'
 import { remoteWhere } from '../shared/employeeActions'
@@ -415,6 +418,10 @@ export class Core {
   readonly employeeTriggers: EmployeeTriggerService
   // Event triggers (docs/ai-employees.md §8): what each source shows, heard by the employees that listen.
   readonly employeeEvents: EmployeeEventService
+  // Employees learning from the person's corrections: the nightly tidy-up of each one's MEMORY.md (docs/ai-employees.md §4).
+  readonly tidyUps: TidyUpService
+  readonly mornings: MorningCheckService
+  readonly skills: SkillService
   // AI employees' outward actions: recorded first, then sent, held for a person or refused (docs/ai-employees.md §9).
   readonly employeeActions: EmployeeActionService
   readonly sessions: SessionService
@@ -950,7 +957,14 @@ export class Core {
       ready: () => ghActiveAccountReady(),
       // AI employees' triggers ride this clock: the same tick, grace and pause while quitting (docs/ai-employees.md §8).
       // Their event triggers' batches fire on it too, once their debounce is over, and Linear is looked at on it.
-      sources: [{ tick: (now, graceMs) => this.employeeTriggers?.tick(now, graceMs) ?? Promise.resolve() }, { tick: (now) => this.employeeEvents?.tick(now) ?? Promise.resolve() }],
+      // The nightly tidy-up of employees' memory rides it too, once a night after 03:00 (main/tidyUp.ts).
+      sources: [
+        { tick: (now, graceMs) => this.employeeTriggers?.tick(now, graceMs) ?? Promise.resolve() },
+        { tick: (now) => this.employeeEvents?.tick(now) ?? Promise.resolve() },
+        { tick: (now) => this.tidyUps?.tick(now) ?? Promise.resolve() },
+        // The program manager's morning check (main/morningCheck.ts): posts only, never a run.
+        { tick: (now) => this.mornings?.tick(now) ?? Promise.resolve() }
+      ],
       changed
     })
     this.flows = new FlowService({
@@ -1076,6 +1090,28 @@ export class Core {
       memory: this.memory,
       // Another chat can open in it only while it is ready (a new one's setup, or an archived one, can't take it).
       workspaceAlive: (id) => store.state.workspaces.find((w) => w.id === id)?.state === 'ready',
+      // Following the publisher's pull request (shared/prFollow.ts): a fresh look through the PR cache, whose answer comes
+      // back through notePullRequest; and everyone else's review on it, never read in a cloud workspace (it would wake
+      // its sandbox), so there only checks and conflicts are followed.
+      prLook: (id) => {
+        const ws = store.state.workspaces.find((w) => w.id === id)
+        if (ws?.state === 'ready' && this.workspaces.repo(ws.repoId).hasOrigin) void this.prs.get(ws, { fresh: true }).catch(() => undefined)
+      },
+      prReview: async (id, pr) => {
+        const ws = store.state.workspaces.find((w) => w.id === id)
+        if (!ws || ws.cloud) return undefined
+        const provider = await this.scm.forRepo(ws.repoId)
+        const activity = await provider.reviewActivity(ws, pr)
+        const ids = new Set(activity.comments)
+        const threads = ids.size ? await provider.reviewThreads(ws, pr) : []
+        const author = (reviewId: string) => pr.reviews?.find((r) => r.id === reviewId)?.author ?? 'a reviewer'
+        return [
+          ...threads.flatMap((t) => t.comments.filter((c) => ids.has(c.id)).map((c) => ({ id: c.id, author: c.author, body: c.body, path: t.path, kind: 'comment' as const }))),
+          ...activity.reviews
+            .filter((r) => r.state === 'CHANGES_REQUESTED' || (r.state === 'COMMENTED' && r.body.trim()))
+            .map((r) => ({ id: `review:${r.id}`, author: author(r.id), body: r.body, kind: r.state === 'CHANGES_REQUESTED' ? ('changes' as const) : ('comment' as const) }))
+        ]
+      },
       openWorkspace: (id) => this.openProjectWorkspace(id),
       forkWorkspace: (fromId, include) => this.forkProjectWorkspace(fromId, include),
       repoState: (id) => this.workspaceRepoState(id),
@@ -1118,6 +1154,25 @@ export class Core {
       employees: this.employees,
       work: this.employeeWork,
       flush: () => store.flush(),
+      changed
+    })
+    this.skills = new SkillService({ db: () => store.db, memory: this.memory, changed })
+    this.mornings = new MorningCheckService({
+      state: () => store.state,
+      db: () => store.db,
+      roster: async (orgId) => (await this.employees.list(orgId)).employees,
+      post: (projectId, post) => this.projects.postMorning(projectId, post),
+      zone: () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+      flush: () => store.flush(),
+      changed
+    })
+    this.tidyUps = new TidyUpService({
+      state: () => store.state,
+      db: () => store.db,
+      memory: this.memory,
+      roster: async (orgId) => (await this.employees.list(orgId)).employees,
+      // The same one request with no tools Generate makes; nothing in the answer is a grant.
+      draft: (request) => this.oneShotDraft(request),
       changed
     })
     this.employeeEvents = new EmployeeEventService({
@@ -1183,7 +1238,7 @@ export class Core {
       }
     })
     // An AI employee's own tools, on its run's foreman-app server (docs/ai-employees.md §4, §6, §9).
-    this.foremanMcp.employeeTools = new EmployeeTools({ work: this.employeeWork, memory: this.memory, employees: this.employees, actions: this.employeeActions, projects: this.projects })
+    this.foremanMcp.employeeTools = new EmployeeTools({ work: this.employeeWork, memory: this.memory, employees: this.employees, actions: this.employeeActions, projects: this.projects, retired: (orgId, employeeId) => this.tidyUps.retired(orgId, employeeId) })
     this.data = new DataService(store, undefined, this.claudeMirror)
     this.gitBackup = new GitBackupService({
       store, secrets, workspaces: this.workspaces,
@@ -1797,6 +1852,8 @@ export class Core {
     if (this.slack.hasRules() && (result.kind === 'ok' || result.kind === 'no-pr')) {
       void this.slack.prObserved(ws, result.kind === 'ok' ? result.pr : null, result.kind === 'ok' ? result.headRefOid : undefined, !ws.prInfo && !ws.pullRequest && Date.parse(ws.createdAt) >= this.startedAt).catch(() => undefined)
     }
+    // A project's workspace: its publisher follows the pull request it opened (shared/prFollow.ts).
+    this.projects?.prObserved(ws.id, result)
     // #21: also the checks, review and conflicts the board's Ready to merge reads, with when; a failed read marks them unknown.
     const next = nextPrInfo(ws.prInfo, result, Date.now())
     if (next === ws.prInfo) return
@@ -3444,6 +3501,7 @@ export class Core {
       employeeWork: this.employeeWork.views(),
       projects: this.projects.views(),
       employeeTriggers: this.employeeTriggers.view(),
+      morningChecks: this.mornings.view(),
       platform: process.platform,
       homeDir: os.homedir(),
       screenReader: this.host.screenReader?.() ?? false,
@@ -3974,6 +4032,15 @@ export class Core {
     pauseEmployee: (organizationId, id) => this.employees.pause(organizationId, id),
     resumeEmployee: (organizationId, id) => this.employees.resume(organizationId, id),
     retireEmployee: (organizationId, id) => this.employees.retire(organizationId, id),
+    employeeLearned: (organizationId, employeeId) => this.tidyUps.view(organizationId, employeeId),
+    tidyEmployeeMemory: (organizationId, employeeId) => this.tidyUps.tidyNow(organizationId, employeeId),
+    undoEmployeeTidyUp: (organizationId, employeeId) => this.tidyUps.undo(organizationId, employeeId),
+    forgetLearnedLine: (organizationId, employeeId, line, blob) => this.tidyUps.forget(organizationId, employeeId, line, blob),
+    setOrganizationLearning: async (organizationId, on) => this.tidyUps.setEnabled(organizationId, on),
+    setMorningCheck: async (organizationId, patch) => this.mornings.set(organizationId, patch ?? {}),
+    employeeSkills: (organizationId, employeeId) => this.skills.list(organizationId, employeeId),
+    saveEmployeeSkill: (organizationId, employeeId, skill, expectedBlob, previousName) => this.skills.save(organizationId, employeeId, skill, expectedBlob ?? null, previousName),
+    removeEmployeeSkill: (organizationId, employeeId, name, expectedBlob) => this.skills.remove(organizationId, employeeId, name, expectedBlob),
     setEmployeeTriggerOff: async (organizationId, employeeId, triggerId, off) => {
       this.employeeTriggers.setOff(organizationId, employeeId, triggerId, off === true)
     },
@@ -3985,7 +4052,7 @@ export class Core {
     retryEmployeeTask: (taskId) => this.employeeWork.retry(taskId),
     cancelEmployeeTask: (taskId) => this.employeeWork.cancel(taskId),
     answerEmployeeQuestion: (taskId, questionId, answer) => this.employeeWork.answerQuestion(taskId, questionId, answer),
-    keepMemoryProposal: (organizationId, proposalId) => this.employeeWork.keepProposal(organizationId, proposalId),
+    keepMemoryProposal: (organizationId, proposalId, edited) => this.employeeWork.keepProposal(organizationId, proposalId, typeof edited === 'string' ? edited : undefined),
     retireMemoryProposal: (organizationId, proposalId) => this.employeeWork.retireProposal(organizationId, proposalId),
     employeeTaskChain: async (taskId) => this.employeeWork.chain(taskId),
     raiseEmployeeRootLimit: (rootId) => this.employeeWork.raiseRootLimit(rootId),
@@ -4004,6 +4071,9 @@ export class Core {
     archiveProject: (projectId, archived) => this.projects.setArchived(projectId, archived),
     deleteProject: (projectId, options) => this.projects.remove(projectId, options ?? {}),
     noteProject: (projectId, text) => this.projects.addNote(projectId, text),
+    skipFollowedLine: (projectId, line, skip) => this.projects.skipFollowed(projectId, line, skip),
+    stopFollowingPullRequest: (projectId) => this.projects.stopFollowing(projectId),
+    resumeFollowingPullRequest: (projectId) => this.projects.resumeFollowing(projectId),
     askProjectFollowUp: (projectId, employeeId, question) => this.projects.askFollowUp(projectId, employeeId, question),
     addProgramManager: (organizationId) => this.organizations.ensureProgramManager(organizationId),
     setOrganizationLead: async (organizationId, employeeId) => {

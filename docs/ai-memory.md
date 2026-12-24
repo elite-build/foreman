@@ -13,6 +13,8 @@ An agent's context window is wiped at the end of every chat. Everything it knew 
 | Learned facts | Non-obvious things a chat found out, distilled to a line | "The full test suite times out on Windows under load; rerun failing files with `--maxWorkers=4`" | Nobody, in Foreman; Claude Code privately |
 | Procedural | How to do a recurring task | `.claude/skills/create-pr`, prompt templates | People |
 
+> For AI employees the procedural row has its own place now (docs/ai-employees.md, 5.5): each employee's skills live in the organization's memory repository, written by the person or proposed by the employee and kept by the person, and are copied into that employee's runs only. Workspace agents still read only the repository's and the person's own skills.
+
 The question is the third row. The first, second and fourth already exist, and the gap is that nothing turns the second into the third without a person doing it by hand.
 
 There are two scopes:
@@ -105,6 +107,8 @@ After each turn, a one-shot model call reads the turn and proposes facts.
 ## 4. Recommendation
 
 Build C, with F as the promotion path and the tool half of D as a later addition. Do not build E.
+
+> For AI employees, E is reopened in a narrow form (docs/decisions.md, 2026-12-23): a nightly tidy-up of each employee's MEMORY.md, opt-in per organization, with no tools, reading only the person's own words to it, checked in code and applied by the memory service. The objections below (a call per turn, untrusted tool output, privacy mode) are each answered there; workspace agents still get no extractor.
 
 **Why C.** Foreman is the only party that sees every agent, every chat, every workspace and every archive, and it already owns the four things a memory needs: the seam every agent's prompt goes through, a receipt that makes additions visible, consent patterns for things agents propose (check commands, repository MCP servers, reports with turn tokens), and storage that is backed up and transferred. The feature is mostly composition of what exists. Option B leaves the facts where they are now: in one agent's private folder on one machine, which is the problem being described.
 

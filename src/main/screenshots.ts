@@ -713,6 +713,18 @@ export const SCREENS = [
   'new-list',
   'project',
   'project-plan',
+  'project-questions',
+  'employee-ask',
+  'employee-learned',
+  'project-followed',
+  // A publisher following its pull request: the posts and lines of its fix round, a review answered, and ready.
+  'project-pr-following',
+  // The program manager's morning check: her post in a channel with something stuck or waiting, and her Triggers tab.
+  'project-morning',
+  'employee-morning-check',
+  // An employee's skills on its Skills tab, and a skill another one proposes in Needs you.
+  'employee-skills',
+  'skill-proposal',
   'project-parts',
   'employee',
   'employee-approve',

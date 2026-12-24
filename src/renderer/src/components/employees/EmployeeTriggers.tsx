@@ -65,7 +65,11 @@ export function TriggersTab({ orgId, employee }: { orgId: string; employee: Empl
   const rules = useRulesText()
   const name = employee.name || employee.id
   const triggers = employee.definition?.triggers ?? []
-  if (!triggers.length) return <p className="employee-faint">{t('employees.triggers.none', { name })}</p>
+  // The program manager's built-in morning check (shared/morningCheck.ts) comes first; it isn't in her definition.
+  const isPm = useStore((s) => s.snapshot!.organizations?.find((o) => o.id === orgId)?.programManagerId === employee.id)
+  const morning = isPm ? <MorningCheckRow orgId={orgId} name={name} /> : null
+  if (!triggers.length)
+    return morning ? <div className="employee-triggers">{morning}</div> : <p className="employee-faint">{t('employees.triggers.none', { name })}</p>
   const held =
     employee.state === 'retired'
       ? t('employees.triggers.heldRetired', { name })
@@ -83,6 +87,7 @@ export function TriggersTab({ orgId, employee }: { orgId: string; employee: Empl
           {held}
         </Callout>
       )}
+      {morning}
       <ul className="employee-trigger-list" aria-label={t('employees.triggers.label', { name })}>
         {triggers.map((trigger) => {
           const id = triggerKey(trigger)
@@ -110,6 +115,84 @@ export function TriggersTab({ orgId, employee }: { orgId: string; employee: Empl
       </ul>
       <p className="employee-faint">{t('employees.triggers.switchHint')}</p>
     </div>
+  )
+}
+
+const WEEKDAYS = '1,2,3,4,5'
+
+/**
+ * The program manager's morning check on her Triggers tab: built in and read-only (it posts and nothing else), with
+ * when, what it does, its next time and its last result; Edit time changes its time and days, the switch turns it off here.
+ */
+function MorningCheckRow({ orgId, name }: { orgId: string; name: string }) {
+  const t = useT()
+  const view = useStore((s) => s.snapshot!.morningChecks?.[orgId])
+  const [edit, setEdit] = useState<{ time: string; days: number[] } | null>(null)
+  const daysId = useId()
+  if (!view) return null
+  const days = (list: number[]) =>
+    list.join(',') === WEEKDAYS ? t('employees.morning.weekdays') : list.length === 7 ? t('employees.morning.everyDay') : DAY_ORDER.filter((d) => list.includes(d)).map((d) => weekdayShort(d, t.locale)).join(', ')
+  const when = t('employees.morning.when', { days: days(view.days), time: view.time, zone: view.zone })
+  const next = !view.off && view.nextAt ? t('employees.trigger.next', { time: formatRun(Date.parse(view.nextAt), view.zone, t.locale) }) : undefined
+  const l = view.last
+  const at = l ? formatRun(Date.parse(l.at), view.zone, t.locale) : ''
+  const last = !l
+    ? undefined
+    : l.skipped === 'missed'
+      ? t('employees.morning.lastMissed', { time: at })
+      : l.skipped === 'paused'
+        ? t('employees.morning.lastPaused', { time: at, name })
+        : l.findings
+          ? t('employees.morning.last', { time: at, findings: t('employees.morning.findings', { count: l.findings }), channels: t('employees.morning.channels', { count: l.channels }) })
+          : t('employees.morning.lastQuiet', { time: at })
+  const save = (e: { time: string; days: number[] }) =>
+    void attempt(async () => {
+      await api.setMorningCheck(orgId, e)
+      setEdit(null)
+    })
+  return (
+    <Card className="employee-trigger employee-morning">
+      <span className="employee-trigger-text">
+        <span className="employee-trigger-when employee-morning-name">
+          {t('employees.morning.name')}
+          <Tag>{t('employees.morning.builtIn')}</Tag>
+        </span>
+        <span>{[when, t('employees.morning.what'), view.off ? t('employees.triggers.offHere') : next].filter(Boolean).join(' · ')}</span>
+        {last && <span className="employee-faint">{last}</span>}
+        {edit && (
+          <span className="employee-morning-edit">
+            <Field label={t('scheduleDialog.time')}>{(c) => <TextInput {...c} type="time" width={115} value={edit.time} onChange={(e) => setEdit({ ...edit, time: e.target.value })} />}</Field>
+            <span className="employee-group" role="group" aria-labelledby={daysId}>
+              <span id={daysId} className="employee-subheading">
+                {t('employees.morning.days')}
+              </span>
+              <span className="employee-trigger-days">
+                {DAY_ORDER.map((d) => (
+                  <ChipButton key={d} pressed={edit.days.includes(d)} onClick={() => setEdit({ ...edit, days: edit.days.includes(d) ? edit.days.filter((x) => x !== d) : [...edit.days, d] })}>
+                    {weekdayShort(d, t.locale)}
+                  </ChipButton>
+                ))}
+              </span>
+              {!edit.days.length && <span className="employee-faint">{t('employees.morning.needDay')}</span>}
+            </span>
+            <span className="employee-trigger-row">
+              <Button size="sm" variant="primary" disabled={!edit.days.length || !edit.time} onClick={() => save(edit)}>
+                {t('common.save')}
+              </Button>
+              <Button size="sm" onClick={() => setEdit(null)}>
+                {t('common.cancel')}
+              </Button>
+            </span>
+          </span>
+        )}
+      </span>
+      {!edit && (
+        <Button size="sm" onClick={() => setEdit({ time: view.time, days: view.days })}>
+          {t('employees.morning.edit')}
+        </Button>
+      )}
+      <Switch checked={!view.off} label={t('employees.morning.switch')} title={t('employees.triggers.switchHint')} onChange={(on) => void attempt(() => api.setMorningCheck(orgId, { off: !on }))} />
+    </Card>
   )
 }
 

@@ -222,6 +222,22 @@ describe('a project’s channel', () => {
     await waitFor(() => expect(fakeApi.decideProject).toHaveBeenLastCalledWith('p1', 'w1', 'approve', undefined, { seen: `1@${NOW}` }))
   })
 
+  it('lists what the plan follows from her memory, each with Not this time, and says which the person turned down', async () => {
+    const user = userEvent.setup()
+    const plan = { ...PLAN, followed: ['Uma’s mocks come first and wait for your pick.', 'Ravi’s build part uses Opus.'] }
+    setSnapshot([project({ plans: [plan] })])
+    const view = render(<ProjectPage orgId="o1" project={project({ plans: [plan] })} />)
+    const card = screen.getByRole('region', { name: 'Plan v1' })
+    expect(within(card).getByText('Following what you’ve told me before')).toBeTruthy()
+    await user.click(within(card).getByRole('button', { name: 'Not this time: “Ravi’s build part uses Opus.”' }))
+    expect(fakeApi.skipFollowedLine).toHaveBeenCalledWith('p1', 'Ravi’s build part uses Opus.', true)
+    view.unmount()
+    render(<ProjectPage orgId="o1" project={project({ plans: [plan], notFollowed: ['Ravi’s build part uses Opus.'] })} />)
+    expect(screen.getByText('Not this time: Priya’s next plan of this project leaves it out.')).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Follow “Ravi’s build part uses Opus.” again' }))
+    expect(fakeApi.skipFollowedLine).toHaveBeenLastCalledWith('p1', 'Ravi’s build part uses Opus.', false)
+  })
+
   it('draws the plan as a workflow, in order, with what she understood, done when, out of scope and her assumptions', () => {
     const plan = { ...PLAN, understood: ['Finance exports monthly reports.'], doneWhen: ['A report downloads as CSV.'], outOfScope: ['Excel'], assumptions: [] }
     setSnapshot([project({ plans: [plan] })])
@@ -239,7 +255,7 @@ describe('a project’s channel', () => {
 
   it('asks you her questions on one card: Send answers once each is answered, or let her plan with what is known', async () => {
     const user = userEvent.setup()
-    const asks = [{ round: 1, taskId: 't1', understood: ['Enterprise customers log in with company accounts.'], questions: [{ question: 'Which identity providers?', why: 'So I don’t guess Okta only.', options: ['Okta only', 'Any SAML 2.0'] }, { question: 'Does password login stay?', options: [] }], at: NOW }]
+    const asks = [{ round: 1, taskId: 't1', understood: ['Enterprise customers log in with company accounts.'], questions: [{ question: 'Which identity providers?', why: 'So I don’t guess Okta only.', options: [{ label: 'Okta only' }, { label: 'Any SAML 2.0' }] }, { question: 'Does password login stay?', options: [] }], at: NOW }]
     const asking = project({ phase: 'planning', plans: [], asks, steps: [{ kind: 'plan', round: 1, taskId: 't1', employeeId: 'e-pri1', state: 'done', summary: 'Two questions first.', startedAt: NOW, endedAt: NOW }], artifacts: {}, waits: [{ id: 'wq', kind: 'questions', since: NOW }] })
     setSnapshot([asking])
     fakeApi.answerProject = vi.fn(async () => asking)
@@ -264,6 +280,38 @@ describe('a project’s channel', () => {
     // Plan with what you have sends what was answered too.
     await user.click(screen.getByRole('button', { name: /^Plan with what you have/ }))
     await waitFor(() => expect(fakeApi.answerProject).toHaveBeenLastCalledWith('p1', 'wq', ['Any SAML 2.0', 'Yes, for small teams'], { skip: true, seen: `1@${NOW}` }))
+  })
+
+  it('shows what each option means and her pick with why, picks nothing for you, and fills only what is unanswered', async () => {
+    const user = userEvent.setup()
+    const questions = [
+      { question: 'Follow the computer, or a choice in Settings?', options: [{ label: 'Follow the computer', detail: 'No new setting.' }, { label: 'A choice in Settings', detail: 'One more row.' }], recommended: 0, whyRecommended: 'smallest change' },
+      { question: 'Billing charts dark too?', options: [{ label: 'Yes, now' }, { label: 'Later', detail: 'Keeps it to 3 parts.' }], recommended: 1, whyRecommended: 'keeps it small' },
+      { question: 'Which screens to check?', options: [{ label: 'Sign-in' }, { label: 'Billing' }], multi: true }
+    ]
+    const asking = project({ phase: 'planning', plans: [], asks: [{ round: 1, taskId: 't1', understood: [], questions, at: NOW }], steps: [], artifacts: {}, waits: [{ id: 'wq', kind: 'questions', since: NOW }] })
+    setSnapshot([asking])
+    fakeApi.answerProject = vi.fn(async () => asking)
+    render(<ProjectPage orgId="o1" project={asking} />)
+    const follow = screen.getByRole('radio', { name: /Follow the computer/ }) as HTMLInputElement
+    // Her pick is marked in words and says why; each option says what it means. Nothing is chosen for you.
+    expect(follow.labels?.[0]?.textContent).toContain('Recommended')
+    expect(screen.getByText('No new setting.')).toBeTruthy()
+    expect(screen.getByText('Why Priya would pick it: smallest change')).toBeTruthy()
+    expect(screen.getAllByRole('radio').filter((r) => (r as HTMLInputElement).checked)).toHaveLength(0)
+    expect(screen.getByText('0 of 3 answered')).toBeTruthy()
+    // You answer the first yourself, against her pick; her picks then fill only the second (the third has none).
+    await user.click(screen.getByRole('radio', { name: /A choice in Settings/ }))
+    await user.click(screen.getByRole('button', { name: 'Use Priya’s picks for the rest' }))
+    expect((screen.getByRole('radio', { name: /A choice in Settings/ }) as HTMLInputElement).checked).toBe(true)
+    expect((screen.getByRole('radio', { name: /^\s*Later/ }) as HTMLInputElement).checked).toBe(true)
+    expect(screen.getByText('2 of 3 answered')).toBeTruthy()
+    // Nothing is left to fill, so the button goes; several picks answer the last.
+    expect(screen.queryByRole('button', { name: 'Use Priya’s picks for the rest' })).toBeNull()
+    await user.click(screen.getByRole('checkbox', { name: /Sign-in/ }))
+    await user.click(screen.getByRole('checkbox', { name: /Billing/ }))
+    await user.click(screen.getByRole('button', { name: /^Send answers/ }))
+    await waitFor(() => expect(fakeApi.answerProject).toHaveBeenCalledWith('p1', 'wq', ['A choice in Settings', 'Later', 'Sign-in, Billing'], { seen: `1@${NOW}` }))
   })
 
   it('shows a part waiting at its gate with what it wrote, and the parts beside the channel', async () => {
@@ -411,6 +459,88 @@ describe('a project’s channel', () => {
     const confirm = screen.getByRole('alert')
     await user.click(within(confirm).getByRole('button', { name: 'Stop' }))
     await waitFor(() => expect(fakeApi.stopProject).toHaveBeenCalledWith('p1'))
+  })
+})
+
+describe('the publisher following its pull request', () => {
+  const at = (m: number) => new Date(Date.parse(NOW) + m * 60_000).toISOString()
+  const follow = (patch: Partial<NonNullable<Project['follow']>> = {}): NonNullable<Project['follow']> => ({
+    workspaceId: 'ws-1', employeeId: 'e-rav1', partId: 'build', number: 42, url: 'https://github.com/acme/site/pull/42', state: 'following', rounds: 1, seen: [],
+    log: [
+      { at: at(1), kind: 'following' },
+      { at: at(2), kind: 'round', round: 1, checks: ['lint', 'test'] },
+      { at: at(3), kind: 'passed' },
+      { at: at(4), kind: 'answering', who: 'maria', file: 'src/Settings.tsx' },
+      { at: at(5), kind: 'ready', approvals: 1 }
+    ],
+    ...patch
+  })
+  const going = (f: NonNullable<Project['follow']>) => project({ phase: 'working', waits: [], plans: [{ ...PLAN, status: 'approved' }], follow: f })
+
+  it('posts that it follows the pull request, each fix round of 3, a review answered and ready, with a link to open it', async () => {
+    const user = userEvent.setup()
+    setSnapshot([going(follow())])
+    render(<ProjectPage orgId="o1" project={going(follow())} />)
+    expect(screen.getByText('Opened PR #42. I’ll follow it until it can merge: failed checks and review comments come to me.')).toBeTruthy()
+    expect(screen.getByText('Checks failed: lint, test · Ravi is fixing it, round 1 of 3')).toBeTruthy()
+    expect(screen.getByText('Ravi pushed a fix · checks passed')).toBeTruthy()
+    expect(screen.getByText('Review comment from @maria on src/Settings.tsx · Ravi is answering it')).toBeTruthy()
+    expect(screen.getByText('Checks are green, 1 approval. Ready for your final check.')).toBeTruthy()
+    await user.click(screen.getAllByRole('button', { name: 'Open PR #42' })[0])
+    expect(fakeApi.openExternal).toHaveBeenCalledWith('https://github.com/acme/site/pull/42')
+    // Stop following is in the channel's More menu.
+    await user.click(screen.getByRole('button', { name: 'More' }))
+    await user.click(screen.getByRole('menuitem', { name: 'Stop following PR #42' }))
+    await waitFor(() => expect(fakeApi.stopFollowingPullRequest).toHaveBeenCalledWith('p1'))
+  })
+
+  it('says why it stopped, with Resume following on the last stop only; none once stopped by hand is resumed', async () => {
+    const user = userEvent.setup()
+    const stopped = follow({
+      state: 'stopped', stopped: 'foreign-push', gitlab: true,
+      log: [{ at: at(1), kind: 'following' }, { at: at(2), kind: 'stopped', reason: 'rounds' }, { at: at(3), kind: 'resumed' }, { at: at(4), kind: 'stopped', reason: 'foreign-push', head: 'h9' }]
+    })
+    setSnapshot([going(stopped)])
+    render(<ProjectPage orgId="o1" project={going(stopped)} />)
+    expect(screen.getByText('Ravi used 3 fix rounds on MR !42 and stopped following it: it needs you', { exact: false })).toBeTruthy()
+    expect(screen.getByText('Ravi follows MR !42 again')).toBeTruthy()
+    expect(screen.getByText('Someone pushed to the branch who isn’t on the project, so Ravi stopped following MR !42', { exact: false })).toBeTruthy()
+    expect(screen.getAllByRole('button', { name: 'Resume following' })).toHaveLength(1)
+    await user.click(screen.getByRole('button', { name: 'Resume following' }))
+    await waitFor(() => expect(fakeApi.resumeFollowingPullRequest).toHaveBeenCalledWith('p1'))
+    // Not following: nothing to stop in More.
+    await user.click(screen.getByRole('button', { name: 'More' }))
+    expect(screen.queryByRole('menuitem', { name: /Stop following/ })).toBeNull()
+  })
+})
+
+describe('the program manager’s morning check in a channel', () => {
+  it('posts one line per finding with its tag and a link to what it is about, saying what is in Needs you too', async () => {
+    const user = userEvent.setup()
+    const at = (h: number) => new Date(Date.parse(NOW) - h * 3_600_000).toISOString()
+    const p = project({
+      phase: 'working', waits: [], plans: [{ ...PLAN, status: 'approved' }],
+      mornings: [{ at: NOW, findings: [
+        { kind: 'stuck', partId: 'build', employeeId: 'e-rav1', hours: 15, failed: true, workspaceId: 'ws-1', sessionId: 's-1' },
+        { kind: 'ci', number: 42, url: 'https://github.com/acme/site/pull/42', failing: 1, checks: ['lint'], following: { employeeId: 'e-rav1', round: 1 } },
+        { kind: 'waiting', wait: 'question', since: at(15), employeeId: 'e-qui1' },
+        { kind: 'stale-pr', number: 43, days: 4 }
+      ] }]
+    })
+    setSnapshot([p])
+    render(<ProjectPage orgId="o1" project={p} />)
+    const post = screen.getByText('Morning check').closest('li')!
+    expect(within(post).getByText('Priya')).toBeTruthy()
+    expect(within(post).getByText('“Build the export” has had nothing new for 15 hours; Ravi’s last run failed.', { exact: false })).toBeTruthy()
+    expect(within(post).getByText('PR #42 failed lint. Ravi is following it (round 1 of 3).', { exact: false })).toBeTruthy()
+    expect(within(post).getByText(/^Quinn’s question has waited for your answer since /)).toBeTruthy()
+    expect(within(post).getByText('· also in Needs you', { exact: false })).toBeTruthy()
+    expect(within(post).getByText('Nothing has happened on PR #43 for 4 days.', { exact: false })).toBeTruthy()
+    for (const tag of ['Stuck', 'CI', 'You', 'PR']) expect(within(post).getByText(tag)).toBeTruthy()
+    await user.click(within(post).getByRole('button', { name: 'Open Ravi’s run' }))
+    expect(spy('selectWorkspace')).toHaveBeenCalledWith('ws-1')
+    await user.click(within(post).getByRole('button', { name: 'PR #42' }))
+    expect(fakeApi.openExternal).toHaveBeenCalledWith('https://github.com/acme/site/pull/42')
   })
 })
 
@@ -575,7 +705,7 @@ describe('who is at work on a project now', () => {
 })
 
 describe('a project’s channel: what you type and decide is kept, bound and undoable', () => {
-  const asks = [{ round: 1, taskId: 't1', understood: [], questions: [{ question: 'Which identity providers?', options: ['Okta only', 'Any SAML 2.0'] }, { question: 'Does password login stay?', options: [] }], at: NOW }]
+  const asks = [{ round: 1, taskId: 't1', understood: [], questions: [{ question: 'Which identity providers?', options: [{ label: 'Okta only' }, { label: 'Any SAML 2.0' }] }, { question: 'Does password login stay?', options: [] }], at: NOW }]
   const asking = () => project({ phase: 'planning', plans: [], asks, steps: [{ kind: 'plan', round: 1, taskId: 't1', employeeId: 'e-pri1', state: 'done', startedAt: NOW, endedAt: NOW }], artifacts: {}, waits: [{ id: 'wq', kind: 'questions', since: NOW }] })
   const mocks = ['index.html', '1-export-a.html', '1-export-b.html'].map((f) => `memory/org/projects/csv-export/mocks/build/${f}`)
   const atGate = (patch: Partial<Project> = {}) =>

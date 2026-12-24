@@ -31,8 +31,10 @@ import type { IntegrationsState } from '../shared/integrations'
 import type { FlowRun, PersonalFlow } from '../shared/flows'
 import type { PersonalPersona } from '../shared/personas'
 import { parseOrganizations, reconcileSpaces, type Organization } from '../shared/organizations'
+import { parseTidyRecords, type TidyRecord } from '../shared/tidyUp'
 import { parseEmployeeRecords, type EmployeeRecord } from '../shared/employees'
 import { parseTriggerStates, type EmployeeTriggerState } from '../shared/employeeTriggers'
+import { parseMorningChecks, type MorningCheckSetting } from '../shared/morningCheck'
 import { parseEventWatch, type EventWatchState } from '../shared/employeeEvents'
 import { clampBudget, HAND_OFF_BUDGET } from '../shared/chatHandOff'
 import { parseAccountLimits, type AccountLimits } from '../shared/limits'
@@ -116,6 +118,13 @@ export interface PersistedState {
   // Their event triggers' sources as last looked at on this computer (main/employeeEvents.ts): each watched
   // repository's pull requests and base tip, each Linear connection's assigned issues, and the chain guard's log.
   employeeEventWatch?: EventWatchState
+  // Employees' tidy-ups of their MEMORY.md (main/tidyUp.ts): the newest few per employee, the night each organization's
+  // last ran (YYYY-MM-DD, the computer's clock), and lines the person forgot (kept out of what runs write for 14 days).
+  tidyUps?: TidyRecord[]
+  tidyNights?: Record<string, string>
+  tidyForgotten?: { orgId: string; employeeId: string; text: string; at: string }[]
+  // The program manager's morning check per organization (main/morningCheck.ts): off, time, days, zone, next and last.
+  morningChecks?: Record<string, MorningCheckSetting>
   // Paired computers (keys are in the vault) and hand-offs (P-4).
   devices?: { selfId?: string; paired: PairedDevice[] }
   transfers?: Transfer[]
@@ -342,6 +351,10 @@ function migrate(state: PersistedState, raw: Record<string, unknown>): Session[]
   state.employees = parseEmployeeRecords(state.employees)
   state.employeeTriggers = parseTriggerStates(state.employeeTriggers)
   state.employeeEventWatch = parseEventWatch(state.employeeEventWatch)
+  state.tidyUps = parseTidyRecords(state.tidyUps)
+  state.tidyNights = Object.fromEntries(Object.entries(state.tidyNights && typeof state.tidyNights === 'object' ? state.tidyNights : {}).filter(([, v]) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v)))
+  state.tidyForgotten = (Array.isArray(state.tidyForgotten) ? state.tidyForgotten : []).filter((f) => f && typeof f.orgId === 'string' && typeof f.employeeId === 'string' && typeof f.text === 'string' && typeof f.at === 'string')
+  state.morningChecks = parseMorningChecks(state.morningChecks)
   state.flowRuns = (Array.isArray(state.flowRuns) ? state.flowRuns : []).filter((r) => r && typeof r.id === 'string' && typeof r.state === 'string' && Array.isArray(r.steps))
   // Personal flows checked entry by entry; anything malformed is dropped.
   state.personalFlows = (Array.isArray(state.personalFlows) ? state.personalFlows : []).filter(

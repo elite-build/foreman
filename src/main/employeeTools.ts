@@ -4,9 +4,11 @@
 // memory read is framed as data. Writes go through the memory service, staged for the run (its own folder, and shared
 // folders its definition grants) or filed as proposals for a person (the organization's files), never anywhere else.
 import type { AgentKind } from '../shared/agents'
-import { DATA_NOTE, dataBlock, memoryBlock, memoryConflictNote, memoryWriteDecision, plainSnippet, rememberLine, ROSTER_NOTE, type EmployeeToolName, type MemoryWriteGrants } from '../shared/employeeTools'
+import { DATA_NOTE, dataBlock, memoryBlock, memoryConflictNote, memoryWriteDecision, plainSnippet, rememberLine, ROSTER_NOTE, type AskPersonInput, type EmployeeToolName, type MemoryWriteGrants } from '../shared/employeeTools'
 import { newTriggerId, triggerKey } from '../shared/employeeTriggers'
-import { closureFor, type EmployeeRun } from '../shared/employeeWork'
+import { closureFor, type EmployeeRun, type EmployeeTask } from '../shared/employeeWork'
+import { memoryLines, reAddedLines, withoutLines } from '../shared/tidyUp'
+import { checkSkill, MAX_SKILLS, skillPath, skillSlug, skillText, type SkillText } from '../shared/skills'
 import {
   newEmployee,
   employeeFromObject,
@@ -37,8 +39,14 @@ export interface EmployeeToolsHost {
   actions?: Pick<EmployeeActionService, 'requestPush' | 'requestPullRequest'>
   // A project's questions and plan (docs/ai-employees.md §15): project_questions, project_plan.
   projects?: Pick<ProjectService, 'submitPlan' | 'submitQuestions'>
+  // The lines of an employee's MEMORY.md its tidy-up or the person's Forget retired in the last 14 days (main/tidyUp.ts):
+  // a run doesn't write one back unless the person's own words asked for it.
+  retired?(orgId: string, employeeId: string): { text: string; at: string }[]
   now?(): number
 }
+
+const RE_ADDED = 'was retired from your memory in the last 14 days (by its tidy-up or by the person), and the person didn’t ask for it again, so Foreman left it out'
+
 
 /** bot_propose's input, as checked by its schema. */
 export interface EmployeeProposeInput {
@@ -55,7 +63,7 @@ export interface EmployeeToolResult {
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err))
 // The tools that change or send something: refused to a run whose task already closed (a turn going on after
 // finish_task) or whose project closed (EmployeeWorkService.toolRun's `acting`). Reading and the closing tools aren't.
-const ACTING: ReadonlySet<EmployeeToolName> = new Set<EmployeeToolName>(['remember', 'memory_append', 'memory_write', 'bot_delegate', 'bot_send', 'bot_propose', 'bot_wake_me', 'project_questions', 'project_plan', 'request_push', 'request_pull_request'])
+const ACTING: ReadonlySet<EmployeeToolName> = new Set<EmployeeToolName>(['remember', 'memory_append', 'memory_write', 'bot_delegate', 'bot_send', 'bot_propose', 'propose_skill', 'bot_wake_me', 'project_questions', 'project_plan', 'request_push', 'request_pull_request'])
 const short = (blob: string | null | undefined) => (blob ? blob.slice(0, 12) : 'none')
 
 export class EmployeeTools {
@@ -85,7 +93,7 @@ export class EmployeeTools {
         case 'finish_task':
           return await this.finish(sessionId, args as unknown as EmployeeFinishInput)
         case 'ask_person':
-          await this.host.work.askPerson(sessionId, args as { question: string; options?: string[] })
+          await this.host.work.askPerson(sessionId, args as AskPersonInput)
           return { text: 'Asked. Your task now waits for the person’s answer, which starts your next run with your question and their answer first. End your turn now: nothing more you do in this run counts.' }
         case 'report_no_update':
           this.host.work.noUpdate(sessionId)
@@ -122,6 +130,8 @@ export class EmployeeTools {
         }
         case 'bot_propose':
           return await this.proposeChange(sessionId, args as unknown as EmployeeProposeInput)
+        case 'propose_skill':
+          return await this.proposeSkill(sessionId, args as unknown as SkillText & { why: string })
         case 'project_questions': {
           if (!this.host.projects) throw new Error('Projects aren’t available here.')
           const { task } = this.host.work.toolRun(sessionId)
@@ -143,6 +153,24 @@ export class EmployeeTools {
       return { text: message(err), isError: true }
     }
     return { text: 'Unknown tool.', isError: true }
+  }
+
+  /**
+   * propose_skill (shared/skills.ts): a SKILL.md in its own skills folder, filed as a proposal the person keeps, edits or
+   * declines in Needs you; the same name proposes a new version of that skill.
+   */
+  private async proposeSkill(sessionId: string, args: SkillText & { why: string }): Promise<EmployeeToolResult> {
+    const { run, task, brief } = this.host.work.toolRun(sessionId)
+    await this.grants(run, brief, 'propose')
+    const skill = checkSkill({ name: skillSlug(args.name) || args.name, description: args.description, body: args.body })
+    const path = skillPath(run.employeeId, skill.name)
+    const now = await this.host.memory.read(run.orgId, path)
+    const have = brief.skills?.length ?? 0
+    if (now.blob === null && have >= MAX_SKILLS) throw new Error(`Not proposed: you have ${MAX_SKILLS} skills already. Propose a new version of one instead (the same name).`)
+    const out = await this.host.memory.propose(run.orgId, run.id, { kind: 'write', path, text: skillText(skill), expectedBlob: now.blob }, { employeeId: run.employeeId, taskId: task.id, why: args.why.trim() })
+    if (!out.ok) throw new Error(`Not proposed: ${path} changed while it was being proposed. Try again.`)
+    this.host.work.memoryChanged()
+    return { text: `Proposed (not kept yet): the skill ${skill.name} (${path}, proposal ${out.id}). A person keeps, edits or declines it in Needs you; kept, your next runs are given it.` }
   }
 
   /** One of the broker's tools (main/employeeWork.ts), bound to it. */
@@ -334,6 +362,7 @@ export class EmployeeTools {
     if (decision.kind === 'refuse') return { text: decision.why, isError: true }
     if (decision.kind === 'propose') return this.propose(run, task.id, { kind: 'append', path: file, text: line }, decision.why, args.why)
     const seen = await this.host.memory.read(run.orgId, file, { runId: run.id })
+    if (this.reAdded(run, task, seen.text ?? null, `${seen.text ?? ''}\n${line}`).length) return { text: `Not remembered: “${args.text.trim()}” ${RE_ADDED}.` }
     const text = seen.blob === null ? `# Memory\n\n${line}` : line
     const out = await this.host.memory.stage(run.orgId, run.id, { kind: 'append', path: file, text })
     if (!out.ok) return conflictResult(file, undefined, out.conflict, 'written')
@@ -348,9 +377,28 @@ export class EmployeeTools {
     const change: Extract<MemoryChange, { kind: 'write' | 'append' }> =
       kind === 'append' ? { kind: 'append', path: file, text: args.text.endsWith('\n') ? args.text : `${args.text}\n` } : { kind: 'write', path: file, text: args.text, expectedBlob: args.expected ?? null }
     if (decision.kind === 'propose') return this.propose(run, task.id, change, decision.why, args.why)
+    // Its own MEMORY.md: a line retired in the last 14 days isn't written back unless the person asked for it.
+    let dropped: string[] = []
+    if (file === `memory/bots/${run.employeeId}/MEMORY.md` && this.host.retired) {
+      const seen = await this.host.memory.read(run.orgId, file, { runId: run.id })
+      dropped = this.reAdded(run, task, seen.text ?? null, change.kind === 'append' ? `${seen.text ?? ''}\n${change.text}` : change.text)
+      if (dropped.length) {
+        change.text = withoutLines(change.text, dropped)
+        if (!memoryLines(change.text).length && change.kind === 'append') return { text: `Not added: what you wrote ${RE_ADDED}.` }
+      }
+    }
     const out = await this.host.memory.stage(run.orgId, run.id, change)
     if (!out.ok) return conflictResult(file, kind === 'write' ? (args.expected ?? null) : undefined, out.conflict, 'written')
-    return { text: `${kind === 'append' ? 'Added to' : 'Wrote'} ${file} (committed when this run ends, or now with memory_checkpoint). Its version as you see it now: ${out.blob}` }
+    const left = dropped.length ? ` Left out, as each ${RE_ADDED}: ${dropped.map((l) => `“${l.trim()}”`).join(', ')}.` : ''
+    return { text: `${kind === 'append' ? 'Added to' : 'Wrote'} ${file} (committed when this run ends, or now with memory_checkpoint). Its version as you see it now: ${out.blob}${left}` }
+  }
+
+  /** The lines a run would write back into its MEMORY.md that its tidy-up or the person retired lately (the person's own words in the task can ask for them again). */
+  private reAdded(run: EmployeeRun, task: EmployeeTask, before: string | null, after: string): string[] {
+    const retired = this.host.retired?.(run.orgId, run.employeeId) ?? []
+    if (!retired.length) return []
+    const said = task.from === 'person' ? [task.body] : []
+    return reAddedLines(before, after, retired, this.host.now?.() ?? Date.now(), said)
   }
 
   private async checkpoint(sessionId: string): Promise<EmployeeToolResult> {

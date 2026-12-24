@@ -28,6 +28,7 @@
 //    sender's approved delegate_to within one organization, every run counts against its chain's ledger (reserved at
 //    admission), a hand-off (child, ledger, the requester's parking, the child's queued run) is one transaction, and
 //    results, dependencies, follow-ups and deadlines wake what waits on them (settleWaits) on every close, tick and start.
+import { MAX_SKILLS, parseSkill, skillOfPath, skillsTouched, type SkillText } from '../shared/skills'
 import { createHash, randomUUID } from 'node:crypto'
 import { offers, type AgentCapabilities } from '../shared/agentCapabilities'
 import { PERSONA_FILE_AGENT } from '../shared/agentCatalog'
@@ -102,10 +103,11 @@ import {
   type EmployeeWorkView,
   type PinnedFile
 } from '../shared/employeeWork'
-import { ACTION_KEEPS_WORKSPACE, ACTION_NEEDS_PERSON, actionSummary, type EmployeeAction, type EmployeeActionNews } from '../shared/employeeActions'
+import { ACTION_KEEPS_WORKSPACE, ACTION_NEEDS_PERSON, actionSummary, NO_MERGE_REFUSAL, type EmployeeAction, type EmployeeActionNews } from '../shared/employeeActions'
 import { employeePath, employeePromptPath, employeeStatus, type EmployeeDefinition, type EmployeeSummary } from '../shared/employees'
 import { jobPromptVersion } from '../shared/employeePrompts'
-import { memoryConflictNote } from '../shared/employeeTools'
+import { askPersonItems, memoryConflictNote, type AskPersonInput } from '../shared/employeeTools'
+import { askAnswersText, askHeadline, askItem, type AskItem } from '../shared/asks'
 import { isEmployeeId, MEMORY_PATH_REASON, memoryPathProblem } from '../shared/memory'
 import { reposInSpace, spaceOf, type Organization } from '../shared/organizations'
 import { readOnlyEnforcement } from '../shared/permissions'
@@ -144,6 +146,10 @@ export interface EmployeeBrief {
   // A project's run that isn't its publishing part's (§15): what Foreman answers when it pushes or opens a pull request,
   // from its shell (the turn's PreToolUse hook) or with request_push and request_pull_request.
   noPublish?: string
+  // The publisher woken on the pull request it follows (§15): what Foreman answers when it merges, closes or approves it.
+  noMerge?: string
+  // Its skills, as its memory holds them (shared/skills.ts): copied into the workspace for its turn (main/employeeSkills.ts).
+  skills?: SkillText[]
 }
 
 /** A going run's tool call, resolved from its chat (main/employeeTools.ts). */
@@ -230,7 +236,7 @@ export interface EmployeeWorkHost {
   db(): ForemanDb
   // `members`: the organization's employees for bot_list (§7).
   employees: Pick<EmployeeService, 'current'> & Partial<Pick<EmployeeService, 'members'>>
-  memory: Pick<MemoryService, 'status' | 'read' | 'writeRecap' | 'commitRun' | 'stagedChanges' | 'runWrittenPaths' | 'proposals' | 'keepProposal' | 'retireProposal'>
+  memory: Pick<MemoryService, 'status' | 'read' | 'writeRecap' | 'commitRun' | 'stagedChanges' | 'runWrittenPaths' | 'proposals' | 'keepProposal' | 'retireProposal'> & Partial<Pick<MemoryService, 'tree'>>
   // ask_person's question as a needs-input report on the run's chat and turn (Needs you, the phone, Slack's needs-me
   // event, as any agent report): its id. And closing it once answered (replied) or its task canceled (dismissed).
   report?(input: { workspaceId: string; sessionId: string; turnId?: string; text: string }): string | undefined
@@ -1088,7 +1094,8 @@ export class EmployeeWorkService {
       orgInstructions: org.text !== undefined ? { text: org.text, commit: head } : null,
       memoryReadOnly: ctx.memoryReadOnly
     })
-    this.saveRun(run, { memoryBase: head })
+    const skills = await this.skillsOf(ctx.org.id, d.id)
+    this.saveRun(run, { memoryBase: head, ...(skills.length ? { skills: skills.map((s) => s.name) } : {}) })
     const contract = this.db.employeeTask(run.taskId)?.contract
     return {
       system: system.text,
@@ -1099,8 +1106,21 @@ export class EmployeeWorkService {
       ...(org.text?.trim() ? { orgInstructions: { path: ORG_INSTRUCTIONS_PATH, commit: head, cut: system.orgCut } } : {}),
       memory: pinnedFiles.filter((f) => f.text !== null && f.text.trim()).map((f) => ({ path: f.path, commit: f.commit, chars: f.chars, cut: f.cut })),
       memoryWrites: { scopes: [...d.access.memory_write], readOnly: ctx.memoryReadOnly, files: [...(contract?.writes ?? [])], folders: [...(contract?.writesUnder ?? [])] },
-      ...(rule && !rule.may ? { noPublish: rule.refusal } : {})
+      ...(rule && !rule.may ? { noPublish: rule.refusal } : {}),
+      ...(own?.project?.pr ? { noMerge: NO_MERGE_REFUSAL } : {}),
+      skills
     }
+  }
+
+  /** An employee's skills as its memory holds them now (shared/skills.ts), by name. */
+  private async skillsOf(orgId: string, employeeId: string): Promise<SkillText[]> {
+    const tree = this.host.memory.tree ? await this.host.memory.tree(orgId).catch(() => undefined) : undefined
+    const files = (tree?.entries ?? []).flatMap((e) => {
+      const s = skillOfPath(e.path)
+      return s && s.employeeId === employeeId ? [{ path: e.path, name: s.name }] : []
+    })
+    const read = await Promise.all(files.slice(0, MAX_SKILLS).map(async (f) => ({ f, file: await this.host.memory.read(orgId, f.path).catch(() => undefined) })))
+    return read.flatMap(({ f, file }) => (file?.text ? [{ ...parseSkill(file.text, f.name), name: f.name }] : []))
   }
 
   /** What a going run's turn is given; undefined once it has ended (or after a restart, when nothing resumes). */
@@ -1156,6 +1176,9 @@ export class EmployeeWorkService {
     // result per answer, each with the refusals since the one before.
     const refused = results.flatMap((r) => r.refused ?? [])
     if (refused.length) this.saveRun(now, { refused: withRefusals(now.refused, refused), refusedCount: (now.refusedCount ?? now.refused?.length ?? 0) + refused.length })
+    // The skills its tool calls touched (shared/skills.ts): the Skills tab counts the runs that used each.
+    const touched = skillsTouched(now.employeeId, now.skills ?? [], ofTurn.filter((i): i is Extract<ChatItem, { kind: 'tool' }> => i.kind === 'tool'))
+    if (touched.length) this.saveRun(now, { skillsUsed: [...new Set([...(now.skillsUsed ?? []), ...touched])] })
     const task = this.db.employeeTask(now.taskId)
     if (outcome === 'completed') {
       if (task?.state === 'closed' || this.parkedBy(task, now.id)) {
@@ -1479,22 +1502,24 @@ export class EmployeeWorkService {
    * Slack's needs-me event), and the task waits for a person. The turn ends cleanly when the agent stops; the run then
    * completes and its lane is free. One answer per question starts the continuation.
    */
-  async askPerson(sessionId: string, input: { question: string; options?: string[] }): Promise<EmployeeQuestion> {
+  async askPerson(sessionId: string, input: AskPersonInput): Promise<EmployeeQuestion> {
     const { run, task, session } = this.toolRun(sessionId)
     this.stillRunning(task.id)
-    const question = input.question.trim()
-    await this.commitNamed(run, task, (p) => question.includes(p))
+    const items = askPersonItems(input)
+    const question = askHeadline(items)
+    await this.commitNamed(run, task, (p) => items.some((i) => i.question.includes(p)))
     const now = this.stillRunning(task.id)
-    return this.parkOnQuestion(run, now, session, question, input.options ?? [], 'asked')
+    return this.parkOnQuestion(run, now, session, question, items, 'asked')
   }
 
   /** Park the task on a question for the person (ask_person, or an escalation with nowhere else to go). */
-  private parkOnQuestion(run: EmployeeRun, now: EmployeeTask, session: Session, question: string, given: readonly string[], event: string): EmployeeQuestion {
+  private parkOnQuestion(run: EmployeeRun, now: EmployeeTask, session: Session, question: string, given: readonly AskItem[], event: string): EmployeeQuestion {
     const task = now
     const sessionId = session.id
     const at = this.iso()
-    const options = [...new Set(given.map((o) => o.trim()).filter(Boolean))]
-    const q: EmployeeQuestion = { id: randomUUID(), orgId: run.orgId, taskId: task.id, runId: run.id, employeeId: run.employeeId, question, options, ...(run.workspaceId ? { workspaceId: run.workspaceId } : {}), sessionId, state: 'open', askedAt: at, updatedAt: at }
+    const items = given.length ? [...given] : [askItem({ question })]
+    const options = items[0].options.map((o) => o.label)
+    const q: EmployeeQuestion = { id: randomUUID(), orgId: run.orgId, taskId: task.id, runId: run.id, employeeId: run.employeeId, question, options, items, ...(run.workspaceId ? { workspaceId: run.workspaceId } : {}), sessionId, state: 'open', askedAt: at, updatedAt: at }
     if (run.workspaceId) {
       try {
         const reportId = this.host.report?.({ workspaceId: run.workspaceId, sessionId, ...(session.turnId ? { turnId: session.turnId } : {}), text: question })
@@ -1507,7 +1532,7 @@ export class EmployeeWorkService {
     this.markParked(run)
     // The reason is the employee's own question, with no words of Foreman's around it: the window words it from the
     // task's question (the renderer's employees/words.ts), in the person's language.
-    this.moveTask(now, { state: 'waiting', reason: firstLine(question), question: { id: q.id, question, options, runId: run.id, askedAt: at } }, event, run.id, question)
+    this.moveTask(now, { state: 'waiting', reason: firstLine(question), question: { id: q.id, question, options, ...(items.length > 1 || items.some((i) => i.recommended !== undefined || i.multi || i.why || i.options.some((o) => o.detail)) ? { items } : {}), runId: run.id, askedAt: at } }, event, run.id, question)
     this.touched()
     return q
   }
@@ -1526,10 +1551,11 @@ export class EmployeeWorkService {
    * A person answers an employee's question (§6.4): one answer per question, and the answer is the task's continuation, a
    * new run admitted (held or refused) like any, with the question and the answer first in its message. Never a permission.
    */
-  async answerQuestion(taskId: string, questionId: string, answer: string): Promise<EmployeeTask> {
-    const text = typeof answer === 'string' ? answer.trim() : ''
-    if (!text) throw new Error('Write an answer, or pick one of the options.')
-    if (text.length > MAX_ANSWER) throw new Error(`Keep the answer under ${MAX_ANSWER} characters.`)
+  async answerQuestion(taskId: string, questionId: string, answer: string | string[]): Promise<EmployeeTask> {
+    // One answer for each question of the ask: a text for an ask of one, or a list (one each) for an ask of several.
+    const given = (Array.isArray(answer) ? answer : [answer]).map((a) => (typeof a === 'string' ? a.trim() : ''))
+    if (!given.length || given.some((a) => !a)) throw new Error('Write an answer, or pick one of the options.')
+    if (given.some((a) => a.length > MAX_ANSWER)) throw new Error(`Keep the answer under ${MAX_ANSWER} characters.`)
     this.task(taskId)
     return this.exclusive(async () => {
       const q = typeof questionId === 'string' ? this.db.employeeQuestion(questionId) : undefined
@@ -1538,8 +1564,10 @@ export class EmployeeWorkService {
       if (q.state !== 'open') throw new Error('This question was withdrawn: its task was canceled.')
       const task = this.task(taskId)
       if (task.state !== 'waiting' || task.question?.id !== q.id) throw new Error('This task isn’t waiting for that answer any more.')
+      if (given.length !== q.items.length) throw new Error(q.items.length === 1 ? 'Give one answer.' : `Answer each of the ${q.items.length} questions.`)
+      const text = q.items.length === 1 ? given[0] : askAnswersText(q.items, given)
       const at = this.iso()
-      this.db.putEmployeeQuestion({ ...q, state: 'answered', answer: text, answeredAt: at, updatedAt: at })
+      this.db.putEmployeeQuestion({ ...q, state: 'answered', answer: text, ...(q.items.length > 1 ? { answers: given } : {}), answeredAt: at, updatedAt: at })
       this.saveTask(task, { state: 'open', hold: undefined, waitingOn: undefined, reason: undefined, question: undefined }, 'answered', { runId: q.runId, detail: firstLine(text) })
       this.settleQuestion(q, 'replied')
       this.touched()
@@ -1653,10 +1681,10 @@ export class EmployeeWorkService {
   }
 
   /** Keep an employee's memory proposal: a commit by the person, through the memory service. */
-  async keepProposal(orgId: string, proposalId: string): Promise<{ ok: true; commit: string | null } | { ok: false; path: string; conflict: { blob: string | null; text: string | null } }> {
+  async keepProposal(orgId: string, proposalId: string, edited?: string): Promise<{ ok: true; commit: string | null } | { ok: false; path: string; conflict: { blob: string | null; text: string | null } }> {
     this.organization(orgId)
     try {
-      return await this.host.memory.keepProposal(orgId, proposalId)
+      return await this.host.memory.keepProposal(orgId, proposalId, edited)
     } finally {
       this.touched()
     }

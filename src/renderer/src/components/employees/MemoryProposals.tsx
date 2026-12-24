@@ -3,6 +3,8 @@
 // definition doesn't grant). Each is a decision card (components/DecisionCard.tsx): who proposed it and their own reason,
 // the lines it adds, the line saying what adding it does, and Discard · Add to PROJECT.md (a commit as you, through the
 // memory service; Discard writes nothing). Shown on the Team page, an employee's page and in the Memory view.
+import { proposedSkill, skillText, type SkillText } from '../../../../shared/skills'
+import { SkillEditor } from './EmployeeSkills'
 import { useState, type ReactNode } from 'react'
 import { fileName } from '../../../../shared/employeeDecisions'
 import { employeeIdOfPath, employeeIdOfPromptPath } from '../../../../shared/employees'
@@ -31,6 +33,9 @@ export function ProposalDecision({ proposal, place, who }: { proposal: MemoryPro
   })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [editing, setEditing] = useState(false)
+  // A skill (shared/skills.ts): kept, kept with the person's edits, or declined.
+  const skill = proposedSkill(proposal)
   const file = fileName(proposal.path)
   // A definition or an employee's own prompt: keeping either changes what it runs with, so it is approved again.
   const definition = employeeIdOfPath(proposal.path) !== null || employeeIdOfPromptPath(proposal.path) !== null
@@ -55,7 +60,12 @@ export function ProposalDecision({ proposal, place, who }: { proposal: MemoryPro
       setBusy(false)
     }
   }
-  const actLabel = definition ? t('employees.decision.memory.actDefinition') : proposal.kind === 'append' ? t('employees.decision.memory.actAppend', { file }) : t('employees.decision.memory.actWrite', { file })
+  const keepEdited = async (edited: SkillText) => {
+    const out = await api.keepMemoryProposal(proposal.orgId, proposal.id, skillText({ ...edited, name: skill?.name ?? edited.name }))
+    if (!out.ok) throw new Error(t('employees.proposal.conflict', { path: out.path }))
+    showToast(t('employees.skills.kept', { skill: skill?.name ?? edited.name }))
+  }
+  const actLabel = skill ? t('employees.skills.keep') : definition ? t('employees.decision.memory.actDefinition') : proposal.kind === 'append' ? t('employees.decision.memory.actAppend', { file }) : t('employees.decision.memory.actWrite', { file })
   const lines = proposal.text.replace(/\n$/, '').split('\n')
   const body = (
     <>
@@ -97,25 +107,31 @@ export function ProposalDecision({ proposal, place, who }: { proposal: MemoryPro
   )
   const keep = () => void act(true)
   return (
+    <>
+      {editing && skill && <SkillEditor title={t('employees.skills.titleProposal', { skill: skill.name, name })} initial={skill} saveLabel={t('employees.skills.keep')} onClose={() => setEditing(false)} onSave={keepEdited} />}
     <PlacedDecision
       place={place}
       parts={{
         who,
-        kind: t('decision.kind.memory'),
+        kind: skill ? t('employees.skills.proposalKind') : t('decision.kind.memory'),
         age: timeAgo(proposal.createdAt, t.locale),
-        subject: definition ? t('employees.decision.memory.subjectDefinition') : proposal.kind === 'append' ? t('employees.decision.memory.subjectAppend', { file }) : t('employees.decision.memory.subjectWrite', { file }),
+        subject: skill ? t('employees.skills.proposalSubject', { skill: skill.name }) : definition ? t('employees.decision.memory.subjectDefinition') : proposal.kind === 'append' ? t('employees.decision.memory.subjectAppend', { file }) : t('employees.decision.memory.subjectWrite', { file }),
         children: body,
-        consequence: definition
+        consequence: skill
+          ? t('employees.skills.proposalConsequence', { memory, name })
+          : definition
           ? t('employees.decision.memory.consequenceDefinition', { memory })
           : proposal.kind === 'append'
             ? t('employees.decision.memory.consequenceAppend', { file, memory })
             : t('employees.decision.memory.consequenceWrite', { file, memory }),
-        decline: { label: t('employees.decision.memory.discard'), disabled: busy, onAct: () => void act(false) },
+        decline: { label: skill ? t('employees.skills.decline') : t('employees.decision.memory.discard'), disabled: busy, onAct: () => void act(false) },
+        ...(skill ? { alternate: { label: t('employees.skills.editProposal'), disabled: busy, onAct: () => setEditing(true) } } : {}),
         main: { label: actLabel, disabled: busy, onAct: keep },
         // It stays on this computer, so the row can act at once.
         rowAct: { label: actLabel, disabled: busy, onAct: keep }
       }}
     />
+    </>
   )
 }
 

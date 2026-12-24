@@ -3,7 +3,7 @@
 // stopped first; its files in the memory repository stay unless asked, its workspace's branch always). One menu for the
 // sidebar's rows, the channel's header and the Channels page, and the two dialogs it opens. The organization's own
 // channel has none of this: every organization keeps it.
-import { Archive, ArchiveRestore, MoreHorizontal, Pencil, Trash2 } from 'lucide-react'
+import { Archive, ArchiveRestore, EyeOff, MoreHorizontal, Pencil, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { channelNameProblem, channelSlug, isArchived, type Project } from '../../../../shared/projects'
 import { useT } from '../../i18n'
@@ -30,6 +30,12 @@ export function ChannelMenu({ project, look = 'icon', onChanged, onDeleted }: { 
         <MenuItem icon={<Pencil size={14} />} onSelect={() => setOpen('rename')}>
           {t('projects.menu.rename')}
         </MenuItem>
+        {/* The publisher following the pull request it opened (shared/prFollow.ts): stop it here; Resume is on the stopped line. */}
+        {project.follow?.state === 'following' && project.phase !== 'closed' && (
+          <MenuItem icon={<EyeOff size={14} />} onSelect={() => void attempt(() => api.stopFollowingPullRequest(project.id))}>
+            {t('projects.follow.stop', { pr: t(project.follow.gitlab ? 'projects.follow.mr' : 'projects.follow.pr', { number: project.follow.number }) })}
+          </MenuItem>
+        )}
         {project.phase === 'closed' &&
           (archived ? (
             <MenuItem icon={<ArchiveRestore size={14} />} onSelect={() => archive(false)}>

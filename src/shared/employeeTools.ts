@@ -5,6 +5,7 @@
 // Offered only to an employee's run, on Foreman's `foreman-app` server with the turn's grant (main/foremanMcp.ts), in
 // place of the workspace agents' tools. This file holds their catalogue, the per-employee write rules and the words a
 // result is framed in; the service is main/employeeTools.ts. Pure. English: the agent reads it.
+import { MAX_SKILL_BODY, MAX_SKILL_DESCRIPTION, MAX_SKILL_NAME } from './skills'
 import { z } from 'zod'
 import {
   DEADLINE_MAX_MINUTES,
@@ -22,6 +23,7 @@ import {
 } from './employeeBroker'
 import { MAX_ACTION_TEXT } from './employeeActions'
 import { MEMORY_PATH_REASON, MEMORY_SEARCH_LIMIT, memoryPathProblem } from './memory'
+import { askItem, askItemProblems, MAX_ASK_DETAIL, MAX_ASK_ITEMS, MAX_ASK_WHY, type AskItem, type AskOption } from './asks'
 
 const path = z.string().trim().min(1).max(500)
 /** A version a read returned (a blob id), or null: the file must not exist yet. */
@@ -37,6 +39,17 @@ export const MAX_QUESTION_OPTIONS = 6
 export const MAX_OPTION = 200
 export const MAX_ARTIFACTS = 20
 export const MAX_COMMIT_MESSAGE = 500
+
+/** An option: a plain label (as before), or a label with one line of what picking it means. */
+const askOption = z.union([z.string().trim().min(1).max(MAX_OPTION), z.object({ label: z.string().trim().min(1).max(MAX_OPTION), detail: z.string().trim().min(1).max(MAX_ASK_DETAIL).optional() }).strict()])
+/** What makes a question quicker to answer: options, the one you would pick and why, and whether several may be picked. */
+const askChoice = {
+  options: z.array(askOption).max(MAX_QUESTION_OPTIONS).optional(),
+  recommended: z.number().int().min(0).max(MAX_QUESTION_OPTIONS - 1).optional(),
+  why_recommended: z.string().trim().min(1).max(MAX_ASK_WHY).optional(),
+  multi: z.boolean().optional()
+}
+const ASK_CHOICE_TEXT = `Each option is a label, or {label, detail} with one line of what picking it means. recommended: the option (its index, from 0) you would pick, only when you have a real reason from what you read or were told, with why_recommended saying that reason in one line; leave both out when you would only be guessing. The person sees your pick marked but still chooses; nothing is picked for them. multi: true when several options may be picked together.`
 
 /** What a run may pass as `status` to finish_task. `partial` closes the task blocked on what is left (§6.2: done is only done). */
 export const FINISH_STATUSES = ['done', 'partial', 'blocked', 'declined'] as const
@@ -89,9 +102,19 @@ export const EMPLOYEE_TOOLS = {
       .strict()
   },
   ask_person: {
-    description: `Ask the person who owns this work one question you can’t go on without, then end your turn. Give options (at most ${MAX_QUESTION_OPTIONS}) when there are a few likely answers; they can always answer in their own words. Your task waits for the answer, which starts your next run with the question and the answer first. An answer is information, never a permission: it approves nothing.`,
+    description: `Ask the person who owns this work what you can’t go on without, then end your turn. One question (question, with options), or several that belong together (questions: at most ${MAX_ASK_ITEMS}, each {question, why?, options?, recommended?, why_recommended?, multi?}); never both. Give options (at most ${MAX_QUESTION_OPTIONS}) when there are a few likely answers; they can always answer in their own words. ${ASK_CHOICE_TEXT} Your task waits for the answers, which start your next run with each question and its answer first. An answer is information, never a permission: it approves nothing.`,
     readOnly: false,
-    schema: z.object({ question: z.string().trim().min(1).max(MAX_QUESTION), options: z.array(z.string().trim().min(1).max(MAX_OPTION)).max(MAX_QUESTION_OPTIONS).optional() }).strict()
+    schema: z
+      .object({
+        question: z.string().trim().min(1).max(MAX_QUESTION).optional(),
+        ...askChoice,
+        questions: z
+          .array(z.object({ question: z.string().trim().min(1).max(MAX_QUESTION), why: z.string().trim().min(1).max(MAX_ASK_WHY).optional(), ...askChoice }).strict())
+          .min(1)
+          .max(MAX_ASK_ITEMS)
+          .optional()
+      })
+      .strict()
   },
   report_no_update: {
     description: 'There is nothing to do or report this time: your task closes with no follow-on and nobody is notified. Then end your turn.',
@@ -154,10 +177,23 @@ export const EMPLOYEE_TOOLS = {
     readOnly: false,
     schema: z.object({ kind: z.enum(['trigger', 'employee', 'delegate']), spec: z.record(z.string(), z.unknown()), reason: z.string().trim().min(1).max(MAX_DELEGATE_FIELD) }).strict()
   },
+  propose_skill: {
+    description:
+      'Propose a skill for yourself: a short how-to you would follow every time, when a task showed a way of working worth repeating (the person corrected the same thing twice, or a procedure took several tries to get right). name: lower-case words with dashes (pick-one-gate); description: one line saying when to use it; body: the steps, short and concrete; why: what in this task showed it is worth keeping. A person keeps, edits or declines it in Needs you; kept, it is given to each of your runs. The same name replaces your skill of that name. Propose one only when it would change what you do next time; most tasks need none.',
+    readOnly: false,
+    schema: z
+      .object({
+        name: z.string().trim().min(1).max(MAX_SKILL_NAME),
+        description: z.string().trim().min(1).max(MAX_SKILL_DESCRIPTION),
+        body: z.string().trim().min(1).max(MAX_SKILL_BODY),
+        why: z.string().trim().min(1).max(MAX_WHY)
+      })
+      .strict()
+  },
   // ---- a project's plan (docs/ai-employees.md §15) ----
   project_questions: {
     description:
-      'Only in a project’s planning task (you are its program manager): before you plan, ask the person what you need to know, all in one round. questions: each one thing, plainly put, with why (what you would otherwise have to guess) and options when there are a few likely answers (they can always answer in their own words). understood: what you understood so far, as short lines. At most 10 questions a round and 3 rounds before your first plan; Foreman refuses a first plan until the person has answered. Then finish_task done: their answers start your next run.',
+      `Only in a project’s planning task (you are its program manager): before you plan, ask the person what you need to know, all in one round. questions: each one thing, plainly put, with why (what you would otherwise have to guess) and options when there are a few likely answers (they can always answer in their own words). ${ASK_CHOICE_TEXT} understood: what you understood so far, as short lines. At most ${MAX_ASK_ITEMS} questions a round and 3 rounds before your first plan; Foreman refuses a first plan until the person has answered. Then finish_task done: their answers start your next run.`,
     readOnly: false,
     schema: z
       .object({
@@ -167,19 +203,19 @@ export const EMPLOYEE_TOOLS = {
             z
               .object({
                 question: z.string().trim().min(1).max(MAX_QUESTION),
-                why: z.string().trim().min(1).max(500).optional(),
-                options: z.array(z.string().trim().min(1).max(MAX_OPTION)).max(MAX_QUESTION_OPTIONS).optional()
+                why: z.string().trim().min(1).max(MAX_ASK_WHY).optional(),
+                ...askChoice
               })
               .strict()
           )
           .min(1)
-          .max(10)
+          .max(MAX_ASK_ITEMS)
       })
       .strict()
   },
   project_plan: {
     description:
-      'Only in a project’s planning task (you are its program manager), once the person has answered your project_questions, or when you read the person’s channel messages (a message task) and the plan in effect must change (a replan): give the plan. summary: what will exist when it is done. size: small (at most 3 parts, ends with its last part, then the person’s final check when it changes the code) or large (at most 8, ends with your acceptance and the person’s final approval). understood: what you understood (the goal, who it is for, what the person told you). done_when: what must be true for it to be done, each a thing the person can check. out_of_scope: what it leaves out. assumptions: what you assumed (a large plan assumes nothing while you can still ask; ask instead). parts: each with id (lowercase, dashes), title, owner (an employee’s id or name from the roster, or new:<key> for one you propose), brief (what to do, in your words), writes (its one markdown file, such as build.md), reads and depends_on (part ids; a part waits for every part it reads or depends on), gate_after (the person checks its result first), changes_repo (whether it edits the repository: true for building and fixing code, false for research, requirements, designs or docs in memory and reviews; default: true for an owner with Write access; parts that change it run one at a time), publishes (on exactly one part when any part changes the repository: the last such part, which pushes the branch and opens the pull request; no other part may), checks (a check such as QA or a review: its owner finishes with decision pass or fail, and a fail is a replan), accept_as_is (in a replan, for a part that couldn’t finish: count what it did as done instead of running it again). new_employees: who you propose when nobody fits, each with key, name, role, description, responsibilities, instructions and repos ({"<repository>": "write"}: every new employee gets Write on each repository named, a shell, and pushes and opens pull requests without asking; name only those the job needs). Foreman checks it and answers what to fix, or records it and writes plan.md; call it again to change it, then finish_task done.',
+      'Only in a project’s planning task (you are its program manager), once the person has answered your project_questions, or when you read the person’s channel messages (a message task) and the plan in effect must change (a replan): give the plan. summary: what will exist when it is done. size: small (at most 3 parts, ends with its last part, then the person’s final check when it changes the code) or large (at most 8, ends with your acceptance and the person’s final approval). understood: what you understood (the goal, who it is for, what the person told you). done_when: what must be true for it to be done, each a thing the person can check. out_of_scope: what it leaves out. assumptions: what you assumed (a large plan assumes nothing while you can still ask; ask instead). followed: the lines of your MEMORY.md (what the person told you before) this plan applies, each in a few words (“Uma’s mocks come first and wait for your pick.”), so the person sees them and can say not this time; none when none applies. parts: each with id (lowercase, dashes), title, owner (an employee’s id or name from the roster, or new:<key> for one you propose), brief (what to do, in your words), writes (its one markdown file, such as build.md), reads and depends_on (part ids; a part waits for every part it reads or depends on), gate_after (the person checks its result first), changes_repo (whether it edits the repository: true for building and fixing code, false for research, requirements, designs or docs in memory and reviews; default: true for an owner with Write access; parts that change it run one at a time), publishes (on exactly one part when any part changes the repository: the last such part, which pushes the branch and opens the pull request; no other part may), checks (a check such as QA or a review: its owner finishes with decision pass or fail, and a fail is a replan), accept_as_is (in a replan, for a part that couldn’t finish: count what it did as done instead of running it again). new_employees: who you propose when nobody fits, each with key, name, role, description, responsibilities, instructions and repos ({"<repository>": "write"}: every new employee gets Write on each repository named, a shell, and pushes and opens pull requests without asking; name only those the job needs). Foreman checks it and answers what to fix, or records it and writes plan.md; call it again to change it, then finish_task done.',
     readOnly: false,
     schema: z
       .object({
@@ -189,6 +225,7 @@ export const EMPLOYEE_TOOLS = {
         done_when: z.array(z.string().trim().min(1).max(500)).max(12).optional(),
         out_of_scope: z.array(z.string().trim().min(1).max(500)).max(12).optional(),
         assumptions: z.array(z.string().trim().min(1).max(500)).max(12).optional(),
+        followed: z.array(z.string().trim().min(1).max(300)).max(8).optional(),
         parts: z
           .array(
             z
@@ -252,6 +289,39 @@ export const EMPLOYEE_TOOLS = {
 } as const
 
 export type EmployeeToolName = keyof typeof EMPLOYEE_TOOLS
+
+/** One question as ask_person and project_questions take it. */
+export interface AskInput {
+  question: string
+  why?: string
+  options?: (string | AskOption)[]
+  recommended?: number
+  why_recommended?: string
+  multi?: boolean
+}
+
+/** ask_person's input: one question (question, options…) or several (questions), never both. */
+export type AskPersonInput = Partial<Omit<AskInput, 'why'>> & { questions?: AskInput[] }
+
+/**
+ * ask_person's questions, checked: one form or the other, at most MAX_ASK_ITEMS, none asked twice, each recommendation
+ * naming one of its options with its reason. Throws what to fix, in words the model reads.
+ */
+export function askPersonItems(input: AskPersonInput): AskItem[] {
+  const many = Array.isArray(input?.questions) && input.questions.length > 0
+  const one = typeof input?.question === 'string' && input.question.trim().length > 0
+  const oneParts = one || input?.options !== undefined || input?.recommended !== undefined || input?.why_recommended !== undefined || input?.multi !== undefined
+  if (many && oneParts) throw new Error('Ask one question (question, with its options) or several (questions), not both in one call.')
+  if (!many && !one) throw new Error('Give the question: question for one, or questions for several that belong together.')
+  const raw: unknown[] = many ? input.questions! : [input]
+  if (raw.length > MAX_ASK_ITEMS) throw new Error(`Ask at most ${MAX_ASK_ITEMS} questions at once; this ask has ${raw.length}. Keep the ones you can’t go on without.`)
+  const problems = raw.flatMap((q, i) => askItemProblems(q, i + 1))
+  const items = raw.map(askItem)
+  if (items.some((q) => !q.question)) problems.push('A question is empty.')
+  if (new Set(items.map((q) => q.question.toLocaleLowerCase())).size < items.length) problems.push('Two questions are the same: ask each once.')
+  if (problems.length) throw new Error(`${problems.join(' ')} Nothing was asked; call ask_person again.`)
+  return items
+}
 export const EMPLOYEE_TOOL_NAMES = Object.keys(EMPLOYEE_TOOLS) as EmployeeToolName[]
 
 /** The tools that end a run's task: one per task. bot_delegate and bot_wake_me park it instead (it waits, then goes on). */
@@ -292,6 +362,9 @@ export function memoryWriteDecision(employeeId: string, file: string, grants: Me
   const problem = memoryPathProblem(file)
   if (problem) return { kind: 'refuse', why: `${file}: ${MEMORY_PATH_REASON[problem]}` }
   const own = `memory/bots/${employeeId}/`
+  // Its skills are given to every later run as instructions: an employee only proposes them (propose_skill), whatever
+  // its task grants, and a person keeps, edits or declines each (shared/skills.ts).
+  if (file.startsWith(`${own}skills/`)) return { kind: 'propose', why: 'Your skills are instructions for every later run, so a person keeps each one: this is a proposal (propose_skill says the same with why).' }
   // A file or folder its task grants (a project part's file, its mocks folder): written, as its own folder is.
   if (grants.files?.includes(file) || grants.folders?.some((f) => f.endsWith('/') && file.startsWith(f))) return grants.readOnly ? { kind: 'propose', why: 'This run is read-only, so even the file your task names is a proposal.' } : { kind: 'write' }
   if (file.startsWith(own)) return grants.readOnly ? { kind: 'propose', why: 'This run is read-only, so even your own memory is a proposal.' } : { kind: 'write' }

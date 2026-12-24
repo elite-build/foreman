@@ -26,7 +26,10 @@ const MARKER = '.foreman-demo'
 // 2: two organizations, eight repositories, channels and flows that move, and work held at a usage limit.
 // 3: two workspaces wear the starting labels, Important and Someday.
 // 4: a chat paused at Claude's usage limit in quito, its message carrying an image, with room on Work and on Codex.
-export const DEMO_VERSION = 4
+// 5: Acme has Ada as its program manager: options with what each means and her pick, what she learned from you, a pull
+// request followed to ready, and her morning check posted in a channel and on her Triggers tab.
+// 6: Ada has skills on a Skills tab, one written by you and one she proposed; Max proposes one in Needs you.
+export const DEMO_VERSION = 6
 const READY = `ready ${DEMO_VERSION}`
 
 /** What this launch was asked to start with: `full` unless a scenario is named. A name nobody knows ends the launch. */

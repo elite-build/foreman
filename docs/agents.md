@@ -66,6 +66,7 @@ interface AgentCapabilities {
   usage:        { cost: boolean; costRunningTotal: boolean; limitWindows: boolean; resetTime: boolean }   // usage notes, Limits, LimitResume, Langfuse, each turn's own cost (shared/usage.ts turnCosts)
   features:     { assistant; unattended; cloud; keptRunning; reportTools; diffTool; followups;
                   repoCommands; transcriptMirror; titles }               // booleans; 5 of the 10 derived, see below
+  skillFolders?: string[]                                                // where it reads skills in a workspace: an AI employee's skills are copied there for its turn (ai-employees.md §5.5)
   evidence:     'recorded' | 'simulated'                                 // Settings' evidence line
   declares:     DeclarableFact[]                                         // what the agent states at start that the record accepts: 'planMode' | 'version' | 'windowsSandbox'
   version?:     string                                                   // the account's declared version; never static

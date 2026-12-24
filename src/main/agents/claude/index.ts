@@ -46,7 +46,7 @@ import { claudeContextUsage } from '../../../shared/contextUsage'
 import { translate } from '../../../shared/i18n'
 import { SCOPED_SHELL_TOOLS, writeScopeDecision } from '../../../shared/permissions'
 import { protectedPathDecision } from '../../../shared/agentAccess'
-import { publishesFromShell } from '../../../shared/employeeActions'
+import { mergesFromShell, publishesFromShell } from '../../../shared/employeeActions'
 import { isEmployeeTool } from '../../../shared/employeeTools'
 import { AGENT_TOOL_SERVICES, bridgeServerName } from '../../../shared/integrations'
 import { claudeLimit, type RateLimitEventInfo } from '../../../shared/usageLimit'
@@ -293,6 +293,17 @@ export function noPublishHook(message: string): HookCallback {
 }
 
 /**
+ * docs/ai-employees.md §15: the PreToolUse hook the publisher gets on the pull request it follows. A shell command that
+ * merges, closes or approves a pull request is refused with `message`.
+ */
+export function noMergeHook(message: string): HookCallback {
+  return async (input) => {
+    if (input.hook_event_name !== 'PreToolUse' || !mergesFromShell(input.tool_name, input.tool_input)) return {}
+    return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: message } }
+  }
+}
+
+/**
  * docs/ai-employees.md §9: the PreToolUse hook an AI employee's read-only run without a shell gets. Plan mode lets
  * read-only commands through, so every shell command is refused here; nothing else is its business.
  */
@@ -314,6 +325,7 @@ function preToolUseHooks(req: TurnRequest, refused?: (toolUseId: string | undefi
   if (req.noShell) hooks.push(noShellHook())
   if (req.capped) hooks.push(protectedPathsHook(req.cwd, req.capped.gitDir))
   if (req.noPublish) hooks.push(noPublishHook(req.noPublish))
+  if (req.noMerge) hooks.push(noMergeHook(req.noMerge))
   if (!hooks.length) return undefined
   return { PreToolUse: [{ hooks: refused ? hooks.map((hook) => heardDenies(hook, refused)) : hooks }] }
 }
@@ -774,6 +786,7 @@ class ClaudeTurn implements AgentTurn {
     if (this.req.noShell && (SCOPED_SHELL_TOOLS as readonly string[]).includes(toolName)) return { behavior: 'deny', message: NO_SHELL_REFUSAL }
     // A project's run that doesn't publish (§15): decided here too, should a call reach the permission prompt past the hook.
     if (this.req.noPublish && publishesFromShell(toolName, input)) return { behavior: 'deny', message: this.req.noPublish }
+    if (this.req.noMerge && mergesFromShell(toolName, input)) return { behavior: 'deny', message: this.req.noMerge }
 
     // A capped turn's protected path reaches here because its hook asked: the user answers it, whatever else would allow it.
     const guarded = this.req.capped ? protectedPathDecision(toolName, input, this.req.cwd, this.req.capped.gitDir) : null

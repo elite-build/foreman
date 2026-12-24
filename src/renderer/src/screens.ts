@@ -51,7 +51,7 @@ interface Fixture {
   flowWorkspaceId: string
   flowChatId: string
   // Acme, its employees and a run's workspace (main/screensOrganization.ts).
-  organization: { orgId: string; employeeId: string; draftEmployeeId: string; employeeWorkspaceId: string; employeeChatId: string }
+  organization: { orgId: string; employeeId: string; askingEmployeeId: string; draftEmployeeId: string; employeeWorkspaceId: string; employeeChatId: string }
   // A scenario with the `channels` part: the project standing at each stage after the play (main/demoEmployees.ts).
   channels?: Record<string, { id: string; orgId: string }>
   now: number
@@ -665,6 +665,84 @@ const SCREENS: Record<string, (f: Fixture) => Promise<string | null> | string | 
     setSpace(f.organization.orgId)
     openEmployees({ orgId: f.organization.orgId, page: 'project', id: 'proj-sso' })
     return (await waitFor(() => Boolean(document.querySelector('.channel-page .channel-workflow .ui-graph__node')))) ? '.channel-page' : null
+  },
+  // A project waiting on the program manager's questions (docs/ai-employees.md §15): each option with what it means, her
+  // recommended pick marked with why, nothing picked for you, and "Use Ada's picks for the rest" in the card's foot.
+  'project-questions': async (f) => {
+    setSpace(f.organization.orgId)
+    openEmployees({ orgId: f.organization.orgId, page: 'project', id: 'proj-dark' })
+    if (!(await waitFor(() => Boolean(document.querySelector('.channel-page .channel-questions input'))))) return null
+    document.querySelector('.channel-page .channel-questions')?.scrollIntoView({ block: 'start' })
+    return '.channel-page'
+  },
+  // An employee's ask_person waiting on its page: the options with what they mean and the one it recommends.
+  'employee-ask': async (f) => {
+    setSpace(f.organization.orgId)
+    openEmployees({ orgId: f.organization.orgId, page: 'employee', id: f.organization.askingEmployeeId })
+    return (await waitFor(() => Boolean(document.querySelector('.employee-page .employee-question input')))) ? '.employee-page' : null
+  },
+  // What an employee learned from the person's corrections, on its Overview: last night's lines with Undo, older ones with
+  // Forget, the last tidy-up with Undo last night, and the organization's switch (docs/ai-employees.md §4).
+  'employee-learned': async (f) => {
+    setSpace(f.organization.orgId)
+    openEmployees({ orgId: f.organization.orgId, page: 'employee', id: f.organization.askingEmployeeId })
+    if (!(await waitFor(() => Boolean(document.querySelector('.employee-page .employee-learned-line'))))) return null
+    document.querySelector('.employee-page .employee-learned')?.scrollIntoView({ block: 'start' })
+    return '.employee-page'
+  },
+  // The plan's "Following what you've told me before": the lines of her memory it applies, each with Not this time.
+  'project-followed': async (f) => {
+    setSpace(f.organization.orgId)
+    openEmployees({ orgId: f.organization.orgId, page: 'project', id: 'proj-sso' })
+    if (!(await waitFor(() => Boolean(document.querySelector('.channel-page .channel-plan .employee-learned-line'))))) return null
+    document.querySelector('.channel-page .channel-plan .employee-learned-line')?.closest('.channel-plan-list')?.scrollIntoView({ block: 'center' })
+    return '.channel-page'
+  },
+  // The profile page: Ada's morning check post, a line per finding (shared/morningCheck.ts).
+  'project-morning': async (f) => {
+    setSpace(f.organization.orgId)
+    openEmployees({ orgId: f.organization.orgId, page: 'project', id: 'proj-profile' })
+    if (!(await waitFor(() => Boolean(document.querySelector('.channel-page .channel-morning'))))) return null
+    document.querySelector('.channel-page .channel-morning')?.scrollIntoView({ block: 'center' })
+    return '.channel-page'
+  },
+  // Ada's Triggers tab: the built-in morning check, read-only, with its time, days and last result.
+  'employee-morning-check': async (f) => {
+    setSpace(f.organization.orgId)
+    openEmployees({ orgId: f.organization.orgId, page: 'employee', id: f.organization.askingEmployeeId })
+    const tab = await waitFor(() => [...document.querySelectorAll<HTMLElement>('.employee-page [role="tab"]')].find((t) => t.textContent?.startsWith('Triggers')) ?? null)
+    if (!tab) return null
+    tab.click()
+    if (!(await waitFor(() => Boolean(document.querySelector('.employee-page .employee-morning'))))) return null
+    document.querySelector('.employee-page .employee-morning')?.scrollIntoView({ block: 'center' })
+    return '.employee-page'
+  },
+  // Ada's Skills tab: each skill with what it's for, who wrote it and the runs that used it (EmployeeSkills.tsx).
+  'employee-skills': async (f) => {
+    setSpace(f.organization.orgId)
+    openEmployees({ orgId: f.organization.orgId, page: 'employee', id: f.organization.askingEmployeeId })
+    const tab = await waitFor(() => [...document.querySelectorAll<HTMLElement>('.employee-page [role="tab"]')].find((t) => t.textContent?.startsWith('Skills')) ?? null)
+    if (!tab) return null
+    tab.click()
+    if (!(await waitFor(() => Boolean(document.querySelector('.employee-page .employee-skill'))))) return null
+    document.querySelector('.employee-page .employee-skills')?.scrollIntoView({ block: 'start' })
+    return '.employee-page'
+  },
+  // Max's proposed skill in Needs you on his page: the SKILL.md, why, and Keep, Edit… or Decline (MemoryProposals.tsx).
+  'skill-proposal': async (f) => {
+    setSpace(f.organization.orgId)
+    openEmployees({ orgId: f.organization.orgId, page: 'employee', id: f.organization.employeeId })
+    const card = await waitFor(() => [...document.querySelectorAll<HTMLElement>('.employee-page .employee-proposal')].find((c) => c.textContent?.includes('launch-post')) ?? null)
+    if (!card) return null
+    card.scrollIntoView({ block: 'center' })
+    return '.employee-page'
+  },
+  // CSV export: Max follows the pull request he opened (shared/prFollow.ts), scrolled to its last posts.
+  'project-pr-following': async (f) => {
+    setSpace(f.organization.orgId)
+    openEmployees({ orgId: f.organization.orgId, page: 'project', id: 'proj-export' })
+    if (!(await waitFor(() => Boolean(/PR .214\b/.test(document.querySelector('.channel-page')?.textContent ?? ''))))) return null
+    return '.channel-page'
   },
   // The same project scrolled to its plan: the workflow, the order, and what she understood.
   'project-plan': async (f) => {

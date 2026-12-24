@@ -29,9 +29,12 @@ import { joinWorkspace } from '../../../../shared/openIn'
 import type { ArchivedWork, Workspace } from '../../../../shared/types'
 import { projectNeeds } from '../../../../shared/needsYou'
 import { findScmLink } from '../../../../shared/scm'
+import { askAnswers, AskItemFields, UsePicksButton, type AskOwn, type AskPicks } from './AskFields'
+import { MAX_FIX_ROUNDS } from '../../../../shared/prFollow'
+import type { MorningFinding, MorningPost } from '../../../../shared/morningCheck'
 import { gateNoteTo, isArchived, lastApproval, MAX_ANSWER, MAX_NOTE, MAX_QUESTION_ROUNDS, MAX_REPLANS, mentionOf, ownerId, ownerName, planDiff, planSeen, planStages, roundSeen, waitingOnRepo, type PlanPart, type Project, type ProjectArtifact, type ProjectDecideOptions, type ProjectDecision, type ProjectDecisionRecord, type ProjectLive, type ProjectPublication, type ProjectPlan, type ProjectStep, type ProjectWait, type QuestionRound } from '../../../../shared/projects'
 import { useT } from '../../i18n'
-import { api, attempt, openArchivedChats, openEmployees, openMemory, restoreArchived, selectWorkspace, showToast, useStore } from '../../store'
+import { api, attempt, openArchivedChats, openEmployees, openMemory, restoreArchived, selectSession, selectWorkspace, showToast, useStore } from '../../store'
 import { Button, Callout, Card, ChipButton, Disclosure, Field, flash, HardHat, LinkButton, Meter, RadioList, Segmented, Spinner, Status, Tag, TextArea, type HardHatColour } from '../../ui'
 import { reduceMotion } from '../../theme'
 import { DecisionCard, type DecisionAct } from '../DecisionCard'
@@ -268,7 +271,10 @@ function Timeline({ orgId, project, names, roster, pmName, live }: { orgId: stri
     const e = member(step.employeeId)
     const part = step.partId ? partTitle(project, step.partId) : ''
     const round = step.round > 1 ? ` · ${t('projects.round', { round: step.round })}` : ''
-    if (step.kind === 'follow-up') {
+    // A follow-up Foreman started on the pull request the publisher follows: its line is in the follow's log below.
+    if (step.kind === 'follow-up' && step.pr) {
+      // nothing: not the person's words
+    } else if (step.kind === 'follow-up') {
       entries.push({
         at: step.startedAt,
         key: `ask:${step.taskId}`,
@@ -393,6 +399,10 @@ function Timeline({ orgId, project, names, roster, pmName, live }: { orgId: stri
       )
     })
   }
+  // The publisher following its pull request: its posts (following, ready) and what happened as system lines.
+  if (project.follow) entries.push(...followEntries(project, who, member, t))
+  // The program manager's morning check (shared/morningCheck.ts): one post a morning, only when there was something.
+  for (const [i, post] of (project.mornings ?? []).entries()) entries.push({ at: post.at, key: `morning:${i}`, node: <MorningPostView project={project} post={post} who={who} member={member} /> })
   if (project.phase === 'closed' && project.closedAt)
     entries.push({
       at: project.closedAt,
@@ -415,6 +425,155 @@ function Timeline({ orgId, project, names, roster, pmName, live }: { orgId: stri
       <LiveLines project={project} live={live} who={who} />
     </ol>
   )
+}
+
+const MORNING_TAG: Record<MorningFinding['kind'], { key: PlainKey; tone: 'warn' | 'error' | 'info' | 'neutral' }> = {
+  stuck: { key: 'projects.morning.tagStuck', tone: 'warn' },
+  ci: { key: 'projects.morning.tagCi', tone: 'error' },
+  waiting: { key: 'projects.morning.tagYou', tone: 'info' },
+  'stale-pr': { key: 'projects.morning.tagPr', tone: 'neutral' }
+}
+
+/** One morning's post by the program manager: a line per finding, each with a link to what it is about. */
+function MorningPostView({ project, post, who, member }: { project: Project; post: MorningPost; who: (id: string) => string; member: (id: string) => EmployeeSummary | undefined }) {
+  const t = useT()
+  const pm = member(project.pmId)
+  const pr = (n: number) => t(project.follow?.gitlab ? 'projects.follow.mr' : 'projects.follow.pr', { number: n })
+  const since = (at: string) => formatDateTime(at, t.locale, { weekday: 'short', hour: '2-digit', minute: '2-digit' })
+  const openPr = (n: number, url?: string) =>
+    url ? (
+      <LinkButton underline onClick={() => void api.openExternal(url)}>
+        {pr(n)}
+      </LinkButton>
+    ) : null
+  const line = (f: MorningFinding): { text: string; act?: ReactNode; needs?: boolean } => {
+    if (f.kind === 'stuck') {
+      const part = partTitle(project, f.partId)
+      const name = who(f.employeeId)
+      const text = f.waiting ? t('projects.morning.stuck', { part, name }) : f.failed ? t('projects.morning.idleFailed', { part, name, count: f.hours }) : t('projects.morning.idle', { part, count: f.hours })
+      const ws = f.workspaceId
+      const act = ws ? (
+        <LinkButton
+          underline
+          onClick={() => {
+            selectWorkspace(ws)
+            if (f.sessionId) selectSession(ws, f.sessionId)
+          }}
+        >
+          {t('projects.morning.openRun', { name })}
+        </LinkButton>
+      ) : undefined
+      return { text, act, needs: f.waiting }
+    }
+    if (f.kind === 'ci') {
+      const failing = f.checks?.length ? t('projects.morning.ciChecks', { pr: pr(f.number), checks: f.checks.join(', ') }) : f.failing ? t('projects.morning.ciFailing', { pr: pr(f.number), count: f.failing }) : ''
+      const text = [failing, f.conflict ? t('projects.morning.ciConflict', { pr: pr(f.number) }) : '', f.following ? t('projects.morning.ciFollowing', { name: who(f.following.employeeId), round: f.following.round, max: MAX_FIX_ROUNDS }) : '']
+        .filter(Boolean)
+        .join(' ')
+      return { text, act: openPr(f.number, f.url) }
+    }
+    if (f.kind === 'stale-pr') return { text: t('projects.morning.stale', { pr: pr(f.number), count: f.days }), act: openPr(f.number, f.url) }
+    const time = since(f.since)
+    const text =
+      f.wait === 'plan'
+        ? t('projects.morning.waitPlan', { time })
+        : f.wait === 'gate'
+          ? t('projects.morning.waitGate', { part: f.partId ? partTitle(project, f.partId) : '', time })
+          : f.wait === 'questions'
+            ? t('projects.morning.waitQuestions', { time })
+            : f.wait === 'question'
+              ? t('projects.morning.waitQuestion', { name: f.employeeId ? who(f.employeeId) : '', time })
+              : t('projects.morning.waitFinal', { time })
+    return { text, needs: true }
+  }
+  return (
+    <Post who={who(project.pmId)} colour={pm?.colour ?? ''} role={pm?.role} at={post.at} className="channel-morning">
+      <p className="channel-text">
+        <Tag>{t('projects.morning.title')}</Tag>
+      </p>
+      <ul className="channel-morning-list">
+        {post.findings.map((f, i) => {
+          const l = line(f)
+          return (
+            <li key={i} className="channel-morning-line">
+              <Tag tone={MORNING_TAG[f.kind].tone}>{t(MORNING_TAG[f.kind].key)}</Tag>
+              <span>
+                {l.text}
+                {l.act && <> {l.act}</>}
+                {l.needs && <span className="employee-faint"> · {t('projects.morning.alsoNeeds')}</span>}
+              </span>
+            </li>
+          )
+        })}
+      </ul>
+    </Post>
+  )
+}
+
+/** The follow's log as the channel shows it (shared/prFollow.ts): the publisher's posts, and system lines. */
+function followEntries(project: Project, who: (id: string) => string, member: (id: string) => EmployeeSummary | undefined, t: ReturnType<typeof useT>): Entry[] {
+  const f = project.follow
+  if (!f) return []
+  const name = who(f.employeeId)
+  const e = member(f.employeeId)
+  const pr = t(f.gitlab ? 'projects.follow.mr' : 'projects.follow.pr', { number: f.number })
+  const lastStop = f.state === 'stopped' ? f.log.map((l) => l.kind).lastIndexOf('stopped') : -1
+  const open = (
+    <LinkButton size="sm" underline onClick={() => void api.openExternal(f.url)}>
+      {t('projects.follow.open', { pr })}
+    </LinkButton>
+  )
+  return f.log.map((l, i): Entry => {
+    const key = `follow:${i}`
+    if (l.kind === 'following' || l.kind === 'ready')
+      return {
+        at: l.at,
+        key,
+        node: (
+          <Post who={name} colour={e?.colour ?? ''} role={e?.role} at={l.at}>
+            <p className="channel-text">
+              {l.kind === 'following' ? t('projects.follow.following', { pr }) : l.approvals ? t('projects.follow.readyApproved', { count: l.approvals }) : t('projects.follow.ready')}
+            </p>
+            {open}
+          </Post>
+        )
+      }
+    const text =
+      l.kind === 'round'
+        ? l.checks?.length
+          ? t('projects.follow.roundChecks', { checks: l.checks.join(', '), name, round: l.round ?? 1, max: MAX_FIX_ROUNDS })
+          : t('projects.follow.roundConflict', { name, round: l.round ?? 1, max: MAX_FIX_ROUNDS })
+        : l.kind === 'passed'
+          ? t('projects.follow.passed', { name })
+          : l.kind === 'answering'
+            ? l.file
+              ? t('projects.follow.answeringFile', { who: `@${l.who ?? ''}`, file: l.file, name })
+              : t('projects.follow.answering', { who: `@${l.who ?? ''}`, name })
+            : l.kind === 'resumed'
+              ? t('projects.follow.resumed', { name, pr })
+              : l.reason === 'foreign-push'
+                ? t('projects.follow.stoppedPush', { name, pr })
+                : l.reason === 'rounds'
+                  ? t('projects.follow.stoppedRounds', { name, pr, max: MAX_FIX_ROUNDS })
+                  : t('projects.follow.stoppedPerson', { name, pr })
+    return {
+      at: l.at,
+      key,
+      node: (
+        <SystemLine>
+          {text}
+          {i === lastStop && project.phase !== 'closed' && (
+            <>
+              {' · '}
+              <LinkButton underline onClick={() => void attempt(() => api.resumeFollowingPullRequest(project.id))}>
+                {t('projects.follow.resume')}
+              </LinkButton>
+            </>
+          )}
+        </SystemLine>
+      )
+    }
+  })
 }
 
 /** How a step that didn't finish ended: the person stopped it or took back its approval, it asked for a replan, or it was stuck. */
@@ -616,6 +775,41 @@ function PlanList({ heading, items, none }: { heading: string; items: string[] |
   )
 }
 
+/**
+ * The lines of her memory (what the person told her before) the plan says it follows. On the newest plan of a project
+ * still going, each has "Not this time": her next plan of this project leaves it out; her memory is unchanged.
+ */
+function Followed({ project, plan, pmName }: { project: Project; plan: ProjectPlan; pmName: string }) {
+  const t = useT()
+  const skipped = new Set(project.notFollowed ?? [])
+  const newest = project.plans.at(-1)?.version === plan.version && project.phase !== 'closed'
+  return (
+    <div className="channel-plan-list">
+      <span className="employee-subheading">{t('projects.plan.followed')}</span>
+      <ul className="employee-learned-lines">
+        {(plan.followed ?? []).map((line) => (
+          <li key={line} className="employee-learned-line">
+            <span className="employee-learned-text">
+              <span>{line}</span>
+              {skipped.has(line) && <span className="employee-faint">{t('projects.plan.notThisTimeNote', { name: pmName })}</span>}
+            </span>
+            {newest && (
+              <Button
+                size="sm"
+                variant="ghost"
+                aria-label={t(skipped.has(line) ? 'projects.plan.followAgainLabel' : 'projects.plan.notThisTimeLabel', { line })}
+                onClick={() => void attempt(() => api.skipFollowedLine(project.id, line, !skipped.has(line)))}
+              >
+                {skipped.has(line) ? t('projects.plan.followAgain') : t('projects.plan.notThisTime')}
+              </Button>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
 /** A plan as the program manager gave it, checked by Foreman: drawn as its workflow, then in words. */
 function PlanCard({ orgId, project, plan, names, roster, pmName }: { orgId: string; project: Project; plan: ProjectPlan; names: Record<string, string>; roster?: EmployeeSummary[]; pmName: string }) {
   const t = useT()
@@ -658,6 +852,7 @@ function PlanCard({ orgId, project, plan, names, roster, pmName }: { orgId: stri
           <PlanList heading={plan.assumptions?.length ? t('projects.plan.assumptionsCheck') : t('projects.plan.assumptions')} items={plan.assumptions} none={t('projects.plan.noAssumptions')} />
         </div>
       )}
+      {plan.followed?.length ? <Followed project={project} plan={plan} pmName={pmName} /> : null}
       <table className="channel-plan-parts">
         <thead>
           <tr>
@@ -740,20 +935,14 @@ function QuestionsCard({ project, wait, pmName, stop, age, who }: { project: Pro
   const round = (project.asks ?? []).find((r) => !r.answers && !r.skipped)
   // Kept for these questions as they were shown: answers typed for one round never land under another's.
   const seen = round ? roundSeen(round) : ''
-  const [choices, setChoices] = useWaitDraft<Record<number, string>>(project.id, wait.id, `choices:${seen}`, {})
-  const [own, setOwn] = useWaitDraft<Record<number, string>>(project.id, wait.id, `own:${seen}`, {})
+  const [picks, setPicks] = useWaitDraft<AskPicks>(project.id, wait.id, `picks:${seen}`, {})
+  const [own, setOwn] = useWaitDraft<AskOwn>(project.id, wait.id, `own:${seen}`, {})
   const [busy, setBusy] = useState(false)
   // Send was pressed with a question unanswered: the foot names which ones until each is.
   const [tried, setTried] = useState(false)
   const list = useRef<HTMLOListElement>(null)
   if (!round) return null
-  const answerOf = (i: number): string => {
-    const q = round.questions[i]
-    const choice = choices[i]
-    if (q.options.length && choice !== undefined && choice !== 'own') return q.options[Number(choice)] ?? ''
-    return (own[i] ?? '').trim()
-  }
-  const answers = round.questions.map((_, i) => answerOf(i))
+  const answers = askAnswers(round.questions, picks, own)
   const done = answers.filter(Boolean).length
   const missing = answers.flatMap((a, i) => (a ? [] : [i]))
   const send = (skip: boolean) => {
@@ -780,13 +969,16 @@ function QuestionsCard({ project, wait, pmName, stop, age, who }: { project: Pro
       subject={t('projects.questions.subject', { name: pmName, count: round.questions.length })}
       consequence={t('projects.questions.consequence', { name: pmName })}
       footStart={
-        <span role="status">
-          {tried && missing.length ? (
-            <Status tone="warn" label={t('projects.questions.missing', { count: missing.length, list: new Intl.ListFormat(t.locale, { type: 'conjunction' }).format(missing.map((i) => formatNumber(i + 1, t.locale))) })} />
-          ) : (
-            <span className="employee-faint">{t('projects.questions.progress', { done, count: round.questions.length })}</span>
-          )}
-        </span>
+        <>
+          <span role="status">
+            {tried && missing.length ? (
+              <Status tone="warn" label={t('projects.questions.missing', { count: missing.length, list: new Intl.ListFormat(t.locale, { type: 'conjunction' }).format(missing.map((i) => formatNumber(i + 1, t.locale))) })} />
+            ) : (
+              <span className="employee-faint">{t('projects.questions.progress', { done, count: round.questions.length })}</span>
+            )}
+          </span>
+          <UsePicksButton items={round.questions} picks={picks} answers={answers} name={pmName} onPicks={setPicks} disabled={busy} />
+        </>
       }
       escDeclines={false}
       modEnter="main"
@@ -795,35 +987,12 @@ function QuestionsCard({ project, wait, pmName, stop, age, who }: { project: Pro
       main={{ label: t('projects.questions.send'), disabled: busy, onAct: () => send(false) }}
     >
       <ol className="channel-questions" ref={list}>
-        {round.questions.map((q, i) => {
-          const ownField = (
-            <Field label={t(q.options.length ? 'employees.question.own' : 'employees.question.answer')} description={q.options.length ? undefined : q.why}>
-              {(c) => <TextArea {...c} rows={2} maxLength={MAX_ANSWER} value={own[i] ?? ''} onChange={(e) => setOwn({ ...own, [i]: e.target.value })} />}
-            </Field>
-          )
-          return (
-            <li key={i}>
-              <span className="employee-question-text">{q.question}</span>
-              {q.options.length > 0 ? (
-                <>
-                  {q.why && <span className="employee-faint">{q.why}</span>}
-                  <RadioList
-                    legend={q.question}
-                    hideLegend
-                    value={choices[i]}
-                    onChange={(v) => setChoices({ ...choices, [i]: v })}
-                    options={[
-                      ...q.options.map((o, n) => ({ value: String(n), label: o })),
-                      { value: 'own', label: t('employees.question.ownOption'), ...(choices[i] === 'own' ? { extra: ownField } : {}) }
-                    ]}
-                  />
-                </>
-              ) : (
-                ownField
-              )}
-            </li>
-          )
-        })}
+        {round.questions.map((q, i) => (
+          <li key={i}>
+            <span className="employee-question-text">{q.question}</span>
+            <AskItemFields item={q} name={pmName} picked={picks[i] ?? []} own={own[i] ?? ''} onPick={(p) => setPicks({ ...picks, [i]: p })} onOwn={(text) => setOwn({ ...own, [i]: text })} />
+          </li>
+        ))}
       </ol>
     </DecisionCard>
   )
