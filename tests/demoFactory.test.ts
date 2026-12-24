@@ -84,28 +84,37 @@ describe('the demo factory part', () => {
       expect(apps.map((a) => a.name).sort()).toEqual(['acme-reports', 'ledger-desk', 'shelf-api', 'tiny-habits'])
       const acme = apps.find((a) => a.name === 'acme-reports') as FactoryApp
       const tiny = apps.find((a) => a.name === 'tiny-habits') as FactoryApp
-      expect(acme).toMatchObject({ target: 'web', limitCents: 6000, spentCents: 6000, position: { station: 'setup', status: 'done' } })
+      expect(acme).toMatchObject({ target: 'web', turnLimit: 400, turnsUsed: 400, position: { station: 'setup', status: 'done' } })
       expect(acme.folder.startsWith(demoFactoryRoot({ repos: path.join(root, 'repos') }))).toBe(true)
       expect(acme.profile?.name).toBe('web')
 
-      const states = service.orders(acme.id).map((o) => [o.seq, o.spec.title, o.position.station, o.position.status, o.spentCents])
+      const states = service.orders(acme.id).map((o) => [o.seq, o.spec.title, o.position.station, o.position.status, o.turnsUsed])
       expect(states).toEqual([
-        [1, 'Export a report as CSV', 'pull-request', 'done', 1880],
-        [2, 'Filter reports by date', 'approve', 'waiting', 140],
-        [3, 'Rate-limit the login form', 'build', 'blocked', 2320],
-        [4, 'Bulk delete with undo', 'review', 'paused', 1480],
+        [1, 'Export a report as CSV', 'pull-request', 'done', 100],
+        [2, 'Filter reports by date', 'approve', 'waiting', 5],
+        [3, 'Rate-limit the login form', 'build', 'blocked', 185],
+        [4, 'Bulk delete with undo', 'review', 'paused', 103],
         [5, 'Dark mode for the print view', 'spec', 'queued', 0]
       ])
       expect(order(service, acme, 2).position.packetHash).toBe(service.orderPacket(order(service, acme, 2).id).hash)
       expect(order(service, acme, 3).position).toMatchObject({ tries: { build: 3 }, reason: expect.stringContaining('3 tries') })
-      expect(order(service, acme, 4).position.reason).toMatch(/spending limit of \$60\.00 was reached \(\$60\.00 spent\)/)
+      expect(order(service, acme, 4).position.reason).toBe('The app’s limit of 400 model calls was reached (400 used).')
       expect(order(service, acme, 1).spec.scenarios.map((s) => `${s.id}:${s.kind}`)).toEqual(['S1:new', 'S2:new', 'S3:new', 'S4:new', 'S5:keep'])
       expect(order(service, acme, 1).approvedPacket).toBeTruthy()
-      expect(service.orders(acme.id).reduce((sum, o) => sum + o.spentCents, 0) + 180).toBe(acme.spentCents)
+      // The app's turns are its work orders' and Shape's (7).
+      expect(service.orders(acme.id).reduce((sum, o) => sum + (o.turnsUsed ?? 0), 0) + 7).toBe(acme.turnsUsed)
 
-      expect(tiny).toMatchObject({ target: 'web', limitCents: 2500, position: { station: 'approve', status: 'waiting' } })
+      expect(tiny).toMatchObject({ target: 'web', turnLimit: 1500, position: { station: 'approve', status: 'waiting' } })
       expect(tiny.position.packetHash).toBe(service.appPacket(tiny.id).hash)
       expect(service.orders(tiny.id)).toHaveLength(4)
+      // The owner chose their subscription: no app or work order holds a dollar amount spent, and the other apps stay on docker.
+      for (const a of apps) {
+        expect(a.spentCents, a.name).toBe(0)
+        expect(a.turnLimit, a.name).toBeGreaterThan(0)
+        for (const o of service.orders(a.id)) expect(o.spentCents, `${a.name} ${o.seq}`).toBe(0)
+        expect(service.runnerOf(a.id), a.name).toBe(a.name === 'tiny-habits' ? 'host' : 'docker')
+      }
+      expect(JSON.stringify(service.events(acme.id))).not.toMatch(/spentCents|\$\d/)
 
       // Ledger Desk: Electron, approved and set up with its checks recorded, work order 2 paused for the usage limit with a reset still to come.
       const ledger = apps.find((a) => a.name === 'ledger-desk') as FactoryApp
@@ -172,7 +181,7 @@ describe('the demo factory part', () => {
       const status =(await FACTORY_METHODS['factory-status'].handle(host, {}, ctx)) as FactoryStatusResult
       const rows = status.apps ?? []
 const row = (name: string) => rows.find((a) => a.name === name)!
-      expect(['tiny-habits', 'acme-reports'].map((name) => [row(name).name, row(name).phase, row(name).spentUsd, row(name).limitUsd])).toEqual([['tiny-habits', 'approve', 0.9, 25], ['acme-reports', 'building', 60, 60]])
+      expect(['tiny-habits', 'acme-reports'].map((name) => [row(name).name, row(name).phase, row(name).turnsUsed, row(name).turnLimit])).toEqual([['tiny-habits', 'approve', 0, 1500], ['acme-reports', 'building', 400, 400]])
       expect(row('tiny-habits').needsYou).toMatch(/waiting at approve for you/)
       expect(row('acme-reports').needsYou).toMatch(/Work order 2 is waiting at approve for you/)
       const published = (await FACTORY_METHODS['factory-publish'].handle(host, { order: 'acme-reports/1', dryRun: true }, ctx)) as FactoryPublishResult

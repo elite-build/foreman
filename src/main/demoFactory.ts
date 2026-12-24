@@ -11,7 +11,7 @@
 // The demo itself never moves them: the line is frozen there (FactoryHost.frozen), the doctor answers with a recording
 // (FactorySandbox's `demo`) and no Docker command or egress proxy starts (core.demoMode, set by index.ts).
 import path from 'node:path'
-import type { FactoryApp, FactoryOrder, FactoryQuestion, LineEvent, OrderSpec } from '../shared/factory'
+import { appPhase, type FactoryApp, type FactoryOrder, type FactoryQuestion, type LineEvent, type OrderSpec } from '../shared/factory'
 import type { ForemanDb } from './db'
 import { FactoryService, sha256Hex, usageLimitReason, type StationEvidence, type StationResult, type StationRunners } from './factory'
 import { gitOut } from './git'
@@ -26,8 +26,8 @@ export const TINY_NAME = 'tiny-habits'
 export const LEDGER_NAME = 'ledger-desk'
 /** An API app whose Shape has asked questions nobody has answered. */
 export const SHELF_NAME = 'shelf-api'
-/** The app's spending limit, in cents: $60 over five work orders; Tiny Habits keeps the default $25. */
-export const ACME_LIMIT_CENTS = 6000
+/** The app's budget, in turns (model calls) on the owner's Claude subscription: a little under what five work orders take, so work order 4 meets it. */
+export const ACME_TURN_LIMIT = 400
 
 const n = (id: string, text: string) => ({ id, kind: 'new' as const, text })
 const k = (id: string, text: string) => ({ id, kind: 'keep' as const, text })
@@ -231,7 +231,7 @@ function shapeOf(app: FactoryApp, orders: OrderSpec[], target: string, questions
     'factory/spec.md': specFile(app.name, what, orders, 'Everything the plan lists as not in the first version.'),
     'factory/features.md': featuresFile(orders),
     'factory/target.md': targetFile.replace('**web** (profile web, version 1)', `**${target}**`),
-    'factory/changes.md': changesFile(['Added a “keep” scenario to each work order, so what already works is checked to still work.', ...questions.map((q) => `Gap: ${q.text} Recommended answer: ${q.recommended}.`)])
+    'factory/changes.md': changesFile(['Added a “keep” scenario to each work order, so what already works is checked to still work.', ...questions.map((q) => `Gap: ${q.text} Recommended answer: ${q.recommended}.`)], 'about 800 to 900 turns')
   }
   const hash = (name: string) => sha256Hex(files[`factory/${name}.md`])
   return {
@@ -240,7 +240,6 @@ function shapeOf(app: FactoryApp, orders: OrderSpec[], target: string, questions
       outcome: 'pass',
       target,
       orders,
-      spentCents: 120,
       artifacts: Object.entries(files).map(([name, text]) => ({ name, text })),
       app: {
         shape: {
@@ -287,13 +286,13 @@ Why: the plan asks for pages a person opens in a browser, with no phone app and 
 Needs: Node 22 and a browser to try it in. No accounts or services outside this computer.
 `
 
-const changesFile = (what: string[]) => `# What Shape changed
+const changesFile = (what: string[], turns = 'about 300 to 400 turns') => `# What Shape changed
 
 ${what.map((w) => `- ${w}`).join('\n')}
 
 ## Cost estimate
 
-About $50 to $60 of model use across all the work orders, within the limit set for this app.
+About ${turns} (model calls) across all the work orders, within the limit set for this app.
 `
 
 const ACME_STARTER: Record<string, string> = {
@@ -374,7 +373,7 @@ const ACME_FILES = (spec: string): Record<string, string> => ({
   ])
 })
 
-type ApplyFn = (appId: string, orderId: string | undefined, event: LineEvent<string>, options?: { spentCents?: number; data?: Record<string, unknown>; patch?: Partial<FactoryOrder> }) => void
+type ApplyFn = (appId: string, orderId: string | undefined, event: LineEvent<string>, options?: { data?: Record<string, unknown>; patch?: Partial<FactoryOrder> }) => void
 
 /**
  * Seeds the factory's apps (see the file's comment). The seed's own FactoryService runs on the demo database with a
@@ -416,10 +415,10 @@ export async function seedFactory(seed: OrganizationSeed): Promise<void> {
               'factory/spec.md': specFile('Tiny Habits', 'One person on their own computer: no accounts, nothing shared.', orders, 'Reminders, sync between devices, sharing and charts.'),
               'factory/features.md': featuresFile(orders),
               'factory/target.md': targetFile,
-              'factory/changes.md': changesFile(['Split “pause a habit” out of “tick a habit off” so a holiday does not break a streak.', 'Gap: the plan did not say how long a pause may last. Recommended answer: fourteen days.'])
+              'factory/changes.md': changesFile(['Split “pause a habit” out of “tick a habit off” so a holiday does not break a streak.', 'Gap: the plan did not say how long a pause may last. Recommended answer: fourteen days.'], 'about 150 to 250 turns')
             }
         await writeFiles(app.folder, files)
-        return { outcome: 'pass', target: 'web', orders, spentCents: acmeApp ? 180 : 90 }
+        return { outcome: 'pass', target: 'web', orders }
       },
       setup: async ({ app }) => {
         if (app.name === LEDGER_NAME) {
@@ -440,28 +439,29 @@ export async function seedFactory(seed: OrganizationSeed): Promise<void> {
     order: {
       spec: async ({ order }) => {
         jump(order?.seq === 1 ? 4300 : 2000)
-        return { outcome: 'pass', spentCents: order?.seq === 1 ? 120 : 140 }
+        return { outcome: 'pass' }
       },
-      tests: async () => ({ outcome: 'pass', spentCents: 260, note: 'Wrote five acceptance tests: the four new scenarios fail as they should, the keep scenario passes.' }),
+      tests: async () => ({ outcome: 'pass', note: 'Wrote five acceptance tests: the four new scenarios fail as they should, the keep scenario passes.' }),
       build: async () => {
         jump(3900)
         await writeFiles(acme, { 'src/csv.js': CSV_JS, 'test/csv.test.js': CSV_TEST, 'src/server.js': SERVER_WITH_CSV })
         await commitAll(acme, 'Export a report as CSV', 3800)
-        return { outcome: 'pass', spentCents: 950 }
+        return { outcome: 'pass' }
       },
       verify: async () => {
         jump(3780)
         verified = await git('rev-parse', 'HEAD')
-        return { outcome: 'pass', spentCents: 310, commit: verified, evidence: verifyEvidence(verified) }
+        return { outcome: 'pass', commit: verified, evidence: verifyEvidence(verified) }
       },
       review: async () => {
         jump(3700)
-        return { outcome: 'pass', spentCents: 240, commit: verified, evidence: reviewEvidence }
+        return { outcome: 'pass', commit: verified, evidence: reviewEvidence }
       },
       'pull-request': async () => ({ outcome: 'pass', note: 'Not published: nothing leaves this computer in this version.' })
     }
   }
-  const service = new FactoryService({ db: () => db, enabled: () => true, now: () => (t += 20_000), stations })
+  // The owner chose their Claude subscription: budgets are turns (model calls), never dollars.
+  const service = new FactoryService({ db: () => db, enabled: () => true, now: () => (t += 20_000), stations, budgetMode: () => 'subscription' })
   const apply = (service as unknown as { apply: ApplyFn }).apply.bind(service)
   const approve = async (app: FactoryApp, order?: FactoryOrder) => {
     const hash = order ? service.orderPacket(order.id).hash : service.appPacket(app.id).hash
@@ -471,7 +471,7 @@ export async function seedFactory(seed: OrganizationSeed): Promise<void> {
 
   // ---- Acme Reports ----
   t = Date.parse(minutesAgo(4400))
-  const first = await service.create({ folder: acme, plan: acmePlan, target: 'web', limitCents: ACME_LIMIT_CENTS })
+  const first = await service.create({ folder: acme, plan: acmePlan, target: 'web', turnLimit: ACME_TURN_LIMIT })
   await settle(first)
   jump(4380)
   await approve(first)
@@ -484,42 +484,41 @@ export async function seedFactory(seed: OrganizationSeed): Promise<void> {
   // Work order 2 is now the line's current order and waits at Approve; the line stops there. Work orders 3 and 4 were
   // worked on meanwhile (a line holds them behind 2, so they are stepped by hand through the same events).
   const go = (seq: number, event: LineEvent<string>, options?: Parameters<ApplyFn>[3]) => apply(first.id, orderOf(seq).id, event, options)
-  const toApprove = async (seq: number, spec: number) => {
+  const toApprove = async (seq: number) => {
     go(seq, { kind: 'start' })
     go(seq, { kind: 'station-start', station: 'spec' })
-    go(seq, { kind: 'pass', station: 'spec', packet: service.orderPacket(orderOf(seq).id).hash }, { spentCents: spec })
+    go(seq, { kind: 'pass', station: 'spec', packet: service.orderPacket(orderOf(seq).id).hash })
     await approve(first, orderOf(seq))
     await settle(first)
   }
 
   // Work order 3: Build failed three times.
   jump(1500)
-  await toApprove(3, 110)
+  await toApprove(3)
   go(3, { kind: 'station-start', station: 'tests' })
-  go(3, { kind: 'pass', station: 'tests' }, { spentCents: 240 })
+  go(3, { kind: 'pass', station: 'tests' })
   const buildTries = [
-    { reason: 'The acceptance tests failed: S2 (a locked account still accepted its right password) and S3 (the message gave no minutes left).', cents: 640 },
-    { reason: 'The acceptance tests failed: S2 still passed a locked account through after the lock was moved into the session.', cents: 700 },
-    { reason: 'Build could not get the acceptance tests to pass in 3 tries. The last run failed S2: a locked account still accepted its right password, because the count is kept per process and the test starts a second one.', cents: 630 }
+    { reason: 'The acceptance tests failed: S2 (a locked account still accepted its right password) and S3 (the message gave no minutes left).' },
+    { reason: 'The acceptance tests failed: S2 still passed a locked account through after the lock was moved into the session.' },
+    { reason: 'Build could not get the acceptance tests to pass in 3 tries. The last run failed S2: a locked account still accepted its right password, because the count is kept per process and the test starts a second one.' }
   ]
   for (const attempt of buildTries) {
     go(3, { kind: 'station-start', station: 'build' })
-    go(3, { kind: 'fail', station: 'build', reason: attempt.reason }, { spentCents: attempt.cents })
+    go(3, { kind: 'fail', station: 'build', reason: attempt.reason })
   }
 
   // Work order 4: built and verified, then paused at Review: the app’s spending limit was reached.
   jump(600)
-  await toApprove(4, 120)
+  await toApprove(4)
   go(4, { kind: 'station-start', station: 'tests' })
-  go(4, { kind: 'pass', station: 'tests' }, { spentCents: 250 })
+  go(4, { kind: 'pass', station: 'tests' })
   go(4, { kind: 'station-start', station: 'build' })
   await writeFiles(acme, { 'src/bulkDelete.js': BULK_JS })
   await commitAll(acme, 'Bulk delete with undo', 540)
-  go(4, { kind: 'pass', station: 'build' }, { spentCents: 780 })
+  go(4, { kind: 'pass', station: 'build' })
   const bulk = await git('rev-parse', 'HEAD')
   go(4, { kind: 'station-start', station: 'verify' })
   go(4, { kind: 'pass', station: 'verify' }, {
-    spentCents: 330,
     data: {
       results: [
         { id: 'S1', outcome: 'passed', commit: bulk, detail: 'Three reports selected and deleted together.' },
@@ -534,13 +533,23 @@ export async function seedFactory(seed: OrganizationSeed): Promise<void> {
     patch: { verifiedCommit: bulk }
   })
   go(4, { kind: 'station-start', station: 'review' })
-  const spent = service.app(first.id)!
-  go(4, { kind: 'limit', reason: `The spending limit of $${(ACME_LIMIT_CENTS / 100).toFixed(2)} was reached ($${(spent.spentCents / 100).toFixed(2)} spent).` })
+  // The turns each work order and Shape used, where the service records them (the order's and the app's turnsUsed). The
+  // app's budget covers its work orders' use, so its count is theirs and Shape's: it is now all 400, and the line stops with
+  // the service's own reason for that (FactoryService.budgetReason, subscription mode).
+  const ORDER_TURNS: Record<number, number> = { 1: 100, 2: 5, 3: 185, 4: 103, 5: 0 }
+  const SHAPE_TURNS = 7
+  for (const o of service.orders(first.id)) db.putFactoryOrder({ ...o, turnsUsed: ORDER_TURNS[o.seq] })
+  const counted = service.app(first.id)!
+  const total = SHAPE_TURNS + Object.values(ORDER_TURNS).reduce((a, b) => a + b, 0)
+  db.putFactoryApp({ ...counted, turnsUsed: total }, '', appPhase(counted.position, service.orders(first.id)))
+  go(4, { kind: 'limit', reason: `The app’s limit of ${ACME_TURN_LIMIT} model calls was reached (${total} used).` })
 
   // ---- Tiny Habits: shaped, and waiting for its approval ----
   jump(60)
   const second = await service.create({ folder: tiny, plan: tinyPlan, target: 'web' })
   await settle(second)
+  // Its owner runs it on the host, with no sandbox: the board card carries the runner and the app page says Not sealed.
+  await service.setRunner(second.id, 'host')
 
   // ---- Ledger Desk: Electron, approved and set up; work order 2 stopped at the plan's usage limit ----
   const ledgerFolder = path.join(root, LEDGER_NAME)
@@ -558,11 +567,11 @@ export async function seedFactory(seed: OrganizationSeed): Promise<void> {
   jump(20)
   lgo(2, { kind: 'start' })
   lgo(2, { kind: 'station-start', station: 'spec' })
-  lgo(2, { kind: 'pass', station: 'spec', packet: service.orderPacket(ledgerOrder(2).id).hash }, { spentCents: 100 })
+  lgo(2, { kind: 'pass', station: 'spec', packet: service.orderPacket(ledgerOrder(2).id).hash })
   await approve(ledger, ledgerOrder(2))
   await settle(ledger)
   lgo(2, { kind: 'station-start', station: 'tests' })
-  lgo(2, { kind: 'pass', station: 'tests' }, { spentCents: 200 })
+  lgo(2, { kind: 'pass', station: 'tests' })
   lgo(2, { kind: 'station-start', station: 'build' })
   // Resets in the future of the fixture's own clock. No timer is armed: the pause is written as the line writes it, minus arm().
   const resetsAt = minutesAgo(-95)
