@@ -107,6 +107,10 @@ export const METHOD_SCOPES = {
   pauseEmployee: 'admin', resumeEmployee: 'admin', retireEmployee: 'admin',
   // Turning a trigger off here or on again changes what runs on its own, as pausing does.
   setEmployeeTriggerOff: 'admin',
+  // What an employee learned is a read. Tidy now sends the person's words to a model, and Undo, Forget and the switch
+  // change what every run of the employee is told, as a person's memory edit does: admin.
+  employeeLearned: 'read',
+  tidyEmployeeMemory: 'admin', undoEmployeeTidyUp: 'admin', forgetLearnedLine: 'admin', setOrganizationLearning: 'admin', setMorningCheck: 'admin', employeeSkills: 'read', saveEmployeeSkill: 'admin', removeEmployeeSkill: 'admin',
   // An employee's work (docs/ai-employees.md §6): reading tasks and runs is a read; asking, Run now, Stop, Retry and
   // Cancel do work, as starting and stopping a flow run does (§9: `run` and `ask` act).
   listEmployeeTasks: 'read', listEmployeeRuns: 'read',
@@ -121,7 +125,7 @@ export const METHOD_SCOPES = {
   // Projects and follow-ups (docs/ai-employees.md §15): starting one, deciding at its gates, pausing, stopping and asking a
   // follow-up do work, as asking an employee does; a note is the person's words. Adding the program manager makes and
   // approves an employee, so it is admin.
-  askEmployeeFollowUp: 'operate', startProject: 'operate', decideProject: 'operate', undoProjectDecision: 'operate', answerProject: 'operate', pauseProject: 'operate', stopProject: 'operate', noteProject: 'operate', askProjectFollowUp: 'operate',
+  askEmployeeFollowUp: 'operate', startProject: 'operate', decideProject: 'operate', undoProjectDecision: 'operate', answerProject: 'operate', pauseProject: 'operate', stopProject: 'operate', noteProject: 'operate', skipFollowedLine: 'operate', stopFollowingPullRequest: 'operate', resumeFollowingPullRequest: 'operate', askProjectFollowUp: 'operate',
   addProgramManager: 'admin',
   // A channel's list is a read; renaming and archiving tidy what the person sees. Deleting one stops its work and can
   // delete its files from the memory repository as the person, so it is admin (never from a turn).

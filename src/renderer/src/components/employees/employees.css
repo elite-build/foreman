@@ -549,6 +549,22 @@
   overflow-wrap: anywhere;
   white-space: pre-line;
 }
+/* An option's lines (what it means; why it is recommended), and a question that takes several picks (AskFields.tsx). */
+.employee-ask-line {
+  display: block;
+}
+.employee-ask-option {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.employee-ask-multi {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
 .employee-proposal-text {
   margin: 0;
   max-height: 12em;
@@ -581,6 +597,52 @@
 }
 .employee-trigger {
   padding: 10px 12px;
+}
+/* An employee's Skills tab and the skill editor. */
+.employee-skills,
+.employee-skill-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.employee-skills-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.employee-skill-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.employee-skill {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+}
+.employee-skill-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+/* The program manager's built-in morning check: its name with its tag, and Edit time's fields under it. */
+.employee-morning-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.employee-morning-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 6px;
 }
 .employee-trigger-text {
   display: flex;
@@ -826,6 +888,21 @@
   grid-template-columns: 24px minmax(0, 1fr);
   gap: 0 10px;
 }
+/* The program manager's morning check: a line per finding, its tag first. */
+.channel-morning-list {
+  display: grid;
+  gap: 6px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.channel-morning-line {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
 .channel-post-body {
   display: flex;
   flex-direction: column;
@@ -1131,4 +1208,36 @@
 }
 .channel-dialog-text {
   margin: 0;
+}
+
+/* What I've learned (EmployeeLearned.tsx): the heading, its count and its buttons on one row; each line with its source
+   under it and its Undo or Forget at the end. */
+.employee-learned-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.employee-learned-actions {
+  display: flex;
+  gap: 4px;
+  margin-left: auto;
+}
+.employee-learned-lines {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.employee-learned-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.employee-learned-text {
+  display: grid;
+  flex: 1;
+  gap: 4px;
+  min-width: 0;
 }

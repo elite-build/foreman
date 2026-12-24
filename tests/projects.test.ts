@@ -423,13 +423,13 @@ describe('what a project’s employees are doing now', () => {
 })
 
 describe('projects: asking before planning', () => {
-  const round = (patch: Partial<QuestionRound> = {}): QuestionRound => ({ round: 1, taskId: 't1', understood: [], questions: [{ question: 'Which formats?', options: ['CSV', 'CSV and Excel'] }], at: NOW, ...patch })
+  const round = (patch: Partial<QuestionRound> = {}): QuestionRound => ({ round: 1, taskId: 't1', understood: [], questions: [{ question: 'Which formats?', options: [{ label: 'CSV' }, { label: 'CSV and Excel' }] }], at: NOW, ...patch })
   const answered = questionState([round({ answers: ['CSV only'], answeredAt: NOW })])
   const unasked = questionState([])
 
   it('checks a round of questions: some, not too many, each once, while rounds are left and none waits', () => {
     const ok = checkQuestions({ understood: ['Finance exports reports.'], questions: [{ question: 'Which formats?', why: 'So I don’t guess Excel.', options: ['CSV', 'Excel'] }] }, unasked)
-    expect(ok).toEqual({ ok: true, understood: ['Finance exports reports.'], questions: [{ question: 'Which formats?', why: 'So I don’t guess Excel.', options: ['CSV', 'Excel'] }] })
+    expect(ok).toEqual({ ok: true, understood: ['Finance exports reports.'], questions: [{ question: 'Which formats?', why: 'So I don’t guess Excel.', options: [{ label: 'CSV' }, { label: 'Excel' }] }] })
     const problems = (input: Parameters<typeof checkQuestions>[0], state = unasked) => {
       const out = checkQuestions(input, state)
       return out.ok ? [] : out.problems

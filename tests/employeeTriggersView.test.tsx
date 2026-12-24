@@ -115,6 +115,60 @@ describe('the Triggers tab', () => {
   })
 })
 
+describe('the program manager’s built-in morning check', () => {
+  const MORNING = { off: false, time: '09:00', days: [1, 2, 3, 4, 5], zone: 'Europe/London', nextAt: '2026-11-16T09:00:00.000Z', last: { at: '2026-11-13T09:00:00.000Z', findings: 3, channels: 1 } }
+  function asPm(morning: object = MORNING) {
+    setSnapshot({ employees: [summary({ triggers: [] })] })
+    fakeState.snapshot = { ...fakeState.snapshot!, organizations: [{ id: 'o1', name: 'Acme', memoryRepoId: 'mem', programManagerId: 'e-max1', createdAt: NOW }], morningChecks: { o1: morning as never } }
+  }
+
+  it('shows it first on her Triggers tab as built in and read-only, when and what it does, and its last result', async () => {
+    const user = userEvent.setup()
+    asPm()
+    fakeApi.setMorningCheck = vi.fn(async () => MORNING)
+    render(<TriggersTab orgId="o1" employee={view({ definition: max([]) })} />)
+    expect(screen.getByText('built in · read-only')).toBeTruthy()
+    expect(screen.getByText(/^Weekdays at 09:00 \(Europe\/London\) · looks at running projects; posts only where something is stuck or waiting · next /)).toBeTruthy()
+    expect(screen.getByText(/^last: .*, 3 findings in 1 channel$/)).toBeTruthy()
+    // No "has no triggers" for her: the morning check is one.
+    expect(screen.queryByText(/has no triggers/)).toBeNull()
+    await user.click(screen.getByRole('switch', { name: 'Morning check' }))
+    expect(fakeApi.setMorningCheck).toHaveBeenCalledWith('o1', { off: true })
+  })
+
+  it('changes its time and days with Edit time, needing at least one day', async () => {
+    const user = userEvent.setup()
+    asPm()
+    fakeApi.setMorningCheck = vi.fn(async () => MORNING)
+    render(<TriggersTab orgId="o1" employee={view({ definition: max([]) })} />)
+    await user.click(screen.getByRole('button', { name: 'Edit time' }))
+    const time = screen.getByLabelText('Time')
+    await user.clear(time)
+    await user.type(time, '07:30')
+    const days = screen.getByRole('group', { name: 'Days' })
+    for (const d of ['Mon', 'Tue', 'Wed', 'Thu', 'Fri']) await user.click(within(days).getByRole('button', { name: d }))
+    expect(screen.getByText('Pick at least one day.')).toBeTruthy()
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Save' }).disabled).toBe(true)
+    await user.click(within(days).getByRole('button', { name: 'Sat' }))
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    expect(fakeApi.setMorningCheck).toHaveBeenCalledWith('o1', { time: '07:30', days: [6] })
+  })
+
+  it('says a quiet morning and a skipped one, and isn’t on anyone else’s tab', () => {
+    asPm({ ...MORNING, last: { at: '2026-11-13T09:00:00.000Z', findings: 0, channels: 0 } })
+    const one = render(<TriggersTab orgId="o1" employee={view({ definition: max([]) })} />)
+    expect(screen.getByText(/^last: .*, nothing to post$/)).toBeTruthy()
+    one.unmount()
+    asPm({ ...MORNING, last: { at: '2026-11-13T09:00:00.000Z', findings: 0, channels: 0, skipped: 'missed' } })
+    const two = render(<TriggersTab orgId="o1" employee={view({ definition: max([]) })} />)
+    expect(screen.getByText(/skipped: the computer was asleep$/)).toBeTruthy()
+    two.unmount()
+    setSnapshot()
+    render(<TriggersTab orgId="o1" employee={view()} />)
+    expect(screen.queryByText('built in · read-only')).toBeNull()
+  })
+})
+
 describe('the Edit view’s Triggers section', () => {
   it('adds a trigger in a dialog with a live preview and a timing’s error, and says saving means approving again', async () => {
     const user = userEvent.setup()

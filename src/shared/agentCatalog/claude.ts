@@ -27,6 +27,8 @@ export const CLAUDE_RECORD: AgentCapabilities = {
   // assistant, unattended, cloud, keptRunning and repoCommands are decisions made outside the driver, so they stay static;
   // every feature that asks (assistantAgents, canRunUnattended, keptRunning, repoCommands) reads them here.
   features: { assistant: true, unattended: true, cloud: true, keptRunning: true, reportTools: true, diffTool: true, followups: true, repoCommands: true, transcriptMirror: true, titles: true },
+  // Claude Code reads a project's skills from .claude/skills (an employee's run loads project settings, never the user's).
+  skillFolders: ['.claude/skills'],
   evidence: 'recorded',
   declares: []
 }

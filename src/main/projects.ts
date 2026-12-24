@@ -119,6 +119,9 @@ import {
   withOwnersResolved
 } from '../shared/projects'
 import type { Loadout } from '../shared/agents'
+import { followBody, prLook, resumeFollow, startFollow, stepFollow, stopFollow, type PrFollowAction, type PrReviewItem } from '../shared/prFollow'
+import { KEEP_MORNINGS, type MorningPost } from '../shared/morningCheck'
+import type { PullRequestInfo } from '../shared/types'
 import type { ForemanDb } from './db'
 import type { EmployeeService } from './employees'
 import type { EmployeeFinishInput, EmployeeProjectHooks, EmployeeWorkService } from './employeeWork'
@@ -133,6 +136,11 @@ export interface ProjectHost {
   memory: Pick<MemoryService, 'read' | 'stage' | 'tree' | 'commitAsPerson'>
   // The project's workspace is still there and can take another chat (not archived, not being removed).
   workspaceAlive(workspaceId: string): boolean
+  // A fresh look at the workspace's pull request through the PR cache (its answer comes back through prObserved).
+  prLook?(workspaceId: string): void
+  // Everyone else's review comments and change requests on it (not the account the runs use), or undefined when they
+  // can't be read now (paused, or a sleeping sandbox).
+  prReview?(workspaceId: string, pr: PullRequestInfo): Promise<PrReviewItem[] | undefined>
   // Make the project's workspace ready for another run: wait while it is being made or set up, restore it when it was
   // archived. Rejects with why it can't be used (gone, or failed). Absent: only a ready one is used.
   openWorkspace?(workspaceId: string): Promise<void>
@@ -161,6 +169,8 @@ export interface ProjectHost {
 }
 
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err))
+/** How often a followed pull request's review is read (each read is one or two calls to GitHub or GitLab). */
+const REVIEW_READ_MS = 2 * 60_000
 
 /**
  * Why a task's run ended for a reason that isn't its employee's (§15): it couldn't start, its agent failed or was
@@ -542,6 +552,7 @@ export class ProjectService implements EmployeeProjectHooks {
           ...(replan ? { replan, decisions: { decisions: project.decisions, plan: project.plan, ...(project.plan?.at ? { since: project.plan.at } : {}) } } : {}),
           ...(opts.note ? { note: opts.note } : {}),
           ...(messages ? { messages } : {}),
+          ...(project.notFollowed?.length ? { notFollowed: project.notFollowed } : {}),
           max: MAX_TASK_BODY
         }),
         requestId: `project:${project.id}:plan:${round}`,
@@ -686,6 +697,7 @@ export class ProjectService implements EmployeeProjectHooks {
         doneWhen: result.doneWhen,
         outOfScope: result.outOfScope,
         assumptions: result.assumptions,
+        ...(result.followed.length ? { followed: result.followed } : {}),
         parts: result.parts,
         proposed: result.proposed,
         proposedIds,
@@ -800,6 +812,104 @@ export class ProjectService implements EmployeeProjectHooks {
     // What the person wrote while she worked, and nothing she started next has read: her message task reads it now.
     const fresh = this.db.project(project.id)
     if (fresh && step.employeeId === fresh.pmId) await this.wake(fresh).catch((err: unknown) => console.error('Project message:', err))
+    // A run that may have pushed ended: the next look at the pull request takes the head it left as the project's own, and
+    // the publisher's part opens following once its pull request is there (prObserved).
+    if (step.kind === 'part' || step.kind === 'follow-up') this.afterPush(project.id)
+  }
+
+  // ---- following the pull request (shared/prFollow.ts) ----
+
+  /** When each followed workspace's review was last read (this process): at most every REVIEW_READ_MS. */
+  private reviewRead = new Map<string, number>()
+
+  private afterPush(projectId: string): void {
+    const project = this.db.project(projectId)
+    if (!project?.workspaceId || project.phase === 'closed') return
+    if (project.follow?.state === 'following' && !project.follow.adopt) {
+      project.follow = { ...project.follow, adopt: true }
+      this.save(project)
+    }
+    this.host.prLook?.(project.workspaceId)
+  }
+
+  /** The PR cache's answer for a workspace (core's notePullRequest): a project's workspace's goes on to its following. */
+  prObserved(workspaceId: string, result: { kind: string; pr?: PullRequestInfo; headRefOid?: string }): void {
+    if (result.kind !== 'ok' || !result.pr || !result.headRefOid) return
+    const project = this.db.projects().find((p) => p.workspaceId === workspaceId && p.phase !== 'closed' && Array.isArray(p.waits))
+    if (!project) return
+    const { pr, headRefOid } = result
+    void this.serial(() => this.observe(project.id, workspaceId, pr, headRefOid)).catch((err: unknown) => console.error('Project pull request:', err))
+  }
+
+  /** Everyone else's review, read at most every REVIEW_READ_MS per workspace (always for a first look). */
+  private async review(workspaceId: string, pr: PullRequestInfo, always = false): Promise<PrReviewItem[] | undefined> {
+    if (!this.host.prReview) return always ? [] : undefined
+    const now = this.host.now?.() ?? Date.now()
+    if (!always && now - (this.reviewRead.get(workspaceId) ?? 0) < REVIEW_READ_MS) return undefined
+    this.reviewRead.set(workspaceId, now)
+    return this.host.prReview(workspaceId, pr).catch(() => undefined)
+  }
+
+  /** Inside the queue: one look at the project's pull request. */
+  private async observe(projectId: string, workspaceId: string, pr: PullRequestInfo, head: string): Promise<void> {
+    const project = this.db.project(projectId)
+    if (!project || project.phase === 'closed' || project.workspaceId !== workspaceId) return
+    if (!project.follow) {
+      // Following starts once the part that publishes opened the pull request (through Foreman or from its shell).
+      const publisher = publisherOf(project.plan)
+      if (pr.state !== 'OPEN' || !publisher || !project.plan) return
+      const opened = this.published(project).some((p) => p.kind === 'pull-request' && p.state !== 'failed' && p.state !== 'held')
+      const owner = ownerId(project.plan, publisher.owner)
+      if (!opened || !owner) return
+      const review = (await this.review(workspaceId, pr, true)) ?? []
+      const fresh = this.project(projectId)
+      if (fresh.follow) return
+      fresh.follow = startFollow({ workspaceId, employeeId: owner, partId: publisher.id, look: prLook(pr, head, review), at: this.iso() })
+      this.save(fresh)
+      return
+    }
+    if (project.follow.state !== 'following') return
+    const review = await this.review(workspaceId, pr)
+    const fresh = this.project(projectId)
+    if (!fresh.follow || fresh.follow.state !== 'following') return
+    const running = fresh.steps.some((s) => s.state === 'running' && (s.kind === 'part' || s.kind === 'follow-up'))
+    const out = stepFollow(fresh.follow, prLook(pr, head, review), { running, at: this.iso() })
+    fresh.follow = out.follow
+    this.save(fresh)
+    if (out.action) await this.followTask(fresh, out.action)
+  }
+
+  /** Inside the queue: wake the publisher on its pull request, in the project's workspace (a follow-up that may push). */
+  private async followTask(project: Project, action: PrFollowAction): Promise<void> {
+    const f = project.follow
+    if (!f) return
+    const label = action.kind === 'fix' ? `PR #${f.number}: fix round ${action.round}` : `PR #${f.number}: answer review`
+    const body = followBody({ title: project.title, number: f.number, url: f.url, ...(f.gitlab ? { gitlab: true } : {}), action })
+    await this.makeFollowUp(project, f.employeeId, label, undefined, undefined, { body, ...(f.partId ? { partId: f.partId } : {}) })
+  }
+
+  /** Stop following (the channel's More menu): nothing more wakes the publisher on its pull request. */
+  stopFollowing(projectId: string): Promise<Project> {
+    return this.serial(async () => {
+      const project = this.project(projectId)
+      if (!project.follow) throw new Error('This project isn’t following a pull request.')
+      project.follow = stopFollow(project.follow, this.iso())
+      return this.save(project)
+    })
+  }
+
+  /** Resume following, from the head as the next look finds it. */
+  resumeFollowing(projectId: string): Promise<Project> {
+    return this.serial(async () => {
+      const project = this.project(projectId)
+      this.notArchived(project)
+      if (project.phase === 'closed') throw new Error('The project is closed.')
+      if (!project.follow) throw new Error('This project isn’t following a pull request.')
+      project.follow = resumeFollow(project.follow, this.iso())
+      const saved = this.save(project)
+      if (project.workspaceId) this.host.prLook?.(project.workspaceId)
+      return saved
+    })
   }
 
   /**
@@ -1577,6 +1687,34 @@ export class ProjectService implements EmployeeProjectHooks {
    * other message she hasn't read, one task at a time (what comes while one runs waits for the next), after whatever of
    * hers is running. A closed project keeps it and wakes nobody.
    */
+  /**
+   * "Not this time" on a line the plan said it followed (or taking that back): her next plan of this project is told not
+   * to follow it. Her memory is unchanged; nothing is planned again until the person sends the plan back or it replans.
+   */
+  /** The program manager's morning post in this channel (main/morningCheck.ts); the newest few are kept. */
+  postMorning(projectId: string, post: MorningPost): Promise<void> {
+    return this.serial(async () => {
+      const project = this.db.project(projectId)
+      if (!project || project.phase === 'closed' || project.archivedAt) return
+      project.mornings = [...(project.mornings ?? []), post].slice(-KEEP_MORNINGS)
+      this.save(project)
+    })
+  }
+
+  skipFollowed(projectId: string, line: string, skip: boolean): Promise<Project> {
+    return this.serial(async () => {
+      const project = this.project(projectId)
+      this.notArchived(project)
+      const clean = typeof line === 'string' ? line.trim() : ''
+      if (!clean || !project.plans.some((p) => p.followed?.includes(clean))) throw new Error('That line isn’t in this project’s plans.')
+      const now = (project.notFollowed ?? []).filter((l) => l !== clean)
+      if (skip) now.push(clean)
+      if (now.length) project.notFollowed = now
+      else delete project.notFollowed
+      return this.save(project)
+    })
+  }
+
   addNote(projectId: string, text: string): Promise<Project> {
     return this.serial(async () => {
       const project = this.project(projectId)
@@ -1713,15 +1851,15 @@ export class ProjectService implements EmployeeProjectHooks {
   }
 
   /** Inside the queue: a follow-up task for `employeeId`, about `about` (its part's file), held after `after`'s run. */
-  private async makeFollowUp(project: Project, employeeId: string, question: string, about?: EmployeeTask, after?: string): Promise<EmployeeTask> {
+  private async makeFollowUp(project: Project, employeeId: string, question: string, about?: EmployeeTask, after?: string, pr?: { body: string; partId?: string }): Promise<EmployeeTask> {
     const asked = typeof question === 'string' ? question.trim() : ''
     if (!asked) throw new Error('Say what you’re asking.')
     if (asked.length > MAX_FOLLOW_UP) throw new Error(`Keep the question under ${MAX_FOLLOW_UP} characters.`)
     const fresh = this.project(project.id)
     this.notArchived(fresh)
-    const partId = about?.project?.partId
+    const partId = pr ? pr.partId : about?.project?.partId
     const part = partId ? fresh.plan?.parts.find((p) => p.id === partId) : undefined
-    const file = part?.writes ?? (about?.project?.kind === 'plan' ? PLAN_FILE : about?.project?.kind === 'accept' ? ACCEPTANCE_FILE : undefined)
+    const file = pr ? undefined : (part?.writes ?? (about?.project?.kind === 'plan' ? PLAN_FILE : about?.project?.kind === 'accept' ? ACCEPTANCE_FILE : undefined))
     const artifact = file ? fresh.artifacts[file] : undefined
     const round = fresh.steps.filter((s) => s.kind === 'follow-up').length + 1
     const rootId = fresh.phase === 'closed' ? undefined : this.chainRoot(fresh)
@@ -1731,8 +1869,8 @@ export class ProjectService implements EmployeeProjectHooks {
     const follow = await this.host.work.projectTask({
       orgId: fresh.orgId,
       employeeId,
-      title: `Follow-up: ${fresh.title}`,
-      body: followUpBody({
+      title: pr ? `${asked}: ${fresh.title}` : `Follow-up: ${fresh.title}`,
+      body: pr ? pr.body : followUpBody({
         project: fresh,
         question: asked,
         ...(artifact ? { artifact: { path: artifact.path, ...(artifact.commit ? { commit: artifact.commit } : {}) } } : {}),
@@ -1744,10 +1882,10 @@ export class ProjectService implements EmployeeProjectHooks {
       requestId: `project:${fresh.id}:follow-up:${randomUUID()}`,
       ...(rootId ? { rootId } : { runsAllowed: PROJECT_RUNS }),
       contract: artifact ? { inputs: [{ path: artifact.path, ...(artifact.commit ? { commit: artifact.commit } : {}) }], writes: [artifact.path], ...(partId ? { writesUnder: [mocksFolder(fresh.slug, partId)] } : {}) } : {},
-      project: { id: fresh.id, kind: 'follow-up', round, ...(partId ? { partId } : {}), ...(after ? { after } : {}) }
+      project: { id: fresh.id, kind: 'follow-up', round, ...(partId ? { partId } : {}), ...(after ? { after } : {}), ...(pr ? { pr: true as const } : {}) }
     })
     const now = this.project(fresh.id)
-    now.steps.push({ kind: 'follow-up', ...(partId ? { partId } : {}), round, taskId: follow.id, employeeId, state: follow.state === 'closed' ? 'done' : 'running', question: asked, startedAt: this.iso() })
+    now.steps.push({ kind: 'follow-up', ...(partId ? { partId } : {}), round, taskId: follow.id, employeeId, state: follow.state === 'closed' ? 'done' : 'running', question: asked, ...(pr ? { pr: true as const } : {}), startedAt: this.iso() })
     this.save(now)
     return follow
   }

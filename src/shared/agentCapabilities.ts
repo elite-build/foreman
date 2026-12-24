@@ -172,6 +172,9 @@ export interface AgentCapabilities {
     resetTime: boolean
   }
   features: AgentFeatures
+  // The folders in a workspace this agent reads skills from (a SKILL.md per folder inside): where an AI employee's skills
+  // are copied for its turn (main/employeeSkills.ts). None: its runs are given none.
+  skillFolders?: readonly string[]
   // What the record was proven against: real recorded traffic or a protocol simulation (docs/agents.md, section 9).
   evidence: 'recorded' | 'simulated'
   // The facts this agent states when it starts and the record accepts.

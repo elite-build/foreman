@@ -28,8 +28,10 @@ import { Markdown } from '../Markdown'
 import { ActionRules } from './HeldActions'
 import { AccessFields, CanDo, HatPicker, InstructionsField, WordFields } from './EmployeeFields'
 import { TriggersField, TriggersTab } from './EmployeeTriggers'
+import { SkillsTab, useEmployeeSkills } from './EmployeeSkills'
 import type { EmployeesData } from './EmployeesView'
 import { LeavesGroup } from './LeavesGroup'
+import { EmployeeLearned } from './EmployeeLearned'
 import { changeText, colourName, decisionWhat, jobName, modelText, planModel, planText, planWhen, workStatus } from './words'
 
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err))
@@ -56,6 +58,7 @@ export function EmployeePage({ orgId, employee, edit, data }: { orgId: string; e
   const [approving, setApproving] = useState(false)
   const [approveError, setApproveError] = useState('')
   const [tab, setTab] = useState('overview')
+  const skills = useEmployeeSkills(orgId, employee.id)
   const work = useStore((s) => s.snapshot!.employeeWork?.[orgId])
   const activity = employeeActivity(work, employee.id)
   const items = useDecisionItems(orgId, employee.id)
@@ -185,7 +188,11 @@ export function EmployeePage({ orgId, employee, edit, data }: { orgId: string; e
           </Tab>
           <Tab value="runs">{t('employees.tabs.runs')}</Tab>
           <Tab value="triggers">{t('employees.tabs.triggers')}</Tab>
+          <Tab value="skills">{skills.skills?.length ? t('employees.tabs.skillsCount', { count: skills.skills.length }) : t('employees.tabs.skills')}</Tab>
         </TabList>
+        <TabPanel value="skills" className="employee-tab">
+          <SkillsTab orgId={orgId} employee={e} skills={skills.skills} reload={skills.reload} />
+        </TabPanel>
         <TabPanel value="triggers" className="employee-tab">
           <TriggersTab orgId={orgId} employee={e} />
         </TabPanel>
@@ -257,6 +264,7 @@ export function EmployeePage({ orgId, employee, edit, data }: { orgId: string; e
               <Disclosure label={t('employees.field.instructions')}>
                 <Told definition={d} name={name} organization={organization} />
               </Disclosure>
+              {!reviewing && e.state !== 'draft' && <EmployeeLearned orgId={orgId} employeeId={e.id} name={name} />}
             </div>
           )}
         </TabPanel>

@@ -27,6 +27,9 @@ export interface Organization {
   // Its mark on the sidebar's rail and in Settings → Spaces: a Lucide icon, an emoji or a small image, as a repository's
   // icon is (Settings → Spaces). Absent: its initial (never a repository's icon, even one of the same name).
   icon?: RepoIcon
+  // Its employees learn from the person's corrections (docs/ai-employees.md §4): a nightly tidy-up of each one's
+  // MEMORY.md from what the person told it (main/tidyUp.ts). Off by default, on this computer.
+  learnsFromCorrections?: boolean
   // Only in createOrganization's answer: why its program manager couldn't be made (the organization was). Never saved.
   teamProblem?: string
   createdAt: string
@@ -234,7 +237,7 @@ export function parseOrganizations(value: unknown): Organization[] {
   const out: Organization[] = []
   for (const entry of value as Record<string, unknown>[]) {
     if (!entry || typeof entry !== 'object') continue
-    const { id, name, memoryRepoId, leadEmployeeId, workLimits, programManagerId, folder, memoryLink, icon, createdAt } = entry
+    const { id, name, memoryRepoId, leadEmployeeId, workLimits, programManagerId, folder, memoryLink, icon, learnsFromCorrections, createdAt } = entry
     if (typeof id !== 'string' || !id || typeof name !== 'string' || !name.trim() || typeof createdAt !== 'string') continue
     if (out.some((o) => o.id === id)) continue
     const limits = parseWorkLimits(workLimits)
@@ -248,6 +251,7 @@ export function parseOrganizations(value: unknown): Organization[] {
       ...(typeof folder === 'string' && folder.trim() ? { folder } : {}),
       ...(parseMemoryLink(memoryLink) ? { memoryLink: parseMemoryLink(memoryLink) } : {}),
       ...(parseSpaceIcon(icon) ? { icon: parseSpaceIcon(icon) } : {}),
+      ...(learnsFromCorrections === true ? { learnsFromCorrections: true } : {}),
       createdAt
     })
   }

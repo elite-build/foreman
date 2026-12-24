@@ -6,7 +6,8 @@
 import { MoreHorizontal } from 'lucide-react'
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { needsYouItems, runItems, type NeedsYouItem } from '../../../../shared/employeeDecisions'
-import { canCancelTask, canRetryTask, type EmployeeTask } from '../../../../shared/employeeWork'
+import type { AskItem } from '../../../../shared/asks'
+import { canCancelTask, canRetryTask, taskAskItems, type EmployeeTask } from '../../../../shared/employeeWork'
 import { projectTaskRetryable } from '../../../../shared/projects'
 import type { EmployeeSummary } from '../../../../shared/employees'
 import { timeAgo } from '../../../../shared/i18n/time'
@@ -17,6 +18,7 @@ import { shortcutHint } from '../../shortcuts'
 import { api, attempt, openEmployees, selectWorkspace, showToast, useStore } from '../../store'
 import { Button, Callout, Field, Kbd, MenuButton, MenuItem, RadioList, TextArea } from '../../ui'
 import { DecisionList, PlacedDecision, type DecisionPlace } from '../DecisionCard'
+import { askAnswers, AskItemFields, pickOption, UsePicksButton, type AskOwn, type AskPicks } from './AskFields'
 import { ActionDecision } from './HeldActions'
 import { EmployeeWho, ProposalDecision } from './MemoryProposals'
 import { holdText } from './words'
@@ -88,22 +90,22 @@ export function QuestionDecision({ task, place, who }: { task: EmployeeTask; pla
   const t = useT()
   const name = useStore((s) => s.snapshot!.employees?.[task.orgId]?.employees.find((e) => e.id === task.employeeId)?.name) || task.employeeId
   const question = task.question!
-  const [choice, setChoice] = useState<string | undefined>(undefined)
-  const [own, setOwn] = useState('')
+  // Its questions (one, or several asked together), each with options that say what they mean and the one it would pick.
+  const items = taskAskItems(question)
+  const several = items.length > 1
+  const [picks, setPicks] = useState<AskPicks>({})
+  const [own, setOwn] = useState<AskOwn>({})
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const options = question.options
-  const picked = choice !== undefined && choice !== 'own' ? options[Number(choice)] : undefined
-  const answer = (options.length ? (picked ?? (choice === 'own' ? own : '')) : own).trim()
-  const ownField = (
-    <Field label={t(options.length ? 'employees.question.own' : 'employees.question.answer')}>{(c) => <TextArea {...c} rows={3} value={own} onChange={(e) => setOwn(e.target.value)} />}</Field>
-  )
+  const answers = askAnswers(items, picks, own)
+  const done = answers.filter(Boolean).length
+  const ready = done === items.length
   const send = async () => {
-    if (!answer) return
+    if (!ready) return
     setBusy(true)
     setError('')
     try {
-      await api.answerEmployeeQuestion(task.id, question.id, answer)
+      await api.answerEmployeeQuestion(task.id, question.id, several ? answers : answers[0])
       showToast(t('employees.question.sent', { name }))
     } catch (err) {
       setError(message(err))
@@ -111,45 +113,37 @@ export function QuestionDecision({ task, place, who }: { task: EmployeeTask; pla
       setBusy(false)
     }
   }
-  // Keys 1 to n pick an option, n+1 answers in your own words; never inside a text box.
+  // Keys 1 to n pick an option, n+1 answers in your own words, in an ask of one question; never inside a text box.
   const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
-    if (!options.length || isTextField(e.target) || e.ctrlKey || e.metaKey || e.altKey || !/^[1-9]$/.test(e.key)) return
+    const only = items[0]
+    if (several || !only.options.length || isTextField(e.target) || e.ctrlKey || e.metaKey || e.altKey || !/^[1-9]$/.test(e.key)) return
     const n = Number(e.key) - 1
-    if (n < options.length) setChoice(String(n))
-    else if (n === options.length) setChoice('own')
-    else return
+    if (n > only.options.length) return
+    setPicks({ 0: pickOption(only, picks[0] ?? [], n < only.options.length ? String(n) : 'own') })
     e.preventDefault()
   }
+  const fields = (item: AskItem, i: number) => (
+    <AskItemFields item={item} name={name} picked={picks[i] ?? []} own={own[i] ?? ''} onPick={(p) => setPicks({ ...picks, [i]: p })} onOwn={(text) => setOwn({ ...own, [i]: text })} keyHints={!several} rows={several ? 2 : 3} {...(several ? {} : { legend: t('employees.question.choose') })} />
+  )
   const body = (
     <div className="employee-question">
-      <p className="employee-question-text">{t('employees.decision.question.said', { name, question: question.question })}</p>
-      {options.length > 0 ? (
-        <RadioList
-          legend={t('employees.question.choose')}
-          value={choice}
-          onChange={setChoice}
-          options={[
-            ...options.map((o, i) => ({
-              value: String(i),
-              label: (
-                <>
-                  <Kbd aria-hidden="true">{i + 1}</Kbd> {o}
-                </>
-              )
-            })),
-            {
-              value: 'own',
-              label: (
-                <>
-                  <Kbd aria-hidden="true">{options.length + 1}</Kbd> {t('employees.question.ownOption')}
-                </>
-              ),
-              ...(choice === 'own' ? { extra: ownField } : {})
-            }
-          ]}
-        />
+      {several ? (
+        <>
+          <p className="employee-question-text">{t('employees.question.asks', { name })}</p>
+          <ol className="channel-questions">
+            {items.map((item, i) => (
+              <li key={i}>
+                <span className="employee-question-text">{item.question}</span>
+                {fields(item, i)}
+              </li>
+            ))}
+          </ol>
+        </>
       ) : (
-        ownField
+        <>
+          <p className="employee-question-text">{t('employees.decision.question.said', { name, question: items[0].question })}</p>
+          {fields(items[0], 0)}
+        </>
       )}
       {error && (
         <Callout tone="error" role="alert">
@@ -165,12 +159,22 @@ export function QuestionDecision({ task, place, who }: { task: EmployeeTask; pla
         who,
         kind: t('decision.kind.question'),
         age: timeAgo(question.askedAt, t.locale),
-        subject: question.question,
+        subject: several ? t('employees.ask.subject', { name, count: items.length }) : items[0].question,
         children: body,
         onKeyDown,
         consequence: t('employees.decision.question.consequence', { name }),
-        footStart: <TaskMore task={task} />,
-        main: { label: busy ? t('employees.question.sending') : t('employees.question.send'), disabled: busy || !answer, onAct: () => void send() },
+        footStart: (
+          <>
+            <TaskMore task={task} />
+            {several && (
+              <span role="status" className="employee-faint">
+                {t('employees.ask.progress', { done, count: items.length })}
+              </span>
+            )}
+            <UsePicksButton items={items} picks={picks} answers={answers} name={name} onPicks={setPicks} disabled={busy} />
+          </>
+        ),
+        main: { label: busy ? t('employees.question.sending') : t(several ? 'employees.ask.sendAll' : 'employees.question.send'), disabled: busy || !ready, onAct: () => void send() },
         rowAct: { label: t('decision.answer'), onAct: place.onToggle ?? (() => undefined) }
       }}
     />

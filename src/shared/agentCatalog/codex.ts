@@ -29,6 +29,8 @@ export const CODEX_RECORD: AgentCapabilities = {
   // between them, and a failed turn takes the reset time of the blocked one.
   usage: { cost: false, costRunningTotal: false, limitWindows: true, resetTime: true },
   features: { ...NO_FEATURES, cloud: true, keptRunning: true },
+  // Codex reads a repository's skills from .agents/skills.
+  skillFolders: ['.agents/skills'],
   evidence: 'recorded',
   // `windowsSandbox/readiness`, read at the start of a turn on Windows: a sandbox that isn't ready takes read-only and scoped writes away from that account (resolveCapabilities).
   declares: ['windowsSandbox']

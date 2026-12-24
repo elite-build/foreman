@@ -132,6 +132,23 @@ describe('employee tools: the service', () => {
     expect(r.stage).toHaveBeenCalledTimes(1)
   })
 
+  it('doesn’t write back into its MEMORY.md a line its tidy-up or the person retired lately, unless the person asked', async () => {
+    const r = rig()
+    const retired = [{ text: '- 2026-11-10: Use Sonnet for builds. · from #x (send-back, 2026-11-10)', at: '2026-11-12T03:00:00.000Z' }]
+    r.host.retired = () => retired
+    expect(await r.tools.call('s', 'remember', { text: 'Use Sonnet for builds.', scope: 'me' })).toMatchObject({ text: expect.stringMatching(/^Not remembered: .* was retired from your memory in the last 14 days/) })
+    expect(r.stage).not.toHaveBeenCalled()
+    // Appending several lines: the retired one is left out, the rest is written, and the run is told which.
+    const out = await r.tools.call('s', 'memory_append', { path: 'memory/bots/e-max1/MEMORY.md', text: '- 2026-11-13: Use Sonnet for builds.\n- 2026-11-13: Posts go out at 9.' })
+    expect(out.text).toMatch(/Left out, as each was retired/)
+    expect(r.stage).toHaveBeenCalledWith('o1', 'run-1', { kind: 'append', path: 'memory/bots/e-max1/MEMORY.md', text: '- 2026-11-13: Posts go out at 9.\n' })
+    // The person's own words in the task ask for it again: it is written.
+    const task = r.host.work.toolRun('s').task as { from?: string; body?: string }
+    task.from = 'person'
+    task.body = 'From now on, use Sonnet for builds.'
+    expect(await r.tools.call('s', 'remember', { text: 'Use Sonnet for builds.', scope: 'me' })).toMatchObject({ text: expect.stringMatching(/^Remembered/) })
+  })
+
   it('makes a read-only run’s own writes proposals', async () => {
     const r = rig({}, { scopes: [], readOnly: true })
     expect(await r.tools.call('s', 'remember', { text: 'A fact', scope: 'me' })).toMatchObject({ text: expect.stringMatching(/^Proposed/) })

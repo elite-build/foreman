@@ -2,6 +2,7 @@
 // item's kind as a tag, its title, the line under it, and where opening it goes. Text only; the views lay it out.
 import type { EmployeeActionPayload } from '../../../shared/employeeActions'
 import type { NeedsYouItem } from '../../../shared/needsYou'
+import { proposedSkill } from '../../../shared/skills'
 import { partTitle, WAIT_KIND_KEY } from './employees/projectWords'
 import type { AppSnapshot } from '../../../shared/types'
 import type { RendererT } from '../i18n'
@@ -38,7 +39,7 @@ export function kindTag(item: NeedsYouItem, t: RendererT): { label: string; tone
       if (item.action?.state === 'failed') return { label: t('needsYou.kind.actionFailed'), tone: 'error' }
       return { label: t(item.action?.state === 'uncertain' ? 'needsYou.kind.actionUncertain' : 'needsYou.kind.action'), tone: 'warn' }
     case 'proposal':
-      return { label: t('needsYou.kind.proposal'), tone: 'warn' }
+      return { label: t(item.proposal && proposedSkill(item.proposal) ? 'employees.skills.proposalKind' : 'needsYou.kind.proposal'), tone: 'warn' }
     case 'paused':
       return { label: t('needsYou.kind.paused'), tone: 'warn' }
     case 'project':
@@ -111,7 +112,12 @@ export function rowWords(item: NeedsYouItem, snapshot: AppSnapshot, t: RendererT
   if (item.task?.question) return { title: firstLine(item.task.question.question), label: t('triage.employee.asks', { name }) }
   if (item.kind === 'task' && item.task) return { title: item.task.title, label: [tag, item.task.reason].filter(Boolean).join(' · ') }
   if (item.kind === 'action' && item.action) return { title: noun(item.action.payload), label: `${tag} · ${t('needsYou.leavesShort')}` }
-  if (item.kind === 'proposal' && item.proposal) return { title: t('needsYou.proposalRow'), label: `${tag} · ${item.proposal.path.split('/').at(-1)}` }
+  if (item.kind === 'proposal' && item.proposal) {
+    // A skill an employee proposes reads as one (shared/skills.ts): its name, not SKILL.md.
+    const skill = proposedSkill(item.proposal)
+    if (skill) return { title: t('employees.skills.proposalSubject', { skill: skill.name }), label: tag }
+    return { title: t('needsYou.proposalRow'), label: `${tag} · ${item.proposal.path.split('/').at(-1)}` }
+  }
   if (item.kind === 'project' && item.project && item.wait) return { title: item.project.title, label: `${tag} · ${item.wait.kind === 'gate' ? partTitle(item.project, item.wait.partId) : t(WAIT_KIND_KEY[item.wait.kind])}` }
   return { title: name, label: [tag, item.detail].filter(Boolean).join(' · ') }
 }
