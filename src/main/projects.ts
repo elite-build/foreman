@@ -872,7 +872,8 @@ export class ProjectService implements EmployeeProjectHooks {
     const review = await this.review(workspaceId, pr)
     const fresh = this.project(projectId)
     if (!fresh.follow || fresh.follow.state !== 'following') return
-    const running = fresh.steps.some((s) => s.state === 'running' && (s.kind === 'part' || s.kind === 'follow-up'))
+    // At work now means a run is going; a part waiting on the person has its step open but no run, so a push then isn't its own.
+    const running = fresh.steps.some((s) => s.state === 'running' && (s.kind === 'part' || s.kind === 'follow-up') && this.db.employeeRuns({ taskId: s.taskId, states: RUN_ACTIVE }).length > 0)
     const out = stepFollow(fresh.follow, prLook(pr, head, review), { running, at: this.iso() })
     fresh.follow = out.follow
     this.save(fresh)
@@ -917,6 +918,8 @@ export class ProjectService implements EmployeeProjectHooks {
    * have pushed after finish_task closed its task: what it published is recorded now too (once: recordShell's rule).
    */
   runEnded(task: EmployeeTask): void {
+    // Its pushes are the project's own from now on, even when the task waits on the person and so stays open.
+    if (task.project && (task.project.kind === 'part' || task.project.kind === 'follow-up')) this.afterPush(task.project.id)
     if (task.project?.kind !== 'part' || !this.host.recordPublished) return
     const project = this.db.project(task.project.id)
     if (!project || !Array.isArray(project.waits)) return

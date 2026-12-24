@@ -1101,7 +1101,7 @@ export class Core {
         const ws = store.state.workspaces.find((w) => w.id === id)
         if (!ws || ws.cloud) return undefined
         const provider = await this.scm.forRepo(ws.repoId)
-        const activity = await provider.reviewActivity(ws, pr)
+        const activity = await provider.reviewActivity(ws, pr, { trustedOnly: true })
         const ids = new Set(activity.comments)
         const threads = ids.size ? await provider.reviewThreads(ws, pr) : []
         const author = (reviewId: string) => pr.reviews?.find((r) => r.id === reviewId)?.author ?? 'a reviewer'

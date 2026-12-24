@@ -128,7 +128,7 @@ async function failure(res: Response, host: string): Promise<GitlabError> {
   }
 }
 
-const project = (path: string) => `/projects/${encodeURIComponent(path)}`
+export const project = (path: string) => `/projects/${encodeURIComponent(path)}`
 
 // ---- raw shapes (only the fields Foreman reads) ----
 
@@ -189,7 +189,7 @@ export interface RawBridge {
 export interface RawNote {
   id: number
   body?: string
-  author?: { username?: string } | null
+  author?: { username?: string; id?: number } | null
   created_at: string
   updated_at?: string
   system?: boolean

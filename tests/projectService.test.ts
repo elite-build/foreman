@@ -12,7 +12,7 @@ import { ForemanDb } from '../src/main/db'
 import { ProjectService, type ProjectHost } from '../src/main/projects'
 import { defaultSettings, type PersistedState } from '../src/main/store'
 import type { EmployeeProjectTaskInput } from '../src/main/employeeWork'
-import type { EmployeeTask } from '../src/shared/employeeWork'
+import type { EmployeeRun, EmployeeTask } from '../src/shared/employeeWork'
 import { defaultEmployee, type EmployeeDefinition, type EmployeeSummary } from '../src/shared/employees'
 import type { Organization } from '../src/shared/organizations'
 import type { MemoryChange } from '../src/shared/memory'
@@ -1940,11 +1940,33 @@ describe('projects: the publisher follows its pull request (shared/prFollow.ts)'
     expect(r.service.publishRule(r.task(fix))).toEqual({ may: true })
     expect(r.get(r.id).steps.at(-1)).toMatchObject({ kind: 'follow-up', pr: true, question: 'PR #42: fix round 1' })
     // Pushed while it ran: not judged. It ends: the next look adopts the head it left, and it passed.
+    const run = { id: 'run-fix', taskId: r.task(fix).id, employeeId: 'e-rav1', orgId: 'o1', attempt: 1, state: 'running', started: true, turnIds: [], rootId: r.task(fix).id, causeId: 'person', createdAt: '2026-11-15T10:00:00.000Z', updatedAt: '2026-11-15T10:00:00.000Z' } as unknown as EmployeeRun
+    r.db.putEmployeeRun(run)
     await r.observe(pr({ checks: [{ name: 'lint', state: 'pending' }] }), 'h2')
+    r.db.putEmployeeRun({ ...run, state: 'completed' })
     await r.close(r.task(fix).id, { summary: 'Fixed the lint errors.' })
     expect(r.get(r.id).follow?.adopt).toBe(true)
     await r.observe(pr({ checks: [{ name: 'lint', state: 'success' }], approvedBy: ['ana'] }), 'h2')
     expect(r.get(r.id).follow?.log.map((l) => l.kind)).toEqual(['following', 'round', 'passed', 'ready'])
+  })
+
+  it('doesn’t take a teammate’s push as its own while a follow-up waits on the person, but does take what its run pushed before it asked', async () => {
+    const r = await published()
+    await r.observe(pr(), 'h1')
+    await r.observe(pr({ checks: [{ name: 'lint', state: 'failure' }] }), 'h1')
+    const fix = r.task(r.last())
+    const run = { id: 'run-fix', taskId: fix.id, employeeId: 'e-rav1', orgId: 'o1', attempt: 1, state: 'running', started: true, turnIds: [], rootId: fix.id, causeId: 'person', createdAt: '2026-11-15T10:00:00.000Z', updatedAt: '2026-11-15T10:00:00.000Z' } as unknown as EmployeeRun
+    r.db.putEmployeeRun(run)
+    // It pushes and then asks the person: its run ends, its task (and step) stays open.
+    await r.observe(pr({ checks: [{ name: 'lint', state: 'pending' }] }), 'h2')
+    r.db.putEmployeeRun({ ...run, state: 'needs-you' })
+    r.service.runEnded(r.db.employeeTask(fix.id)!)
+    expect(r.get(r.id).steps.at(-1)?.state).toBe('running')
+    await r.observe(pr({ checks: [{ name: 'lint', state: 'pending' }] }), 'h2')
+    expect(r.get(r.id).follow).toMatchObject({ state: 'following', head: 'h2' })
+    // A teammate pushes meanwhile: that is not the project's.
+    await r.observe(pr({ checks: [{ name: 'lint', state: 'pending' }] }), 'h3')
+    expect(r.get(r.id).follow).toMatchObject({ state: 'stopped', stopped: 'foreign-push' })
   })
 
   it('answers someone else’s review comment, and stops at once when someone else pushes; Resume and Stop', async () => {

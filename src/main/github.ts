@@ -381,23 +381,35 @@ export function ghAs(account: string | undefined): typeof gh {
 
 /** The signed-in GitHub username, cached until the token changes. A linked account is its own answer. */
 export function githubLogin(account?: string): Promise<string | undefined> {
+  // A lookup that failed is not kept: the next ask tries again, so one failed call doesn't leave a session without a name.
+  const ask = (key: string | undefined, forget: () => void) =>
+    gh(process.cwd(), ['api', 'user', '--jq', '.login'], 10_000, key).then(
+      (out) => {
+        const name = out.trim() || undefined
+        if (!name) forget()
+        return name
+      },
+      () => {
+        forget()
+        return undefined
+      }
+    )
   if (account && SPECIAL.test(account)) {
     // A token's (or the repository's own GH_TOKEN's) user, asked once per key.
     let hit = logins.get(account)
     if (!hit) {
-      hit = gh(process.cwd(), ['api', 'user', '--jq', '.login'], 10_000, account).then(
-        (out) => out.trim() || undefined,
-        () => undefined
-      )
+      hit = ask(account, () => void logins.delete(account))
       logins.set(account, hit)
     }
     return hit
   }
   if (account) return Promise.resolve(account)
-  login ??= gh(process.cwd(), ['api', 'user', '--jq', '.login'], 10_000).then(
-    (out) => out.trim() || undefined,
-    () => undefined
-  )
+  if (!login) {
+    const hit: Promise<string | undefined> = ask(undefined, () => {
+      if (login === hit) login = null
+    })
+    login = hit
+  }
   return login
 }
 

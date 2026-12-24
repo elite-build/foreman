@@ -9005,6 +9005,7 @@ export const zhCN: Catalogue = {
   'projects.follow.resumed': '{name}重新开始跟进 {pr}',
   'projects.follow.stoppedPush': '项目之外有人推送了该分支，因此{name}停止跟进 {pr}',
   'projects.follow.stoppedRounds': '{name}已在 {pr} 上用完 {max} 轮修复并停止跟进：需要你处理',
+  'projects.follow.waiting': '{name}今天已 {max} 次回应 {pr} 的评审，正在等你：新的评论将等到明天或你介入后处理',
   'projects.follow.stoppedPerson': '你已让{name}停止跟进 {pr}',
   'projects.follow.resume': '恢复跟进',
   'projects.follow.stop': '停止跟进 {pr}',

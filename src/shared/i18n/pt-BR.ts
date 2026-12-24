@@ -9004,6 +9004,7 @@ export const ptBR: Catalogue = {
   'projects.follow.resumed': '{name} voltou a acompanhar {pr}',
   'projects.follow.stoppedPush': 'Alguém de fora do projeto enviou para o branch, então {name} parou de acompanhar {pr}',
   'projects.follow.stoppedRounds': '{name} usou {max} rodadas de correção em {pr} e parou de acompanhá-lo: precisa de você',
+  'projects.follow.waiting': '{name} respondeu à revisão de {pr} {max} vezes hoje e está esperando por você: novos comentários esperam até amanhã ou até você intervir',
   'projects.follow.stoppedPerson': 'Você fez {name} parar de acompanhar {pr}',
   'projects.follow.resume': 'Voltar a acompanhar',
   'projects.follow.stop': 'Parar de acompanhar {pr}',

@@ -30,7 +30,7 @@ import type { ArchivedWork, Workspace } from '../../../../shared/types'
 import { projectNeeds } from '../../../../shared/needsYou'
 import { findScmLink } from '../../../../shared/scm'
 import { askAnswers, AskItemFields, UsePicksButton, type AskOwn, type AskPicks } from './AskFields'
-import { MAX_FIX_ROUNDS } from '../../../../shared/prFollow'
+import { MAX_ANSWERS_PER_DAY, MAX_FIX_ROUNDS } from '../../../../shared/prFollow'
 import type { MorningFinding, MorningPost } from '../../../../shared/morningCheck'
 import { gateNoteTo, isArchived, lastApproval, MAX_ANSWER, MAX_NOTE, MAX_QUESTION_ROUNDS, MAX_REPLANS, mentionOf, ownerId, ownerName, planDiff, planSeen, planStages, roundSeen, waitingOnRepo, type PlanPart, type Project, type ProjectArtifact, type ProjectDecideOptions, type ProjectDecision, type ProjectDecisionRecord, type ProjectLive, type ProjectPublication, type ProjectPlan, type ProjectStep, type ProjectWait, type QuestionRound } from '../../../../shared/projects'
 import { useT } from '../../i18n'
@@ -549,7 +549,9 @@ function followEntries(project: Project, who: (id: string) => string, member: (i
             ? l.file
               ? t('projects.follow.answeringFile', { who: `@${l.who ?? ''}`, file: l.file, name })
               : t('projects.follow.answering', { who: `@${l.who ?? ''}`, name })
-            : l.kind === 'resumed'
+            : l.kind === 'waiting'
+              ? t('projects.follow.waiting', { name, pr, max: MAX_ANSWERS_PER_DAY })
+              : l.kind === 'resumed'
               ? t('projects.follow.resumed', { name, pr })
               : l.reason === 'foreign-push'
                 ? t('projects.follow.stoppedPush', { name, pr })
