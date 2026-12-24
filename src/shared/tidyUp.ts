@@ -470,15 +470,25 @@ export interface TidyRecord {
 /** The records kept per employee. */
 export const KEEP_TIDY_RECORDS = 10
 
-/** state.json's `tidyUps`, checked entry by entry: anything malformed is dropped; the newest KEEP_TIDY_RECORDS per employee. */
-export function parseTidyRecords(value: unknown): TidyRecord[] {
+/**
+ * One employee's records (oldest first) as kept: the newest KEEP_TIDY_RECORDS, plus the newest that wrote a commit (what
+ * Undo takes back) and any not undone whose retired lines are still inside the 14-day guard, however many came after.
+ */
+export function keepTidyRecords(list: readonly TidyRecord[], now: number): TidyRecord[] {
+  const newest = new Set(list.slice(-KEEP_TIDY_RECORDS))
+  const lastCommit = [...list].reverse().find((r) => r.commit)
+  return list.filter((r) => newest.has(r) || r === lastCommit || (!r.undoneAt && r.retired.some((x) => now - Date.parse(x.at) <= READD_GUARD_MS)))
+}
+
+/** state.json's `tidyUps`, checked entry by entry: anything malformed is dropped; those keepTidyRecords keeps per employee. */
+export function parseTidyRecords(value: unknown, now = Date.now()): TidyRecord[] {
   const ok = (Array.isArray(value) ? value : []).filter(
     (r): r is TidyRecord =>
       Boolean(r) && typeof r.orgId === 'string' && typeof r.employeeId === 'string' && typeof r.at === 'string' && (r.by === 'night' || r.by === 'person') && Array.isArray(r.added) && Array.isArray(r.retired)
   )
   const per = new Map<string, TidyRecord[]>()
   for (const r of ok) per.set(`${r.orgId}/${r.employeeId}`, [...(per.get(`${r.orgId}/${r.employeeId}`) ?? []), r])
-  return [...per.values()].flatMap((list) => list.sort((a, b) => a.at.localeCompare(b.at)).slice(-KEEP_TIDY_RECORDS))
+  return [...per.values()].flatMap((list) => keepTidyRecords(list.sort((a, b) => a.at.localeCompare(b.at)), now))
 }
 
 /** The lines retired for an employee in the last 14 days (by tidy-ups not undone, and by the person's Forget). */

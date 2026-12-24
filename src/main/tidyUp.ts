@@ -13,6 +13,7 @@ import { ownerId, type Project } from '../shared/projects'
 import {
   checkTidyDraft,
   KEEP_TIDY_RECORDS,
+  keepTidyRecords,
   memoryLines,
   READD_GUARD_MS,
   retiredLines,
@@ -87,10 +88,11 @@ export class TidyUpService {
   private record(r: TidyRecord): TidyRecord {
     const list = this.records()
     list.push(r)
-    const mine = list.filter((x) => x.orgId === r.orgId && x.employeeId === r.employeeId)
+    const mine = list.filter((x) => x.orgId === r.orgId && x.employeeId === r.employeeId).sort((a, b) => a.at.localeCompare(b.at))
     if (mine.length > KEEP_TIDY_RECORDS) {
-      const drop = new Set(mine.slice(0, mine.length - KEEP_TIDY_RECORDS))
-      this.state.tidyUps = list.filter((x) => !drop.has(x))
+      // The commit Undo takes back, and retirements still guarded, stay however many nothing-to-change records follow.
+      const kept = new Set(keepTidyRecords(mine, this.now()))
+      this.state.tidyUps = list.filter((x) => !mine.includes(x) || kept.has(x))
     }
     this.host.changed()
     return r

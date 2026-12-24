@@ -15,7 +15,7 @@ import { parseOrganizations, type Organization } from '../src/shared/organizatio
 import { planningBody, type Project } from '../src/shared/projects'
 import { EMPLOYEE_TOOLS } from '../src/shared/employeeTools'
 import type { Repo } from '../src/shared/types'
-import { checkTidyDraft, lineKey, memoryLines, parseTidyRecords, reAddBlocked, reAddedLines, tidyDue, tidyInputs, tidyPrompt, type TidyWords } from '../src/shared/tidyUp'
+import { checkTidyDraft, lineKey, memoryLines, parseTidyRecords, reAddBlocked, reAddedLines, tidyDue, tidyInputs, tidyPrompt, type TidyRecord, type TidyWords } from '../src/shared/tidyUp'
 import { tidyVerdict } from '../evals/cases/memoryTidyUp'
 import { tempDir } from './helpers'
 
@@ -406,8 +406,12 @@ describe('tidy-up: the service', () => {
     const { tidy, state, memory } = await service()
     const record = await tidy.tidyNow('o1', 'e-pm')
     expect(record.commit).toBeTruthy()
-    // A later Tidy now that finds nothing new to change (the same words are read again, as the draft added nothing).
+    // Later Tidy nows that find nothing new to change (the same words are read again, as the draft added nothing): more
+    // of them than the records kept, so the commit would have been pruned away with its Undo.
     state.tidyUps!.push({ orgId: 'o1', employeeId: 'e-pm', at: '2026-12-23T04:00:00.000Z', by: 'person', commit: null, added: [], merged: 0, replaced: 0, retired: [], read: 1 })
+    for (let i = 0; i < 11; i++) (tidy as unknown as { record(r: TidyRecord): TidyRecord }).record({ orgId: 'o1', employeeId: 'e-pm', at: `2026-12-23T05:${String(i).padStart(2, '0')}:00.000Z`, by: 'person', commit: null, added: [], merged: 0, replaced: 0, retired: [], read: 1 })
+    expect(state.tidyUps!.filter((r) => r.employeeId === 'e-pm')).toHaveLength(11)
+    expect(parseTidyRecords(state.tidyUps, Date.parse('2026-12-23T06:00:00Z')).some((r) => r.commit === record.commit)).toBe(true)
     const view = await tidy.view('o1', 'e-pm')
     expect(view.last?.commit).toBeNull()
     expect(view.last?.undoable).toBe(true)
