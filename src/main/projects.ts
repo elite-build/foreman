@@ -119,7 +119,7 @@ import {
   withOwnersResolved
 } from '../shared/projects'
 import type { Loadout } from '../shared/agents'
-import { followBody, prLook, resumeFollow, startFollow, stepFollow, stopFollow, type PrFollowAction, type PrReviewItem } from '../shared/prFollow'
+import { followBody, prLook, rateLimitWait, resumeFollow, startFollow, stepFollow, stopFollow, type PrFollowAction, type PrReviewItem } from '../shared/prFollow'
 import { KEEP_MORNINGS, type MorningPost } from '../shared/morningCheck'
 import type { PullRequestInfo } from '../shared/types'
 import type { ForemanDb } from './db'
@@ -846,9 +846,25 @@ export class ProjectService implements EmployeeProjectHooks {
     if (!this.host.prReview) return always ? [] : undefined
     const now = this.host.now?.() ?? Date.now()
     if (!always && now - (this.reviewRead.get(workspaceId) ?? 0) < REVIEW_READ_MS) return undefined
+    // After a rate limit the next read waits out the backoff (it doubles each time, up to an hour).
+    const back = this.reviewBackoff.get(workspaceId)
+    if (!always && back && now < back.until) return undefined
     this.reviewRead.set(workspaceId, now)
-    return this.host.prReview(workspaceId, pr).catch(() => undefined)
+    return this.host.prReview(workspaceId, pr).then(
+      (items) => {
+        this.reviewBackoff.delete(workspaceId)
+        return items
+      },
+      (err: unknown) => {
+        const wait = rateLimitWait(err instanceof Error ? err.message : String(err), back?.step)
+        if (wait) this.reviewBackoff.set(workspaceId, { step: wait.step, until: now + wait.ms })
+        return undefined
+      }
+    )
   }
+
+  /** Per followed workspace: how long the review reads wait after a rate limit, and until when. */
+  private reviewBackoff = new Map<string, { step: number; until: number }>()
 
   /** Inside the queue: one look at the project's pull request. */
   private async observe(projectId: string, workspaceId: string, pr: PullRequestInfo, head: string): Promise<void> {
@@ -872,7 +888,8 @@ export class ProjectService implements EmployeeProjectHooks {
     const review = await this.review(workspaceId, pr)
     const fresh = this.project(projectId)
     if (!fresh.follow || fresh.follow.state !== 'following') return
-    const running = fresh.steps.some((s) => s.state === 'running' && (s.kind === 'part' || s.kind === 'follow-up'))
+    // At work now means a run is going; a part waiting on the person has its step open but no run, so a push then isn't its own.
+    const running = fresh.steps.some((s) => s.state === 'running' && (s.kind === 'part' || s.kind === 'follow-up') && this.db.employeeRuns({ taskId: s.taskId, states: RUN_ACTIVE }).length > 0)
     const out = stepFollow(fresh.follow, prLook(pr, head, review), { running, at: this.iso() })
     fresh.follow = out.follow
     this.save(fresh)
@@ -917,6 +934,8 @@ export class ProjectService implements EmployeeProjectHooks {
    * have pushed after finish_task closed its task: what it published is recorded now too (once: recordShell's rule).
    */
   runEnded(task: EmployeeTask): void {
+    // Its pushes are the project's own from now on, even when the task waits on the person and so stays open.
+    if (task.project && (task.project.kind === 'part' || task.project.kind === 'follow-up')) this.afterPush(task.project.id)
     if (task.project?.kind !== 'part' || !this.host.recordPublished) return
     const project = this.db.project(task.project.id)
     if (!project || !Array.isArray(project.waits)) return

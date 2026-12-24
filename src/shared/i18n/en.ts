@@ -10123,6 +10123,7 @@ export const en = {
   'projects.follow.resumed': '{name} follows {pr} again',
   'projects.follow.stoppedPush': 'Someone pushed to the branch who isn’t on the project, so {name} stopped following {pr}',
   'projects.follow.stoppedRounds': '{name} used {max} fix rounds on {pr} and stopped following it: it needs you',
+  'projects.follow.waiting': '{name} answered review on {pr} {max} times today and is waiting for you: more comments wait until tomorrow or until you step in',
   'projects.follow.stoppedPerson': 'You stopped {name} following {pr}',
   'projects.follow.resume': 'Resume following',
   'projects.follow.stop': 'Stop following {pr}',

@@ -2,11 +2,11 @@ import type { PullRequestInfo, ReviewComment, ReviewThread } from '../shared/typ
 import { gh } from './github'
 
 type Page<T> = { nodes: T[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } }
-type RawComment = Omit<ReviewComment, 'author'> & { author: { login: string } | null }
+type RawComment = Omit<ReviewComment, 'author' | 'association'> & { author: { login: string } | null; authorAssociation?: string }
 type RawThread = Omit<ReviewThread, 'comments' | 'side'> & { diffSide: ReviewThread['side']; comments: Page<RawComment> }
 type Request = typeof gh
 
-const COMMENT_FIELDS = 'id author { login } body url createdAt updatedAt diffHunk'
+const COMMENT_FIELDS = 'id author { login } authorAssociation body url createdAt updatedAt diffHunk'
 const THREAD_QUERY = `query($owner: String!, $name: String!, $number: Int!, $cursor: String) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
@@ -28,7 +28,7 @@ const COMMENTS_QUERY = `query($id: ID!, $cursor: String) {
 const REVIEWS_QUERY = `query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
-      reviews(last: 100) { nodes { id state body author { login } } }
+      reviews(last: 100) { nodes { id state body authorAssociation author { login } } }
     }
   }
 }`
@@ -45,14 +45,14 @@ export async function fetchReviewSummaries(
   cwd: string,
   pr: Pick<PullRequestInfo, 'number' | 'url'>,
   request: Request = gh
-): Promise<{ id: string; state: string; body: string; author: string }[]> {
+): Promise<{ id: string; state: string; body: string; author: string; association?: string }[]> {
   const { url, owner, name } = parsePrUrl(pr)
   const raw = await request(cwd, ['api', 'graphql', '--hostname', url.hostname, '-f', `query=${REVIEWS_QUERY}`, '-f', `owner=${owner}`, '-f', `name=${name}`, '-F', `number=${pr.number}`])
   const response = JSON.parse(raw)
   if (response.errors?.length) throw new Error(response.errors.map((e: { message: string }) => e.message).join('\n'))
-  const nodes = response.data?.repository?.pullRequest?.reviews?.nodes as { id: string; state: string; body?: string; author: { login: string } | null }[] | undefined
+  const nodes = response.data?.repository?.pullRequest?.reviews?.nodes as { id: string; state: string; body?: string; authorAssociation?: string; author: { login: string } | null }[] | undefined
   if (!nodes) throw new Error('GitHub did not return reviews for this pull request')
-  return nodes.filter((n) => n.state !== 'PENDING').map((n) => ({ id: n.id, state: n.state, body: n.body ?? '', author: n.author?.login ?? 'Deleted user' }))
+  return nodes.filter((n) => n.state !== 'PENDING').map((n) => ({ id: n.id, state: n.state, body: n.body ?? '', author: n.author?.login ?? 'Deleted user', ...(n.authorAssociation ? { association: n.authorAssociation } : {}) }))
 }
 
 /** Both connections are paginated: large reviews and long reply threads stay complete. */
@@ -95,7 +95,7 @@ export async function fetchReviewThreads(
         side: thread.diffSide,
         isResolved: thread.isResolved,
         isOutdated: thread.isOutdated,
-        comments: comments.map((c) => ({ ...c, author: c.author?.login ?? 'Deleted user' }))
+        comments: comments.map(({ authorAssociation, ...c }) => ({ ...c, author: c.author?.login ?? 'Deleted user', ...(authorAssociation ? { association: authorAssociation } : {}) }))
       })
     }
     cursor = page.pageInfo.hasNextPage ? page.pageInfo.endCursor : null

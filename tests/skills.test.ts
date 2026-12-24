@@ -2,7 +2,7 @@
 // the SKILL.md format, who wrote each from its first commit, an employee only proposing its own skills, a proposal kept
 // with the person's edits in one commit, the template's starting skills, and the copies a run is given in its workspace.
 import { existsSync, readFileSync } from 'node:fs'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, utimes, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { ForemanDb } from '../src/main/db'
@@ -24,9 +24,23 @@ import { commit, makeRepo, tempDir } from './helpers'
 const SKILL = { name: 'pick-one-gate', description: 'When drawing mocks for a decision, give 3–4 options and mark one suggested.', body: '1. Draw 3–4 options.\n2. Mark one Suggested and say why.' }
 
 describe('skills: the file', () => {
+  it('writes the description as a quoted string, so ": ", quotes, a leading dash or a newline keep the frontmatter valid and read back', () => {
+    for (const description of ['Use when: the person picks', 'Say "done" or \'ok\'', '- starts with a dash', 'two\nlines', '# not a comment', 'ends with: ']) {
+      const text = skillText({ ...SKILL, description })
+      const line = text.split('\n')[2]
+      expect(line.startsWith('description: "')).toBe(true)
+      // The frontmatter is exactly three lines before its closing: a newline in the description can't add a key.
+      expect(text.split('\n').indexOf('---', 1)).toBe(3)
+      expect(JSON.parse(line.slice('description: '.length))).toBe(description.replace(/\s+/g, ' ').trim())
+      expect(parseSkill(text, 'pick-one-gate').description).toBe(description.replace(/\s+/g, ' ').trim())
+    }
+    // Files written before the quoting still read.
+    expect(parseSkill('---\nname: a\ndescription: Plain words\n---\n\nBody', 'a').description).toBe('Plain words')
+  })
+
   it('writes and reads a SKILL.md with its name and what it’s for, and checks one in plain words', () => {
     const text = skillText(SKILL)
-    expect(text).toBe('---\nname: pick-one-gate\ndescription: When drawing mocks for a decision, give 3–4 options and mark one suggested.\n---\n\n1. Draw 3–4 options.\n2. Mark one Suggested and say why.\n')
+    expect(text).toBe('---\nname: pick-one-gate\ndescription: "When drawing mocks for a decision, give 3–4 options and mark one suggested."\n---\n\n1. Draw 3–4 options.\n2. Mark one Suggested and say why.\n')
     expect(parseSkill(text, 'pick-one-gate')).toEqual(SKILL)
     expect(parseSkill('Just steps.', 'loose')).toEqual({ name: 'loose', description: '', body: 'Just steps.' })
     expect(() => checkSkill({ ...SKILL, name: 'Pick One' })).toThrow('lower-case letters')
@@ -96,18 +110,53 @@ describe('skills: in a run’s workspace', () => {
     // Another employee's copy (a project's runs share the workspace), and an old copy of this one's.
     await mkdir(path.join(repo, '.claude/skills/foreman-e-rav1-release'), { recursive: true })
     await writeFile(path.join(repo, '.claude/skills/foreman-e-rav1-release/SKILL.md'), 'x')
+    await writeFile(path.join(repo, '.claude/skills/foreman-e-rav1-release/.foreman-copy'), '')
     await mkdir(path.join(repo, '.claude/skills/foreman-e-uma1-old'), { recursive: true })
+    await writeFile(path.join(repo, '.claude/skills/foreman-e-uma1-old/.foreman-copy'), '')
     await placeSkills(repo, folders, 'e-uma1', [SKILL, { ...SKILL, name: 'tracked' }])
     const copy = path.join(repo, '.claude/skills/foreman-e-uma1-pick-one-gate/SKILL.md')
     expect(readFileSync(copy, 'utf8')).toContain('name: foreman-e-uma1-pick-one-gate')
     expect(existsSync(path.join(repo, '.agents/skills/foreman-e-uma1-pick-one-gate/SKILL.md'))).toBe(true)
     expect(existsSync(path.join(repo, '.claude/skills/foreman-e-uma1-old'))).toBe(false)
     expect(readFileSync(path.join(repo, '.claude/skills/foreman-e-uma1-tracked/SKILL.md'), 'utf8')).toBe('mine, in git')
-    expect(await gitOut(repo, ['status', '--porcelain'])).toBe('')
+    expect((await gitOut(repo, ['status', '--porcelain'])).trim()).toBe('?? .claude/skills/foreman-e-rav1-release/')
     await clearSkills(repo, folders, 'e-uma1')
     expect(existsSync(copy)).toBe(false)
     expect(existsSync(path.join(repo, '.claude/skills/foreman-e-rav1-release/SKILL.md'))).toBe(true)
     expect(existsSync(path.join(repo, '.claude/skills/foreman-e-uma1-tracked/SKILL.md'))).toBe(true)
+  })
+
+  it('hides and removes only the folders Foreman copied: the person’s own foreman-… folders stay, and a copy a crash left behind is cleaned up', async () => {
+    const repo = await makeRepo()
+    const folders = ['.claude/skills']
+    // The person's own, untracked, with the same prefix (even this employee's): not Foreman's.
+    for (const mine of ['foreman-notes', 'foreman-e-uma1-mine']) {
+      await mkdir(path.join(repo, '.claude/skills', mine), { recursive: true })
+      await writeFile(path.join(repo, '.claude/skills', mine, 'SKILL.md'), 'mine')
+    }
+    // Another employee's copy from a turn that crashed days ago.
+    const crashed = path.join(repo, '.claude/skills/foreman-e-rav1-release')
+    await mkdir(crashed, { recursive: true })
+    await writeFile(path.join(crashed, 'SKILL.md'), 'x')
+    await writeFile(path.join(crashed, '.foreman-copy'), '')
+    const old = new Date(Date.now() - 3 * 24 * 3600_000)
+    await utimes(path.join(crashed, '.foreman-copy'), old, old)
+    // And a fresh one of another employee's, whose turn may be running now.
+    const live = path.join(repo, '.claude/skills/foreman-e-lin1-live')
+    await mkdir(live, { recursive: true })
+    await writeFile(path.join(live, '.foreman-copy'), '')
+    await placeSkills(repo, folders, 'e-uma1', [SKILL])
+    expect(existsSync(crashed)).toBe(false)
+    expect(existsSync(live)).toBe(true)
+    await clearSkills(repo, folders, 'e-uma1')
+    expect(existsSync(path.join(repo, '.claude/skills/foreman-e-uma1-mine/SKILL.md'))).toBe(true)
+    expect(existsSync(path.join(repo, '.claude/skills/foreman-notes/SKILL.md'))).toBe(true)
+    // Git still shows the person's folders, and not the copy.
+    await placeSkills(repo, folders, 'e-uma1', [SKILL])
+    const status = await gitOut(repo, ['status', '--porcelain', '-uall'])
+    expect(status).toContain('foreman-notes/SKILL.md')
+    expect(status).toContain('foreman-e-uma1-mine/SKILL.md')
+    expect(status).not.toContain('pick-one-gate')
   })
 })
 
@@ -149,6 +198,16 @@ describe('skills: the Skills tab’s service, through the memory service', () =>
     for (const [id, name] of [['e-uma1', 'draw-mocks'], ['e-qui2', 'write-a-finding'], ['e-ivy3', 'draw-mocks']]) {
       expect((await skills.list('o1', id)).map((s) => [s.name, s.from])).toEqual([[name, 'template']])
     }
+  })
+
+  it('keeps a proposed new skill under the name the person gave it in Edit…', async () => {
+    const { memory } = await rig()
+    const proposed = await memory.propose('o1', 'run-1', { kind: 'write', path: skillPath('e-uma1', 'pick-one-gate'), text: skillText(SKILL), expectedBlob: null }, { employeeId: 'e-uma1', taskId: 't1', why: 'Again.' })
+    if (!proposed.ok) throw new Error('not proposed')
+    const kept = await memory.keepProposal('o1', proposed.id, skillText({ ...SKILL, name: 'choose-one-gate' }))
+    expect(kept.ok).toBe(true)
+    expect((await memory.read('o1', skillPath('e-uma1', 'choose-one-gate'))).text).toContain('name: choose-one-gate')
+    expect((await memory.read('o1', skillPath('e-uma1', 'pick-one-gate'))).text).toBeUndefined()
   })
 
   it('keeps an employee’s proposed skill with the person’s edits in the one commit that keeps it, and says who proposed it', async () => {

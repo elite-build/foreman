@@ -2076,6 +2076,8 @@ export interface ReviewComment {
   createdAt: string
   updatedAt: string
   diffHunk: string
+  // GitHub's author_association (OWNER, MEMBER, COLLABORATOR, CONTRIBUTOR, NONE…), when it said.
+  association?: string
 }
 
 export interface ReviewThread {

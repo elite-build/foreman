@@ -4,7 +4,7 @@
 // rule that lets them push.
 import { describe, expect, it } from 'vitest'
 import { mergesFromShell, publishesFromShell } from '../src/shared/employeeActions'
-import { followBody, MAX_FIX_ROUNDS, prLook, resumeFollow, startFollow, stepFollow, stopFollow, type PrFollow, type PrLook } from '../src/shared/prFollow'
+import { followBody, MAX_FIX_ROUNDS, prLook, rateLimitWait, resumeFollow, startFollow, stepFollow, stopFollow, trustedCommenter, type PrFollow, type PrLook } from '../src/shared/prFollow'
 import { publishRule, type ProjectPlan } from '../src/shared/projects'
 import type { PullRequestInfo } from '../src/shared/types'
 
@@ -52,6 +52,40 @@ describe('following a pull request: the step', () => {
     expect(out.action).toEqual({ kind: 'answer', items: [{ id: 'c2', author: 'maria', body: 'Follow the system theme?', path: 'src/Settings.tsx', kind: 'comment' }] })
     expect(out.follow).toMatchObject({ rounds: 0, answered: 1, seen: ['c2'] })
     expect(out.follow.log.at(-1)).toMatchObject({ kind: 'answering', who: 'maria', file: 'src/Settings.tsx' })
+  })
+
+  it('answers review at most three rounds a day, then waits for the person, saying so once, and answers again the next day', () => {
+    let f = start()
+    for (let i = 1; i <= 3; i++) {
+      const out = step(f, { review: [{ id: `c${i}`, author: 'maria', body: 'x', kind: 'comment' }] })
+      expect(out.action, `round ${i}`).toMatchObject({ kind: 'answer' })
+      f = out.follow
+    }
+    const fourth = step(f, { review: [{ id: 'c4', author: 'maria', body: 'again', kind: 'comment' }] })
+    expect(fourth.action).toBeUndefined()
+    expect(fourth.follow.log.at(-1)).toMatchObject({ kind: 'waiting', count: 3 })
+    expect(fourth.follow.seen).not.toContain('c4')
+    // Said once for the day.
+    const fifth = step(fourth.follow, { review: [{ id: 'c4', author: 'maria', body: 'again', kind: 'comment' }] })
+    expect(fifth.follow.log).toHaveLength(fourth.follow.log.length)
+    const tomorrow = stepFollow(fifth.follow, look({ review: [{ id: 'c4', author: 'maria', body: 'again', kind: 'comment' }] }), { running: false, at: '2026-12-24T09:00:00.000Z' })
+    expect(tomorrow.action).toMatchObject({ kind: 'answer' })
+  })
+
+  it('backs off the review poll after a rate limit, doubling to an hour, and honours Retry-After', () => {
+    for (const m of ['gh: API rate limit exceeded (HTTP 403)', 'HTTP 429: too many requests', 'You have exceeded a secondary rate limit', 'x-ratelimit-remaining: 0'])
+      expect(rateLimitWait(m), m).not.toBeNull()
+    expect(rateLimitWait('Could not resolve to a PullRequest')).toBeNull()
+    expect(rateLimitWait('HTTP 403', 0)).toEqual({ step: 120_000, ms: 120_000 })
+    expect(rateLimitWait('HTTP 403', 120_000)).toEqual({ step: 240_000, ms: 240_000 })
+    expect(rateLimitWait('HTTP 403', 3_000_000)?.ms).toBe(3_600_000)
+    expect(rateLimitWait('HTTP 429\nRetry-After: 600', 0)?.ms).toBe(600_000)
+  })
+
+  it('wakes only for people who direct the work or wrote the pull request', () => {
+    for (const a of ['OWNER', 'MEMBER', 'COLLABORATOR']) expect(trustedCommenter(a, 'maria', 'someone')).toBe(true)
+    for (const a of ['CONTRIBUTOR', 'FIRST_TIME_CONTRIBUTOR', 'FIRST_TIMER', 'NONE', 'MANNEQUIN', undefined]) expect(trustedCommenter(a, 'mallory', 'someone')).toBe(false)
+    expect(trustedCommenter('NONE', 'Someone', 'someone')).toBe(true)
   })
 
   it('takes a push made while a run works as the project’s; one made with nothing running stops following at once', () => {

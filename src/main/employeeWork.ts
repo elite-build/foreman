@@ -103,7 +103,7 @@ import {
   type EmployeeWorkView,
   type PinnedFile
 } from '../shared/employeeWork'
-import { ACTION_KEEPS_WORKSPACE, ACTION_NEEDS_PERSON, actionSummary, NO_MERGE_REFUSAL, type EmployeeAction, type EmployeeActionNews } from '../shared/employeeActions'
+import { ACTION_KEEPS_WORKSPACE, ACTION_NEEDS_PERSON, actionSummary, NO_MERGE_PUBLISHER_REFUSAL, NO_MERGE_REFUSAL, type EmployeeAction, type EmployeeActionNews } from '../shared/employeeActions'
 import { employeePath, employeePromptPath, employeeStatus, type EmployeeDefinition, type EmployeeSummary } from '../shared/employees'
 import { jobPromptVersion } from '../shared/employeePrompts'
 import { askPersonItems, memoryConflictNote, type AskPersonInput } from '../shared/employeeTools'
@@ -148,6 +148,8 @@ export interface EmployeeBrief {
   noPublish?: string
   // The publisher woken on the pull request it follows (§15): what Foreman answers when it merges, closes or approves it.
   noMerge?: string
+  // The repository's default branch, for noMerge: the publisher may not push to it (main and master always count).
+  noMergeBranches?: string[]
   // Its skills, as its memory holds them (shared/skills.ts): copied into the workspace for its turn (main/employeeSkills.ts).
   skills?: SkillText[]
 }
@@ -743,6 +745,9 @@ export class EmployeeWorkService {
     const agent = definition.model.agent
     const record = this.host.capabilities(agent)
     if (!record) return { kind: 'refuse', reason: `${agent} has no capability record here, so Foreman can’t hold ${name}’s runs to their access.` }
+    // The publisher woken on its followed pull request is held from merging by a Claude Code hook (shared/shellGuard.ts);
+    // no other agent has one, and a sandbox can't tell a merge from a push, so those runs aren't started.
+    if (task.project?.pr && agent !== PERSONA_FILE_AGENT) return { kind: 'refuse', reason: `${name} follows a pull request, and only ${PERSONA_FILE_AGENT} can be held from merging, closing or approving it from its shell. ${agent} can’t be, so Foreman won’t wake it on the pull request. Make the project’s publisher a ${PERSONA_FILE_AGENT} employee.` }
     const attended = definition.attendance === 'attended'
     if (!attended && !record.features.unattended) return { kind: 'refuse', reason: `${agent} can’t run unattended here, so ${name} can’t run unattended. Make it attended (read-only), or choose another agent.` }
     // Its memory and its finish_task and ask_person are Foreman's MCP tools: an agent that takes no MCP server can't finish a task.
@@ -1107,7 +1112,9 @@ export class EmployeeWorkService {
       memory: pinnedFiles.filter((f) => f.text !== null && f.text.trim()).map((f) => ({ path: f.path, commit: f.commit, chars: f.chars, cut: f.cut })),
       memoryWrites: { scopes: [...d.access.memory_write], readOnly: ctx.memoryReadOnly, files: [...(contract?.writes ?? [])], folders: [...(contract?.writesUnder ?? [])] },
       ...(rule && !rule.may ? { noPublish: rule.refusal } : {}),
-      ...(own?.project?.pr ? { noMerge: NO_MERGE_REFUSAL } : {}),
+      // The publisher on its followed pull request, and its part that opens it: held from merging it (§15). Another part
+      // can’t publish at all (noPublish refuses that and more); in a plan older than its publisher, any part may.
+      ...(own?.project?.pr ? { noMerge: NO_MERGE_REFUSAL, noMergeBranches: [ctx.repo.defaultBranch] } : own?.project && (!rule || rule.may) ? { noMerge: NO_MERGE_PUBLISHER_REFUSAL, noMergeBranches: [ctx.repo.defaultBranch] } : {}),
       skills
     }
   }

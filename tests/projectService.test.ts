@@ -12,7 +12,7 @@ import { ForemanDb } from '../src/main/db'
 import { ProjectService, type ProjectHost } from '../src/main/projects'
 import { defaultSettings, type PersistedState } from '../src/main/store'
 import type { EmployeeProjectTaskInput } from '../src/main/employeeWork'
-import type { EmployeeTask } from '../src/shared/employeeWork'
+import type { EmployeeRun, EmployeeTask } from '../src/shared/employeeWork'
 import { defaultEmployee, type EmployeeDefinition, type EmployeeSummary } from '../src/shared/employees'
 import type { Organization } from '../src/shared/organizations'
 import type { MemoryChange } from '../src/shared/memory'
@@ -1940,11 +1940,80 @@ describe('projects: the publisher follows its pull request (shared/prFollow.ts)'
     expect(r.service.publishRule(r.task(fix))).toEqual({ may: true })
     expect(r.get(r.id).steps.at(-1)).toMatchObject({ kind: 'follow-up', pr: true, question: 'PR #42: fix round 1' })
     // Pushed while it ran: not judged. It ends: the next look adopts the head it left, and it passed.
+    const run = { id: 'run-fix', taskId: r.task(fix).id, employeeId: 'e-rav1', orgId: 'o1', attempt: 1, state: 'running', started: true, turnIds: [], rootId: r.task(fix).id, causeId: 'person', createdAt: '2026-11-15T10:00:00.000Z', updatedAt: '2026-11-15T10:00:00.000Z' } as unknown as EmployeeRun
+    r.db.putEmployeeRun(run)
     await r.observe(pr({ checks: [{ name: 'lint', state: 'pending' }] }), 'h2')
+    r.db.putEmployeeRun({ ...run, state: 'completed' })
     await r.close(r.task(fix).id, { summary: 'Fixed the lint errors.' })
     expect(r.get(r.id).follow?.adopt).toBe(true)
     await r.observe(pr({ checks: [{ name: 'lint', state: 'success' }], approvedBy: ['ana'] }), 'h2')
     expect(r.get(r.id).follow?.log.map((l) => l.kind)).toEqual(['following', 'round', 'passed', 'ready'])
+  })
+
+  it('leaves the review alone for longer after each rate limit, and reads again once it is over', async () => {
+    let calls = 0
+    let limited = true
+    const r = await rig({
+      host: {
+        prLook: () => undefined,
+        prReview: async () => {
+          calls++
+          if (limited) throw new Error('gh: API rate limit exceeded (HTTP 403)')
+          return []
+        }
+      }
+    })
+    r.writers.add('e-rav1')
+    const project = await r.start({ requirement: 'Export reports to CSV' })
+    await r.plan({ summary: 's', size: 'small', parts: [{ id: 'build', title: 'Build', owner: 'Ravi', brief: 'Build it.', writes: 'build.md', publishes: true }] })
+    await r.service.decide(project.id, r.get(project.id).waits[0].id, 'approve')
+    r.db.putProject({ ...r.db.project(project.id)!, workspaceId: 'ws-1' })
+    const build = r.task(r.last())
+    r.db.putEmployeeAction({
+      id: 'a-pr', orgId: 'o1', employeeId: 'e-rav1', taskId: build.id, runId: 'r', repoId: 'site', kind: 'pull-request', policy: 'allowed', state: 'sent', key: 'k', via: 'shell',
+      payload: { kind: 'pull-request', workspaceId: 'ws-1', branch: 'ravi/export', base: 'main', head: 'h1', ahead: 1, commits: [], title: 'Export', body: '', repo: 'site', remote: 'origin', remoteUrl: 'github.com/acme/site', connection: 'gh' },
+      result: { link: 'https://github.com/acme/site/pull/42' }, createdAt: build.createdAt, updatedAt: build.createdAt, sentAt: build.createdAt
+    } as unknown as EmployeeAction)
+    await r.close(build.id)
+    const look = async () => {
+      r.service.prObserved('ws-1', { kind: 'ok', pr: { number: 42, url: 'https://github.com/acme/site/pull/42', title: 'Export', state: 'OPEN', isDraft: false, mergeable: 'MERGEABLE', baseRefName: 'main', checks: [] }, headRefOid: 'h1' })
+      await settle()
+    }
+    await look() // following starts (its first look always reads)
+    const first = calls
+    // The first read was limited: it waits 2 minutes, though the plain interval is the same.
+    r.clock.now += 3 * 60_000
+    await look()
+    expect(calls).toBe(first + 1) // limited again: the wait doubles to 4 minutes
+    r.clock.now += 3 * 60_000
+    await look()
+    expect(calls).toBe(first + 1) // still inside it
+    limited = false
+    r.clock.now += 2 * 60_000
+    await look()
+    expect(calls).toBe(first + 2) // over: read, and the backoff is forgotten
+    r.clock.now += 3 * 60_000
+    await look()
+    expect(calls).toBe(first + 3)
+  })
+
+  it('doesn’t take a teammate’s push as its own while a follow-up waits on the person, but does take what its run pushed before it asked', async () => {
+    const r = await published()
+    await r.observe(pr(), 'h1')
+    await r.observe(pr({ checks: [{ name: 'lint', state: 'failure' }] }), 'h1')
+    const fix = r.task(r.last())
+    const run = { id: 'run-fix', taskId: fix.id, employeeId: 'e-rav1', orgId: 'o1', attempt: 1, state: 'running', started: true, turnIds: [], rootId: fix.id, causeId: 'person', createdAt: '2026-11-15T10:00:00.000Z', updatedAt: '2026-11-15T10:00:00.000Z' } as unknown as EmployeeRun
+    r.db.putEmployeeRun(run)
+    // It pushes and then asks the person: its run ends, its task (and step) stays open.
+    await r.observe(pr({ checks: [{ name: 'lint', state: 'pending' }] }), 'h2')
+    r.db.putEmployeeRun({ ...run, state: 'needs-you' })
+    r.service.runEnded(r.db.employeeTask(fix.id)!)
+    expect(r.get(r.id).steps.at(-1)?.state).toBe('running')
+    await r.observe(pr({ checks: [{ name: 'lint', state: 'pending' }] }), 'h2')
+    expect(r.get(r.id).follow).toMatchObject({ state: 'following', head: 'h2' })
+    // A teammate pushes meanwhile: that is not the project's.
+    await r.observe(pr({ checks: [{ name: 'lint', state: 'pending' }] }), 'h3')
+    expect(r.get(r.id).follow).toMatchObject({ state: 'stopped', stopped: 'foreign-push' })
   })
 
   it('answers someone else’s review comment, and stops at once when someone else pushes; Resume and Stop', async () => {

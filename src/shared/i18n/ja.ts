@@ -9366,6 +9366,7 @@ export const ja: Catalogue = {
   'projects.follow.resumed': '{name}が {pr} の追跡を再開',
   'projects.follow.stoppedPush': 'プロジェクト外の誰かがブランチにプッシュしたため、{name}は {pr} の追跡を停止しました',
   'projects.follow.stoppedRounds': '{name}は {pr} の修正を {max} 回行い、追跡を停止しました。対応をお願いします',
+  'projects.follow.waiting': '{name}は今日、{pr} のレビューに {max} 回対応し、あなたの確認を待っています。新しいコメントは明日まで、またはあなたが対応するまで待機します',
   'projects.follow.stoppedPerson': '{name}による {pr} の追跡を停止しました',
   'projects.follow.resume': '追跡を再開',
   'projects.follow.stop': '{pr} の追跡を停止',

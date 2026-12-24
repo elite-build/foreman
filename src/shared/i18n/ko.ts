@@ -9366,6 +9366,7 @@ export const ko: Catalogue = {
   'projects.follow.resumed': '{name}이(가) {pr}을(를) 다시 따라갑니다',
   'projects.follow.stoppedPush': '프로젝트 밖의 누군가가 브랜치에 푸시해서 {name}이(가) {pr} 따라가기를 멈췄습니다',
   'projects.follow.stoppedRounds': '{name}이(가) {pr}에 수정 {max}회를 모두 써서 따라가기를 멈췄습니다. 확인이 필요합니다',
+  'projects.follow.waiting': '{name}이(가) 오늘 {pr}의 리뷰에 {max}회 답했고 당신을 기다리고 있습니다. 새 댓글은 내일까지 또는 직접 처리할 때까지 대기합니다',
   'projects.follow.stoppedPerson': '{name}의 {pr} 따라가기를 멈췄습니다',
   'projects.follow.resume': '다시 따라가기',
   'projects.follow.stop': '{pr} 따라가기 중지',

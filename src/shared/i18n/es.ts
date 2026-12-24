@@ -9412,6 +9412,7 @@ export const es: Catalogue = {
   'projects.follow.resumed': '{name} vuelve a seguir {pr}',
   'projects.follow.stoppedPush': 'Alguien ajeno al proyecto subió cambios a la rama, así que {name} dejó de seguir {pr}',
   'projects.follow.stoppedRounds': '{name} usó {max} rondas de corrección en {pr} y dejó de seguirlo: te necesita',
+  'projects.follow.waiting': '{name} respondió {max} veces a la revisión de {pr} hoy y te espera: los comentarios nuevos esperan hasta mañana o hasta que intervengas',
   'projects.follow.stoppedPerson': 'Hiciste que {name} dejara de seguir {pr}',
   'projects.follow.resume': 'Volver a seguir',
   'projects.follow.stop': 'Dejar de seguir {pr}',

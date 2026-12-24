@@ -9366,6 +9366,7 @@ export const fr: Catalogue = {
   'projects.follow.resumed': '{name} suit à nouveau {pr}',
   'projects.follow.stoppedPush': 'Quelqu’un d’extérieur au projet a poussé sur la branche, donc {name} a cessé de suivre {pr}',
   'projects.follow.stoppedRounds': '{name} a utilisé {max} tours de correction sur {pr} et a cessé de le suivre : il a besoin de vous',
+  'projects.follow.waiting': '{name} a répondu {max} fois à la revue de {pr} aujourd’hui et vous attend : les nouveaux commentaires attendent demain ou votre intervention',
   'projects.follow.stoppedPerson': 'Vous avez arrêté le suivi de {pr} par {name}',
   'projects.follow.resume': 'Reprendre le suivi',
   'projects.follow.stop': 'Arrêter de suivre {pr}',
