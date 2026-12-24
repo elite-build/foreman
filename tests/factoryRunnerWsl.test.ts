@@ -368,7 +368,14 @@ describe('wsl-setup', () => {
     expect(calls.at(-1)).toEqual(['--terminate', WSL_DISTRO])
     // nothing but the new distro is named by any call
     for (const c of calls) expect(c.includes('factory') || c.includes('Ubuntu-24.04') && c[0] !== '--install').toBe(false)
-    expect(steps.map((s) => s.name)).toEqual(['create the distro', ...setupScripts().map((s) => s.name), 'write /etc/wsl.conf', 'wsl --terminate'])
+    // wsl.conf is written, and read by a restart, before anything is downloaded: the installs run with the Windows drives unmounted
+    const [users, ...installs] = setupScripts().map((s) => s.name)
+    expect(steps.map((s) => s.name)).toEqual(['create the distro', users, 'write /etc/wsl.conf', 'wsl --terminate', ...installs, 'wsl --terminate'])
+    const confAt = calls.findIndex((c) => c.at(-1) === 'cat > /etc/wsl.conf')
+    const firstDownload = calls.findIndex((c) => /apt-get|curl|npm/.test(c.at(-1) ?? ''))
+    expect(confAt).toBeGreaterThan(0)
+    expect(calls[confAt + 1]).toEqual(['--terminate', WSL_DISTRO])
+    expect(firstDownload).toBeGreaterThan(confAt + 1)
     expect(out.join('')).toContain('== create the distro foreman-factory')
     expect(out.join('')).toContain('ok: wsl --terminate')
   })
@@ -384,7 +391,8 @@ describe('wsl-setup', () => {
     })
     expect(steps.at(-1)).toMatchObject({ status: 'problem', detail: 'curl: (6) Could not resolve host' })
     expect(steps.at(-1)?.name).toContain('Node')
-    expect(steps.some((s) => s.name === 'wsl --terminate')).toBe(false)
+    // the stop after wsl.conf ran; the last one, after the installs, did not
+    expect(steps.filter((s) => s.name === 'wsl --terminate')).toHaveLength(1)
   })
 
   it('is refused off Windows', async () => {

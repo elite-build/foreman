@@ -241,20 +241,32 @@ export async function setupWsl(d: WslSetupDeps): Promise<SetupStep[]> {
     done({ name: 'create the distro', status: 'ok', detail: `${WSL_BASE_DISTRO} as ${WSL_DISTRO}` })
   }
 
-  // 2. Users, packages, Node, Claude Code and the judge's runner, as root.
-  for (const step of setupScripts()) {
+  const script = async (step: { name: string; script: string }): Promise<boolean> => {
     const r = await run(step.name, wslRootArgs(['sh', '-c', step.script]), 1_800_000)
-    if (r.code !== 0) return done({ name: step.name, status: 'problem', detail: firstLine(r.stderr) || `exited with ${r.code}` })
-    done({ name: step.name, status: 'ok', detail: '' })
+    done(r.code !== 0 ? { name: step.name, status: 'problem', detail: firstLine(r.stderr) || `exited with ${r.code}` } : { name: step.name, status: 'ok', detail: '' })
+    return r.code === 0
   }
+  const terminate = async (): Promise<boolean> => {
+    const stop = await d.exec(d.wslExe, ['--terminate', WSL_DISTRO], { env: d.env, timeoutMs: 60_000 })
+    done({ name: 'wsl --terminate', status: stop.code === 0 ? 'ok' : 'problem', detail: stop.code === 0 ? 'stopped; it starts again on the next run' : firstLine(stop.stderr) || `exited with ${stop.code}` })
+    return stop.code === 0
+  }
+  const [users, ...installs] = setupScripts()
 
-  // 3. /etc/wsl.conf, written after the users exist (its default user is one of them).
+  // 2. The users, as root: nothing is downloaded yet.
+  if (!(await script(users))) return steps
+
+  // 3. /etc/wsl.conf (its default user is one of them), then a stop so the next start reads it: what is downloaded and installed
+  // after this runs with the Windows drives unmounted and Windows programs not runnable.
   const conf = await d.exec(d.wslExe, wslRootArgs(['sh', '-c', 'cat > /etc/wsl.conf']), { env: d.env, timeoutMs: 60_000, stdin: WSL_CONF })
   if (conf.code !== 0) return done({ name: 'write /etc/wsl.conf', status: 'problem', detail: firstLine(conf.stderr) || `exited with ${conf.code}` })
   done({ name: 'write /etc/wsl.conf', status: 'ok', detail: 'Windows drives not mounted, Windows programs not runnable, Windows PATH off, default user factory' })
+  if (!(await terminate())) return steps
 
-  // 4. Stop it, so the next start reads /etc/wsl.conf.
-  const stop = await d.exec(d.wslExe, ['--terminate', WSL_DISTRO], { env: d.env, timeoutMs: 60_000 })
-  done({ name: 'wsl --terminate', status: stop.code === 0 ? 'ok' : 'problem', detail: stop.code === 0 ? 'stopped; it starts again on the next run' : firstLine(stop.stderr) || `exited with ${stop.code}` })
+  // 4. Packages, Node, Claude Code and the judge's runner, as root.
+  for (const step of installs) if (!(await script(step))) return steps
+
+  // 5. Stopped again, so it is not left running.
+  await terminate()
   return steps
 }
