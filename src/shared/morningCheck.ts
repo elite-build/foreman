@@ -29,6 +29,8 @@ export interface MorningCheckSetting {
   zone?: string
   // What the next planned time was worked out from, and the time.
   timing?: string
+  // The local date (in its zone) of the morning it last posted: one post a day, whatever its time is moved to.
+  postedDay?: string
   nextAt?: string
   last?: MorningCheckLast
 }
@@ -85,6 +87,7 @@ export function parseMorningChecks(value: unknown): Record<string, MorningCheckS
     }
     if (typeof r.zone === 'string' && r.zone) s.zone = r.zone
     if (typeof r.timing === 'string') s.timing = r.timing
+    if (typeof r.postedDay === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.postedDay)) s.postedDay = r.postedDay
     if (typeof r.nextAt === 'string' && Date.parse(r.nextAt)) s.nextAt = r.nextAt
     const last = r.last as Record<string, unknown> | undefined
     if (last && typeof last.at === 'string' && typeof last.findings === 'number' && typeof last.channels === 'number')
@@ -129,7 +132,16 @@ export function morningTrigger(view: MorningCheckView): CronTrigger {
   return { kind: 'cron', cron: `${m} ${h} * * ${view.days.join(',')}`, timezone: view.zone, missed: 'skip', overlap: 'skip', enabled: true }
 }
 
-export const morningTiming = (view: MorningCheckView): string => `${view.time}|${view.days.join(',')}|${view.zone}`
+/** The date (YYYY-MM-DD) of a moment in a time zone: a morning is one a day, however its time is moved. */
+export function localDay(at: number, zone: string): string {
+  try {
+    return new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(at))
+  } catch {
+    return new Date(at).toISOString().slice(0, 10)
+  }
+}
+
+export const morningTiming =(view: MorningCheckView): string => `${view.time}|${view.days.join(',')}|${view.zone}`
 
 export interface MorningContext {
   now: number
