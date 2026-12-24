@@ -97,7 +97,7 @@ async function rig(io: HostIo) {
 }
 
 describe('the host environment', () => {
-  it('drops every FOREMAN_ variable, the launch and CLI tokens and the git host tokens, and keeps the owner’s login and the rest', () => {
+  it('drops every FOREMAN_ variable (the turn token among them) and the git host tokens, and keeps the owner’s login and the rest', () => {
     const env = hostEnv({
       PATH: '/bin',
       HOME: '/home/me',
@@ -111,8 +111,17 @@ describe('the host environment', () => {
       ELECTRON_RUN_AS_NODE: '1',
       ANTHROPIC_API_KEY: 'mine',
       CLAUDE_CONFIG_DIR: '/home/me/.claude'
-    })
+    }, 'linux')
     expect(Object.keys(env).sort()).toEqual(['ANTHROPIC_API_KEY', 'CLAUDE_CONFIG_DIR', 'HOME', 'PATH'])
+  })
+
+  it('keeps only absolute PATH entries, so neither sh nor cmd.exe finds a program in the app folder', () => {
+    // sh reads an empty entry as the current folder, which is the app's
+    expect(hostEnv({ PATH: '/usr/bin::.:bin:/opt/x/bin:' }, 'linux').PATH).toBe('/usr/bin:/opt/x/bin')
+    const win = hostEnv({ Path: 'C:\\Windows\\System32;;.;node_modules\\.bin;\\tools;C:\\Program Files\\nodejs;' }, 'win32')
+    expect(win.Path).toBe('C:\\Windows\\System32;C:\\Program Files\\nodejs')
+    expect(win.NoDefaultCurrentDirectoryInExePath).toBe('1')
+    expect(hostEnv({ PATH: '/bin' }, 'darwin').NoDefaultCurrentDirectoryInExePath).toBeUndefined()
   })
 
   it('starts from the agent base: a parent Claude Code session’s markers are already gone', () => {
@@ -188,7 +197,7 @@ describe('the host runner', () => {
   })
 
   it('runs a shell line with Git’s sh and puts Git’s unix tools first on the PATH', async () => {
-    const f = fakeIo({ baseEnv: () => ({ Path: 'C:\bin' }) })
+    const f = fakeIo({ baseEnv: () => ({ Path: 'C:\\bin' }) })
     const r = await rig(f.io)
     const run = r.runner.run(r.base({ command: ['sh', '-c', 'npm test'], proxy: 'packages' }))
     await vi.waitFor(() => expect(f.spawned).toHaveLength(1))
@@ -206,6 +215,19 @@ describe('the host runner', () => {
     const res = await p
     expect(res).toMatchObject({ code: null, timedOut: true, aborted: false })
     expect(f.killed).toEqual([101])
+  })
+
+  it('on POSIX, ends what a command left running in its process group after it exited, by the group and never by the bare pid', async () => {
+    const groups: number[] = []
+    const f = fakeIo({ platform: 'linux', killGroup: (p) => void groups.push(p) })
+    const r = await rig(f.io)
+    const p = r.runner.run(r.base({ command: ['sh', '-c', 'npm run dev & echo started'] }))
+    await vi.waitFor(() => expect(f.spawned).toHaveLength(1))
+    f.spawned[0].finish(0, 'started')
+    expect(await p).toMatchObject({ code: 0 })
+    expect(groups).toEqual([101])
+    // the exited pid itself is not signalled: it may be another process's now
+    expect(f.killed).toEqual([])
   })
 
   it('kills the tree on an abort, and starts nothing when it is already aborted', async () => {

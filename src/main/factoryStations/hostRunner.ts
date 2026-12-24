@@ -4,8 +4,15 @@
 // timeout and abort still kill the whole process tree, and a judged run's verdict is still only the judge's own stdout.
 //
 // argv runs without a shell. `['sh', '-c', x]` runs with Git for Windows' sh on Windows and /bin/sh elsewhere; `claude` runs as the
-// real executable. The environment starts from Foreman's agent base and loses every FOREMAN_* variable, the launch and CLI tokens
-// and the git host tokens. `display` is ignored (an Electron app opens a real window), and the memory and pid limits don't apply.
+// real executable. The environment starts from Foreman's agent base and loses every FOREMAN_* variable (the turn token among them)
+// and the git host tokens, and its PATH loses empty and relative entries (sh reads an empty one as the app folder). `display` is
+// ignored (an Electron app opens a real window), and the memory and pid limits don't apply.
+//
+// None of that is a boundary. The agent runs as the owner: the `foreman` command on its PATH reads the launch token from Foreman's
+// data folder and, with no turn token, is the owner at a terminal, so it can approve, publish, change runners or set keys; it can
+// write Foreman's database and the app's git history; and gh's and Git's own stored logins work without any variable. On Windows a
+// process that leaves the run's tree (a background job whose parent exited) is not found by the tree kill and lives until Foreman
+// quits. NOT_SEALED says so in every order that ran here.
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { mkdir, rm, symlink } from 'node:fs/promises'
@@ -26,14 +33,27 @@ const LOOPBACK = '127.0.0.1'
 
 /** The variables a host run never gets, whatever the owner's environment holds: Foreman's own, and the tokens that publish. */
 const DROPPED = new Set(['GH_TOKEN', 'GITHUB_TOKEN', 'GITLAB_TOKEN', 'ELECTRON_RUN_AS_NODE'])
-export function hostEnv(base: Record<string, string>): Record<string, string> {
+export function hostEnv(base: Record<string, string>, platform: string = process.platform): Record<string, string> {
   const env: Record<string, string> = {}
   for (const [k, v] of Object.entries(base)) {
     const key = k.toUpperCase()
     if (key.startsWith('FOREMAN_') || DROPPED.has(key)) continue
-    env[k] = v
+    env[k] = key === 'PATH' ? absolutePath(v, platform) : v
   }
+  // cmd.exe (npm's script shell on Windows) looks in the current folder, the app's, before PATH unless this is set.
+  if (platform === 'win32') env.NoDefaultCurrentDirectoryInExePath = '1'
   return env
+}
+
+/** PATH without empty or relative entries: sh reads an empty entry as the current folder, which is the app's. */
+function absolutePath(value: string, platform: string): string {
+  const sep = platform === 'win32' ? ';' : ':'
+  const absolute = platform === 'win32' ? path.win32.isAbsolute : path.posix.isAbsolute
+  return value
+    .split(sep)
+    // On Windows `\bin` is absolute to path.win32 but relative to the current drive: only `C:\…` and `\\server\…` stay.
+    .filter((dir) => dir.trim() && absolute(dir) && !(platform === 'win32' && /^[\\/](?![\\/])/.test(dir)))
+    .join(sep)
 }
 
 export type HostChild = RunChild
@@ -42,6 +62,8 @@ export interface HostIo {
   platform: string
   spawn(file: string, args: string[], o: { cwd: string; env: Record<string, string> }): HostChild
   killTree(pid: number): Promise<void>
+  /** POSIX: the process group of a child that has exited, which its background jobs may still be in. Never a lone pid. */
+  killGroup?(pid: number): void
   baseEnv(): Record<string, string>
   gitSh(): string | null
   claude(): string | null
@@ -70,6 +92,13 @@ export function realHostIo(dataDir: string): HostIo {
       return { ...(child.pid !== undefined ? { pid: child.pid } : {}), stdin: child.stdin, stdout: child.stdout, stderr: child.stderr, exited, kill: () => void child.kill() }
     },
     killTree: killProcessTree,
+    killGroup(pid) {
+      try {
+        process.kill(-pid, 'SIGKILL')
+      } catch {
+        // The group is gone.
+      }
+    },
     baseEnv: agentBaseEnv,
     gitSh: () => findGitSh(realProbe()),
     claude() {
@@ -150,8 +179,12 @@ export function createHostRunner(deps: StationDeps, io: HostIo = realHostIo(deps
     return attach(child, o)
   }
 
-  /** The whole tree of each child, gone: the process and everything it started. */
+  /**
+   * The whole tree of each child, gone: the process and everything it started. A child that has exited is not killed by its pid
+   * (which may be another process's by now), but on POSIX its process group still holds what it left running, and that goes.
+   */
   async function killAll(children: HostChild[]): Promise<void> {
+    if (io.platform !== 'win32') for (const c of children) if (finished.has(c) && c.pid !== undefined) io.killGroup?.(c.pid)
     await Promise.all(children.filter((c) => !finished.has(c)).map((c) => (c.pid !== undefined ? io.killTree(c.pid) : Promise.resolve()).catch(() => undefined).then(() => c.kill())))
   }
 
@@ -191,7 +224,7 @@ export function createHostRunner(deps: StationDeps, io: HostIo = realHostIo(deps
     }
     const folder = await realAppFolder(r.folder ?? r.app.folder)
     const profileEnv = (profile as { env?: Record<string, string> }).env ?? {}
-    const env = { ...hostEnv(io.baseEnv()), ...profileEnv, ...(r.env ?? {}) }
+    const env = { ...hostEnv(io.baseEnv(), io.platform), ...profileEnv, ...(r.env ?? {}) }
     if (r.judge) {
       if (r.proxy !== 'none') throw new Error('A judged run reaches nothing outside: its proxy must be none.')
       return runJudged(r, r.judge, folder, env)

@@ -16,7 +16,7 @@ export interface RunnerChecksOptions {
 export function runnerChecks(o: RunnerChecksOptions): RunnerChecks {
   const exec = o.exec ?? realExec
   const io = o.io ?? realHostIo(o.dataDir)
-  const wsl = realWslDeps(exec, hostEnv(io.baseEnv()), io.platform)
+  const wsl = realWslDeps(exec, hostEnv(io.baseEnv(), io.platform), io.platform)
   const progress = (c?: { onOutput?: (chunk: string) => void }) => (c?.onOutput ? { onOutput: c.onOutput } : {})
   return {
     host: (c) => hostChecks({ io, exec, ...progress(c) }),

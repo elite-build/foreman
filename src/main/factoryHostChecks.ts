@@ -70,7 +70,7 @@ export async function setupHostJudge(o: { io: HostIo; exec: RunnerExec; onOutput
   const pins = judgePins()
   const steps: SetupStep[] = []
   const say = (s: string): void => o.onOutput?.(`${s}\n`)
-  const env = hostEnv(io.baseEnv())
+  const env = hostEnv(io.baseEnv(), io.platform)
   try {
     await mkdir(dir, { recursive: true })
     await writeFile(path.join(dir, 'package.json'), judgePackage)
@@ -96,7 +96,7 @@ export async function setupHostJudge(o: { io: HostIo; exec: RunnerExec; onOutput
 export async function hostChecks(o: { io: HostIo; exec: RunnerExec; onOutput?: (chunk: string) => void }): Promise<DoctorItem[]> {
   const { io, exec } = o
   const pins = judgePins()
-  const env = hostEnv(io.baseEnv())
+  const env = hostEnv(io.baseEnv(), io.platform)
   const items: DoctorItem[] = []
   // Claude Code: found, and signed in as the owner (the host run uses their own login, so no factory credential is needed).
   const claude = io.claude()
