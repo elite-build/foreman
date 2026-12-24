@@ -8,6 +8,9 @@ import type { RunnerExec } from '../src/main/factoryHostChecks'
 import { judgePins } from '../src/main/factoryHostChecks'
 import {
   KILL_RUN_SCRIPT,
+  KILL_USERS_SCRIPT,
+  NO_INTERNET,
+  REACH_SCRIPT,
   WSL_CONF,
   WSL_DISTRO,
   WSL_FACTORY_UID,
@@ -164,7 +167,7 @@ describe('the WSL runner', () => {
     await vi.waitFor(() => expect(r.spawned).toHaveLength(1))
     const s = r.spawned[0]
     expect(s.args.slice(0, 7)).toEqual(['-d', WSL_DISTRO, '-u', 'factory', '--cd', expect.stringMatching(/^\/work\/[0-9a-f]{12}$/), '--exec'])
-    expect(s.args.slice(7)).toEqual(['claude', '-p'])
+    expect(s.args.slice(7)).toEqual(['env', expect.stringMatching(/^HOME=\/work\/[0-9a-f]{12}-home$/), 'claude', '-p'])
     // the credential: in the environment of wsl.exe, named in WSLENV, in no argument of any call
     expect(s.env.CLAUDE_CODE_OAUTH_TOKEN).toBe('sk-the-token')
     expect(s.env.WSLENV.split(':')).toContain('CLAUDE_CODE_OAUTH_TOKEN/u')
@@ -172,9 +175,10 @@ describe('the WSL runner', () => {
     s.finish(0, 'done')
     expect(await p).toMatchObject({ code: 0, stdout: 'done', timedOut: false, aborted: false })
     expect(JSON.stringify([r.calls.map((c) => c.args), s.args])).not.toContain('sk-the-token')
-    // mkdir, mount (the Windows folder, as an argument), then kill, unmount, rmdir
+    // the run's own home, mkdir, mount (the Windows folder, as an argument), then kill, unmount, rmdir
     const verbs = r.calls.map(verbOf)
-    expect(verbs.slice(0, 2)).toEqual(['mkdir', 'mount'])
+    expect(r.calls[0].args.slice(-3)).toEqual(['sh', expect.stringMatching(/^\/work\/[0-9a-f]{12}-home$/), 'factory'])
+    expect(verbs.slice(1, 3)).toEqual(['mkdir', 'mount'])
     expect(verbs).toContain('umount')
     expect(verbs.indexOf('umount')).toBeGreaterThan(verbs.indexOf('mount'))
     const mount = r.calls.find((c) => verbOf(c) === 'mount') as Call
@@ -248,6 +252,64 @@ describe('the WSL runner', () => {
     await mkdir(path.join(run.app.folder, '.git'))
     if (process.platform === 'win32') await expect(createBox(deps).run(run)).rejects.toThrow(/holds a \.git/)
     else await expect(createBox(deps).run(run)).rejects.toThrow(/needs Windows/)
+  })
+
+  it('gives each run an empty home and /tmp of its own, and removes it after', async () => {
+    const r = rig()
+    const p = createWslRunner(await depsOf(), { host: r.host, exec: r.exec, wslExe: 'wsl.exe' }).run(await boxRun())
+    await vi.waitFor(() => expect(r.spawned).toHaveLength(1))
+    const { env, args } = r.spawned[0]
+    // wsl.exe would put the passwd home over a HOME from WSLENV, so `env` sets it, as an argument with no shell
+    const home = args[args.indexOf('env') + 1].replace(/^HOME=/, '')
+    expect(home).toMatch(/^\/work\/[0-9a-f]{12}-home$/)
+    expect(env.TMPDIR).toBe(`${home}/tmp`)
+    expect(env.WSLENV.split(':')).toContain('TMPDIR/u')
+    r.spawned[0].finish(0)
+    await p
+    expect(r.calls.some((c) => c.args.slice(-4).join(' ') === `rm -rf --one-file-system ${home}`)).toBe(true)
+  })
+
+  it('kills every process of the factory’s users when a run ends, so one that dropped its run id goes too', async () => {
+    const r = rig()
+    const p = createWslRunner(await depsOf(), { host: r.host, exec: r.exec, wslExe: 'wsl.exe' }).run(await boxRun())
+    await vi.waitFor(() => expect(r.spawned).toHaveLength(1))
+    r.spawned[0].finish(0)
+    await p
+    const verbs = r.calls.map((c) => c.args.at(-1))
+    expect(verbs).toContain(KILL_USERS_SCRIPT)
+    // as root, before the folder is let go
+    const at = r.calls.findIndex((c) => c.args.at(-1) === KILL_USERS_SCRIPT)
+    expect(r.calls[at].args.slice(0, 4)).toEqual(['-d', WSL_DISTRO, '-u', 'root'])
+    expect(at).toBeLessThan(r.calls.findIndex((c) => verbOf(c) === 'umount'))
+    expect(KILL_USERS_SCRIPT).toContain(`"${WSL_FACTORY_UID}"`)
+    expect(KILL_USERS_SCRIPT).toContain(`"${WSL_JUDGE_UID}"`)
+  })
+
+  it('runs one at a time, whichever app: a second app’s run waits for the first to be let go, and an abort while waiting runs nothing', async () => {
+    const r = rig()
+    const runner = createWslRunner(await depsOf(), { host: r.host, exec: r.exec, wslExe: 'wsl.exe' })
+    const other = createWslRunner(await depsOf(), { host: r.host, exec: r.exec, wslExe: 'wsl.exe' })
+    const first = runner.run(await boxRun())
+    await vi.waitFor(() => expect(r.spawned).toHaveLength(1))
+    const second = other.run(await boxRun({ command: ['sh', '-c', 'echo b'] }))
+    const stop = new AbortController()
+    const third = other.run(await boxRun({ signal: stop.signal }))
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(r.spawned).toHaveLength(1)
+    stop.abort()
+    expect(await third).toMatchObject({ aborted: true, code: null })
+    const before = r.calls.length
+    r.spawned[0].finish(0)
+    await first
+    // the first run's folder was let go before the second mounted anything
+    await vi.waitFor(() => expect(r.spawned).toHaveLength(2))
+    const firstUmount = r.calls.findIndex((c) => verbOf(c) === 'umount')
+    const secondMount = r.calls.findIndex((c, i) => i >= before && verbOf(c) === 'mount')
+    expect(firstUmount).toBeGreaterThan(-1)
+    expect(secondMount).toBeGreaterThan(firstUmount)
+    r.spawned[1].finish(0, 'b')
+    expect(await second).toMatchObject({ code: 0, stdout: 'b' })
+    expect(r.spawned).toHaveLength(2)
   })
 
   describe('a judged run', () => {
@@ -370,7 +432,7 @@ describe('wsl-setup', () => {
     for (const c of calls) expect(c.includes('factory') || c.includes('Ubuntu-24.04') && c[0] !== '--install').toBe(false)
     // wsl.conf is written, and read by a restart, before anything is downloaded: the installs run with the Windows drives unmounted
     const [users, ...installs] = setupScripts().map((s) => s.name)
-    expect(steps.map((s) => s.name)).toEqual(['create the distro', users, 'write /etc/wsl.conf', 'wsl --terminate', ...installs, 'wsl --terminate'])
+    expect(steps.map((s) => s.name)).toEqual(['create the distro', users, 'write /etc/wsl.conf', 'wsl --terminate', 'internet access', ...installs, 'wsl --terminate'])
     const confAt = calls.findIndex((c) => c.at(-1) === 'cat > /etc/wsl.conf')
     const firstDownload = calls.findIndex((c) => /apt-get|curl|npm/.test(c.at(-1) ?? ''))
     expect(confAt).toBeGreaterThan(0)
@@ -393,6 +455,21 @@ describe('wsl-setup', () => {
     expect(steps.at(-1)?.name).toContain('Node')
     // the stop after wsl.conf ran; the last one, after the installs, did not
     expect(steps.filter((s) => s.name === 'wsl --terminate')).toHaveLength(1)
+  })
+
+  it('stops before downloading anything, and says what to do, when the VM has no internet', async () => {
+    const calls: string[][] = []
+    const steps = await setupWsl({
+      wslExe: 'wsl.exe',
+      env: {},
+      platform: 'win32',
+      logFile: path.join(await tempDir('wsl-log-'), 'x.log'),
+      distros: async () => [WSL_DISTRO],
+      exec: async (_f, args) => (calls.push(args), args.at(-1) === REACH_SCRIPT ? { code: 124, stdout: '', stderr: '' } : { code: 0, stdout: '', stderr: '' })
+    })
+    expect(steps.at(-1)).toEqual({ name: 'internet access', status: 'problem', detail: NO_INTERNET })
+    expect(NO_INTERNET).toContain('wsl --shutdown')
+    expect(calls.some((c) => /apt-get|curl|npm/.test(c.at(-1) ?? ''))).toBe(false)
   })
 
   it('is refused off Windows', async () => {

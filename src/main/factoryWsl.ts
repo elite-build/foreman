@@ -70,6 +70,25 @@ export const killRunArgs = (runId: string): string[] => {
   return wslRootArgs(['sh', '-c', KILL_RUN_SCRIPT, 'sh', runId])
 }
 
+/**
+ * Ends every process of the run's two users, `factory` and `factory-judge`, whatever its environment says: a process that dropped
+ * FACTORY_RUN from its environment is caught too. Safe because only one WSL run is in the distro at a time (wslRunner's queue).
+ */
+export const KILL_USERS_SCRIPT = `for p in /proc/[0-9]*; do u=$(awk '/^Uid:/{print $2}' "$p/status" 2>/dev/null); if [ "$u" = "${WSL_FACTORY_UID}" ] || [ "$u" = "${WSL_JUDGE_UID}" ]; then kill -9 "\${p#/proc/}" 2>/dev/null; fi; done; true`
+export const killUsersArgs = (): string[] => wslRootArgs(['sh', '-c', KILL_USERS_SCRIPT])
+
+/** A run's own home and temporary folder, made empty for it and removed after it: nothing an earlier run left there is read. */
+export const homeDir = (runId: string): string => `${mountDir(runId)}-home`
+export const homeArgs = (runId: string): { make: string[]; remove: string[]; dir: string } => {
+  const dir = homeDir(runId)
+  return {
+    dir,
+    make: wslRootArgs(['sh', '-c', 'install -d -o "$2" -g "$2" -m 0700 "$1" "$1/tmp"', 'sh', dir, WSL_FACTORY_USER]),
+    // --one-file-system: never into a mount, should one be under it.
+    remove: wslRootArgs(['rm', '-rf', '--one-file-system', dir])
+  }
+}
+
 /** A free port inside the distro, asked of its own Node: the app and the judge both run there and meet on the loopback address. */
 export const FREE_PORT_ARGV = ['node', '-e', "const s=require('net').createServer();s.listen(0,'127.0.0.1',()=>{console.log(s.address().port);s.close()})"]
 
@@ -191,7 +210,7 @@ export function setupScripts(): { name: string; script: string }[] {
       name: 'create the users factory and factory-judge',
       script: `set -e; id ${WSL_FACTORY_USER} >/dev/null 2>&1 || useradd --uid ${WSL_FACTORY_UID} --create-home --shell /bin/bash ${WSL_FACTORY_USER}; id ${WSL_JUDGE_USER} >/dev/null 2>&1 || useradd --uid ${WSL_JUDGE_UID} --create-home --shell /usr/sbin/nologin ${WSL_JUDGE_USER}; install -d -m 0755 ${WSL_WORK_ROOT}`
     },
-    { name: 'install system packages', script: `set -e; export DEBIAN_FRONTEND=noninteractive; apt-get update; apt-get install -y --no-install-recommends ${libs}; rm -rf /var/lib/apt/lists/*` },
+    { name: 'install system packages', script: `set -e; export DEBIAN_FRONTEND=noninteractive; apt-get update --error-on=any; apt-get install -y --no-install-recommends ${libs}; rm -rf /var/lib/apt/lists/*` },
     {
       name: `install Node ${pins.node}`,
       script: `set -e; case "$(dpkg --print-architecture)" in amd64) arch=x64 ;; arm64) arch=arm64 ;; *) echo "No Node build for this CPU" >&2; exit 1 ;; esac; base="https://nodejs.org/dist/v${pins.node}"; curl -fsSL "$base/SHASUMS256.txt" | grep "linux-$arch.tar.xz$" > /tmp/node.sha; file="$(awk '{print $2}' /tmp/node.sha)"; curl -fsSL "$base/$file" -o "/tmp/$file"; (cd /tmp && sha256sum -c node.sha); tar -xJf "/tmp/$file" --strip-components=1 -C /usr/local --exclude=CHANGELOG.md --exclude=LICENSE --exclude=README.md; rm -f "/tmp/$file" /tmp/node.sha; node --version`
@@ -203,6 +222,11 @@ export function setupScripts(): { name: string; script: string }[] {
     }
   ]
 }
+
+/** A TCP connection to Ubuntu's archive from the distro, with bash's own /dev/tcp (nothing is installed yet). */
+export const REACH_SCRIPT = 'timeout 20 bash -c "exec 3<>/dev/tcp/archive.ubuntu.com/80"'
+export const NO_INTERNET =
+  'the WSL VM has no internet access (names resolve but connections time out), so nothing can be downloaded. WSL’s network often stops after the computer sleeps or changes network: `wsl --shutdown` (it stops every distro and Docker Desktop) and run wsl-setup again'
 
 export interface WslSetupDeps extends WslDeps {
   logFile: string
@@ -263,10 +287,15 @@ export async function setupWsl(d: WslSetupDeps): Promise<SetupStep[]> {
   done({ name: 'write /etc/wsl.conf', status: 'ok', detail: 'Windows drives not mounted, Windows programs not runnable, Windows PATH off, default user factory' })
   if (!(await terminate())) return steps
 
-  // 4. Packages, Node, Claude Code and the judge's runner, as root.
+  // 4. The internet, from inside the VM: names can resolve (WSL forwards DNS on its own) while connections go nowhere.
+  const reach = await d.exec(d.wslExe, wslRootArgs(['bash', '-c', REACH_SCRIPT]), { env: d.env, timeoutMs: 60_000 })
+  if (reach.code !== 0) return done({ name: 'internet access', status: 'problem', detail: NO_INTERNET })
+  done({ name: 'internet access', status: 'ok', detail: 'the distro reaches archive.ubuntu.com' })
+
+  // 5. Packages, Node, Claude Code and the judge's runner, as root.
   for (const step of installs) if (!(await script(step))) return steps
 
-  // 5. Stopped again, so it is not left running.
+  // 6. Stopped again, so it is not left running.
   await terminate()
   return steps
 }

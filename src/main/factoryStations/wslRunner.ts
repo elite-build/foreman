@@ -3,6 +3,9 @@
 // /work/<run id> and unmounted in `finally`. Every wsl.exe call is an argument list with `--exec`, so no shell sees a path.
 // Partly sealed: the distro sees only that folder, but it has unrestricted internet, and the model token is in the agent's environment
 // (it travels in WSLENV, never on a command line), so the agent's own code can read it. Docker keeps the token in a proxy instead.
+// Every app's run uses the same two users, so runs take turns (one in the distro at a time, whichever app): no run can read another's
+// folder or token, and when a run ends every process of those users is killed, not only those still carrying the run's id. Each run
+// gets an empty home and /tmp of its own, removed after it, so nothing an earlier run left (Claude Code's transcripts) is read.
 import { randomBytes } from 'node:crypto'
 import path from 'node:path'
 import { FactoryKeyStore } from '../factoryEgress'
@@ -14,7 +17,9 @@ import {
   WSL_FACTORY_USER,
   WSL_JUDGE_UID,
   WSL_JUDGE_USER,
+  homeArgs,
   killRunArgs,
+  killUsersArgs,
   mountArgs,
   realWslDeps,
   rmdirArgs,
@@ -31,6 +36,30 @@ import type { BoxJudge, BoxResult, BoxRun, StationDeps } from './kit'
 
 const APP_LOG_BYTES = 16 * 1024
 const LOOPBACK = '127.0.0.1'
+
+// The distro's turn: one run at a time, for every app and every runner made in this process.
+let turn: Promise<void> = Promise.resolve()
+/** Waits for the distro; null when the run was aborted while waiting. The returned function lets the next run in. */
+function waitTurn(signal: AbortSignal): Promise<(() => void) | null> {
+  let release: () => void = () => undefined
+  const mine = new Promise<void>((resolve) => (release = resolve))
+  const before = turn
+  turn = before.then(() => mine)
+  return new Promise((resolve) => {
+    const onAbort = (): void => {
+      // Still in the queue: the turn passes on when it comes.
+      void before.then(release)
+      resolve(null)
+    }
+    if (signal.aborted) return onAbort()
+    signal.addEventListener('abort', onAbort, { once: true })
+    void before.then(() => {
+      signal.removeEventListener('abort', onAbort)
+      if (signal.aborted) return
+      resolve(release)
+    })
+  })
+}
 
 export interface WslRunnerIo {
   host: HostIo
@@ -51,10 +80,17 @@ export function createWslRunner(deps: StationDeps, io?: Partial<WslRunnerIo> & {
   async function killRun(runId: string): Promise<void> {
     await control(killRunArgs(runId)).catch(() => undefined)
   }
+  /** Every process of the factory's two users: only one run is in the distro, so they are all this run's. */
+  async function killUsers(): Promise<void> {
+    await control(killUsersArgs()).catch(() => undefined)
+  }
 
   /** One of the run's own processes: wsl.exe running `argv` as `user` in `cwd`. Its environment carries the run's variables via WSLENV. */
   function start(runId: string, user: string, cwd: string, argv: readonly string[], env: Record<string, string>, o: { stdin?: string; max: number }): Started {
-    const child = host.spawn(wslExe, wslRunArgs(user, cwd, argv), { cwd: deps.dataDir, env: callEnv({ ...env, FACTORY_RUN: runId }) })
+    // wsl.exe sets HOME from the user's passwd entry over what WSLENV brings, so the run's own home is set by `env`, still no shell.
+    const { HOME: home, ...pass } = env
+    const command = home ? ['env', `HOME=${home}`, ...argv] : argv
+    const child = host.spawn(wslExe, wslRunArgs(user, cwd, command), { cwd: deps.dataDir, env: callEnv({ ...pass, FACTORY_RUN: runId }) })
     return attach(child, o)
   }
 
@@ -119,12 +155,25 @@ export function createWslRunner(deps: StationDeps, io?: Partial<WslRunnerIo> & {
     if (judgeFolder && path.resolve(judgeFolder).toLowerCase() === path.resolve(folder).toLowerCase()) throw new Error('The judge’s folder is the app’s own: they must be different folders.')
     const runId = randomBytes(6).toString('hex')
     const appMount = mountArgs(folder, runId, { uid: WSL_FACTORY_UID })
+    const home = homeArgs(runId)
     const profileEnv = (profile as { env?: Record<string, string> }).env ?? {}
-    // The credential comes last, so nothing a profile or a station sets can replace it.
-    const env = { PLAYWRIGHT_BROWSERS_PATH: WSL_BROWSERS, DISABLE_AUTOUPDATER: '1', ...profileEnv, ...(r.env ?? {}), ...credential(r) }
+    // The run's own home and /tmp, then the credential last, so nothing a profile or a station sets can replace them.
+    const env = { PLAYWRIGHT_BROWSERS_PATH: WSL_BROWSERS, DISABLE_AUTOUPDATER: '1', ...profileEnv, ...(r.env ?? {}), HOME: home.dir, TMPDIR: `${home.dir}/tmp`, ...credential(r) }
+    const release = await waitTurn(r.signal)
+    if (!release) return { code: null, stdout: '', stderr: '', timedOut: false, aborted: true }
+    try {
+      return await runInTurn(r, runId, appMount, home, judgeFolder, env)
+    } finally {
+      release()
+    }
+  }
+
+  async function runInTurn(r: BoxRun, runId: string, appMount: ReturnType<typeof mountArgs>, home: ReturnType<typeof homeArgs>, judgeFolder: string | undefined, env: Record<string, string>): Promise<BoxResult> {
     let failure: unknown
     let mountedApp = false
     try {
+      const madeHome = await control(home.make)
+      if (madeHome.code !== 0) throw new Error(`The distro could not make the run’s home ${home.dir}: ${madeHome.stderr.trim().split(/\r?\n/)[0] ?? `exit ${madeHome.code}`}. Run \`foreman factory doctor\`.`)
       const made = await control(appMount.mkdir)
       if (made.code !== 0) throw new Error(`The distro could not make ${appMount.dir}: ${made.stderr.trim().split(/\r?\n/)[0] ?? `exit ${made.code}`}. Run \`foreman factory doctor\`.`)
       const mount = await control(appMount.mount)
@@ -147,6 +196,8 @@ export function createWslRunner(deps: StationDeps, io?: Partial<WslRunnerIo> & {
     } finally {
       // Whatever happened: nothing of the run is left, then the folder is let go. A folder that is still mounted may still be written.
       await killRun(runId)
+      await killUsers()
+      await control(home.remove).catch(() => undefined)
       const gone = mountedApp ? await unmount(appMount.dir) : true
       if (!gone && failure === undefined) throw new Error(`The distro could not let go of ${appMount.dir}, and the folder may still be written to, so the factory stops here. Run \`wsl --terminate ${'foreman-factory'}\` and run the station again.`)
     }
