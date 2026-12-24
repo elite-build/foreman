@@ -2,7 +2,7 @@
 // the SKILL.md format, who wrote each from its first commit, an employee only proposing its own skills, a proposal kept
 // with the person's edits in one commit, the template's starting skills, and the copies a run is given in its workspace.
 import { existsSync, readFileSync } from 'node:fs'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, utimes, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { ForemanDb } from '../src/main/db'
@@ -110,18 +110,53 @@ describe('skills: in a run’s workspace', () => {
     // Another employee's copy (a project's runs share the workspace), and an old copy of this one's.
     await mkdir(path.join(repo, '.claude/skills/foreman-e-rav1-release'), { recursive: true })
     await writeFile(path.join(repo, '.claude/skills/foreman-e-rav1-release/SKILL.md'), 'x')
+    await writeFile(path.join(repo, '.claude/skills/foreman-e-rav1-release/.foreman-copy'), '')
     await mkdir(path.join(repo, '.claude/skills/foreman-e-uma1-old'), { recursive: true })
+    await writeFile(path.join(repo, '.claude/skills/foreman-e-uma1-old/.foreman-copy'), '')
     await placeSkills(repo, folders, 'e-uma1', [SKILL, { ...SKILL, name: 'tracked' }])
     const copy = path.join(repo, '.claude/skills/foreman-e-uma1-pick-one-gate/SKILL.md')
     expect(readFileSync(copy, 'utf8')).toContain('name: foreman-e-uma1-pick-one-gate')
     expect(existsSync(path.join(repo, '.agents/skills/foreman-e-uma1-pick-one-gate/SKILL.md'))).toBe(true)
     expect(existsSync(path.join(repo, '.claude/skills/foreman-e-uma1-old'))).toBe(false)
     expect(readFileSync(path.join(repo, '.claude/skills/foreman-e-uma1-tracked/SKILL.md'), 'utf8')).toBe('mine, in git')
-    expect(await gitOut(repo, ['status', '--porcelain'])).toBe('')
+    expect((await gitOut(repo, ['status', '--porcelain'])).trim()).toBe('?? .claude/skills/foreman-e-rav1-release/')
     await clearSkills(repo, folders, 'e-uma1')
     expect(existsSync(copy)).toBe(false)
     expect(existsSync(path.join(repo, '.claude/skills/foreman-e-rav1-release/SKILL.md'))).toBe(true)
     expect(existsSync(path.join(repo, '.claude/skills/foreman-e-uma1-tracked/SKILL.md'))).toBe(true)
+  })
+
+  it('hides and removes only the folders Foreman copied: the person’s own foreman-… folders stay, and a copy a crash left behind is cleaned up', async () => {
+    const repo = await makeRepo()
+    const folders = ['.claude/skills']
+    // The person's own, untracked, with the same prefix (even this employee's): not Foreman's.
+    for (const mine of ['foreman-notes', 'foreman-e-uma1-mine']) {
+      await mkdir(path.join(repo, '.claude/skills', mine), { recursive: true })
+      await writeFile(path.join(repo, '.claude/skills', mine, 'SKILL.md'), 'mine')
+    }
+    // Another employee's copy from a turn that crashed days ago.
+    const crashed = path.join(repo, '.claude/skills/foreman-e-rav1-release')
+    await mkdir(crashed, { recursive: true })
+    await writeFile(path.join(crashed, 'SKILL.md'), 'x')
+    await writeFile(path.join(crashed, '.foreman-copy'), '')
+    const old = new Date(Date.now() - 3 * 24 * 3600_000)
+    await utimes(path.join(crashed, '.foreman-copy'), old, old)
+    // And a fresh one of another employee's, whose turn may be running now.
+    const live = path.join(repo, '.claude/skills/foreman-e-lin1-live')
+    await mkdir(live, { recursive: true })
+    await writeFile(path.join(live, '.foreman-copy'), '')
+    await placeSkills(repo, folders, 'e-uma1', [SKILL])
+    expect(existsSync(crashed)).toBe(false)
+    expect(existsSync(live)).toBe(true)
+    await clearSkills(repo, folders, 'e-uma1')
+    expect(existsSync(path.join(repo, '.claude/skills/foreman-e-uma1-mine/SKILL.md'))).toBe(true)
+    expect(existsSync(path.join(repo, '.claude/skills/foreman-notes/SKILL.md'))).toBe(true)
+    // Git still shows the person's folders, and not the copy.
+    await placeSkills(repo, folders, 'e-uma1', [SKILL])
+    const status = await gitOut(repo, ['status', '--porcelain', '-uall'])
+    expect(status).toContain('foreman-notes/SKILL.md')
+    expect(status).toContain('foreman-e-uma1-mine/SKILL.md')
+    expect(status).not.toContain('pick-one-gate')
   })
 })
 
