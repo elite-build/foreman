@@ -238,6 +238,17 @@ describe('answers and approval', () => {
 
   const waiting = app({ station: 'approve', status: 'waiting' }, [])
 
+  it('says no budget of model calls in the approval when the packet has none (an API key’s dollars)', async () => {
+    const base = page()
+    const user = await openApp(waiting, page({ packet: { ...base.packet, turnLimit: undefined } }))
+    const bar = await screen.findByRole('region', { name: 'Decide on acme' })
+    expect(bar.textContent).not.toContain('model calls')
+    await user.click(button('Approve…'))
+    const asked = await dialog('Approve acme?')
+    expect(asked.textContent).not.toContain('model calls')
+    expect(asked.textContent).toContain('Runs on')
+  })
+
   it('approves the app only after a confirmation that shows the whole hash', async () => {
     const user = await openApp(waiting, page())
     await user.click(await screen.findByRole('button', { name: 'Approve…' }))

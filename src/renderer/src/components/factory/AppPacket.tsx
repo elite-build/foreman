@@ -115,10 +115,17 @@ export function AppPacket({ view, page }: { view: FactoryAppView; page: FactoryA
           appId={app.id}
           name={app.name}
           hash={packet.hash}
-          summary={t('factory.decision.appSummary', { orders: packet.orders.length, new: added, turns: packet.turnLimit ?? 0 })}
+          // A budget in model calls is said only when the packet has one, as the page above does: never as 0.
+          summary={
+            packet.turnLimit !== undefined
+              ? t('factory.decision.appSummary', { orders: packet.orders.length, new: added, turns: packet.turnLimit })
+              : t('factory.decision.appSummaryNoTurns', { orders: packet.orders.length, new: added })
+          }
           details={[
             t('factory.decision.appHolds', { orders: packet.orders.map((o) => o.ref).join(', '), target: page.target, answers: packet.answers.length }),
-            t('factory.decision.appRuns', { runner: t(`factory.runner.${page.runner}`), turns: packet.turnLimit ?? 0 }),
+            packet.turnLimit !== undefined
+              ? t('factory.decision.appRuns', { runner: t(`factory.runner.${page.runner}`), turns: packet.turnLimit })
+              : t('factory.decision.appRunsOn', { runner: t(`factory.runner.${page.runner}`) }),
             t('factory.decision.appNext')
           ]}
           sendBackTo={t('factory.station.shape')}
