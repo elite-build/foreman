@@ -2,12 +2,15 @@
 // tests weakened in files that exist on the base, and shipped database migrations edited. Pure.
 
 const TEST_PATH = /(^|\/)(tests?|__tests__)\/.*\.[cm]?[jt]sx?$|\.(test|spec)\.[cm]?[jt]sx?$/
-const TURNED_OFF = /\b(?:it|test|describe)(?:\.\w+)*\.(?:skip|todo|only|skipIf|fails)\b|\b(?:xit|xtest|xdescribe|fit|fdescribe)\s*\(/g
+const TURNED_OFF = /\b(?:it|test|describe|suite)(?:\.\w+)*\.(?:skip|todo|only|skipIf|runIf|fails)\b|\b(?:xit|xtest|xdescribe|fit|fdescribe)\s*\(|[{,]\s*(?:skip|todo|only|fails)\s*:\s*(?:true\b|!)/g
 const CASE = /\b(?:it|test)(?:\.\w+)*\s*[(`]/g
 
 export const isTestPath = (file: string): boolean => TEST_PATH.test(file)
 
-const count = (text: string, re: RegExp): number => text.match(re)?.length ?? 0
+// Comments out, so a test commented out no longer counts and a `.skip` in a comment isn't one. A `//` after a colon or a quote
+// is part of a URL or a string, not a comment.
+const code = (text: string): string => text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`\\])\/\/.*$/gm, '$1')
+const count = (text: string, re: RegExp): number => code(text).match(re)?.length ?? 0
 
 /** Why a change to a test file is refused, or undefined. `before` is undefined for a new file, `after` for a deleted one. */
 export function weakenedTest(file: string, before: string | undefined, after: string | undefined): string | undefined {

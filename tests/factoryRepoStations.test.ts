@@ -510,6 +510,14 @@ describe('Verify on an adopted repository', () => {
     expect(weakenedTest('tests/a.test.ts', "it('a')\n", undefined)).toContain('deleted')
     expect(weakenedTest('tests/new.test.ts', undefined, "describe.only('a')\n")).toContain('turns a test off')
     expect(weakenedTest('tests/a.test.ts', "it('a')\n", "it('a')\nit('b')\n")).toBeUndefined()
+    // The other ways to turn a test off, and a test commented out.
+    for (const after of ["it.runIf(false)('a', () => {})\n", "it('a', { skip: true }, () => {})\n", "test('a', { only: !0 }, () => {})\n", "suite.skip('s', () => {})\n"]) {
+      expect(weakenedTest('tests/a.test.ts', "it('a', () => {})\n", after), after).toContain('turns a test off')
+    }
+    expect(weakenedTest('tests/a.test.ts', "it('a')\nit('b')\n", "it('a')\n// it('b')\n")).toContain('fewer tests')
+    expect(weakenedTest('tests/a.test.ts', "it('a')\nit('b')\n", "it('a')\n/* it('b') */\n")).toContain('fewer tests')
+    // A URL in a test is not a comment, and an option set to false turns nothing off.
+    expect(weakenedTest('tests/a.test.ts', "it('a')\n", "it('a', () => go('https://x.test/'))\nit('b', { skip: false }, () => {})\n")).toBeUndefined()
     expect(editedMigrations(MIGRATIONS, MIGRATIONS.replace('ADD b;`', 'ADD b;`,\n  `ALTER TABLE a ADD c;`'))).toBeUndefined()
     expect(editedMigrations(MIGRATIONS, MIGRATIONS.replace('ADD b', 'ADD z'))).toContain('migration 2')
   })
