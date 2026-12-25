@@ -427,6 +427,21 @@ describe('publish', () => {
     expect(r.calls.filter((c) => c.command === 'gh' && c.args[1] === 'edit')).toHaveLength(2)
   })
 
+  it('refuses an adopted repository’s plan whose commit is no longer the order’s verified one, as after a refresh', async () => {
+    const r = await rig()
+    r.on()
+    const plan = { ...r.planFor(r.sha).plan, verifiedBase: r.sha }
+    const at = '2026-01-01T00:00:00.000Z'
+    const order = { id: 'o1', appId: APP_ID, seq: 1, spec: { title: 'Add a counter', scenarios: [] }, position: { station: 'verify', status: 'running', tries: {} }, spentCents: 0, createdAt: at, updatedAt: at } as unknown as FactoryOrder
+    // Refreshed: the rebase cleared the verified commit.
+    r.db.putFactoryOrder(order)
+    await expect(r.publishing.publish(plan, sha256Hex(publishPlanText(plan)))).rejects.toThrow(/no longer what was verified/)
+    expect(await r.remoteRef()).toBe('')
+    r.db.putFactoryOrder({ ...order, verifiedCommit: r.sha })
+    await r.publishing.publish(plan, sha256Hex(publishPlanText(plan)))
+    expect(await r.remoteRef()).toBe(r.sha)
+  })
+
   it('leases the push to the last sha it pushed: a branch that moved on the remote is not overwritten', async () => {
     const r = await rig()
     r.on()

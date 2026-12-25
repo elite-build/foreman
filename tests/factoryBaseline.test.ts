@@ -6,6 +6,7 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { baselineStation, relativeTest } from '../src/main/factoryStations/baseline'
 import { adoptedEnv, guardedLogins } from '../src/main/factoryStations/hostRunner'
+import { checkoutModules } from '../src/main/factoryStations/repoOrder'
 import type { BoxRun, StationKit } from '../src/main/factoryStations/kit'
 import { profileFingerprint } from '../src/main/factoryStations/profile'
 import { baselineSetting, evidenceProblems, quarantineSetting, type FactoryApp } from '../src/shared/factory'
@@ -188,6 +189,19 @@ describe('baseline helpers', () => {
 
   it('takes a result file’s path relative to the copy', () => {
     expect(relativeTest('C:\\tmp\\x\\tests\\a.test.ts', 'C:\\tmp\\x')).toBe('tests/a.test.ts')
+  })
+
+  it('forgets the checkout’s installed modules before an install that then fails, so no later order skips its own', async () => {
+    const dir = await tempDir()
+    const records = new Map<string, unknown>([['modules:a1', 'another-lockfile']])
+    const kit = {
+      records: { get: (k: string) => records.get(k), put: (k: string, v: unknown) => void records.set(k, v) },
+      box: { run: async () => ({ code: 1, stdout: '', stderr: 'npm ERR!', timedOut: false, aborted: false }) }
+    } as unknown as StationKit
+    const c = { kit, app: { id: 'a1' } as FactoryApp, station: 'build', dir, env: {}, signal: new AbortController().signal }
+    const result = await checkoutModules(c, PROFILE, { blobAt: async () => 'b'.repeat(40) } as never, COMMIT)
+    expect(result).toMatchObject({ outcome: 'fail', reason: expect.stringContaining('The install failed') })
+    expect(records.get('modules:a1')).toBeNull()
   })
 
   it('gives a run an empty gh config, git identity and no credential helper', async () => {

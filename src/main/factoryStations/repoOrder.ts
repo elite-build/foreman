@@ -49,6 +49,8 @@ export async function checkoutModules(c: RepoCommand, profile: RepoProfile, git:
   const key = await lockKey(git, profile, commit)
   const record = `modules:${c.app.id}`
   if (c.kit.records?.get<string>(record) === key) return undefined
+  // Forgotten before the folder goes, so a failed install never leaves a record that says another lockfile's are there.
+  c.kit.records?.put(record, null)
   await rm(path.join(c.dir, 'node_modules'), { recursive: true, force: true })
   const install = await installInto(c, profile, key)
   if (install.failed) return { outcome: 'fail', reason: `The install failed (${install.failed.command}): ${`${install.failed.result.stdout}${install.failed.result.stderr}`.slice(-600).trim()}` }

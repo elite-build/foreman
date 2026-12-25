@@ -233,10 +233,14 @@ export class FactoryPublishing {
     }
   }
 
-  /** Refuses a plan whose work order was taken over or discarded: the factory never pushes its branch again (§4.6). */
+  /**
+   * Refuses a plan whose work order was taken over or discarded: the factory never pushes its branch again (§4.6). And, for an
+   * adopted repository, one whose commit is no longer the order's verified one: a refresh while this ran made it stale.
+   */
   private notTakenOver(app: FactoryApp, plan: PublishPlan): void {
     const order = this.db.factoryOrders(plan.appId).find((o) => factoryBranch(app.name, o.seq) === plan.branch)
     if (order?.discarded) throw new Error(`Work order ${order.seq} was taken over or discarded, so the factory doesn’t push ${plan.branch}; nothing was published.`)
+    if (plan.verifiedBase && order && order.verifiedCommit !== plan.commit) throw new Error(`Work order ${order.seq} was refreshed or built again since this plan was made, so ${plan.commit.slice(0, 12)} is no longer what was verified; nothing was published.`)
   }
 
   private recheck(appId: string): PublishingRecord {
