@@ -2,6 +2,26 @@
 
 Notable changes to Foreman, newest first. Versions follow [semver](https://semver.org/); see "Releases" in [docs/maintenance.md](docs/maintenance.md) for how a release is made. Each release's sections come in the order a reader needs them: **Before you update** (anything to do or know first), **Security**, **Fixed**, **Added**, **Changed**, and **Development** (for contributors only, left out of the release's notes in the app). Releases up to 1.2.12 list them as Added, Changed, Fixed, Security and Development.
 
+## 3.1.0 (2026-12-25)
+
+### Security
+
+- The software factory's actions can't be taken from a phone, a browser or a window viewing another computer, nor from the assistant's **Run** card, which those can click. They show **Approve on your computer**. ([#337](https://github.com/elite-build/foreman/pull/337))
+- **Push and open draft PR** pushes exactly the plan you read. If the plan changed, or a different gh account is signed in, nothing is pushed. ([#337](https://github.com/elite-build/foreman/pull/337))
+- **Create a private repository** no longer pushes to an existing repository that isn't private. ([#337](https://github.com/elite-build/foreman/pull/337))
+- The factory refuses a pull request whose title, body or any commit it would push carries a secret. A secret exemption covers one finding, and only you can set it. ([#338](https://github.com/elite-build/foreman/pull/338))
+
+### Added
+
+- The **Software factory** screen now does each step from its own buttons: setting the factory up (where agents run, the token and the box check), starting an app, answering Shape, approving or sending back, pushing a pull request, and halting, pausing, resuming or changing the runner on the Floor. **Copy command** stays beside each one. ([#337](https://github.com/elite-build/foreman/pull/337))
+- The software factory can work on an existing repository. Choose **Existing repository** in **Start**, confirm its profile, check `main` with **Baseline**, and set aside tests already failing there. Then request work orders, each ending as a pull request you push and merge. When `main` moves on, a work order is rebased and checked again. ([#338](https://github.com/elite-build/foreman/pull/338))
+
+### Development
+
+- Foreman's own repository describes itself to the factory in `.foreman/factory.toml`, with a test that keeps it valid and its guards out of any work order's reach. ([#339](https://github.com/elite-build/foreman/pull/339))
+- `docs/research/software-factory-adopt.md` holds the plan and the decisions for adopting an existing repository. ([#338](https://github.com/elite-build/foreman/pull/338))
+- The `factory` demo scenario adds the screens `factory-setup-page`, `factory-setup-check`, `factory-approve-confirm`, `factory-publish-confirm`, `factory-card-menu`, `factory-halt`, `factory-new-adopt`, `factory-profile` and `factory-baseline`. ([#337](https://github.com/elite-build/foreman/pull/337), [#338](https://github.com/elite-build/foreman/pull/338))
+
 ## 3.0.0 (2026-12-24)
 
 ### Security
