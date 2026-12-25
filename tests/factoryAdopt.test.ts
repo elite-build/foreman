@@ -198,7 +198,7 @@ describe('FactoryAdopt', () => {
     const dir = await tempDir()
     await mkdir(path.join(dir, 'src'), { recursive: true })
     await writeFile(path.join(dir, 'src', 'a.ts'), `one\nconst t = '${TOKEN}'\nthree\n`)
-    // Recorded from gitleaks 8.30 (--redact=100): the secret and the match are REDACTED; an archive's entry is named with '!'.
+    // Written by hand in the shape of gitleaks' JSON report with --redact=100 (the secret and match REDACTED), with an archive's entry named with '!'.
     const report = JSON.stringify([
       { RuleID: 'github-pat', File: path.join(dir, 'src', 'a.ts'), StartLine: 2, EndLine: 2, Secret: 'REDACTED', Match: 'REDACTED', Fingerprint: 'src/a.ts:github-pat:2' },
       { RuleID: 'github-pat', File: path.join(dir, 'fixtures.zip!inner/key.txt'), StartLine: 1, EndLine: 1, Secret: 'REDACTED', Match: 'REDACTED' }
