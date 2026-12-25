@@ -9,6 +9,19 @@ import { tokenRule } from './factorySecrets'
 
 export const REPO_PROFILE_PATH = '.foreman/factory.toml'
 export const MAX_REPO_PROFILE_BYTES = 64 * 1024
+/** The app-line artifact the Profile station keeps beside its proposal. */
+export const REPO_GUARDS_ARTIFACT = '.factory/guards.json'
+
+/** The protections detected from a base commit's tree, and the files they cover. */
+export interface DetectedGuards {
+  protected: RepoProfile['protected']
+  files: string[]
+}
+
+export const detectedGuards = (profile: Pick<RepoProfile, 'protected'>, paths: readonly string[]): DetectedGuards => ({
+  protected: profile.protected as RepoProfile['protected'],
+  files: paths.filter((p) => protectionOf(profile, p) > 0)
+})
 
 /**
  * Never changed by any order, whatever the profile lists (§3.3). Package-manager and git settings in any folder: npm reads an

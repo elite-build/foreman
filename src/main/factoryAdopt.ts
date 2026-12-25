@@ -7,6 +7,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { normalizePath } from '../shared/factoryPaths'
 import type { FactoryApp, RepoSource } from '../shared/factory'
+import type { FactoryRunner } from '../shared/factoryRunner'
 import { FactoryError, type FactoryService } from './factory'
 import { appGitDir, createAppGit, type AppGit, type RepoTreeEntry } from './factoryStations/appGit'
 import { FINGERPRINT, builtinScan, findingLine, nameFindings, runGitleaks, unexempted, type GitleaksScan } from './factoryStations/secretScan'
@@ -40,6 +41,8 @@ export interface AdoptInput {
   notSecrets?: string[]
   limitCents?: number
   turnLimit?: number
+  // Already checked by the caller (checkedRunner).
+  runner?: FactoryRunner
 }
 
 const invalid = (m: string) => new FactoryError('invalid', m)
@@ -137,7 +140,7 @@ export class FactoryAdopt {
         files: entries.length,
         bytes: entries.reduce((n, e) => n + e.size, 0)
       }
-      const app = await factory.addAdopted({ id, name, folder, source, ...(input.limitCents !== undefined ? { limitCents: input.limitCents } : {}), ...(input.turnLimit !== undefined ? { turnLimit: input.turnLimit } : {}) })
+      const app = await factory.addAdopted({ id, name, folder, source, ...(input.limitCents !== undefined ? { limitCents: input.limitCents } : {}), ...(input.turnLimit !== undefined ? { turnLimit: input.turnLimit } : {}), ...(input.runner ? { runner: input.runner } : {}) })
       adopted = true
       return app
     } finally {

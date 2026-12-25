@@ -3,12 +3,15 @@
 // by the desktop window alone: its Api methods are window scope (shared/api.ts).
 import path from 'node:path'
 import { ORDER_STATIONS } from '../shared/factory'
-import type { FactoryAction, FactoryActionResult, FactoryCheckItem, FactoryInspection, FactoryPublishView, FactoryRefusal, FactorySetupStatus } from '../shared/factoryActions'
+import type { FactoryAction, FactoryActionResult, FactoryCheckItem, FactoryInspection, FactoryProfileCheck, FactoryPublishView, FactoryRefusal, FactorySetupStatus } from '../shared/factoryActions'
 import { factoryBranch } from '../shared/factoryPublish'
+import { parseRepoProfile, unprotectedGuards } from '../shared/factoryRepoProfile'
+import { profileFingerprint } from './factoryStations/profile'
 import { RUNNER_REFUSED_HERE, type FactoryRunner } from '../shared/factoryRunner'
 import type { GithubAccount } from '../shared/types'
 import type { FactoryPublishResult } from '../shared/cli/factory'
 import { FACTORY_METHODS, FACTORY_OFF } from './cli/factory'
+import { FACTORY_ADOPT_METHODS } from './cli/factoryAdopt'
 import { FACTORY_CONTROL_METHODS } from './cli/factoryControl'
 import { FACTORY_PUBLISHING_METHODS } from './cli/factoryPublishing'
 import { FACTORY_RUNNER_METHODS } from './cli/factoryRunner'
@@ -36,7 +39,7 @@ export interface FactoryWindowDeps {
   platform?: string
 }
 
-const METHODS = { ...FACTORY_METHODS, ...FACTORY_CONTROL_METHODS, ...FACTORY_PUBLISHING_METHODS, ...FACTORY_RUNNER_METHODS }
+const METHODS = { ...FACTORY_METHODS, ...FACTORY_CONTROL_METHODS, ...FACTORY_PUBLISHING_METHODS, ...FACTORY_RUNNER_METHODS, ...FACTORY_ADOPT_METHODS }
 const SETUP_DONE = 'setup-done'
 const HASH = /^[0-9a-f]{64}$/
 const PLAN_HEAD_LINES = 6
@@ -138,6 +141,20 @@ export class FactoryWindow {
         const made = await this.call<{ id: string; text: string }>('factory-new', { ...input })
         return { text: made.text, appId: made.id }
       }
+      case 'adopt': {
+        const { kind: _, ...input } = action
+        const made = await this.call<{ id: string; text: string }>('factory-adopt', { ...input })
+        return { text: made.text, appId: made.id }
+      }
+      case 'profile-confirm':
+        if (!HASH.test(action.hash)) throw new Error('Confirm takes the full hash of the profile you read.')
+        return text('factory-profile', { app: action.appId, toml: action.toml, confirm: action.hash })
+      case 'baseline':
+        return text('factory-baseline', { app: action.appId, run: true })
+      case 'quarantine':
+        return text('factory-quarantine', { app: action.appId, tests: action.tests, reopenWhen: action.reopenWhen })
+      case 'request':
+        return text('factory-request', { app: action.appId, request: action.request })
       case 'answer':
         return text('factory-answer', { app: action.appId, acceptRecommended: true, answers: action.answers })
       case 'approve':
@@ -334,6 +351,16 @@ export class FactoryWindow {
       }
     }
     return out
+  }
+
+  /** A profile's problems, hash and unprotected guards, as `foreman factory profile` would read it. It saves nothing. */
+  async profileCheck(input: { appId: string; toml: string }): Promise<FactoryProfileCheck> {
+    this.requireOn()
+    const factory = this.factory()
+    const parsed = parseRepoProfile(input.toml)
+    if (!parsed.profile) return { problems: parsed.problems, unprotected: [] }
+    const guards = factory.guardsOf(input.appId)
+    return { hash: profileFingerprint(parsed.profile), problems: [], unprotected: guards ? unprotectedGuards(parsed.profile, guards, guards.files) : [] }
   }
 
   /** The opt-in and the dry run of exactly what Push would do. It pushes nothing. */

@@ -5,6 +5,8 @@ import type { FactoryApp } from '../../shared/factory'
 import {
   REPO_PROFILE_PATH,
   detectRepoProfile,
+  detectedGuards,
+  REPO_GUARDS_ARTIFACT,
   detectorReads,
   parseRepoProfile,
   repoProfileFingerprintText,
@@ -80,11 +82,13 @@ export const repoProfileStation =
     const git = kit.git(app)
     let text = await git.readAt(commit, REPO_PROFILE_PATH)
     let note = `Read ${REPO_PROFILE_PATH} from ${commit.slice(0, 12)}.`
+    // Detected whether or not the repository has its own file: the confirm screen compares the profile's protections with it.
+    const paths = (await git.treeEntries(commit)).map((e) => e.path)
+    const files: Record<string, string> = {}
+    for (const p of paths.filter(detectorReads)) files[p] = (await git.readAt(commit, p)) ?? ''
+    const detected = detectRepoProfile(paths, files, app.source?.base)
+    const guards = JSON.stringify(detectedGuards(detected.profile, paths))
     if (text === undefined) {
-      const paths = (await git.treeEntries(commit)).map((e) => e.path)
-      const files: Record<string, string> = {}
-      for (const p of paths.filter(detectorReads)) files[p] = (await git.readAt(commit, p)) ?? ''
-      const detected = detectRepoProfile(paths, files, app.source?.base)
       // The findings the owner exempted by fingerprint when adopting: the later scans read them from the profile too.
       const marked = app.source?.notSecrets ?? []
       if (marked.length) detected.profile.secrets = { ...detected.profile.secrets, allow: marked }
@@ -95,5 +99,5 @@ export const repoProfileStation =
     if (!parsed.profile) {
       return { outcome: 'hold', reason: `The repository’s ${REPO_PROFILE_PATH} can’t be used: ${parsed.problems.join('; ')}`, reopenWhen: `A corrected ${REPO_PROFILE_PATH} is on ${app.source?.base} and the repository is adopted again.` }
     }
-    return { outcome: 'pass', note, artifacts: [{ name: REPO_PROFILE_PATH, text }] }
+    return { outcome: 'pass', note, artifacts: [{ name: REPO_GUARDS_ARTIFACT, text: guards }, { name: REPO_PROFILE_PATH, text }] }
   }

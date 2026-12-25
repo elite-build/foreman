@@ -7,8 +7,9 @@ import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { ForemanDb } from '../src/main/db'
 import { FactoryError, FactoryService, STUB_STATIONS, type StationRunners } from '../src/main/factory'
-import type { FactoryApp } from '../src/shared/factory'
+import { baselineSetting, type FactoryApp } from '../src/shared/factory'
 import { FactoryAdopt, builtinScan, treeRefusal, type GitleaksScan } from '../src/main/factoryAdopt'
+import { FactoryWindow, type FactoryHostParts } from '../src/main/factoryWindow'
 import { appGitDir, createAppGit } from '../src/main/factoryStations/appGit'
 import { copyStation } from '../src/main/factoryStations/copy'
 import { findingFingerprint, gitleaksFindings } from '../src/main/factoryStations/secretScan'
@@ -40,13 +41,13 @@ afterEach(() => {
 const TOKEN = `ghp_${'Zz9'.repeat(12)}`
 const OTHER = `ghp_${'Qq8'.repeat(12)}`
 
-async function rig(gitleaks: GitleaksScan = async () => undefined) {
+async function rig(gitleaks: GitleaksScan = async () => undefined, app: Partial<StationRunners['app']> = {}) {
   const dataDir = await tempDir('foreman-adopt-data-')
   const db = new ForemanDb(path.join(dataDir, 'foreman.db'))
   opened.push(db)
   const kit = { git: (app: { id: string; folder: string }) => createAppGit(app.folder, appGitDir(dataDir, app.id), dataDir) } as unknown as StationKit
   Object.assign(kit, { blobs: { put: (t: string) => db.putFactoryBlob(t), get: (s: string) => db.factoryBlob(s) } })
-  const stations: StationRunners = { app: { ...STUB_STATIONS.app, copy: copyStation(kit), profile: repoProfileStation(kit) }, order: STUB_STATIONS.order }
+  const stations: StationRunners = { app: { ...STUB_STATIONS.app, copy: copyStation(kit), profile: repoProfileStation(kit), ...app }, order: STUB_STATIONS.order }
   const factory = new FactoryService({ db: () => db, enabled: () => true, stations })
   const adopt = new FactoryAdopt({ factory: () => factory, dataDir, gitleaks })
   return { dataDir, db, factory, adopt, kit }
@@ -281,5 +282,62 @@ describe('the profile of an adopted repository', () => {
     await git(r.source, 'rm', '-q', '.foreman/factory.toml')
     await git(r.source, 'commit', '-qm', 'gone')
     expect(await changedProfile(app, await app.fetchRef(r.source, 'main'), confirmed)).toBeUndefined()
+  })
+})
+
+describe('the Factory screen on an adopted repository', () => {
+  const windowOf = (r: Awaited<ReturnType<typeof rig>>) => {
+    const parts = {
+      factory: r.factory,
+      factoryAdopt: r.adopt,
+      factoryRunners: { unavailable: () => null },
+      factoryGitDir: (id: string) => appGitDir(r.dataDir, id)
+    } as unknown as FactoryHostParts
+    return new FactoryWindow({
+      parts: () => parts,
+      state: () => ({ repos: [], workspaces: [], sessions: [], settings: { flows: true } }) as never,
+      db: () => r.db,
+      records: { record: () => undefined, armedNow: () => ({ armed: false as const, why: '' }), published: () => undefined } as never,
+      demo: () => false,
+      changed: () => undefined,
+      githubAccounts: async () => [],
+      switchAccount: async () => undefined
+    })
+  }
+
+  it('adopts on this computer only once that is accepted, and confirms only the text whose hash was shown', async () => {
+    const source = await repoWith({ '.foreman/factory.toml': OWN, 'src/renderer/src/ui/index.ts': 'export {}\n', 'src/shared/phoneContract.ts': 'export {}\n' })
+    const r = await rig(undefined, { baseline: async () => ({ outcome: 'pass', evidence: { checks: [{ name: 'typecheck', outcome: 'passed', ms: 1 }], flaky: [], quarantined: [] } }) })
+    const win = windowOf(r)
+    expect(await win.act({ kind: 'adopt', name: 'shop', from: source, runner: 'host' })).toMatchObject({ ok: false, message: expect.stringContaining('no-sandbox') })
+    await nothingKept(r.dataDir, r.factory)
+
+    const made = await win.act({ kind: 'adopt', name: 'shop', from: source, runner: 'host', acceptNoSandbox: true })
+    expect(made).toMatchObject({ ok: true })
+    const id = (made as { appId: string }).appId
+    expect(r.factory.runnerOf(id)).toBe('host')
+    await waitFor(() => expect(r.factory.app(id)?.position).toMatchObject({ station: 'confirm', status: 'waiting' }))
+
+    const own = await win.profileCheck({ appId: id, toml: OWN })
+    expect(own).toEqual({ hash: r.factory.appPacket(id).hash, problems: [], unprotected: [] })
+    const open = OWN.replace('"src/shared/phoneContract.ts", ', '').replace('"src/renderer/src/ui/**", ', '')
+    const weak = await win.profileCheck({ appId: id, toml: open })
+    expect(weak.unprotected).toEqual(['src/renderer/src/ui/**', 'src/shared/phoneContract.ts'])
+    expect((await win.profileCheck({ appId: id, toml: 'version = 9' })).problems.join()).toContain('version')
+    // Checking saves nothing.
+    expect(r.factory.appPacket(id).hash).toBe(own.hash)
+
+    expect(await win.act({ kind: 'profile-confirm', appId: id, toml: open, hash: own.hash! })).toMatchObject({ ok: false, message: expect.stringContaining('changed') })
+    expect(r.factory.app(id)?.position.station).toBe('confirm')
+    expect(await win.act({ kind: 'profile-confirm', appId: id, toml: OWN, hash: own.hash! })).toMatchObject({ ok: true })
+    expect(r.factory.app(id)?.source?.profile?.fingerprint).toBe(own.hash)
+    expect(r.factory.events(id).find((e) => e.kind === 'approve')?.data.via).toBe('window')
+
+    await waitFor(() => expect(r.factory.app(id)?.position).toMatchObject({ station: 'request', status: 'waiting' }))
+    r.db.putFactorySetting(baselineSetting(id), { commit: 'a'.repeat(40), lock: '', profile: '', at: '2026-12-25T10:00:00.000Z', checks: [], flaky: [], red: [{ file: 'tests/a.test.ts', name: 'adds' }], installMs: 1, suiteMs: 1, environment: 'Windows' })
+    expect(await win.act({ kind: 'quarantine', appId: id, tests: ['tests/a.test.ts > adds'], reopenWhen: 'the clock is fixed' })).toMatchObject({ ok: true })
+    expect(r.factory.baselineOf(id).quarantine.map((q) => q.test)).toEqual(['tests/a.test.ts > adds'])
+    expect(await win.act({ kind: 'request', appId: id, request: 'Add tags to saved prompts' })).toMatchObject({ ok: true })
+    expect(await win.act({ kind: 'baseline', appId: id })).toMatchObject({ ok: false })
   })
 })

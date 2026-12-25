@@ -7,13 +7,17 @@ import { githubEnvAsync } from '../github'
 import { baselineVerdict, redId, setAside } from '../../shared/factoryBaseline'
 import type { FactoryNewResult } from '../../shared/cli/factory'
 import type { FactoryAdopt } from '../factoryAdopt'
-import type { FactoryService } from '../factory'
+import type { FactoryService, FactoryVia } from '../factory'
+import type { FactoryRunner } from '../../shared/factoryRunner'
+import { checkedRunner } from './factoryRunnerCheck'
 import { parseRepoProfile } from '../../shared/factoryRepoProfile'
 import { profileFingerprint } from '../factoryStations/profile'
 import { appRefOf, appRow, factoryOn, findApp, findTarget, wrap } from './factory'
 import { CliCodedError, type CliHost } from './host'
 import { flagParam, numberParam, paramsObject, textList, textParam, type MethodDef } from './kit'
 import { refused } from './refs'
+
+const via = (ctx: { window?: boolean }): FactoryVia => (ctx.window ? 'window' : 'cli')
 
 async function adoptOn(host: CliHost): Promise<{ factory: FactoryService; adopt: FactoryAdopt }> {
   const factory = await factoryOn(host)
@@ -35,6 +39,13 @@ const adoptApp: MethodDef = {
     const notSecret = optional('notSecret')
     const limitUsd = numberParam(p, 'limitUsd')
     const turns = numberParam(p, 'turns')
+    // The runner for this app is the window's alone to set here, as in `factory-new`; checked before anything is fetched.
+    let runner: FactoryRunner | undefined
+    const given = ctx.window ? optional('runner') : undefined
+    if (given !== undefined) {
+      if (!host.factoryRunners) throw new CliCodedError('not-supported', 'This Foreman has no runners to choose between.')
+      runner = await checkedRunner(host.factoryRunners, given, flagParam(p, 'acceptNoSandbox'))
+    }
     ctx.progress('Fetching and checking the repository…')
     const app = await wrap(() =>
       adopt.adopt({
@@ -45,7 +56,8 @@ const adoptApp: MethodDef = {
         ...(account ? { account } : {}),
         ...(notSecret ? { notSecrets: notSecret.split(',') } : {}),
         ...(limitUsd !== undefined ? { limitCents: Math.round(limitUsd * 100) } : {}),
-        ...(turns !== undefined ? { turnLimit: turns } : {})
+        ...(turns !== undefined ? { turnLimit: turns } : {}),
+        ...(runner ? { runner } : {})
       })
     )
     const apps = factory.apps()
@@ -64,7 +76,7 @@ const adoptApp: MethodDef = {
 
 const profile: MethodDef = {
   tier: 'admin',
-  async handle(host, params): Promise<{ hash: string; confirmed: boolean; toml: string; text: string }> {
+  async handle(host, params, ctx): Promise<{ hash: string; confirmed: boolean; toml: string; text: string }> {
     const factory = await factoryOn(host)
     const p = paramsObject(params)
     const app = findApp(factory.apps(), textParam(p, 'app'))
@@ -72,7 +84,7 @@ const profile: MethodDef = {
     const edited = textParam(p, 'toml', { optional: true })
     const confirm = textParam(p, 'confirm', { optional: true })
     if (edited !== undefined) await wrap(() => factory.setProfileDraft(app.id, edited))
-    if (confirm !== undefined) await wrap(() => factory.confirmProfile(app.id, confirm))
+    if (confirm !== undefined) await wrap(() => factory.confirmProfile(app.id, confirm, via(ctx)))
     const toml = factory.profileDraft(app.id)
     if (toml === undefined) throw refused(`${app.name} has no profile yet: Copy and Profile run first. \`foreman factory status ${app.name}\` says where it is.`)
     const parsed = parseRepoProfile(toml)
@@ -85,13 +97,13 @@ const profile: MethodDef = {
 
 const baseline: MethodDef = {
   tier: 'admin',
-  async handle(host, params): Promise<{ text: string }> {
+  async handle(host, params, ctx): Promise<{ text: string }> {
     const factory = await factoryOn(host)
     const p = paramsObject(params)
     const app = findApp(factory.apps(), textParam(p, 'app'))
     if (!app.source) throw refused(`${app.name} isn’t an adopted repository.`)
     if (flagParam(p, 'run')) {
-      await wrap(() => factory.rerunBaseline(app.id))
+      await wrap(() => factory.rerunBaseline(app.id, via(ctx)))
       return { text: `Baseline of ${app.name} runs again. \`foreman factory wait ${app.name}\` returns when it needs you.` }
     }
     const { report, quarantine } = factory.baselineOf(app.id)
@@ -109,11 +121,11 @@ const baseline: MethodDef = {
 
 const quarantine: MethodDef = {
   tier: 'admin',
-  async handle(host, params): Promise<{ text: string }> {
+  async handle(host, params, ctx): Promise<{ text: string }> {
     const factory = await factoryOn(host)
     const p = paramsObject(params)
     const app = findApp(factory.apps(), textParam(p, 'app'))
-    const { aside } = await wrap(() => factory.quarantine(app.id, textList(p, 'tests'), textParam(p, 'reopenWhen')))
+    const { aside } = await wrap(() => factory.quarantine(app.id, textList(p, 'tests'), textParam(p, 'reopenWhen'), via(ctx)))
     return { text: `Set aside for ${app.name}: ${aside.join('; ')}.` }
   }
 }
@@ -125,7 +137,7 @@ const request: MethodDef = {
     if (ctx.cap) throw refused('A capped agent can’t ask the factory for work.')
     const p = paramsObject(params)
     const app = findApp(factory.apps(), textParam(p, 'app'))
-    await wrap(() => factory.submitRequest(app.id, textParam(p, 'request')))
+    await wrap(() => factory.submitRequest(app.id, textParam(p, 'request'), via(ctx)))
     return { text: `Shaping ${app.name}’s request. \`foreman factory wait ${app.name}\` returns when it needs you.` }
   }
 }

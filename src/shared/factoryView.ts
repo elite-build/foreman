@@ -153,8 +153,38 @@ export interface FactoryShapeFileView {
   changed: boolean
 }
 
+/** What Baseline last found on an adopted repository's base branch. */
+export interface FactoryBaselineView {
+  commit: string
+  at: string
+  environment: string
+  green: boolean
+  checks: { name: string; outcome: TestOutcome; ms: number }[]
+  // `id` is what set-aside takes; `reopenWhen` is set once it has been set aside.
+  red: { id: string; reopenWhen?: string }[]
+  flaky: string[]
+}
+
+/** An adopted repository's part of the App tab (mocks 21 A and 22 A). */
+export interface FactoryRepoView {
+  url: string
+  base: string
+  commit: string
+  files: number
+  bytes: number
+  // The profile's text waiting to be confirmed, or the one confirmed; absent before the Profile station.
+  profile?: string
+  // The confirmed profile's hash.
+  confirmed?: string
+  baseline?: FactoryBaselineView
+  // Whether Baseline can be run again, and whether a request can be made, as the app line stands.
+  canRunBaseline: boolean
+  canRequest: boolean
+}
+
 /** What the app's own pages read (mocks 10, 11 and 12): Shape's result, the app packet and Setup's result. */
 export interface FactoryAppPageView {
+  repo?: FactoryRepoView
   folder: string
   // Where the app's work runs (decision 2026-12-24); docker is the sealed default.
   runner: FactoryRunner
@@ -239,6 +269,25 @@ export function pathWord(path: string): string {
 /** The command that starts an app from a folder and a plan. `turns` is the whole app's budget in model calls. */
 export function newAppCommand(input: { folder: string; plan: string; target: string; turns?: number }): string {
   return `foreman factory new ${pathWord(input.folder)} --plan ${pathWord(input.plan)} --target ${input.target}${input.turns !== undefined ? ` --turns ${input.turns}` : ''}`
+}
+
+/** The commands of an adopted repository's screens (main/cli/factoryAdopt.ts). */
+export function adoptCommand(input: { name: string; repo?: string; from?: string; base?: string; account?: string }): string {
+  const source = input.repo !== undefined ? `--repo ${shellWord(input.repo)}` : `--from ${pathWord(input.from ?? '')}`
+  return `foreman factory adopt ${shellWord(input.name)} ${source}${input.base ? ` --base ${shellWord(input.base)}` : ''}${input.account ? ` --account ${shellWord(input.account)}` : ''}`
+}
+/** Confirms the saved proposal, or with `edited` the text first saved as factory.toml. */
+export function profileCommand(ref: string, hash: string, edited: boolean): string {
+  return `foreman factory profile ${shellWord(ref)}${edited ? ' --file factory.toml' : ''} --confirm ${hash.slice(0, 12)}`
+}
+export function baselineCommand(ref: string): string {
+  return `foreman factory baseline ${shellWord(ref)} --run`
+}
+export function quarantineCommand(ref: string, tests: readonly string[], reopenWhen: string): string {
+  return `foreman factory quarantine ${shellWord(ref)} ${tests.map(shellWord).join(' ')} --reopen-when ${shellWord(reopenWhen.trim() || '…')}`
+}
+export function requestCommand(ref: string): string {
+  return `foreman factory request ${shellWord(ref)} --file request.md`
 }
 
 /** The command that files a work order from a requirement. */

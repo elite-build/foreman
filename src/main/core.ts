@@ -4542,6 +4542,7 @@ export class Core {
     factorySetup: () => this.factoryWindow.setup(),
     factoryAct: (action) => this.factoryWindow.act(action),
     factoryInspect: (input) => this.factoryWindow.inspect(input),
+    factoryProfileCheck: (input) => this.factoryWindow.profileCheck(input),
     factoryPublishView: (input) => this.factoryWindow.publishView(input),
     flowRunPreview: async (input) => this.flowRunPreview(input),
     startFlowRun: async (input) => this.startFlowRun(input),

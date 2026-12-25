@@ -530,6 +530,10 @@
 .factory-checks li + li {
   border-top: 1px solid var(--border);
 }
+.factory-lines {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .factory-path {
   display: flex;
   gap: 8px;

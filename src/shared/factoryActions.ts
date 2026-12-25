@@ -32,6 +32,13 @@ export type FactoryAction =
   | { kind: 'publish'; appId: string; orderId: string; planHash: string }
   | { kind: 'ci-receipt'; appId: string; orderId: string }
   | { kind: 'gh-switch'; account: string }
+  // Copy an existing repository into Foreman's data folder: `repo` (a GitHub owner/name) or `from` (a folder here), not both.
+  | { kind: 'adopt'; name: string; repo?: string; from?: string; account?: string; base?: string; notSecret?: string; turns?: number; runner?: FactoryRunner; acceptNoSandbox?: boolean }
+  // `toml` is the whole profile as shown and `hash` its full hash: nothing is confirmed unless they still match.
+  | { kind: 'profile-confirm'; appId: string; toml: string; hash: string }
+  | { kind: 'baseline'; appId: string }
+  | { kind: 'quarantine'; appId: string; tests: string[]; reopenWhen: string }
+  | { kind: 'request'; appId: string; request: string }
 
 /** Why an action did nothing, where the screen has its own words for it. */
 // `pushed`: the branch went out, but the draft pull request wasn't opened (publishing again opens it).
@@ -80,6 +87,16 @@ export interface FactorySetupStatus {
 export interface FactoryInspection {
   folder?: { state: 'missing' | 'empty' } | { state: 'refused'; message: string; entries?: string[] }
   plan?: { ok: true; bytes: number; lines: number; head: string } | { ok: false; message: string }
+}
+
+/** What `factoryProfileCheck` says about a profile's text before it is confirmed. Nothing is saved. */
+export interface FactoryProfileCheck {
+  // The text's hash, absent while it has problems.
+  hash?: string
+  // `<key>: <message>`, as `foreman factory profile` words them.
+  problems: string[]
+  // The repository's own guards this text leaves changeable (protected paths the detector proposes and it doesn't).
+  unprotected: string[]
 }
 
 /** The Pull request page's publishing part: the opt-in, and the dry run of exactly what Push would do. */

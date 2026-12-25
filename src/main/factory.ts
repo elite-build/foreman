@@ -49,7 +49,7 @@ import {
   type PausedFor
 } from '../shared/factory'
 import { redId, type BaselineReport, type Quarantined } from '../shared/factoryBaseline'
-import { REPO_PROFILE_PATH, parseRepoProfile } from '../shared/factoryRepoProfile'
+import { REPO_GUARDS_ARTIFACT, REPO_PROFILE_PATH, type DetectedGuards, parseRepoProfile } from '../shared/factoryRepoProfile'
 import { profileFingerprint, repoProfileOf } from './factoryStations/profile'
 import { RESUME_BUFFER_MS } from '../shared/usageLimit'
 import { DEFAULT_RUNNER_SETTING, isFactoryRunner, runnerOfSettings, runnerResidual, runnerSetting, runnersIn, type FactoryRunner } from '../shared/factoryRunner'
@@ -454,6 +454,13 @@ export class FactoryService {
     return typeof last?.data.sha256 === 'string' ? this.db.factoryBlob(last.data.sha256) : undefined
   }
 
+  /** What the Profile station detected as the repository's own guards, to compare a profile with; see `unprotectedGuards`. */
+  guardsOf(appId: string): DetectedGuards | undefined {
+    const last = this.db.factoryEvents(appId, { orderId: null }).filter((e) => e.kind === 'artifact' && e.data.name === REPO_GUARDS_ARTIFACT).at(-1)
+    const text = typeof last?.data.sha256 === 'string' ? this.db.factoryBlob(last.data.sha256) : undefined
+    return text === undefined ? undefined : (JSON.parse(text) as DetectedGuards)
+  }
+
   private appPacketOf(app: FactoryApp, orders: FactoryOrder[]): { packet: AppPacket; text: string; hash: string } {
     const packet: AppPacket = {
       kind: 'app',
@@ -566,7 +573,7 @@ export class FactoryService {
    * Records an adopted repository's app and starts its line. `factoryAdopt.ts` does the reading (the fetch and the checks) before
    * it calls this, so nothing is recorded for a repository that was refused.
    */
-  async addAdopted(input: { id: string; name: string; folder: string; source: RepoSource; limitCents?: number; turnLimit?: number }): Promise<FactoryApp> {
+  async addAdopted(input: { id: string; name: string; folder: string; source: RepoSource; limitCents?: number; turnLimit?: number; runner?: FactoryRunner }): Promise<FactoryApp> {
     return this.serial(async () => {
       this.requireOn()
       const limitCents = input.limitCents ?? DEFAULT_APP_LIMIT_CENTS
@@ -597,6 +604,12 @@ export class FactoryService {
       this.tx(() => {
         this.db.putFactoryApp(app, folderKey(input.folder), appPhase(app.position, []), planText)
         this.db.appendFactoryEvent({ appId: app.id, orderId: null, kind: 'app-created', data: { folder: app.folder, source: app.source, limitCents, ...(turnLimit !== undefined ? { turnLimit } : {}) }, at })
+        // Set before the first station starts, as `create` does.
+        if (input.runner) {
+          const from = this.runnerOf(app.id)
+          this.db.putFactorySetting(runnerSetting(app.id), input.runner)
+          if (from !== input.runner) this.db.appendFactoryEvent({ appId: app.id, orderId: null, kind: 'runner-set', data: { runner: input.runner, from, scope: 'app' }, at })
+        }
       })
       this.pending.add(app.id)
       this.schedule(app.id)
@@ -630,7 +643,7 @@ export class FactoryService {
    * The owner confirms the proposed profile by its hash (D44). It is pinned on the app: every later station reads that, never a
    * file in the checkout. At `confirm` the line goes on to Baseline; a finished app line only takes the new pin.
    */
-  async confirmProfile(appId: string, hashPrefix: string): Promise<{ fingerprint: string }> {
+  async confirmProfile(appId: string, hashPrefix: string, via: FactoryVia = 'cli'): Promise<{ fingerprint: string }> {
     return this.serial(async () => {
       this.requireOn()
       if (!hex.test(hashPrefix)) throw new FactoryError('invalid', 'The hash must be 12 to 64 lowercase hex characters, as `foreman factory profile` prints it.')
@@ -646,11 +659,11 @@ export class FactoryService {
         throw new FactoryError('refused', `The profile has changed: its hash is now ${fingerprint.slice(0, 12)}. Read it again with \`foreman factory profile ${app.name}\`.`)
       }
       const source: RepoSource = { ...app.source, profile: { blob: this.db.putFactoryBlob(text), fingerprint } }
-      if (waiting) this.apply(appId, undefined, { kind: 'approve', station: 'confirm', packet: fingerprint }, { patch: { source }, data: { via: 'cli' } })
+      if (waiting) this.apply(appId, undefined, { kind: 'approve', station: 'confirm', packet: fingerprint }, { patch: { source }, data: { via } })
       else {
         const at = this.iso()
         this.tx(() => {
-          this.db.appendFactoryEvent({ appId, orderId: null, kind: 'approve', data: { station: 'confirm', packet: fingerprint, via: 'cli' }, at })
+          this.db.appendFactoryEvent({ appId, orderId: null, kind: 'approve', data: { station: 'confirm', packet: fingerprint, via }, at })
           this.db.putFactoryApp({ ...app, source, updatedAt: at }, '', appPhase(app.position, this.db.factoryOrders(appId)))
           this.pending.add(appId)
         })
@@ -668,7 +681,7 @@ export class FactoryService {
    * Runs an adopted repository's Baseline again. A held Baseline runs as it stands; a line that waits at `request`, or is done
    * with no work order going, is reopened there.
    */
-  async rerunBaseline(appId: string): Promise<void> {
+  async rerunBaseline(appId: string, via: FactoryVia = 'cli'): Promise<void> {
     return this.serial(async () => {
       this.requireOn()
       const app = this.mustApp(appId)
@@ -679,14 +692,14 @@ export class FactoryService {
         throw new FactoryError('refused', `Baseline of ${app.name} can’t run now: the app line is ${status} at ${station}${status === 'done' ? ', and a work order is still going' : ''}.`)
       }
       this.db.putFactorySetting(baselineSetting(appId), null)
-      if (held) this.resumeNow(appId, undefined, 'cli')
-      else this.apply(appId, undefined, { kind: 'reopen', to: 'baseline', note: 'Run Baseline again.' }, { data: { via: 'cli' } })
+      if (held) this.resumeNow(appId, undefined, via)
+      else this.apply(appId, undefined, { kind: 'reopen', to: 'baseline', note: 'Run Baseline again.' }, { data: { via } })
       this.schedule(appId)
     })
   }
 
   /** Sets red tests of the last Baseline aside (§2.3): recorded here, never in the repository, and listed on every pull request. */
-  async quarantine(appId: string, tests: string[], reopenWhen: string): Promise<{ aside: string[] }> {
+  async quarantine(appId: string, tests: string[], reopenWhen: string, via: FactoryVia = 'cli'): Promise<{ aside: string[] }> {
     return this.serial(async () => {
       this.requireOn()
       const app = this.mustApp(appId)
@@ -703,11 +716,11 @@ export class FactoryService {
       const before = (this.db.factorySetting<Quarantined[]>(quarantineSetting(appId)) ?? []).filter((q) => !names.includes(q.test))
       this.tx(() => {
         this.db.putFactorySetting(quarantineSetting(appId), [...before, ...names.map((test) => ({ test, reopenWhen: when, at }))])
-        this.db.appendFactoryEvent({ appId, orderId: null, kind: 'quarantined', data: { tests: names, reopenWhen: when }, at })
+        this.db.appendFactoryEvent({ appId, orderId: null, kind: 'quarantined', data: { tests: names, reopenWhen: when, via }, at })
         this.pending.add(appId)
       })
       if (app.position.station === 'baseline' && app.position.status === 'blocked') {
-        this.resumeNow(appId, undefined, 'cli')
+        this.resumeNow(appId, undefined, via)
         this.schedule(appId)
       }
       return { aside: names }
@@ -768,7 +781,7 @@ export class FactoryService {
    * The owner's request for an adopted repository (D41): its text is what `request` approves. A line that is done with no work
    * order going is reopened there first; Shape's orders are appended after the earlier ones.
    */
-  async submitRequest(appId: string, request: string): Promise<void> {
+  async submitRequest(appId: string, request: string, via: FactoryVia = 'cli'): Promise<void> {
     return this.serial(async () => {
       this.requireOn()
       const app = this.mustApp(appId)
@@ -781,12 +794,12 @@ export class FactoryService {
       if (!waiting && !(status === 'done' && !this.liveOrders(appId).length)) {
         throw new FactoryError('refused', status === 'done' ? `${app.name} still has a work order going: finish or discard it first, or add one with \`foreman factory order add\`.` : `${app.name} isn’t waiting for a request: it is ${status} at ${station}.`)
       }
-      if (!waiting) this.apply(appId, undefined, { kind: 'reopen', to: 'request', note: 'A new request.' }, { data: { via: 'cli' } })
+      if (!waiting) this.apply(appId, undefined, { kind: 'reopen', to: 'request', note: 'A new request.' }, { data: { via } })
       const packet = this.mustApp(appId).position.packetHash ?? this.appPacketOf(this.mustApp(appId), this.db.factoryOrders(appId)).hash
       this.tx(() => {
         this.recordArtifacts(appId, undefined, [{ name: REQUEST_ARTIFACT, text: `${text}\n` }])
         if (!this.mustApp(appId).position.packetHash) this.apply(appId, undefined, { kind: 'repacket', station: 'request', packet })
-        this.apply(appId, undefined, { kind: 'approve', station: 'request', packet }, { data: { via: 'cli' } })
+        this.apply(appId, undefined, { kind: 'approve', station: 'request', packet }, { data: { via } })
       })
       this.schedule(appId)
     })
