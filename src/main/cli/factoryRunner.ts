@@ -51,12 +51,8 @@ const set: MethodDef = {
     const value = textParam(p, 'runner')
     const target = word ? findApp(factory.apps(), word) : null
     const runner = await checkedRunner(runners, value, flagParam(p, 'acceptNoSandbox'))
+    // checkedRunner has run the WSL doctor already: the distro is set up.
     const notes: string[] = []
-    if (runner === 'wsl') {
-      // The distro has to be set up first: the doctor says what is missing.
-      const problems = (await runners.doctor('wsl')).filter((i) => i.status === 'problem')
-      if (problems.length) throw refused(`The wsl runner isn’t set up: ${problems.map((i) => `${i.name}: ${i.detail}`).join('; ')}.`, '`foreman factory runner wsl-setup` creates the foreman-factory distro.')
-    }
     await wrap(() => factory.setRunner(target?.id ?? null, runner))
     if (runner === 'host') {
       ctx.progress('Checking the host (the first time this installs the acceptance judge’s runner, which takes a few minutes)…')

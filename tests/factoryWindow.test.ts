@@ -30,7 +30,7 @@ afterEach(() => {
   for (const db of opened.splice(0)) db.close()
 })
 
-async function rig(over: { demo?: boolean } = {}) {
+async function rig(over: { demo?: boolean; wslReady?: boolean } = {}) {
   const base = await tempDir('foreman-factory-window-')
   const db = new ForemanDb(path.join(base, 'foreman.db'))
   opened.push(db)
@@ -50,7 +50,7 @@ async function rig(over: { demo?: boolean } = {}) {
     db: () => db,
     sandbox,
     platform: 'win32',
-    checks: { host: async () => [], wsl: async () => [{ name: 'distro', status: 'problem' as const, detail: 'no foreman-factory distro' }], setupWsl: async () => [], setupHost: async () => [] }
+    checks: { host: async () => [], wsl: async () => (over.wslReady ? [] : [{ name: 'distro', status: 'problem' as const, detail: 'no foreman-factory distro' }]), setupWsl: async () => [], setupHost: async () => [] }
   })
   // Stations that hang keep a line where the test put it.
   const factory = new FactoryService({ db: () => db, enabled: () => true, runners, stations: { ...STUB_STATIONS, app: { ...STUB_STATIONS.app, setup: () => new Promise<never>(() => undefined) } } })
@@ -154,6 +154,14 @@ describe('the Factory screen’s actions', () => {
     const id = (made as { appId: string }).appId
     expect(r.factory.runnerOf(id)).toBe('host')
     expect(r.factory.events(id).map((e) => e.kind).slice(0, 3)).toEqual(['app-created', 'runner-set', 'start'])
+  })
+
+  it('checks WSL once when it is chosen', async () => {
+    const r = await rig({ wslReady: true })
+    const doctor = vi.spyOn(r.runners, 'doctor')
+    expect(await r.win.act({ kind: 'runner', runner: 'wsl' })).toMatchObject({ ok: true })
+    expect(r.factory.defaultRunner()).toBe('wsl')
+    expect(doctor.mock.calls.filter(([runner]) => runner === 'wsl')).toHaveLength(1)
   })
 
   it('keeps the token: it is never in an answer', async () => {
