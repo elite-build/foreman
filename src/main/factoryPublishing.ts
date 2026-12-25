@@ -119,7 +119,7 @@ export function allowedFirstPush(args: readonly string[]): boolean {
   )
 }
 
-const REPO_VIEW_FIELDS = 'isEmpty'
+const REPO_VIEW_FIELDS = 'isEmpty,visibility'
 export const repoViewArgs = (repo: string): string[] => ['repo', 'view', repo, '--json', REPO_VIEW_FIELDS]
 export const repoCreateArgs = (repo: string): string[] => ['repo', 'create', repo, '--private']
 
@@ -384,13 +384,15 @@ export class FactoryPublishing {
     halted()
     const seen = await this.run('gh', repoViewArgs(repo), { cwd: mirror, env })
     if (seen.code === 0) {
-      let empty = false
+      let found: { isEmpty?: unknown; visibility?: unknown } = {}
       try {
-        empty = (JSON.parse(seen.stdout) as { isEmpty?: unknown }).isEmpty === true
+        found = JSON.parse(seen.stdout) as typeof found
       } catch {
-        // Read as not empty.
+        // Read as neither empty nor private.
       }
-      if (!empty) throw new Error(`${repo} already exists and isn't empty. Choose "Use a repository that exists".`)
+      if (found.isEmpty !== true) throw new Error(`${repo} already exists and isn't empty. Choose "Use a repository that exists".`)
+      // The repository this creates is private: one an earlier try left is used only when it still is.
+      if (found.visibility !== 'PRIVATE') throw new Error(`${repo} already exists and isn't private, so the factory won't push to it as a new private repository. Nothing was pushed.`)
     } else {
       // Anything but "there is no such repository" (no network, no access) stops here rather than guess.
       if (!/could not resolve to a repository|not found/i.test(seen.stderr)) throw new Error(`gh could not look for ${repo}: ${clean(seen.stderr) || `exit ${seen.code}`}`)

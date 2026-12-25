@@ -537,7 +537,7 @@ describe('creating the repository from the Factory screen', () => {
     const t = await creating((a) => (a[1] === 'view' ? missing : ok))
     await t.publishing.createRepo(t.app, 'owner/acme', 'owner')
     expect(t.calls.map((c) => c.filter((a) => !a.startsWith('core.') && a !== '-c' && !a.startsWith('--git-dir=')))).toEqual([
-      ['gh', 'repo', 'view', 'owner/acme', '--json', 'isEmpty'],
+      ['gh', 'repo', 'view', 'owner/acme', '--json', 'isEmpty,visibility'],
       ['gh', 'repo', 'create', 'owner/acme', '--private'],
       ['git', '--no-replace-objects', 'push', '--no-verify', '--porcelain', '--force-with-lease=refs/heads/main:', t.r.remote, `${t.r.sha}:refs/heads/main`]
     ])
@@ -556,10 +556,20 @@ describe('creating the repository from the Factory screen', () => {
   })
 
   it('tries again on the empty repository an earlier try left, without creating another', async () => {
-    const t = await creating(() => ({ code: 0, stdout: '{"isEmpty":true}', stderr: '' }))
+    const t = await creating(() => ({ code: 0, stdout: '{"isEmpty":true,"visibility":"PRIVATE"}', stderr: '' }))
     await t.publishing.createRepo(t.app, 'owner/acme', 'owner')
     expect(t.calls.some((c) => c[2] === 'create')).toBe(false)
     expect((await git(t.r.remote, ['rev-parse', 'main'])).stdout.trim()).toBe(t.r.sha)
+  })
+
+  it('pushes main to an empty repository that is there only when it is private', async () => {
+    for (const stdout of ['{"isEmpty":true,"visibility":"PUBLIC"}', '{"isEmpty":true,"visibility":"INTERNAL"}', '{"isEmpty":true}']) {
+      const t = await creating(() => ({ code: 0, stdout, stderr: '' }))
+      await expect(t.publishing.createRepo(t.app, 'owner/acme', 'owner'), stdout).rejects.toThrow(/isn't private/)
+      expect(t.calls.filter((c) => c[0] === 'git' || c[2] === 'create'), stdout).toEqual([])
+      expect((await git(t.r.remote, ['rev-parse', '--verify', '-q', 'main'], { allowFail: true })).stdout.trim(), stdout).toBe('')
+      expect(t.publishing.record(t.app.id), stdout).toBeUndefined()
+    }
   })
 
   it('allows the one push to main only in the shape that creates it', () => {
