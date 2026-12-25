@@ -236,6 +236,13 @@ export interface FactoryScenario {
 export interface OrderSpec {
   title: string
   scenarios: FactoryScenario[]
+  // An adopted repository's orders only (D53, D55), each left out when absent: the paths it may change, the pull request's
+  // summary and Why, its release note lines, and the work orders that must merge first.
+  paths?: string[]
+  summary?: string
+  why?: string
+  releaseNote?: string[]
+  dependsOn?: number[]
 }
 export const MAX_SCENARIOS = 30
 export const MAX_TITLE = 120
@@ -346,7 +353,7 @@ export interface AppPacket {
   files?: Record<string, string>
   answers?: Record<string, { text: string; recommended: boolean }>
   estimate?: { turns?: number; cents?: number }
-  orders: { seq: number; title: string; scenarios: FactoryScenario[] }[]
+  orders: { seq: number; title: string; scenarios: FactoryScenario[]; paths?: string[]; releaseNote?: string[]; dependsOn?: number[] }[]
 }
 export interface OrderPacket {
   kind: 'order'
@@ -361,6 +368,11 @@ export interface OrderPacket {
   files?: Record<string, string>
   dependencies?: string[]
   packetCommit?: string
+  // An adopted repository's order (D55), each left out when absent.
+  paths?: string[]
+  summary?: string
+  why?: string
+  releaseNote?: string[]
 }
 
 const byId = (scenarios: readonly FactoryScenario[]): FactoryScenario[] =>
@@ -429,6 +441,7 @@ export function needsYou(
   if (app.status === 'waiting' && app.station === 'confirm') {
     return `The app is waiting for you to confirm its profile: read it with \`foreman factory profile ${appRef}\`, then run \`foreman factory profile ${appRef} --confirm <hash>\`.`
   }
+  if (app.status === 'waiting' && app.station === 'request') return `The app is waiting for your request: \`foreman factory request ${appRef} --file <file>\`.`
   if (app.status === 'waiting') return `The app is waiting at ${app.station} for you: ${ask(appRef)}`
   if (app.status === 'blocked') return `The app is blocked at ${app.station}.${because(app.reason)}`
   if (app.status === 'paused') {

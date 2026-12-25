@@ -11,8 +11,12 @@ describe('factory adopt commands', () => {
     expect(Object.keys(factoryAdoptRunners).sort()).toEqual(FACTORY_ADOPT_COMMANDS.map(commandName).sort())
   })
 
-  it('adopt and profile are admin and never the assistant’s', () => {
-    for (const name of FACTORY_ADOPT_COMMANDS.map(commandName)) {
+  it('request is open to agents, as order add is', () => {
+    expect(FACTORY_ADOPT_METHODS['factory-request'].tier).toBe('act')
+  })
+
+  it('the rest are admin and never the assistant’s', () => {
+    for (const name of FACTORY_ADOPT_COMMANDS.map(commandName).filter((n) => n !== 'factory request')) {
       const spec = FACTORY_ADOPT_COMMANDS.find((c) => commandName(c) === name)!
       expect(spec.tier, name).toBe('admin')
       expect(spec.noAssistant, name).toBeTruthy()

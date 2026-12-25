@@ -11,6 +11,7 @@ import { SHAPE_FILES, coverageProblems, parseShape, planCoverage, planOutline, t
 import type { StationContext, StationResult, StationRunner } from '../factory'
 import { FACTORY_MODELS, type StationKit } from './kit'
 import { PERSONAS, STATION_LIMITS, buildPrompt } from './prompts'
+import { shapeRepo } from './shapeRepo'
 
 const DIR = 'factory'
 const OUTPUTS = SHAPE_FILES.map((k) => `${DIR}/${k}.md`)
@@ -21,14 +22,14 @@ type Fail = Extract<StationResult, { outcome: 'fail' }>
 const fail = (reason: string): Fail => ({ outcome: 'fail', reason })
 const list = (items: readonly string[]): string => items.slice(0, MAX_LISTED).join(', ') + (items.length > MAX_LISTED ? ` and ${items.length - MAX_LISTED} more` : '')
 
-interface Entry {
+export interface Entry {
   kind: 'file' | 'dir' | 'link'
   // A change to a file shows in its size or time
   sig: string
 }
 
 /** Every file, folder and link under `root`, by forward-slash path. A link is recorded, never followed. */
-async function snapshot(root: string): Promise<Map<string, Entry>> {
+export async function snapshot(root: string): Promise<Map<string, Entry>> {
   const out = new Map<string, Entry>()
   async function walk(rel: string): Promise<void> {
     let names: string[]
@@ -140,6 +141,8 @@ async function readOutputs(folder: string): Promise<{ files: Record<ShapeFileKey
 export const shapeStation = (kit: StationKit): StationRunner =>
   async function shape(ctx: StationContext): Promise<StationResult> {
     const { app, signal } = ctx
+    // An adopted repository shapes a request against its own rules, on a scratch copy of its base commit.
+    if (app.source) return shapeRepo(kit, ctx)
     const folder = app.folder
     const planText = kit.planText(app.id)
     if (!planText.trim()) return fail('The app has no plan to shape.')

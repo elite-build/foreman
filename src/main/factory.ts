@@ -107,6 +107,8 @@ const DEFAULT_REOPEN_WHEN = 'A new candidate after a send-back note.'
 // The `factory_settings` key of the kill switch: `HALTED_SETTING` in factoryStations/kit.ts, which reads it for the stations.
 // Not imported from there: the kit pulls in the sandbox and the agent runner, and this file is theirs to import.
 const HALTED_KEY = 'halted'
+// The artifact an adopted repository's request is kept as.
+export const REQUEST_ARTIFACT = 'request.md'
 // The longest note, reason or condition a person gives a control, in characters.
 const MAX_NOTE = 4000
 const MAX_REVIEW_MINUTES = 10_080
@@ -147,6 +149,11 @@ function evidenceOf(station: string, raw: unknown): { evidence?: Evidence; probl
   const evidence = JSON.parse(JSON.stringify(raw)) as Evidence
   return { problems, ...(Object.keys(evidence).length ? { evidence } : {}) }
 }
+/** An adopted order's extra fields, those that are present: a new app's packet hashes exactly as before (D29). */
+function orderExtras<K extends 'paths' | 'summary' | 'why' | 'releaseNote' | 'dependsOn'>(spec: OrderSpec, keys: readonly K[]): Pick<OrderSpec, K> {
+  return Object.fromEntries(keys.filter((k) => spec[k] !== undefined).map((k) => [k, spec[k]])) as Pick<OrderSpec, K>
+}
+
 export type StationRunner = (ctx: StationContext) => Promise<StationResult>
 export interface StationRunners {
   // An adopted repository's own stations are registered by the slice that adds each.
@@ -373,7 +380,13 @@ export class FactoryService {
 
   /** An adopted repository waits at more than one person station; each shows its own packet. */
   private repoPacketText(app: FactoryApp): { text: string; hash: string } | undefined {
-    if (!app.source || app.position.station !== 'confirm') return undefined
+    if (!app.source) return undefined
+    if (app.position.station === 'request') {
+      // Nothing is waiting to be read: the request is what the owner types next. Each wait has its own hash.
+      const text = `Say what to build: foreman factory request ${app.name} --file <file>\n`
+      return { text, hash: sha256Hex(`${app.id}\n${text}`) }
+    }
+    if (app.position.station !== 'confirm') return undefined
     const draft = this.profileDraft(app.id)
     const parsed = draft === undefined ? undefined : parseRepoProfile(draft)
     return { text: draft ?? '', hash: parsed?.profile ? profileFingerprint(parsed.profile) : sha256Hex(draft ?? '') }
@@ -398,7 +411,7 @@ export class FactoryService {
       ...(app.shape ? { files: app.shape.files } : {}),
       ...(app.answers ? { answers: Object.fromEntries(Object.entries(app.answers).map(([id, a]) => [id, { text: a.text, recommended: a.recommended }])) } : {}),
       ...(app.shape?.estimate ? { estimate: app.shape.estimate } : {}),
-      orders: orders.map((o) => ({ seq: o.seq, title: o.spec.title, scenarios: o.spec.scenarios }))
+      orders: orders.map((o) => ({ seq: o.seq, title: o.spec.title, scenarios: o.spec.scenarios, ...orderExtras(o.spec, ['paths', 'releaseNote', 'dependsOn']) }))
     }
     const repo = this.repoPacketText(app)
     if (repo) return { packet, ...repo }
@@ -418,7 +431,8 @@ export class FactoryService {
       ...(order.turnLimit !== undefined ? { turnLimit: order.turnLimit } : {}),
       ...(order.files ? { files: order.files } : {}),
       ...(order.dependencies ? { dependencies: order.dependencies } : {}),
-      ...(order.packetCommit ? { packetCommit: order.packetCommit } : {})
+      ...(order.packetCommit ? { packetCommit: order.packetCommit } : {}),
+      ...orderExtras(order.spec, ['paths', 'summary', 'why', 'releaseNote'])
     }
     const text = packetText(packet)
     return { packet, text, hash: sha256Hex(text) }
@@ -647,6 +661,34 @@ export class FactoryService {
   baselineOf(appId: string): { report?: BaselineReport; quarantine: Quarantined[] } {
     const report = this.db.factorySetting<BaselineReport | null>(baselineSetting(appId))
     return { ...(report ? { report } : {}), quarantine: this.db.factorySetting<Quarantined[]>(quarantineSetting(appId)) ?? [] }
+  }
+
+  /**
+   * The owner's request for an adopted repository (D41): its text is what `request` approves. A line that is done with no work
+   * order going is reopened there first; Shape's orders are appended after the earlier ones.
+   */
+  async submitRequest(appId: string, request: string): Promise<void> {
+    return this.serial(async () => {
+      this.requireOn()
+      const app = this.mustApp(appId)
+      const text = request.trim()
+      if (!app.source) throw new FactoryError('refused', `${app.name} isn’t an adopted repository: add a work order with \`foreman factory order add\`.`)
+      if (!text) throw new FactoryError('invalid', 'The request is empty.')
+      if (Buffer.byteLength(text, 'utf8') > MAX_PLAN_BYTES) throw new FactoryError('invalid', 'The request is over 1 MiB.')
+      const { station, status } = app.position
+      const waiting = station === 'request' && status === 'waiting'
+      if (!waiting && !(status === 'done' && !this.liveOrders(appId).length)) {
+        throw new FactoryError('refused', status === 'done' ? `${app.name} still has a work order going: finish or discard it first, or add one with \`foreman factory order add\`.` : `${app.name} isn’t waiting for a request: it is ${status} at ${station}.`)
+      }
+      if (!waiting) this.apply(appId, undefined, { kind: 'reopen', to: 'request', note: 'A new request.' }, { data: { via: 'cli' } })
+      const packet = this.mustApp(appId).position.packetHash ?? this.appPacketOf(this.mustApp(appId), this.db.factoryOrders(appId)).hash
+      this.tx(() => {
+        this.recordArtifacts(appId, undefined, [{ name: REQUEST_ARTIFACT, text: `${text}\n` }])
+        if (!this.mustApp(appId).position.packetHash) this.apply(appId, undefined, { kind: 'repacket', station: 'request', packet })
+        this.apply(appId, undefined, { kind: 'approve', station: 'request', packet }, { data: { via: 'cli' } })
+      })
+      this.schedule(appId)
+    })
   }
 
   // ---- create ----
@@ -1647,7 +1689,8 @@ export class FactoryService {
     }
     if (checked.problems.length) return fail(`The ${station} station gave evidence that can’t be used. ${checked.problems.join(' ')}`)
     const shaping = !order && station === 'shape'
-    if (shaping && orders.length === 0) {
+    // An adopted app is shaped again for each request, and its orders are appended.
+    if (shaping && (orders.length === 0 || app.source)) {
       const specs = result.orders ?? []
       const problems = specs.length === 0 ? ['Shape gave no work orders.'] : specs.flatMap((s, i) => orderSpecProblems(s).map((p) => `Work order ${i + 1}: ${p}`))
       if (problems.length) return fail(`The Shape station gave work orders that can’t be used. ${problems.join(' ')}`)
@@ -1713,10 +1756,13 @@ export class FactoryService {
   /** The Shape stub's side effects: its orders (only while the app has none), then the target and its pinned profile. */
   private shapeWrites(app: FactoryApp, existing: FactoryOrder[], result: Extract<StationResult, { outcome: 'pass' }>): void {
     const at = this.iso()
-    if (existing.length === 0) {
+    if (existing.length === 0 || app.source) {
       const seqs: number[] = []
-      for (const spec of result.orders ?? []) {
-        const seq = seqs.length + 1
+      const first = existing.reduce((top, o) => Math.max(top, o.seq), 0)
+      for (const given of result.orders ?? []) {
+        const seq = first + seqs.length + 1
+        // `Depends on: WO-2` counts Shape's own orders; the appended ones have later numbers.
+        const spec = given.dependsOn ? { ...given, dependsOn: given.dependsOn.map((n) => first + n) } : given
         seqs.push(seq)
         // A work order gets its own turn limit wherever the app counts turns (D20).
         const turns = app.turnLimit !== undefined || this.mode() === 'subscription' ? { turnLimit: DEFAULT_ORDER_TURNS, turnsUsed: 0 } : {}

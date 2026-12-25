@@ -520,6 +520,11 @@ export interface ParsedOrder {
   dependencies: string[]
   scenarios: ParsedScenario[]
   problems: string[]
+  // An adopted repository's orders only, and left out when absent: the paths it may change, its release note and the
+  // work order (by WO number) that must merge first.
+  paths?: string[]
+  releaseNote?: string[]
+  dependsOn?: number[]
 }
 export interface ParsedFeatures {
   orders: ParsedOrder[]
@@ -531,6 +536,32 @@ export interface ParsedFeatures {
 const WO_HEADING = /^ {0,3}#{1,6}\s*(?:\*\*|__)?\s*(?:WO|work[\s-]*orders?)[\s\-_#]*0*(\d{1,3})\s*(?:\*\*|__)?\s*(?:[:.)\-–—]\s*)?(.*?)(?:\s+#+)?\s*$/i
 const DEPENDENCIES = /^\s*(?:[-*+]\s*)?(?:\*\*|__)?\s*dependenc(?:y|ies)\s*(?:\*\*|__)?\s*:\s*(?:\*\*|__)?\s*(.*)$/i
 const PACKAGE_SPEC = /^(?:@[a-z0-9][\w.-]*\/)?[a-z0-9][\w.-]*(?:@[^\s,]+)?$/i
+
+const REPO_LINE = /^\s*(?:[-*+]\s*)?(?:\*\*|__)?\s*(paths|release note|depends on)\s*(?:\*\*|__)?\s*:\s*(?:\*\*|__)?\s*(.*)$/i
+const PATH_GLOB = /^(?![/\\])(?![A-Za-z]:)(?!(.*\/)?\.\.(\/|$))[^\s,]+$/
+
+function repoLines(lines: readonly string[], label: string, problems: string[]): Pick<ParsedOrder, 'paths' | 'releaseNote' | 'dependsOn'> {
+  const out: Pick<ParsedOrder, 'paths' | 'releaseNote' | 'dependsOn'> = {}
+  for (const line of lines) {
+    const m = REPO_LINE.exec(line)
+    if (!m) continue
+    const key = m[1].toLowerCase()
+    const value = cleanInline(m[2])
+    if (!value || /^(none|n\/a|-|—|–)\.?$/i.test(value)) continue
+    if (key === 'paths') {
+      for (const raw of value.split(',')) {
+        const glob = raw.trim().replace(/^`|`$/g, '')
+        if (!glob) continue
+        if (PATH_GLOB.test(glob)) out.paths = [...(out.paths ?? []), glob]
+        else problems.push(`${label}: "${quote(glob)}" is not a path or glob inside the repository.`)
+      }
+    } else if (key === 'release note') out.releaseNote = [...(out.releaseNote ?? []), value]
+    else {
+      for (const [, n] of value.matchAll(/WO[\s_-]*0*(\d{1,3})/gi)) out.dependsOn = [...(out.dependsOn ?? []), Number(n)]
+    }
+  }
+  return out
+}
 
 export function parseFeatures(text: string): ParsedFeatures {
   const problems: string[] = []
@@ -572,9 +603,11 @@ export function parseFeatures(text: string): ParsedFeatures {
         else op.push(`${label}: dependency "${quote(spec)}" is not a package name like zod@^4.1.0.`)
       }
     }
-    const parsed = parseScenarios(b.lines.join('\n'))
+    const extra = repoLines(b.lines, label, op)
+    // Not scenarios' wrapped lines: the three lines are read on their own.
+    const parsed = parseScenarios(b.lines.filter((l) => !REPO_LINE.test(l)).join('\n'))
     for (const p of parsed.problems) op.push(`${label}: ${p}`)
-    const order: ParsedOrder = { seq: b.seq, title: b.title, dependencies: [...new Set(dependencies)], scenarios: parsed.scenarios, problems: op }
+    const order: ParsedOrder = { seq: b.seq, title: b.title, dependencies: [...new Set(dependencies)], scenarios: parsed.scenarios, problems: op, ...extra }
     if (b.title) {
       for (const p of orderSpecProblems({ title: b.title, scenarios: parsed.scenarios })) op.push(`${label}: ${p}`)
     }

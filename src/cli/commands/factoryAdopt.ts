@@ -82,7 +82,20 @@ const quarantine: Run = async (ctx) => {
   printText(ctx, await ctx.send<{ text: string }>('factory-quarantine', { app, tests, reopenWhen }))
 }
 
+const request: Run = async (ctx) => {
+  const usage = 'foreman factory request <app> --file <file>'
+  noMoreWords(ctx, 1, usage)
+  const [app] = ctx.args
+  const file = str(ctx.opts.file)
+  if (!app || !file) throw usageError(`Name the app and the file: ${usage}`)
+  const text = await readFile(path.resolve(ctx.cwd, file), 'utf8').catch(() => {
+    throw usageError(`Can’t read ${file}.`)
+  })
+  printText(ctx, await ctx.send<{ text: string }>('factory-request', { app, request: text }))
+}
+
 export const factoryAdoptRunners: Record<string, Run> = {
+  'factory request': request,
   'factory baseline': baseline,
   'factory quarantine': quarantine,
   'factory adopt': adopt,

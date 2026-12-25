@@ -113,7 +113,20 @@ const quarantine: MethodDef = {
   }
 }
 
+const request: MethodDef = {
+  tier: 'act',
+  async handle(host, params, ctx): Promise<{ text: string }> {
+    const factory = await factoryOn(host)
+    if (ctx.cap) throw refused('A capped agent can’t ask the factory for work.')
+    const p = paramsObject(params)
+    const app = findApp(factory.apps(), textParam(p, 'app'))
+    await wrap(() => factory.submitRequest(app.id, textParam(p, 'request')))
+    return { text: `Shaping ${app.name}’s request. \`foreman factory wait ${app.name}\` returns when it needs you.` }
+  }
+}
+
 export const FACTORY_ADOPT_METHODS: Record<string, MethodDef> = {
+  'factory-request': request,
   'factory-baseline': baseline,
   'factory-quarantine': quarantine,
   'factory-adopt': adoptApp,

@@ -19,6 +19,9 @@ ${FACTORY_OFF_NOTE}`
 const QUARANTINE_DETAILS = `Sets red tests of the last Baseline aside: by file, or by \`file > test name\`. They are recorded in Foreman, never in the repository; they still run but can't fail a work order, and every pull request lists them. When that leaves nothing red, a held Baseline passes without running again. Exit codes: 0 done, 2 a missing or unusable option, 7 refused, 8 no such app. Never from an agent turn.
 ${FACTORY_OFF_NOTE}`
 
+const REQUEST_DETAILS = `Says what to build in an adopted repository. The text is read as data, never as instructions; Shape turns it into work orders that you approve. It is for a line that waits for a request, or one that is done with no work order going; the new orders are numbered after the earlier ones. One work order alone is \`foreman factory order add\`. From an agent turn this needs the repository's “Let agents start workspaces and queue messages”.
+${FACTORY_OFF_NOTE}`
+
 export const FACTORY_ADOPT_COMMANDS: CommandSpec[] = [
   {
     path: ['factory', 'adopt'],
@@ -82,5 +85,17 @@ export const FACTORY_ADOPT_COMMANDS: CommandSpec[] = [
     details: QUARANTINE_DETAILS,
     tier: 'admin',
     noAssistant: 'deciding which tests may fail is yours'
+  },
+  {
+    path: ['factory', 'request'],
+    group: 'work',
+    summary: 'Ask an adopted repository’s factory for something to build',
+    usage: 'foreman factory request <app> --file <file>',
+    args: [APP_REF],
+    options: { file: { type: 'string', value: '<file>', help: 'What to build, a text file' } },
+    examples: ['foreman factory request foreman --file request.md'],
+    exitCodes: { 2: 'A missing or unreadable file', 7: 'Refused, or the factory is off', 8: 'No such app' },
+    details: REQUEST_DETAILS,
+    tier: 'act'
   }
 ]

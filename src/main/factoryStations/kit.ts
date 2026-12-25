@@ -101,6 +101,8 @@ export interface StationKit {
   // Foreman's own records about an app (`factory_settings`), and where an app's installed `node_modules` are cached.
   records?: { get<T>(key: string): T | undefined; put(key: string, value: unknown): void }
   cacheDir?(appId: string, key: string): string
+  // The last text of a named artifact of an app's line (the request, say).
+  artifact?(appId: string, name: string): string | undefined
 }
 
 export interface StationDeps {
@@ -159,6 +161,10 @@ export function createStationKit(deps: StationDeps): StationKit {
     planText: (appId) => deps.db().factoryPlanText(appId) ?? '',
     now: () => Date.now(),
     runner: (appId) => deps.runners?.stationRunner(appId) ?? 'docker',
+    artifact: (appId, name) => {
+      const last = deps.db().factoryEvents(appId, { orderId: null }).filter((e) => e.kind === 'artifact' && e.data.name === name).at(-1)
+      return typeof last?.data.sha256 === 'string' ? deps.db().factoryBlob(last.data.sha256) : undefined
+    },
     records: { get: (key) => deps.db().factorySetting(key), put: (key, value) => deps.db().putFactorySetting(key, value) },
     cacheDir: (appId, key) => path.join(deps.dataDir, 'factory', 'cache', appId.replace(/[^a-z0-9]/gi, '').slice(0, 8), key.replace(/[^a-z0-9]/gi, ''))
   }
