@@ -3,7 +3,7 @@
 // tables work and the pinned models are priced.
 import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { mkdir, readdir, stat, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, stat, utimes, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -12,7 +12,7 @@ import { FactoryService, STATION_WRITES, type StationContext } from '../src/main
 import { PRICES } from '../src/main/factoryProxy/proxy'
 import { makeStations } from '../src/main/factoryStations'
 import { appGitDir } from '../src/main/factoryStations/appGit'
-import { FACTORY_MODELS, HALTED_SETTING, createStationKit, publishingSetting, type StationKit } from '../src/main/factoryStations/kit'
+import { FACTORY_MODELS, HALTED_SETTING, STALE_SCRATCH_MS, createStationKit, publishingSetting, type StationKit } from '../src/main/factoryStations/kit'
 import { ORDER_LINE, type FactoryApp, type FactoryOrder, type OrderStation } from '../src/shared/factory'
 import { WEB_PROFILE, type TargetProfile } from '../src/shared/factoryProfiles'
 import { judgeResidual } from '../src/main/factoryJudge'
@@ -277,6 +277,17 @@ describe('createStationKit', () => {
     expect(kit.planText('nope')).toBe('')
     expect(Math.abs(kit.now() - Date.now())).toBeLessThan(5000)
     expect(db.factoryBlob(sha)).toBe('a spec')
+  })
+
+  it('removes the scratch folders a run that never ended left behind, by age, the first time it makes one', async () => {
+    const { kit, dir } = await kitRig()
+    const root = path.join(dir, 'factory-scratch')
+    for (const name of ['old-verify-1', 'new-verify-2']) await mkdir(path.join(root, name, 'tree', 'node_modules'), { recursive: true })
+    const old = new Date(Date.now() - STALE_SCRATCH_MS - 60_000)
+    await utimes(path.join(root, 'old-verify-1'), old, old)
+    const made = await kit.scratch('a1', 'verify-3')
+    expect((await readdir(root)).sort()).toEqual(['new-verify-2', path.basename(made.dir)].sort())
+    await made.dispose()
   })
 
   it('says whether the factory is halted, and why, from its settings', async () => {
