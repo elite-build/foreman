@@ -17,6 +17,7 @@ import { createAgent } from './agent'
 import { appGitDir, createAppGit, type AppGit } from './appGit'
 import { createBox } from './box'
 import { resolveProfile } from './profile'
+import { githubEnvAsync } from '../github'
 
 export type { AppGit } from './appGit'
 
@@ -103,6 +104,9 @@ export interface StationKit {
   cacheDir?(appId: string, key: string): string
   // The last text of a named artifact of an app's line (the request, say).
   artifact?(appId: string, name: string): string | undefined
+  // The app's work orders (to wait for one another, D43), and the environment a private source repository is read with.
+  orders?(appId: string): FactoryOrder[]
+  sourceEnv?(account: string): Promise<Record<string, string>>
 }
 
 export interface StationDeps {
@@ -161,6 +165,8 @@ export function createStationKit(deps: StationDeps): StationKit {
     planText: (appId) => deps.db().factoryPlanText(appId) ?? '',
     now: () => Date.now(),
     runner: (appId) => deps.runners?.stationRunner(appId) ?? 'docker',
+    orders: (appId) => deps.db().factoryOrders(appId),
+    sourceEnv: (account) => githubEnvAsync(account),
     artifact: (appId, name) => {
       const last = deps.db().factoryEvents(appId, { orderId: null }).filter((e) => e.kind === 'artifact' && e.data.name === name).at(-1)
       return typeof last?.data.sha256 === 'string' ? deps.db().factoryBlob(last.data.sha256) : undefined

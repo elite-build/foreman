@@ -19,6 +19,7 @@ import { buildPrompt, PERSONAS, STATION_LIMITS, type DataBlock } from './prompts
 import { changedSince } from './scope'
 import { FACTORY_MODELS, type AgentResult, type StationKit } from './kit'
 import { buildStep, installSteps } from './profile'
+import { testsRepo } from './testsRepo'
 import { commitTrailer } from './trailer'
 
 /** Each scenario needs this many withheld variations (the design asks for 2-3). */
@@ -110,6 +111,7 @@ export const testsStation = (kit: StationKit): StationRunner => {
     if (!order) return fail('The Tests station needs a work order.')
     // Without Spec's pin there is nothing to write tests from: hold, never pass.
     if (!order.packetCommit || !order.spec?.scenarios) return { outcome: 'hold', reason: 'Tests needs the commit Spec pinned and the order’s scenarios, and this order has not both.', reopenWhen: 'Spec has passed for this order.' }
+    if (app.source) return testsRepo(kit, ctx, order)
     const seq = order.seq
     const git = kit.git(app)
     const profile = kit.profile(app)

@@ -87,7 +87,8 @@ export type StationResult =
     }
   | { outcome: 'fail'; reason: string; spentCents?: number; evidence?: Evidence }
   // Not a failure: no try is counted. The line is blocked until a person reopens it (`reopenWhen` says when to).
-  | { outcome: 'hold'; reason: string; reopenWhen: string; evidence?: Evidence }
+  // `artifacts` are kept on the app line (a changed profile of an adopted repository waits there to be confirmed).
+  | { outcome: 'hold'; reason: string; reopenWhen: string; evidence?: Evidence; artifacts?: { name: string; text: string }[] }
   // D21: the plan's usage limit is reached. The line pauses, no try is counted, and it resumes by itself after `resetsAt`.
   | { outcome: 'usage-limit'; resetsAt?: string }
 /** The old name of `Evidence` (shared/factory.ts), kept for the demo's seed and older tests. */
@@ -431,7 +432,8 @@ export class FactoryService {
       ...(order.turnLimit !== undefined ? { turnLimit: order.turnLimit } : {}),
       ...(order.files ? { files: order.files } : {}),
       ...(order.dependencies ? { dependencies: order.dependencies } : {}),
-      ...(order.packetCommit ? { packetCommit: order.packetCommit } : {}),
+      // An adopted order's approval doesn't hold P: a rebase moves P and keeps the approval (§4.1); the evidence records it.
+      ...(order.packetCommit && !app.source ? { packetCommit: order.packetCommit } : {}),
       ...orderExtras(order.spec, ['paths', 'summary', 'why', 'releaseNote'])
     }
     const text = packetText(packet)
@@ -1093,7 +1095,8 @@ export class FactoryService {
       if (order && position.status === 'done') {
         // Whatever another work order is running now stops: the reopened one is the lowest and goes first.
         const current = currentOrder(this.db.factoryOrders(app.id))
-        if (current && current.id !== order.id) this.active.get(app.id)?.abort()
+        // An adopted app's orders share one checkout: the other order's station ends first (D43a).
+        if (current && current.id !== order.id && !app.source) this.active.get(app.id)?.abort()
         this.apply(app.id, order.id, { kind: 'reopen', to: 'build', note: text }, { data: { via: 'cli' } })
         this.schedule(app.id)
         return { to: 'build', reopened: true }
@@ -1685,6 +1688,7 @@ export class FactoryService {
       const reopenWhen = typeof result.reopenWhen === 'string' && result.reopenWhen.trim() ? result.reopenWhen : DEFAULT_REOPEN_WHEN
       const reason = checked.problems.length ? `${result.reason} (Its evidence was dropped: ${checked.problems.join(' ')})` : result.reason
       const data = { ...(checked.evidence ?? {}), ...ran, reopenWhen }
+      this.recordArtifacts(plan.appId, undefined, result.artifacts)
       return this.apply(plan.appId, plan.orderId, { kind: 'hold', station, reason }, { data, patch: { reopenWhen } })
     }
     if (checked.problems.length) return fail(`The ${station} station gave evidence that can’t be used. ${checked.problems.join(' ')}`)

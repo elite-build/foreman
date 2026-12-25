@@ -91,6 +91,9 @@ export interface AppGit {
   fetchRef(source: string, branch: string, env?: Record<string, string>): Promise<string>
   /** Every entry of a commit with its size. */
   treeEntries(sha: string): Promise<RepoTreeEntry[]>
+  /** The head of one work order of an adopted repository (`refs/factory/orders/<n>`, D43a), or undefined. */
+  orderRef(seq: number): Promise<string | undefined>
+  setOrderRef(seq: number, sha: string): Promise<void>
   /** Puts `main` at `sha` and makes the folder its files. Untracked files stay. `.factory/` is excluded from git from here on. */
   checkoutAt(sha: string): Promise<void>
   /**
@@ -548,6 +551,16 @@ class AppGitImpl implements AppGit {
       entries.push({ path: line.slice(tab + 1), blob, mode, size: Number(size) || 0 })
     }
     return entries
+  }
+
+  async orderRef(seq: number): Promise<string | undefined> {
+    const r = await this.run('rev-parse', ['--verify', '--quiet', `refs/factory/orders/${Math.trunc(seq)}^{commit}`], { okCodes: [1, 128] })
+    const sha = r.stdout.trim()
+    return r.code === 0 && SHA.test(sha) ? sha : undefined
+  }
+
+  async setOrderRef(seq: number, sha: string): Promise<void> {
+    await this.run('update-ref', ['--no-deref', `refs/factory/orders/${Math.trunc(seq)}`, checkSha(sha)])
   }
 
   async checkoutAt(sha: string): Promise<void> {
