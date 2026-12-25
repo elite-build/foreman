@@ -7,17 +7,19 @@ const CASE = /\b(?:it|test)(?:\.\w+)*\s*[(`]/g
 
 export const isTestPath = (file: string): boolean => TEST_PATH.test(file)
 
-// Comments out, so a test commented out no longer counts and a `.skip` in a comment isn't one. A `//` after a colon or a quote
-// is part of a URL or a string, not a comment.
-const code = (text: string): string => text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`\\])\/\/.*$/gm, '$1')
-const count = (text: string, re: RegExp): number => code(text).match(re)?.length ?? 0
+// Strings and template literals are matched first and kept, so `'src/**'` or `'a//b'` never opens a comment; only comments go.
+const TOKENS = /'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`|\/\*[\s\S]*?(?:\*\/|$)|\/\/[^\n]*/g
+const withoutComments = (text: string): string => text.replace(TOKENS, (t) => (t.startsWith('/') ? '' : t))
+const count = (text: string, re: RegExp): number => text.match(re)?.length ?? 0
 
 /** Why a change to a test file is refused, or undefined. `before` is undefined for a new file, `after` for a deleted one. */
 export function weakenedTest(file: string, before: string | undefined, after: string | undefined): string | undefined {
   if (!isTestPath(file)) return undefined
   if (after === undefined) return before === undefined ? undefined : `${file} is deleted`
+  // Counted on the raw text: a `.skip` in a comment counts too, which fails safe.
   if (count(after, TURNED_OFF) > count(before ?? '', TURNED_OFF)) return `${file} turns a test off (.skip, .todo, .only or the like)`
-  if (before !== undefined && count(after, CASE) < count(before, CASE)) return `${file} has fewer tests than on the base`
+  // Fewer tests either way: a test removed, or one commented out.
+  if (before !== undefined && (count(after, CASE) < count(before, CASE) || count(withoutComments(after), CASE) < count(withoutComments(before), CASE))) return `${file} has fewer tests than on the base`
   return undefined
 }
 

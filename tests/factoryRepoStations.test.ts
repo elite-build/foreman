@@ -287,6 +287,10 @@ describe('scopeCheck', () => {
     // Beside a file nothing protects, or new in the test folder, a script is the change's own.
     expect(r.outside).toEqual([])
   })
+  it('refuses a script that shadows a protected file the order names, which it may change only where it is', () => {
+    const r = scopeCheck({ ...base, paths: [...base.paths, 'src/main/db.ts'], changed: ['src/main/db.ts', 'src/main/db.js'] })
+    expect(r.violations).toEqual(['src/main/db.js'])
+  })
   it('never lets an order change the factory’s own CLI guards, named or not', () => {
     const r = scopeCheck({ ...base, paths: ['src/shared/cliCommandsFactory.ts', 'src/main/cli/factoryAdopt.ts'], baseFiles: new Set(['src/shared/cliCommandsFactory.ts', 'src/main/cli/factoryAdopt.ts']), changed: ['src/shared/cliCommandsFactory.ts', 'src/main/cli/factoryAdopt.ts'] })
     expect(r.violations).toEqual(['src/main/cli/factoryAdopt.ts', 'src/shared/cliCommandsFactory.ts'])
@@ -517,6 +521,10 @@ describe('Verify on an adopted repository', () => {
     }
     expect(weakenedTest('tests/a.test.ts', "it('a')\nit('b')\n", "it('a')\n// it('b')\n")).toContain('fewer tests')
     expect(weakenedTest('tests/a.test.ts', "it('a')\nit('b')\n", "it('a')\n/* it('b') */\n")).toContain('fewer tests')
+    // A glob or a `//` in a string opens no comment that could hide what follows.
+    expect(weakenedTest('tests/a.test.ts', "const p = 'src/**'\nit('a')\nconst q = '**/x'\n", "const p = 'src/**'\nit.skip('a')\nconst q = '**/x'\n")).toContain('turns a test off')
+    expect(weakenedTest('tests/a.test.ts', "const u = 'a//b'; it('a')\n", "const u = 'a//b'; it.skip('a')\n")).toContain('turns a test off')
+    expect(weakenedTest('tests/a.test.ts', "const p = 'src/**'\nit('a')\nit('b')\nconst q = '**/x'\n", "const p = 'src/**'\nit('a')\nconst q = '**/x'\n")).toContain('fewer tests')
     // A URL in a test is not a comment, and an option set to false turns nothing off.
     expect(weakenedTest('tests/a.test.ts', "it('a')\n", "it('a', () => go('https://x.test/'))\nit('b', { skip: false }, () => {})\n")).toBeUndefined()
     expect(editedMigrations(MIGRATIONS, MIGRATIONS.replace('ADD b;`', 'ADD b;`,\n  `ALTER TABLE a ADD c;`'))).toBeUndefined()

@@ -69,11 +69,13 @@ export function scopeCheck(input: ScopeInput): ScopeResult {
   /** Why a file of the base may not change, or undefined. */
   const guarded = (file: string): boolean =>
     (matches(never, file) && !lockfiles.includes(file)) || (onBase(file) && (helper(file) || (matches(profile.protected.with_approval, file) && !paths.includes(file))))
-  // The base's guarded script files by what an import names: `a/b` for `a/b.ts` and `a/b/index.ts`.
+  // The base's protected script files by what an import names: `a/b` for `a/b.ts` and `a/b/index.ts`. Named in the order or
+  // not: naming `db.ts` lets the order change db.ts, where its checks read it, never add a `db.js` that runs instead.
+  const protectedFile = (file: string): boolean => matches(never, file) || helper(file) || matches(profile.protected.with_approval, file)
   const shadowed = new Set<string>()
   for (const file of base.values()) {
     const s = stem(file)
-    if (s === undefined || !guarded(file)) continue
+    if (s === undefined || !protectedFile(file)) continue
     shadowed.add(s)
     if (s.endsWith('/index')) shadowed.add(s.slice(0, -'/index'.length))
   }
