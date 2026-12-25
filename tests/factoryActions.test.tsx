@@ -340,6 +340,19 @@ describe('publishing', () => {
     expect(alert.textContent).toContain('Nothing was pushed')
   })
 
+  it('shows the draft pull request for what was pushed, and the plan again once another commit is verified', async () => {
+    const published = { url: 'https://github.com/ada/acme/pull/7', head: 'e'.repeat(40), at: '2026-12-25T10:00:00.000Z' }
+    openPr(view({ published }))
+    expect(await screen.findByText(published.url)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Push and open draft PR…' })).toBeNull()
+    cleanup()
+    // Sent back, built again and verified as another commit: the same branch, updated by the next push.
+    const user = openPr(view({ published, plan: { ...view().plan!, commit: '9'.repeat(40), isNew: false } }))
+    await user.click(await screen.findByRole('button', { name: 'Push and open draft PR…' }))
+    await user.click(button('Push and open draft PR', await dialog('Push and open a draft pull request?')))
+    expect(sent).toEqual([{ kind: 'publish', appId: 'a1', orderId: 'o1', planHash: PLAN }])
+  })
+
   it('keeps Push off while a station runs, and lists why nothing can be published', async () => {
     openPr(view({ plan: undefined, blockers: ['Review is not done.'], stationRunning: true }))
     expect(await screen.findByText('Review is not done.')).toBeTruthy()

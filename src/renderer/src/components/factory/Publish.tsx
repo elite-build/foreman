@@ -46,9 +46,11 @@ export function PublishPanel({ appId, appName, order }: { appId: string; appName
       </div>
     )
   if (!view) return <Spinner label={t('factory.publish.loading')} />
+  // What was pushed, until the line verifies another commit (sent back and built again): then its plan, to push the update.
+  const current = Boolean(view.published?.url) && (!view.plan || view.plan.commit === view.published?.head)
   return (
     <div className="factory-pr-decide">
-      {view.published?.url ? (
+      {current && view.published ? (
         <Published appId={appId} order={order} published={view.published} />
       ) : !view.publishing.on ? (
         <TurnOn appId={appId} appName={appName} view={view} reload={reload} />
