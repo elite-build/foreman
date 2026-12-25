@@ -493,6 +493,22 @@ describe('the floor', () => {
     expect(sent[2]).toEqual({ kind: 'resume', appId: 'a1', orderId: 'o1' })
   })
 
+  it('pauses and resumes the app’s current work order from the app’s own menu once its line is past Setup', async () => {
+    // The app's line is done after Setup; its work orders run on: main pauses and resumes the current one.
+    fakeState.factory = overview([app({ station: 'setup', status: 'done' }, [order({ seq: 1, station: 'build', status: 'running' }), order({ id: 'o2', seq: 2, ref: 'acme/2', station: 'spec', status: 'queued' })])])
+    const user = start()
+    await user.click(await screen.findByRole('button', { name: 'Actions for acme' }))
+    expect(screen.getByRole('menuitem', { name: /^Resume/ }).getAttribute('aria-disabled')).toBe('true')
+    await user.click(screen.getByRole('menuitem', { name: /^Pause/ }))
+    expect(sent).toEqual([{ kind: 'pause', appId: 'a1' }])
+    cleanup()
+    fakeState.factory = overview([app({ station: 'setup', status: 'done' }, [order({ seq: 1, station: 'build', status: 'paused' })])])
+    const again = start()
+    await again.click(await screen.findByRole('button', { name: 'Actions for acme' }))
+    await again.click(screen.getByRole('menuitem', { name: /^Resume/ }))
+    expect(sent[1]).toEqual({ kind: 'resume', appId: 'a1' })
+  })
+
   it('takes a work order off the line only with when to look again', async () => {
     const user = start()
     await menu(user, 'Take it off the line')

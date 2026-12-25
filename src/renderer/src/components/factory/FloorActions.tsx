@@ -133,9 +133,14 @@ export function LineMenu({ view, order }: { view: FactoryAppView; order?: Factor
   const appId = view.app.id
   const row = order ?? view.app
   const name = order ? order.ref : view.app.name
-  const resumable = RESUMABLE.includes(row.status)
-  const going = row.status === 'running' || row.status === 'queued' || row.status === 'waiting'
-  const paused = row.status === 'paused'
+  const isGoing = (status: string) => status === 'running' || status === 'queued' || status === 'waiting'
+  // The app's own menu acts as main does (factory.ts pause and resume): on its line while that is going, else on its current
+  // work order, the lowest that is neither done nor taken off the line; and Resume takes back a line whose work orders all stopped.
+  const live = order ? [] : view.orders.filter((o) => !o.discarded && o.status !== 'done')
+  const current = live.reduce<FactoryOrderView | undefined>((low, o) => (low === undefined || o.seq < low.seq ? o : low), undefined)
+  const resumable = RESUMABLE.includes(row.status) || (current !== undefined && (RESUMABLE.includes(current.status) || live.every((o) => o.status === 'stopped')))
+  const going = isGoing(row.status) || (current !== undefined && isGoing(current.status))
+  const paused = row.status === 'paused' || (!going && current?.status === 'paused')
   const command = `foreman factory ${paused ? 'resume' : 'pause'} ${shellWord(name)}`
   return (
     <>
