@@ -17,6 +17,9 @@ import { claimDemoFolder, demoDataDir, seedDemo } from '../src/main/demo'
 import { appGitDir } from '../src/main/factoryStations/appGit'
 import { seedScreens } from '../src/main/screenshots'
 import { Store } from '../src/main/store'
+import { inProcessRefusal, runCli } from '../src/main/cli/inProcess'
+import { FACTORY_COMMANDS } from '../src/shared/cliCommandsFactory'
+import { stubHost } from './cliHost'
 import { tempDir, waitFor } from './helpers'
 
 // screenshots.ts reads nativeTheme only while it captures; seeding the demo's factory needs none of Electron.
@@ -217,6 +220,21 @@ describe('who may act', () => {
     expect(called).not.toHaveBeenCalled()
     for (const method of methods) await dispatcher.invoke(WINDOW_SESSION, method, [])
     expect(called).toHaveBeenCalledTimes(methods.length)
+  })
+})
+
+describe('the assistant’s Run card', () => {
+  // Its click is an Api call any session holding admin may make (a phone, a controlling computer): factory commands only read there.
+  it('runs no factory command but the ones that read', async () => {
+    const writes = FACTORY_COMMANDS.filter((c) => c.tier !== 'read')
+    expect(writes.map((c) => c.path.join(' '))).toEqual(expect.arrayContaining(['factory approve', 'factory publish', 'factory budget', 'factory key clear', 'factory runner']))
+    for (const spec of writes) expect(inProcessRefusal(spec, {}), spec.path.join(' ')).toMatch(/own window/)
+    for (const spec of FACTORY_COMMANDS.filter((c) => c.tier === 'read')) expect(inProcessRefusal(spec, {}), spec.path.join(' ')).toBeUndefined()
+    const send = vi.fn()
+    const result = await runCli(['factory', 'approve', 'acme', '--packet', 'a'.repeat(64)], stubHost({ factory: { start: send } as never }), { confirmed: true, cwd: '.' })
+    expect(result.exitCode).not.toBe(0)
+    expect(result.stderr).toMatch(/own window/)
+    expect(send).not.toHaveBeenCalled()
   })
 })
 
