@@ -1027,13 +1027,7 @@ async function main(): Promise<void> {
     },
     // `foreman service`: not in the demo, whose data folder and scripted agents a login item mustn't start.
     service: demoRoot ? undefined : serviceHost(started),
-    factory: started.factory,
-    factorySandbox: started.factorySandbox,
-    factoryRunners: demoRoot ? undefined : started.factoryRunners,
-    factoryKey: started.factoryKey,
-    factoryPublishing: demoRoot ? undefined : started.factoryPublishing,
-    factoryAdopt: demoRoot ? undefined : started.factoryAdopt,
-    factoryGitDir: started.factoryGitDir
+    ...started.factoryHostParts()
   }
   // The assistant's Run button runs commands against the same host, in process.
   started.assistant.attachCli(cliHost)

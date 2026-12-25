@@ -1,9 +1,10 @@
 // `foreman factory runner`, the methods (decision 2026-12-24): where an app's factory work runs. Showing it is a read; setting it and
 // the WSL setup are admin and never an agent's, so an agent can't move its own app out of the box. The service records `runner-set`.
 import type { FactoryRunnerResult } from '../../shared/cli/factory'
-import { NO_SANDBOX_NOTICE, WSL_NOTICE, isFactoryRunner, type FactoryRunner } from '../../shared/factoryRunner'
+import { NO_SANDBOX_NOTICE, WSL_NOTICE, type FactoryRunner } from '../../shared/factoryRunner'
 import type { FactoryService } from '../factory'
 import type { FactoryRunners } from '../factoryRunners'
+import { checkedRunner } from './factoryRunnerCheck'
 import { FACTORY_OFF, findApp, wrap } from './factory'
 import type { CliHost } from './host'
 import { CliCodedError } from './host'
@@ -48,18 +49,10 @@ const set: MethodDef = {
     const p = paramsObject(params)
     const word = textParam(p, 'app', { optional: true })
     const value = textParam(p, 'runner')
-    if (!isFactoryRunner(value)) throw invalid(`“${value}” is not a runner: use docker, wsl or host.`)
-    const runner: FactoryRunner = value
     const target = word ? findApp(factory.apps(), word) : null
-    const unavailable = runners.unavailable(runner)
-    if (unavailable) throw refused(unavailable)
-    if (runner === 'host' && !flagParam(p, 'acceptNoSandbox')) throw invalid('The host runner needs --i-accept-no-sandbox.', NO_SANDBOX_NOTICE)
+    const runner = await checkedRunner(runners, value, flagParam(p, 'acceptNoSandbox'))
+    // checkedRunner has run the WSL doctor already: the distro is set up.
     const notes: string[] = []
-    if (runner === 'wsl') {
-      // The distro has to be set up first: the doctor says what is missing.
-      const problems = (await runners.doctor('wsl')).filter((i) => i.status === 'problem')
-      if (problems.length) throw refused(`The wsl runner isn’t set up: ${problems.map((i) => `${i.name}: ${i.detail}`).join('; ')}.`, '`foreman factory runner wsl-setup` creates the foreman-factory distro.')
-    }
     await wrap(() => factory.setRunner(target?.id ?? null, runner))
     if (runner === 'host') {
       ctx.progress('Checking the host (the first time this installs the acceptance judge’s runner, which takes a few minutes)…')

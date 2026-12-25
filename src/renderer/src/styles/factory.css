@@ -474,3 +474,86 @@
     overflow-x: visible;
   }
 }
+
+/* ---- actions (decision 2026-12-25) ---- */
+/* A page's decision bar sits under the scroller, so its buttons never scroll away. */
+.factory-foot {
+  border-top: 1px solid var(--border);
+}
+.factory-foot:empty {
+  display: none;
+}
+.factory-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px 12px;
+  padding: 10px 20px;
+}
+.factory-bar-what {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-right: auto;
+  min-width: 0;
+}
+.factory-setup {
+  max-width: 860px;
+}
+.factory-setup > * {
+  flex: none;
+}
+.factory-setup-card {
+  gap: 10px;
+}
+.factory-setup-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.factory-checks {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.factory-checks li {
+  display: grid;
+  grid-template-columns: minmax(140px, 1fr) max-content minmax(0, 2fr);
+  align-items: baseline;
+  gap: 12px;
+  padding: 6px 0;
+}
+.factory-checks li + li {
+  border-top: 1px solid var(--border);
+}
+.factory-path {
+  display: flex;
+  gap: 8px;
+}
+.factory-path > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+/* Shape's questions beside its files; one column when narrow. */
+.factory-shape-beside {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+@media (max-width: 1100px) {
+  .factory-shape-beside {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.factory-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  align-self: stretch;
+  gap: 4px;
+}

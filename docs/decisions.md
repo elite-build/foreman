@@ -42,6 +42,16 @@ Don't delete or rewrite an entry that no longer holds. Add a new entry, and put 
 
 **Turned down.** Working in the owner's checkout (untracked secrets and hooks would come along); a separate kind of object (every view and record would fork); adding stations to the existing lines (their events would fold differently). See [the plan](research/software-factory-adopt.md).
 
+## 2026-12-25: The Factory screen acts; the CLI is an alternative
+
+**Decision.** Every factory action is a button in the desktop window, run by the same handler `foreman factory` runs, with the command still beside it. This supersedes the read-only rule (D38 in research/software-factory-impl-2.md). Only the desktop window of the computer running the factory may act: the methods are window scope, so the phone, a browser and a window viewing another computer are refused. It asks first for Approve (with the packet hash), Publish (repo, branch, commit), turning publishing on, running on this computer (a ticked list of what agents can reach), saving or removing the token, Halt, Unhalt, Discard and creating a repository.
+
+**Why.** The owner wants to work the factory from the screen, not a terminal.
+
+**Turned down.** Keeping the screens read only. Acting from the phone or a browser: an approval there is not the owner at their computer. A second code path for the buttons, which could skip a check.
+
+**Revisit when.** The owner wants to approve from the phone.
+
 ## 2026-12-24: The owner may run an app's factory work on WSL or directly on the host; Docker stays the default
 
 **Narrows** 2026-12-23 (repository code only in a sealed container): an app may choose another runner, one by one.

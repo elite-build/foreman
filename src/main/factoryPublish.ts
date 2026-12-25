@@ -331,6 +331,8 @@ export interface PublishDryRun {
   blockers: string[]
   plan?: PublishPlan
   hash?: string
+  // The files the commit changes.
+  files?: string[]
   text: string
 }
 
@@ -361,5 +363,5 @@ export async function publishDryRun(app: FactoryApp, order: FactoryOrder, events
   if (blockers.length) return { blockers, text: ['Nothing can be published yet:', ...blockers.map((b) => `- ${b}`)].join('\n') }
   const plan = publishPlan(inputs)
   const hash = sha256Hex(publishPlanText(plan))
-  return { blockers: [], plan, hash, text: publishText(plan, hash) }
+  return { blockers: [], plan, hash, text: publishText(plan, hash), files: inputs.changedFiles }
 }

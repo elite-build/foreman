@@ -1,10 +1,10 @@
-// Shape's questions (docs/research/software-factory-impl-2.md §5.2, mock 03 frame 2): asked all at once, the recommended
-// answer picked for each. Read only (D38): choosing only composes `foreman factory answer …`, and Copy writes it to the
-// clipboard. A question's text and its answers are Shape's own words, shown as they are.
+// Shape's questions (mock 16 B), on the App tab beside Shape's files: asked all at once, the recommended answer picked for
+// each, with Send answers in a bar under the page. A question's text, its reason and its answers are Shape's own words.
 import { useState } from 'react'
 import { answerCommand, type FactoryAppView } from '../../../../shared/factoryView'
 import { useT } from '../../i18n'
-import { Card, RadioList, Tag, TextInput } from '../../ui'
+import { Button, Card, RadioList, Tag, TextInput } from '../../ui'
+import { act, ElsewhereNote, FootBar, useCanAct } from './act'
 import { CopyCommand } from './CopyCommand'
 import '../../styles/factory.css'
 
@@ -12,14 +12,21 @@ type Choice = 'recommended' | 'other'
 
 export function OrderQuestions({ view }: { view: FactoryAppView }) {
   const t = useT()
+  const canAct = useCanAct()
   const [choice, setChoice] = useState<Record<string, Choice>>({})
   const [typed, setTyped] = useState<Record<string, string>>({})
+  const [busy, setBusy] = useState(false)
   const open = (view.questions ?? []).filter((q) => q.answer === undefined)
   if (open.length === 0) return null
   const custom: Record<string, string> = {}
   for (const q of open) if (choice[q.id] === 'other' && typed[q.id]?.trim()) custom[q.id] = typed[q.id].trim()
   const unfinished = open.some((q) => choice[q.id] === 'other' && !typed[q.id]?.trim())
-  const command = answerCommand(view.app.name, custom)
+  const own = Object.keys(custom).length
+  const send = async () => {
+    setBusy(true)
+    await act({ kind: 'answer', appId: view.app.id, answers: custom })
+    setBusy(false)
+  }
   return (
     <section className="factory-questions" aria-labelledby="factory-questions">
       <h3 id="factory-questions" className="factory-heading">
@@ -58,14 +65,22 @@ export function OrderQuestions({ view }: { view: FactoryAppView }) {
                   }
                 ]}
               />
+              {q.why && <p className="faint small">{q.why}</p>}
             </Card>
           )
         })}
       </ul>
-      <div className="factory-questions-foot">
-        <code className="mono small factory-command">{command}</code>
-        {unfinished ? <span className="faint small">{t('factory.questions.unfinished')}</span> : <CopyCommand command={command} forRef={t('factory.questions.copyFor', { app: view.app.name })} />}
-      </div>
+      <FootBar label={t('factory.questions.bar')}>
+        <span className="factory-bar-what faint small">{unfinished ? t('factory.questions.unfinished') : t('factory.questions.count', { total: open.length, recommended: open.length - own, own })}</span>
+        {!unfinished && <CopyCommand command={answerCommand(view.app.name, custom)} forRef={t('factory.questions.copyFor', { app: view.app.name })} />}
+        {canAct ? (
+          <Button variant="primary" disabled={unfinished || busy} onClick={() => void send()}>
+            {t('factory.questions.send')}
+          </Button>
+        ) : (
+          <ElsewhereNote />
+        )}
+      </FootBar>
     </section>
   )
 }

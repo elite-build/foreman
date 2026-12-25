@@ -1,5 +1,5 @@
 // The sidebar's Factory mode (docs/research/software-factory-impl-2.md §5.2, mock 01 A): the factory's apps, each with its
-// work orders under it. A row says its state by shape and word; picking one opens the Factory page. Read only.
+// work orders under it. A row says its state by shape and word; picking one opens the Factory page. Picking changes nothing.
 import { useT } from '../../i18n'
 import { openFactory, useStore } from '../../store'
 import { ActionRow, Status } from '../../ui'

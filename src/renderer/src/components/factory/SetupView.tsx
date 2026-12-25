@@ -1,7 +1,7 @@
 // Setup (docs/research/software-factory-impl-2.md §5.2, mock 12): what turned the empty folder into a committed starter and
 // proved its checks pass on that commit: the first commit, each check's result and time, where the folder is, and what the
 // box verifies for this target and what it cannot. For Electron that is the Windows installer and the rest of the target's
-// notVerified. Read only (D38): nothing here runs or opens anything.
+// notVerified. Nothing here runs or opens anything.
 import { shownPath, type FactoryAppPageView, type FactoryAppView } from '../../../../shared/factoryView'
 import type { PlainKey } from '../../../../shared/i18n'
 import { useT } from '../../i18n'

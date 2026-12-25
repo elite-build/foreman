@@ -1,5 +1,5 @@
 // Records and the scorecard (docs/research/software-factory-impl-2.md §5.2, mock 08): what each work order took, and the
-// app's figures added up. Read only (D38). A partly verified scenario is its own count and its own row: it is never part of
+// app's figures added up. Nothing here changes anything. A partly verified scenario is its own count and its own row: it is never part of
 // "passed" or "fully verified" (lesson 5). Numbers come from the pure records (shared/factoryRecords.ts), not from here.
 import type { InterventionKind, OrderRecord, Scorecard } from '../../../../shared/factoryRecords'
 import { tokenTotal } from '../../../../shared/factoryRecords'

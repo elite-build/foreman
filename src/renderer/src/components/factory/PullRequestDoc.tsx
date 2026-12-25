@@ -1,6 +1,6 @@
 // Approval 2, the pull request as one document (docs/research/software-factory-impl-2.md §5.2, mock 06 A): how to try it,
 // the result of each scenario, the findings, the budget used, what nobody verified, what to read yourself and the record.
-// Read only (D38): publishing is a command to copy, never a button that pushes. A scenario that is only partly verified is
+// Publishing is in the page too (Publish.tsx). A scenario that is only partly verified is
 // said as partly, and what Verify skipped is listed as not verified, never as passed.
 import type { FactoryAppView, FactoryOrderDetail, FactoryScenarioResultView } from '../../../../shared/factoryView'
 import type { PlainKey } from '../../../../shared/i18n'
@@ -10,7 +10,7 @@ import { useLocale, useT } from '../../i18n'
 import { Callout, Card, Status, type StatusTone, Tag, type TagTone } from '../../ui'
 import { Budget } from './FactoryBoard'
 import { durationText } from './FactoryRecords'
-import { CopyCommand } from './CopyCommand'
+import { PublishPanel } from './Publish'
 import '../../styles/factory.css'
 
 const OUTCOME: Record<FactoryScenarioResultView['outcome'], { tone: StatusTone; word: PlainKey }> = {
@@ -69,22 +69,7 @@ export function PullRequestDoc({ app, detail }: { app: FactoryAppView; detail: F
         </Callout>
       )}
 
-      <div className="factory-pr-decide">
-        <h4 className="factory-subheading">{t('factory.pr.commands.heading')}</h4>
-        <p className="faint small">{t('factory.pr.commands.intro')}</p>
-        <div className="factory-side-command">
-          <code className="mono small factory-command">{pr.commands.dryRun}</code>
-          <CopyCommand command={pr.commands.dryRun} forRef={t('factory.pr.copy.dryRun', { ref })} />
-        </div>
-        {pr.commands.publish ? (
-          <div className="factory-side-command">
-            <code className="mono small factory-command">{pr.commands.publish}</code>
-            <CopyCommand command={pr.commands.publish} forRef={t('factory.pr.copy.publish', { ref })} />
-          </div>
-        ) : (
-          <p className="faint small">{t('factory.pr.commands.needPlan')}</p>
-        )}
-      </div>
+      {order.station === 'pull-request' ? <PublishPanel key={order.id} appId={app.app.id} appName={app.app.name} order={order} /> : <p className="faint small">{t('factory.publish.later')}</p>}
 
       <h4 className="factory-subheading">{t('factory.pr.try.heading')}</h4>
       {pr.howToTry ? <p className="factory-prewrap">{pr.howToTry}</p> : <p className="faint small">{t('factory.pr.try.none')}</p>}

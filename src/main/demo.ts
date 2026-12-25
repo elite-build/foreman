@@ -33,9 +33,11 @@ const MARKER = '.foreman-demo'
 // 8: the factory's evidence in the shared schema (scenario variations, severities low/medium/high/info).
 // 9: the factory's app pages: ledger-desk (Electron, past Setup, a work order paused at the usage limit) and shelf-api (Shape's questions open).
 // 10: the factory's budgets in turns, not dollars, and tiny-habits on the host runner.
-// 11: an adopted repository (foreman) on the factory floor.
+// 11: Acme's history outside its folder with a made-up publishing opt-in, and Shape's record on acme-reports and tiny-habits;
+//     and, on the adopting branch, an adopted repository (foreman) on the factory floor.
 // 12: the adopted repository's profile without affected_limit, which nothing read.
-export const DEMO_VERSION = 12
+// 13: both of the above.
+export const DEMO_VERSION = 13
 const READY = `ready ${DEMO_VERSION}`
 
 /** What this launch was asked to start with: `full` unless a scenario is named. A name nobody knows ends the launch. */

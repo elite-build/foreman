@@ -33,6 +33,23 @@ export const STATION_WORD: Record<string, PlainKey> = {
   'pull-request': 'factory.station.pullRequest'
 }
 
+// What the factory asks of a person is written for the command line. Where the sentence is how to do it in a terminal, the
+// screen says how to do it here; why something is blocked or paused stays as it was recorded.
+const ASKS: [command: string, key: PlainKey][] = [
+  ['`foreman factory approve', 'factory.ask.approve'],
+  ['`foreman factory publish', 'factory.ask.publish'],
+  ['`foreman factory resume', 'factory.ask.resume'],
+  ['`foreman factory doctor', 'factory.ask.check'],
+  ['`foreman factory unhalt', 'factory.ask.halted'],
+  ['`foreman factory key', 'factory.ask.key']
+]
+
+export function askWords(t: (key: PlainKey) => string, sentence: string, unanswered = false): string {
+  if (unanswered) return t('factory.ask.answer')
+  const found = ASKS.find(([command]) => sentence.includes(command))
+  return found ? t(found[1]) : sentence
+}
+
 /** A line held back by a gate (queued or running, with something to do about it) waits on the person like one at an approval. */
 export function shownStatus(row: { status: LineStatus; needsYou?: string }): LineStatus {
   return row.needsYou && (row.status === 'queued' || row.status === 'running') ? 'waiting' : row.status

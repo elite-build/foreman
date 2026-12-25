@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
-// The Factory mode's first screens (docs/research/software-factory-impl-2.md §5.2, mock 01 A): the sidebar's list of apps
-// and work orders, and the page with what needs you. Read only: a command is copied, nothing changes state.
+// The Factory mode's screens (docs/research/software-factory-impl-2.md §5.2): the sidebar's list of apps and work orders,
+// the page with what needs you and the pages of an app and a work order. Copying a command changes nothing; what the
+// screens do when a button is pressed is in factoryActions.test.tsx.
 import './domShims'
 import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -125,7 +126,7 @@ describe('the page', () => {
     await user.click(within(needs).getByRole('button', { name: 'Copy the command for acme/1' }))
     expect(await navigator.clipboard.readText()).toBe('foreman factory show acme/1 --packet')
     expect(await screen.findByText('Copied')).toBeTruthy()
-    expect(Object.keys(fakeApi)).toEqual([])
+    expect(fakeApi.factoryAct).toBeUndefined()
   })
 
   it('puts a finished order that waits to be published in what needs you, with the dry run to copy', async () => {
@@ -134,10 +135,10 @@ describe('the page', () => {
     fakeState.factory = overview([app({}, [order({ station: 'pull-request', status: 'done', needsYou: ready, command: 'foreman factory publish acme/1 --dry-run' })])])
     render(<FactoryView />)
     const needs = screen.getByRole('region', { name: 'Needs you' })
-    expect(needs.textContent).toContain('is ready to publish')
+    expect(needs.textContent).toContain('Ready to publish')
     await user.click(within(needs).getByRole('button', { name: 'Copy the command for acme/1' }))
     expect(await navigator.clipboard.readText()).toBe('foreman factory publish acme/1 --dry-run')
-    expect(Object.keys(fakeApi)).toEqual([])
+    expect(fakeApi.factoryAct).toBeUndefined()
   })
 
   it('says nothing needs you when nothing does, and the factory is off without Flows', () => {
@@ -209,19 +210,21 @@ describe('the board', () => {
     expect(column('Approve').textContent).toContain('Nothing at Approve')
   })
 
-  it('tabs column by column, the title then Copy on each card', async () => {
+  it('tabs column by column, the title, its menu then Copy on each card', async () => {
     const user = userEvent.setup()
     // The Build order comes first in the data, but Approve is the earlier column.
     fakeState.factory = overview([app({}, [build, order()])])
     render(<FactoryView />)
     within(column('Approve')).getByRole('button', { name: /Greet people by name/ }).focus()
     const seen: string[] = []
-    for (let i = 0; i < 2; i++) {
+    for (let i = 0; i < 3; i++) {
       await user.tab()
-      seen.push((document.activeElement as HTMLElement).textContent ?? '')
+      const focused = document.activeElement as HTMLElement
+      seen.push(focused.getAttribute('aria-label') || focused.textContent || '')
     }
-    expect(seen[0]).toContain('Copy command')
-    expect(seen[1]).toContain('Filter by date')
+    expect(seen[0]).toBe('Actions for acme/1')
+    expect(seen[1]).toContain('acme/1')
+    expect(seen[2]).toContain('Filter by date')
   })
 
   it('opens a work order and switches app through the store, never the Api', async () => {
@@ -232,7 +235,7 @@ describe('the board', () => {
     expect(spy('openFactory')).toHaveBeenCalledWith({ appId: 'a1', orderId: 'o1' })
     await user.selectOptions(screen.getByRole('combobox', { name: 'App' }), 'a2')
     expect(spy('openFactory')).toHaveBeenCalledWith({ appId: 'a2' })
-    expect(Object.keys(fakeApi)).toEqual([])
+    expect(fakeApi.factoryAct).toBeUndefined()
   })
 
   it('copies a card’s command', async () => {
@@ -240,7 +243,7 @@ describe('the board', () => {
     render(<FactoryView />)
     await user.click(within(column('Approve')).getByRole('button', { name: 'Copy the command for acme/1' }))
     expect(await navigator.clipboard.readText()).toBe('foreman factory show acme/1 --packet')
-    expect(Object.keys(fakeApi)).toEqual([])
+    expect(fakeApi.factoryAct).toBeUndefined()
   })
 })
 
@@ -255,58 +258,76 @@ describe('a new work order', () => {
     await user.type(within(dialog).getByRole('textbox', { name: 'Requirement' }), 'Let people export "reports" as CSV')
     await user.click(copy)
     expect(await navigator.clipboard.readText()).toBe('foreman factory order add acme "Let people export \\"reports\\" as CSV"')
-    expect(Object.keys(fakeApi)).toEqual([])
+    expect(fakeApi.factoryAct).toBeUndefined()
   })
 
-  it('copies with the keyboard shortcut, and Cancel closes it', async () => {
+  it('copies the command instead of filing the order, and Cancel closes it', async () => {
     const user = userEvent.setup()
     render(<FactoryView />)
     await user.click(screen.getByRole('button', { name: 'New work order' }))
     const dialog = await screen.findByRole('dialog', { name: 'New work order' })
     await user.type(within(dialog).getByRole('textbox', { name: 'Requirement' }), 'Add dark mode')
-    await user.keyboard('{Control>}{Enter}{/Control}')
+    await user.click(within(dialog).getByRole('button', { name: /^Copy command/ }))
     expect(await navigator.clipboard.readText()).toBe('foreman factory order add acme "Add dark mode"')
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
     expect(screen.queryByRole('dialog')).toBeNull()
+    expect(fakeApi.factoryAct).toBeUndefined()
   })
 })
 
 describe('Shape’s questions', () => {
-  const asked = (answered?: string): FactoryAppView => ({
-    ...app({}, []),
-    questions: [
-      { id: 'Q1', text: 'Which database?', recommended: 'SQLite', ...(answered ? { answer: answered } : {}) },
-      { id: 'Q2', text: 'Keep a history?', recommended: 'Yes' }
-    ]
-  })
-
-  it('picks the recommendation for each question and copies `answer --accept-recommended`', async () => {
+  const asked = async (answered?: string) => {
+    const view: FactoryAppView = {
+      ...app({ station: 'approve', status: 'waiting' }, []),
+      questions: [
+        { id: 'Q1', text: 'Which database?', recommended: 'SQLite', why: 'No server to run.', ...(answered ? { answer: answered } : {}) },
+        { id: 'Q2', text: 'Keep a history?', recommended: 'Yes' }
+      ]
+    }
+    const page: FactoryAppPageView = {
+      folder: '/work/acme',
+      plan: { path: '/work/acme/plan.md', sha256: 'a'.repeat(64), bytes: 400 },
+      target: 'web',
+      runner: 'docker',
+      shape: { files: [], coverage: [] },
+      open: answered ? 1 : 2,
+      packet: { hash: 'd'.repeat(64), turnLimit: 1500, orders: [], answers: [] },
+      verifies: ['types'],
+      notVerified: []
+    }
+    fakeApi.factoryDetail = vi.fn(async () => ({ enabled: true, app: view, detail: null, page }) as FactoryDetail)
+    fakeState.factory = overview([view])
     const user = userEvent.setup()
-    fakeState.factory = overview([asked()])
     render(<FactoryView />)
+    await user.click(screen.getByRole('tab', { name: 'App' }))
+    await screen.findByRole('group', { name: /Q2 Keep a history\?/ })
+    return user
+  }
+
+  it('picks the recommendation for each question, says why, and copies `answer --accept-recommended`', async () => {
+    const user = await asked()
     const q1 = screen.getByRole('group', { name: /Q1 Which database\?/ })
     expect((within(q1).getByRole('radio', { name: /SQLite/ }) as HTMLInputElement).checked).toBe(true)
     expect(within(q1).getByText('Recommended')).toBeTruthy()
+    expect(screen.getByText('No server to run.')).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Copy the command for acme answers' }))
     expect(await navigator.clipboard.readText()).toBe('foreman factory answer acme --accept-recommended')
-    expect(Object.keys(fakeApi)).toEqual([])
+    expect(fakeApi.factoryAct).toBeUndefined()
   })
 
-  it('adds a typed answer as --set, and waits for its text before offering the command', async () => {
-    const user = userEvent.setup()
-    fakeState.factory = overview([asked()])
-    render(<FactoryView />)
+  it('adds a typed answer as --set, and waits for its text before offering to send or copy', async () => {
+    const user = await asked()
     await user.click(within(screen.getByRole('group', { name: /Q2 Keep a history\?/ })).getByRole('radio', { name: 'Another answer' }))
     expect(screen.queryByRole('button', { name: 'Copy the command for acme answers' })).toBeNull()
-    expect(screen.getByText('Write your answer to copy the command.')).toBeTruthy()
+    expect(screen.getByText('Write your answer to send.')).toBeTruthy()
+    expect((screen.getByRole('button', { name: 'Send answers' }) as HTMLButtonElement).disabled).toBe(true)
     await user.type(screen.getByRole('textbox', { name: 'Your answer to Q2' }), 'Yes, 30 days')
     await user.click(screen.getByRole('button', { name: 'Copy the command for acme answers' }))
     expect(await navigator.clipboard.readText()).toBe('foreman factory answer acme --accept-recommended --set "Q2=Yes, 30 days"')
   })
 
-  it('leaves out a question that already has an answer', () => {
-    fakeState.factory = overview([asked('Postgres')])
-    render(<FactoryView />)
+  it('leaves out a question that already has an answer', async () => {
+    await asked('Postgres')
     expect(screen.queryByRole('group', { name: /Q1/ })).toBeNull()
     expect(screen.getByRole('group', { name: /Q2/ })).toBeTruthy()
   })
@@ -362,14 +383,13 @@ describe('a work order’s page', () => {
   it('shows the packet hash the CLI prints and an approve command that carries it, copied and never run', async () => {
     const user = userEvent.setup()
     open(detail())
-    expect((await screen.findByTestId('packet-hash')).textContent).toBe(HASH)
-    expect(screen.getByText(`foreman factory approve acme/1 --packet ${HASH}`)).toBeTruthy()
-    await user.click(screen.getByRole('button', { name: 'Copy the command for acme/1 approval' }))
+    await user.click(await screen.findByRole('tab', { name: 'Record' }))
+    expect(screen.getByTestId('packet-hash').textContent).toBe(HASH)
+    const bar = screen.getByRole('region', { name: 'Decide on acme/1' })
+    expect(bar.textContent).toContain(HASH.slice(0, 12))
+    await user.click(within(bar).getByRole('button', { name: 'Copy the command for acme/1 approve command' }))
     expect(await navigator.clipboard.readText()).toBe(`foreman factory approve acme/1 --packet ${HASH}`)
-    await user.click(screen.getByRole('button', { name: 'Copy the command for acme/1 send back' }))
-    expect(await navigator.clipboard.readText()).toBe('foreman factory send-back acme/1 --note "…"')
-    // The only Api asked is the read.
-    expect(Object.keys(fakeApi)).toEqual(['factoryDetail'])
+    expect(fakeApi.factoryAct).toBeUndefined()
   })
 
   it('shows Shape’s answers, and says what changed since the last approval', async () => {
@@ -412,7 +432,7 @@ describe('a work order’s page', () => {
     expect(station('Spec').getAttribute('aria-pressed')).toBe('true')
     expect(station('Build').getAttribute('aria-current')).toBe('step')
     expect(screen.getByRole('heading', { name: 'Done at Spec' })).toBeTruthy()
-    expect(Object.keys(fakeApi)).toEqual(['factoryDetail'])
+    expect(fakeApi.factoryAct).toBeUndefined()
   })
 
   it('says what holds a blocked order and when it could be reopened', async () => {
@@ -530,24 +550,25 @@ describe('approval 2: the pull request document', () => {
     expect(within(doc).getAllByText('aaaaaaa').length).toBeGreaterThan(0)
   })
 
-  it('shows the dry run and publish commands to copy, and calls no Api that changes anything', async () => {
+  it('keeps the dry run and publish commands beside the buttons, and copying changes nothing', async () => {
     const user = userEvent.setup()
+    fakeApi.factoryPublishView = vi.fn(async () => ({
+      publishing: { on: true, repo: 'ada/acme', account: 'ada' },
+      accounts: [{ login: 'ada', active: true }],
+      plan: { hash: 'd'.repeat(64), repo: 'ada/acme', account: 'ada', branch: 'factory/1-greet', commit: sha, base: 'main', title: 'Greet people by name', body: 'body', files: ['src/a.ts'], isNew: true },
+      blockers: [],
+      stationRunning: false
+    }))
     open(pr())
-    await screen.findByRole('region', { name: 'Pull request for acme/1' })
-    expect(screen.getByText('Dry run only: nothing was pushed')).toBeTruthy()
+    expect((await screen.findByTestId('plan-hash')).textContent).toBe('d'.repeat(64))
     await user.click(screen.getByRole('button', { name: 'Copy the command for acme/1 dry run' }))
     expect(await navigator.clipboard.readText()).toBe('foreman factory publish acme/1 --dry-run')
     await user.click(screen.getByRole('button', { name: 'Copy the command for acme/1 publish' }))
     expect(await navigator.clipboard.readText()).toBe(`foreman factory publish acme/1 --plan ${'d'.repeat(64)}`)
-    expect(Object.keys(fakeApi)).toEqual(['factoryDetail'])
+    expect(fakeApi.factoryAct).toBeUndefined()
   })
 
-  it('offers only the dry run until a plan exists, and shows nothing before Verify recorded evidence', async () => {
-    open(pr({ commands: { dryRun: 'foreman factory publish acme/1 --dry-run' } }))
-    await screen.findByRole('region', { name: 'Pull request for acme/1' })
-    expect(screen.getByText(/Run the dry run first/)).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Copy the command for acme/1 publish' })).toBeNull()
-    cleanup()
+  it('shows nothing of the pull request before Verify recorded evidence', async () => {
     open(undefined)
     expect(await screen.findByRole('list', { name: 'Stations of acme/1' })).toBeTruthy()
     expect(screen.queryByRole('region', { name: /Pull request for/ })).toBeNull()
@@ -592,7 +613,7 @@ describe('the line and its crew', () => {
     expect(approve.textContent).toContain('You')
     expect(approve.textContent).toContain('No, runs outside the box')
     expect(screen.getByText(/The line is fixed in this version/)).toBeTruthy()
-    expect(Object.keys(fakeApi)).toEqual(['factoryDetail'])
+    expect(fakeApi.factoryAct).toBeUndefined()
   })
 })
 
@@ -669,7 +690,7 @@ describe('records and the scorecard', () => {
     expect(value('Partly verified (never counted as passed)')).toBe('1')
     expect(value('Scenarios')).toBe('4 passed, 2 partly verified, 0 failed')
     expect(screen.getByText(/never counted as passed or as fully verified/)).toBeTruthy()
-    expect(Object.keys(fakeApi)).toEqual(['factoryDetail'])
+    expect(fakeApi.factoryAct).toBeUndefined()
   })
 
   it('opens an order’s record with the times you were needed, and the order from it', async () => {
@@ -718,33 +739,6 @@ describe('the app pages (mocks 09 to 13)', () => {
     await user.click(screen.getByRole('tab', { name: 'App' }))
   }
 
-  it('builds the new-app command from the form and copies it, creating nothing', async () => {
-    const user = userEvent.setup()
-    render(<FactoryView />)
-    await user.click(screen.getByRole('tab', { name: 'New app' }))
-    expect(screen.getByText('Fill in the folder and the plan to see the command.')).toBeTruthy()
-    await user.type(screen.getByRole('textbox', { name: 'Folder for the app' }), 'C:\\apps\\ledger desk')
-    await user.type(screen.getByRole('textbox', { name: 'Plan file' }), 'C:\\apps\\plan.md')
-    await user.click(screen.getByRole('radio', { name: /Electron desktop/ }))
-    await user.type(screen.getByRole('textbox', { name: /Model calls/ }), '900')
-    const command = 'foreman factory new "C:\\apps\\ledger desk" --plan C:\\apps\\plan.md --target electron --turns 900'
-    expect(screen.getByText(command)).toBeTruthy()
-    await user.click(screen.getByRole('button', { name: 'Copy the command for the new app command' }))
-    expect(await navigator.clipboard.readText()).toBe(command)
-    expect(Object.keys(fakeApi)).toEqual([])
-  })
-
-  it('says what each target checks and, for Electron, that the Windows installer is not', async () => {
-    const user = userEvent.setup()
-    render(<FactoryView />)
-    await user.click(screen.getByRole('tab', { name: 'New app' }))
-    const electron = screen.getByRole('radio', { name: /Electron desktop/ }).closest('label') as HTMLElement
-    expect(electron.textContent).toContain('Not checked: The Windows installer')
-    expect(screen.getByRole('radio', { name: /Let Shape recommend/ })).toBeTruthy()
-    await user.type(screen.getByRole('textbox', { name: /Model calls/ }), 'x')
-    expect(screen.getByText('Enter a whole number above zero.')).toBeTruthy()
-  })
-
   it('shows Shape’s questions first, then its files, and never the text of a file changed since', async () => {
     const view: FactoryAppView = { ...app({ station: 'approve', status: 'waiting' }, []), questions: [{ id: 'Q1', text: 'Where is the data kept?', recommended: 'In a file' }] }
     const user = open(view, page({ open: 1 }))
@@ -792,14 +786,14 @@ describe('the app pages (mocks 09 to 13)', () => {
     const user = open({ app: waiting.app, orders: [] }, page())
     await appTab(user)
     expect((await screen.findByTestId('app-packet-hash')).textContent).toBe(HASH)
-    expect(screen.getByText(`foreman factory approve acme --packet ${HASH}`)).toBeTruthy()
-    expect(screen.getByText('foreman factory send-back acme --note "…"')).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Copy the command for acme approve command' }))
+    expect(await navigator.clipboard.readText()).toBe(`foreman factory approve acme --packet ${HASH}`)
     expect(screen.getByText('The Windows installer (NSIS or Squirrel)')).toBeTruthy()
     cleanup()
     const user2 = open({ app: waiting.app, orders: [] }, page({ open: 2 }))
     await appTab(user2)
     expect(await screen.findByText(/2 questions are still open/)).toBeTruthy()
-    expect(screen.queryByText(`foreman factory approve acme --packet ${HASH}`)).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Approve…' })).toBeNull()
   })
 
   it('lists what Setup ran and, for Electron, what the box verifies and what it cannot', async () => {
@@ -829,7 +823,7 @@ describe('the app pages (mocks 09 to 13)', () => {
     expect(within(table).getAllByText('Paused').length).toBe(2)
     await userEvent.setup().click(within(table).getByRole('button', { name: 'Copy the command for acme/3' }))
     expect(await navigator.clipboard.readText()).toBe('foreman factory resume acme/3')
-    expect(Object.keys(fakeApi)).toEqual([])
+    expect(fakeApi.factoryAct).toBeUndefined()
   })
 
   it('shows no usage-limit section when nothing is paused for it', () => {

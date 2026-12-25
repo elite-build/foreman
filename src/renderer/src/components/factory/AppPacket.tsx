@@ -1,12 +1,12 @@
 // The app approval (docs/research/software-factory-impl-2.md §5.2, mock 11): one approval for the whole app, on one page:
 // the work orders in build order with their scenarios (new or keep), the target with what the box can and cannot verify,
-// the questions as answered and the budget. Beside it, what to decide: the packet hash, exactly what
-// `foreman factory show <app> --packet` prints, and the approve command that carries it. Read only (D38): nothing here
-// approves; Copy writes the command to the clipboard. Only the work orders' own scenarios are shown, never withheld variations.
-import { approveCommand, sendBackCommand, type FactoryAppPageView, type FactoryAppView } from '../../../../shared/factoryView'
+// the questions as answered, the budget and the packet hash, exactly what `foreman factory show <app> --packet` prints. The
+// decision is in the bar under the page (DecisionBar). Only the work orders' own scenarios are shown, never withheld
+// variations.
+import type { FactoryAppPageView, FactoryAppView } from '../../../../shared/factoryView'
 import { useT } from '../../i18n'
 import { Callout, Card, Disclosure, Tag } from '../../ui'
-import { CopyCommand } from './CopyCommand'
+import { DecisionBar } from './DecisionBar'
 import { Scenarios } from './ShapeOutput'
 import '../../styles/factory.css'
 
@@ -17,15 +17,14 @@ export function AppPacket({ view, page }: { view: FactoryAppView; page: FactoryA
   const awaiting = app.station === 'approve' && app.status === 'waiting'
   const added = packet.orders.reduce((n, o) => n + o.scenarios.filter((s) => s.kind === 'new').length, 0)
   const kept = packet.orders.reduce((n, o) => n + o.scenarios.filter((s) => s.kind === 'keep').length, 0)
-  const approve = approveCommand(app.name, packet.hash)
-  const sendBack = sendBackCommand(app.name)
   return (
     <section className="factory-packet" aria-labelledby="factory-app-packet">
       <h2 id="factory-app-packet" className="factory-heading">
         {t('factory.appPacket.heading', { app: app.name })}
       </h2>
       <p className="faint small">{t('factory.appPacket.intro')}</p>
-      <div className="factory-packet-body">
+      {page.open > 0 && <Callout tone="warn">{t('factory.appPacket.open', { count: page.open })}</Callout>}
+      {!awaiting && <p className="faint small">{t('factory.appPacket.notWaiting')}</p>}
         <div className="factory-section">
           <h3 className="factory-subheading">{t('factory.appPacket.orders', { count: packet.orders.length, new: added, keep: kept })}</h3>
           {packet.orders.length === 0 ? (
@@ -70,6 +69,10 @@ export function AppPacket({ view, page }: { view: FactoryAppView; page: FactoryA
             )}
             <dt>{t('factory.appPacket.answers')}</dt>
             <dd>{t('factory.appPacket.answerCount', { count: packet.answers.length })}</dd>
+            <dt>{t('factory.packet.hash')}</dt>
+            <dd className="mono factory-hash" data-testid="app-packet-hash">
+              {packet.hash}
+            </dd>
           </dl>
           {page.runner !== 'docker' && <Callout tone="warn">{t(`factory.runner.note.${page.runner}`)}</Callout>}
           {packet.answers.length > 0 && (
@@ -107,30 +110,27 @@ export function AppPacket({ view, page }: { view: FactoryAppView; page: FactoryA
             )}
           </Callout>
         </div>
-        <Card className="factory-packet-side">
-          <h3 className="factory-subheading">{t('factory.packet.decide')}</h3>
-          <span className="faint small">{t('factory.packet.hash')}</span>
-          <Tag mono className="factory-hash" data-testid="app-packet-hash">
-            {packet.hash}
-          </Tag>
-          <p className="faint small">{t('factory.appPacket.fingerprint')}</p>
-          {page.open > 0 && <Callout tone="warn">{t('factory.appPacket.open', { count: page.open })}</Callout>}
-          {awaiting && page.open === 0 ? (
-            <>
-              <div className="factory-side-command">
-                <code className="mono small factory-command">{approve}</code>
-                <CopyCommand command={approve} forRef={t('factory.appPacket.copy.approve', { app: app.name })} />
-              </div>
-              <div className="factory-side-command">
-                <code className="mono small factory-command">{sendBack}</code>
-                <CopyCommand command={sendBack} forRef={t('factory.appPacket.copy.sendBack', { app: app.name })} />
-              </div>
-            </>
-          ) : (
-            !awaiting && <p className="faint small">{t('factory.appPacket.notWaiting')}</p>
-          )}
-        </Card>
-      </div>
+      {awaiting && page.open === 0 && (
+        <DecisionBar
+          appId={app.id}
+          name={app.name}
+          hash={packet.hash}
+          // A budget in model calls is said only when the packet has one, as the page above does: never as 0.
+          summary={
+            packet.turnLimit !== undefined
+              ? t('factory.decision.appSummary', { orders: packet.orders.length, new: added, turns: packet.turnLimit })
+              : t('factory.decision.appSummaryNoTurns', { orders: packet.orders.length, new: added })
+          }
+          details={[
+            t('factory.decision.appHolds', { orders: packet.orders.map((o) => o.ref).join(', '), target: page.target, answers: packet.answers.length }),
+            packet.turnLimit !== undefined
+              ? t('factory.decision.appRuns', { runner: t(`factory.runner.${page.runner}`), turns: packet.turnLimit })
+              : t('factory.decision.appRunsOn', { runner: t(`factory.runner.${page.runner}`) }),
+            t('factory.decision.appNext')
+          ]}
+          sendBackTo={t('factory.station.shape')}
+        />
+      )}
     </section>
   )
 }

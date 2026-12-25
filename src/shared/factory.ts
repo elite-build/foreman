@@ -538,6 +538,8 @@ export interface FactoryQuestion {
   id: string
   text: string
   recommended: string
+  // Why Shape asks, when it said.
+  why?: string
 }
 export interface FactoryOrder {
   id: string
