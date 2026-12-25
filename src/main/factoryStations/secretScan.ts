@@ -2,7 +2,7 @@
 // gitleaks rules when gitleaks is installed, else with Foreman's patterns. Adopting and Verify both use it. Each finding has a
 // fingerprint, a hash of its file, rule and what matched: the owner exempts one finding by it (a fixture's placeholder), never a
 // whole file, so a second token in the same file is still found. The text that matched is never shown.
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -34,7 +34,8 @@ export const unexempted = (findings: readonly SecretFinding[], allowed: Iterable
   return findings.filter((f) => !ok.has(f.fingerprint) && !seen.has(f.fingerprint) && seen.add(f.fingerprint)).sort((a, b) => (a.file === b.file ? a.line - b.line : a.file < b.file ? -1 : 1))
 }
 
-const textOf = (bytes: Buffer): string => (bytes.subarray(0, 8000).includes(0) ? bytes.toString('latin1') : bytes.toString('utf8'))
+const binary = (bytes: Buffer): boolean => bytes.subarray(0, 8000).includes(0)
+const textOf = (bytes: Buffer): string => (binary(bytes) ? bytes.toString('latin1') : bytes.toString('utf8'))
 const fileIn = (dir: string, file: string): string => path.join(dir, ...file.split('/'))
 
 /** gitleaks with the flags `scripts/check-security.mjs` uses, so a repository that passes its own check passes this one. */
@@ -54,15 +55,24 @@ export const runGitleaks: GitleaksScan = async ({ dir, config, work }) => {
   })
   if (code === 'missing') return undefined
   if (code !== 0 && code !== 1) throw new Error(`gitleaks failed (status ${code}), so the secret scan is incomplete.`)
-  const found = JSON.parse(await readFile(report, 'utf8')) as { File?: string; RuleID?: string; StartLine?: number; EndLine?: number }[]
+  return gitleaksFindings(await readFile(report, 'utf8'), dir)
+}
+
+/**
+ * gitleaks' JSON report as findings. --redact keeps the secret out of the report, so the lines it is on are read from the
+ * scanned copy and hashed. A finding whose lines can't be read there (one inside an archive, or a path that isn't a file of
+ * the copy) gets a fingerprint no exemption can name: an empty text would let one exemption cover every later secret there.
+ */
+export async function gitleaksFindings(report: string, dir: string): Promise<SecretFinding[]> {
+  const found = JSON.parse(report) as { File?: string; RuleID?: string; StartLine?: number; EndLine?: number }[]
   const out: SecretFinding[] = []
   for (const f of found) {
     const file = path.relative(dir, path.resolve(dir, f.File ?? '')).replaceAll('\\', '/')
     const rule = f.RuleID ?? 'gitleaks'
     const start = Math.max(1, f.StartLine ?? 1)
-    // --redact keeps the secret out of the report, so the lines it is on are read from the copy and hashed.
-    const lines = textOf(await readFile(fileIn(dir, file)).catch(() => Buffer.alloc(0))).split('\n').slice(start - 1, Math.max(start, f.EndLine ?? start))
-    out.push({ file, line: start, rule, fingerprint: findingFingerprint(file, rule, lines.join('\n').trim()) })
+    const bytes = file && !file.startsWith('..') ? await readFile(fileIn(dir, file)).catch(() => undefined) : undefined
+    const lines = bytes ? textOf(bytes).split('\n').slice(start - 1, Math.max(start, f.EndLine ?? start)).join('\n').trim() : ''
+    out.push({ file, line: start, rule, fingerprint: findingFingerprint(file, rule, lines || `unreadable ${randomUUID()}`) })
   }
   return out
 }
@@ -89,8 +99,19 @@ export async function builtinScan(dir: string, entries: readonly Pick<RepoTreeEn
       if (isSecretFileName(e.path)) out.push(...(await nameFindings(dir, [e.path])))
       continue
     }
-    const text = textOf(await readFile(fileIn(dir, e.path)))
-    for (const m of secretMatches(e.path, text)) out.push({ file: e.path, line: m.line, rule: m.rule, fingerprint: findingFingerprint(e.path, m.rule, m.text) })
+    const bytes = await readFile(fileIn(dir, e.path))
+    // A file with NULs is read byte for byte, and again without them: a token in UTF-16 is its letters with a NUL between.
+    const texts = binary(bytes) ? [bytes.toString('latin1'), bytes.toString('latin1').replaceAll('\0', '')] : [bytes.toString('utf8')]
+    const seen = new Set<string>()
+    for (const [i, text] of texts.entries()) {
+      for (const m of secretMatches(e.path, text)) {
+        if (i > 0 && m.rule === 'secret-file-name') continue
+        const fingerprint = findingFingerprint(e.path, m.rule, m.text)
+        if (seen.has(fingerprint)) continue
+        seen.add(fingerprint)
+        out.push({ file: e.path, line: m.line, rule: m.rule, fingerprint })
+      }
+    }
   }
   return out
 }

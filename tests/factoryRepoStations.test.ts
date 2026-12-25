@@ -459,6 +459,20 @@ describe('Verify on an adopted repository', () => {
     expect(result.reason).toContain('scripts/publication-paths.mjs')
   })
 
+  it('holds when the base has its own gitleaks rules and gitleaks isn’t installed, and uses gitleaks’ findings when it is', async () => {
+    const r = await candidate({ 'src/a.ts': 'export const a = 2\n' }, { '.gitleaks.toml': '[extend]\nuseDefault = true\n' })
+    const kit = r.kit as { gitleaks?: unknown }
+    kit.gitleaks = async () => undefined
+    const ran = r.boxRuns.length
+    expect(await verify(r)).toMatchObject({ outcome: 'hold', reason: expect.stringContaining('gitleaks isn’t installed') })
+    expect(r.boxRuns.length).toBe(ran)
+    kit.gitleaks = async ({ config }: { config: string }) => {
+      expect(await readFile(config, 'utf8')).toContain('useDefault')
+      return [{ file: 'src/a.ts', line: 1, rule: 'generic-api-key', fingerprint: '0123456789abcdef' }]
+    }
+    expect(await verify(r)).toMatchObject({ outcome: 'fail', reason: expect.stringContaining('src/a.ts:1 generic-api-key 0123456789abcdef') })
+  })
+
   it('finds a secret a later commit took out again', async () => {
     const r = await candidate({ 'src/t.ts': `export const t = '${token}'\n` })
     await r.write('src/t.ts', 'export const t = 1\n')

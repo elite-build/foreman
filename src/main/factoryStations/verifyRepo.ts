@@ -49,8 +49,9 @@ interface Test {
  * matched. Each file a commit changes is written as its bytes, outside the folders scanned, with P's gitleaks rules. Only a
  * fingerprint the owner exempted (when adopting, or in the confirmed profile's `[secrets] allow`) lets one finding through.
  */
-async function secretFindings(kit: StationKit, git: AppGit, profile: RepoProfile, allowed: readonly string[], p: string, commits: readonly string[], work: string): Promise<{ findings: SecretFinding[]; scanner: string }> {
-  const rules = await git.readAt(p, profile.secrets?.gitleaks ?? '.gitleaks.toml')
+async function secretFindings(kit: StationKit, git: AppGit, profile: RepoProfile, allowed: readonly string[], p: string, commits: readonly string[], work: string): Promise<{ findings: SecretFinding[]; scanner: string } | { noGitleaks: string }> {
+  const rulesPath = profile.secrets?.gitleaks ?? '.gitleaks.toml'
+  const rules = await git.readAt(p, rulesPath)
   // Outside the folders scanned, and from P: the candidate can't loosen the rules it is read with.
   const config = path.join(work, 'gitleaks.toml')
   if (rules !== undefined) await writeFile(config, rules)
@@ -70,7 +71,11 @@ async function secretFindings(kit: StationKit, git: AppGit, profile: RepoProfile
     before = commit
     if (!entries.length) continue
     let hits: SecretFinding[] | undefined
-    if (rules !== undefined) hits = await (kit.gitleaks ?? runGitleaks)({ dir, config, work })
+    if (rules !== undefined) {
+      hits = await (kit.gitleaks ?? runGitleaks)({ dir, config, work })
+      // The repository's own rules are the scan: Foreman's patterns don't know its allowlist, and would fail what it allows.
+      if (hits === undefined) return { noGitleaks: rulesPath }
+    }
     if (hits) {
       scanner = 'gitleaks'
       hits = [...hits, ...(await nameFindings(dir, entries.map((e) => e.path)))]
@@ -152,6 +157,9 @@ export async function verifyRepo(kit: StationKit, ctx: StationContext): Promise<
     const command = (dir: string): RepoCommand => ({ kit, app, order, station: 'verify', dir, env, signal })
 
     const secrets = await secretFindings(kit, git, profile, [...(app.source?.notSecrets ?? []), ...(profile.secrets?.allow ?? [])], p, commits, work.dir)
+    if ('noGitleaks' in secrets) {
+      return { outcome: 'hold', reason: `The repository has its own secret-scan rules (${secrets.noGitleaks} on the base) and gitleaks isn’t installed on this computer, so the change can’t be scanned by them.`, reopenWhen: 'gitleaks is installed (the version the rules ask for, or later)', evidence: { notVerified } }
+    }
     if (secrets.findings.length) {
       const listed = secrets.findings.slice(0, 10).map(findingLine).join(', ')
       problems.push(`these hold what look like secrets, in a commit of the change (file:line, rule, fingerprint): ${listed}. A real one comes out of every commit; a fixture's placeholder is exempted by its fingerprint in [secrets] allow of the profile, which you confirm`)

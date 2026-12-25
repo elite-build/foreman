@@ -11,7 +11,7 @@ import type { FactoryApp } from '../src/shared/factory'
 import { FactoryAdopt, builtinScan, treeRefusal, type GitleaksScan } from '../src/main/factoryAdopt'
 import { appGitDir, createAppGit } from '../src/main/factoryStations/appGit'
 import { copyStation } from '../src/main/factoryStations/copy'
-import { findingFingerprint } from '../src/main/factoryStations/secretScan'
+import { findingFingerprint, gitleaksFindings } from '../src/main/factoryStations/secretScan'
 import { changedProfile, profileFingerprint, repoProfileOf, repoProfileStation } from '../src/main/factoryStations/profile'
 import { parseRepoProfile, repoProfileToml } from '../src/shared/factoryRepoProfile'
 import type { StationKit } from '../src/main/factoryStations/kit'
@@ -184,6 +184,31 @@ describe('FactoryAdopt', () => {
     const k = found.filter((f) => f.rule === 'private-key')
     expect(k[0].fingerprint).toBe(findingFingerprint('k1.yml', 'private-key', key('placeholder').trimEnd()))
     expect(k[1].fingerprint).not.toBe(findingFingerprint('k2.yml', 'private-key', key('placeholder').trimEnd()))
+  })
+
+  it('finds a token in a UTF-16 file, whose letters have a NUL between them', async () => {
+    const dir = await tempDir()
+    await writeFile(path.join(dir, 'wide.txt'), Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(`a = '${TOKEN}'\nb = 1\n`, 'utf16le')]))
+    const found = await builtinScan(dir, [{ path: 'wide.txt', size: 200 }])
+    expect(found.map((f) => `${f.file}:${f.line} ${f.rule}`)).toEqual(['wide.txt:1 github-token'])
+    expect(found[0].fingerprint).toBe(findingFingerprint('wide.txt', 'github-token', TOKEN))
+  })
+
+  it('reads gitleaks’ redacted report: the lines from the scanned copy, and no fingerprint an exemption could name for one it can’t read', async () => {
+    const dir = await tempDir()
+    await mkdir(path.join(dir, 'src'), { recursive: true })
+    await writeFile(path.join(dir, 'src', 'a.ts'), `one\nconst t = '${TOKEN}'\nthree\n`)
+    // Recorded from gitleaks 8.30 (--redact=100): the secret and the match are REDACTED; an archive's entry is named with '!'.
+    const report = JSON.stringify([
+      { RuleID: 'github-pat', File: path.join(dir, 'src', 'a.ts'), StartLine: 2, EndLine: 2, Secret: 'REDACTED', Match: 'REDACTED', Fingerprint: 'src/a.ts:github-pat:2' },
+      { RuleID: 'github-pat', File: path.join(dir, 'fixtures.zip!inner/key.txt'), StartLine: 1, EndLine: 1, Secret: 'REDACTED', Match: 'REDACTED' }
+    ])
+    const [first, inArchive] = await gitleaksFindings(report, dir)
+    expect(first).toEqual({ file: 'src/a.ts', line: 2, rule: 'github-pat', fingerprint: findingFingerprint('src/a.ts', 'github-pat', `const t = '${TOKEN}'`) })
+    expect(inArchive.file).toBe('fixtures.zip!inner/key.txt')
+    const again = (await gitleaksFindings(report, dir))[1]
+    expect(again.fingerprint).not.toBe(inArchive.fingerprint)
+    expect(inArchive.fingerprint).not.toBe(findingFingerprint('fixtures.zip!inner/key.txt', 'github-pat', ''))
   })
 
   it('counts a file too big to read as a finding in Verify, and only its name when adopting', async () => {
