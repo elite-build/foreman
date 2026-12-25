@@ -364,6 +364,19 @@ describe('publishing', () => {
     expect(sent).toEqual([{ kind: 'publish', appId: 'a1', orderId: 'o1', planHash: PLAN }])
   })
 
+  it('offers no Take it off the line for a work order that is done, which main refuses', async () => {
+    const o = order({ station: 'pull-request', status: 'done' })
+    const pullRequest = { howToTry: '', target: 'web', results: [], checks: [], findings: [], notVerified: [], verified: 'e'.repeat(40), reviewed: 'e'.repeat(40), pullRequest: {}, commands: { dryRun: 'x' } }
+    fakeApi.factoryDetail = vi.fn(async () => ({ enabled: true, app: app({}, [o]), detail: { order: o, scenarios: [], packet: { hash: HASH, files: [], dependencies: [] }, pullRequest } }) as unknown as FactoryDetail)
+    fakeApi.factoryPublishView = vi.fn(async () => view())
+    fakeState.factoryView = { appId: 'a1', orderId: 'o1' }
+    fakeState.factory = overview([app({}, [o])])
+    start()
+    expect(await screen.findByRole('button', { name: 'Push and open draft PR…' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Send back…' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Take it off the line…' })).toBeNull()
+  })
+
   it('keeps Push off while a station runs, and lists why nothing can be published', async () => {
     openPr(view({ plan: undefined, blockers: ['Review is not done.'], stationRunning: true }))
     expect(await screen.findByText('Review is not done.')).toBeTruthy()

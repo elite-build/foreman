@@ -256,7 +256,8 @@ function PlanView({ appId, appName, order, view, reload }: { appId: string; appN
           {t('factory.publish.push')}
         </Button>
         <Button onClick={() => setSendingBack(true)}>{t('factory.decision.sendBack')}</Button>
-        <Button onClick={() => setDiscarding(true)}>{t('factory.discard.button')}</Button>
+        {/* A done work order can't be taken off the line (main refuses it): it is sent back, or left unpublished. */}
+        {order.status !== 'done' && <Button onClick={() => setDiscarding(true)}>{t('factory.discard.button')}</Button>}
         {plan && <CopyCommand command={publishCommand(order.ref, plan.hash)} forRef={t('factory.pr.copy.publish', { ref: order.ref })} />}
       </div>
       <p className="faint small">{t('factory.publish.neverMerges')}</p>
