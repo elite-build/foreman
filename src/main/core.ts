@@ -2100,6 +2100,7 @@ export class Core {
       factoryRunners: this.demoMode ? undefined : this.factoryRunners,
       factoryKey: this.factoryKey,
       factoryPublishing: this.demoMode ? undefined : this.factoryPublishing,
+      factoryAdopt: this.demoMode ? undefined : this.factoryAdopt,
       factoryGitDir: this.factoryGitDir
     }
   }
