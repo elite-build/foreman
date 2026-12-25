@@ -426,6 +426,9 @@ export function needsYou(
   const ask = (ref: string): string =>
     `read it with \`foreman factory show ${ref} --packet\`, then run \`foreman factory approve ${ref} --packet <hash>\`.`
   const unknownReset = (ref: string): string => ` The plan’s usage limit was reached and when it resets isn’t known: run \`foreman factory resume ${ref}\` once it has.`
+  if (app.status === 'waiting' && app.station === 'confirm') {
+    return `The app is waiting for you to confirm its profile: read it with \`foreman factory profile ${appRef}\`, then run \`foreman factory profile ${appRef} --confirm <hash>\`.`
+  }
   if (app.status === 'waiting') return `The app is waiting at ${app.station} for you: ${ask(appRef)}`
   if (app.status === 'blocked') return `The app is blocked at ${app.station}.${because(app.reason)}`
   if (app.status === 'paused') {

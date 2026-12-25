@@ -1,15 +1,18 @@
 // Adopting an existing repository (docs/research/software-factory-adopt.md §2.1 and §4.5), against real git on temporary
 // repositories: what is refused, what never comes across, and the Copy station's checkout.
 import { execFileSync } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { ForemanDb } from '../src/main/db'
 import { FactoryService, STUB_STATIONS, type StationRunners } from '../src/main/factory'
+import type { FactoryApp } from '../src/shared/factory'
 import { FactoryAdopt, builtinScan, treeRefusal, type GitleaksScan } from '../src/main/factoryAdopt'
 import { appGitDir, createAppGit } from '../src/main/factoryStations/appGit'
 import { copyStation } from '../src/main/factoryStations/copy'
+import { changedProfile, profileFingerprint, repoProfileOf, repoProfileStation } from '../src/main/factoryStations/profile'
+import { parseRepoProfile, repoProfileToml } from '../src/shared/factoryRepoProfile'
 import type { StationKit } from '../src/main/factoryStations/kit'
 import { makeRepo, tempDir, waitFor } from './helpers'
 
@@ -40,10 +43,11 @@ async function rig(gitleaks: GitleaksScan = async () => undefined) {
   const db = new ForemanDb(path.join(dataDir, 'foreman.db'))
   opened.push(db)
   const kit = { git: (app: { id: string; folder: string }) => createAppGit(app.folder, appGitDir(dataDir, app.id), dataDir) } as unknown as StationKit
-  const stations: StationRunners = { app: { ...STUB_STATIONS.app, copy: copyStation(kit) }, order: STUB_STATIONS.order }
+  Object.assign(kit, { blobs: { put: (t: string) => db.putFactoryBlob(t), get: (s: string) => db.factoryBlob(s) } })
+  const stations: StationRunners = { app: { ...STUB_STATIONS.app, copy: copyStation(kit), profile: repoProfileStation(kit) }, order: STUB_STATIONS.order }
   const factory = new FactoryService({ db: () => db, enabled: () => true, stations })
   const adopt = new FactoryAdopt({ factory: () => factory, dataDir, gitleaks })
-  return { dataDir, db, factory, adopt }
+  return { dataDir, db, factory, adopt, kit }
 }
 
 const nothingKept = async (dataDir: string, factory: FactoryService): Promise<void> => {
@@ -70,7 +74,7 @@ describe('FactoryAdopt', () => {
     expect(app.source).toMatchObject({ base: 'main', baseCommit: head, files: 2 })
     expect(app.folder.startsWith(path.join(r.dataDir, 'factory', 'repos'))).toBe(true)
     expect(app.line.name).toBe('repo-order')
-    await waitFor(() => expect(r.factory.app(app.id)?.position).toMatchObject({ station: 'profile' }))
+    await waitFor(() => expect(r.factory.app(app.id)?.position).toMatchObject({ station: 'confirm', status: 'waiting' }))
 
     expect(await readFile(path.join(app.folder, 'README.md'), 'utf8')).toBe('one\n')
     expect((await readdir(app.folder)).sort()).toEqual(['README.md', 'src'])
@@ -151,5 +155,68 @@ describe('FactoryAdopt', () => {
     await writeFile(path.join(dir, 'key.pem'), 'x')
     const entries = ['bin', 'key.pem'].map((p) => ({ path: p, mode: '100644', blob: 'x', size: 10 }))
     expect(await builtinScan(dir, entries)).toEqual(['key.pem'])
+  })
+})
+
+const OWN = readFileSync(path.join(__dirname, 'fixtures', 'factory-adopt', 'foreman.factory.toml'), 'utf8')
+
+async function confirmable(files: Record<string, string>) {
+  const source = await repoWith(files)
+  const r = await rig()
+  const app = await r.adopt.adopt({ name: 'shop', from: source })
+  await waitFor(() => expect(r.factory.app(app.id)?.position).toMatchObject({ station: 'confirm', status: 'waiting' }))
+  return { ...r, source, app: r.factory.app(app.id) as FactoryApp }
+}
+
+describe('the profile of an adopted repository', () => {
+  it('proposes the base commit’s file, and pins what the owner confirms by its hash', async () => {
+    const r = await confirmable({ '.foreman/factory.toml': OWN })
+    const hash = r.factory.appPacket(r.app.id).hash
+    expect(hash).toBe(profileFingerprint(parseRepoProfile(OWN).profile!))
+    expect(r.app.position.packetHash).toBe(hash)
+    await expect(r.factory.confirmProfile(r.app.id, 'abcdefabcdef')).rejects.toThrow(/changed/)
+
+    // A file planted in the checkout changes nothing: it is read from the commit, and then from the pin.
+    await writeFile(path.join(r.app.folder, '.foreman', 'factory.toml'), OWN.replace('npm run typecheck', 'echo pwned'))
+    await r.factory.confirmProfile(r.app.id, hash.slice(0, 12))
+    const app = r.factory.app(r.app.id) as FactoryApp
+    expect(app.source?.profile?.fingerprint).toBe(hash)
+    expect(repoProfileOf(app, (s) => r.db.factoryBlob(s)).checks[0].command).toBe('npm run typecheck')
+    expect(app.position.station).not.toBe('confirm')
+  })
+
+  it('proposes one from the files when there is none, carrying the owner’s marks', async () => {
+    const source = await repoWith({ 'package.json': '{"scripts":{"typecheck":"tsc"}}', 'package-lock.json': '{}', 'tests/fixture.ts': `const t = '${TOKEN}'\n` })
+    const r = await rig()
+    const app = await r.adopt.adopt({ name: 'shop', from: source, notSecrets: ['tests/fixture.ts'] })
+    await waitFor(() => expect(r.factory.app(app.id)?.position.station).toBe('confirm'))
+    const draft = parseRepoProfile(r.factory.profileDraft(app.id) as string).profile!
+    expect(draft.secrets?.allow).toEqual(['tests/fixture.ts'])
+    expect(draft.checks.map((c) => c.command)).toContain('npm run typecheck')
+  })
+
+  it('takes the owner’s edit, validated, under its own hash', async () => {
+    const r = await confirmable({ '.foreman/factory.toml': OWN })
+    await expect(r.factory.setProfileDraft(r.app.id, 'version = 9')).rejects.toThrow(/version/)
+    const edited = repoProfileToml({ ...parseRepoProfile(OWN).profile!, env: { CI: '2' } })
+    const { hash } = await r.factory.setProfileDraft(r.app.id, edited)
+    expect(r.factory.app(r.app.id)?.position.packetHash).toBe(hash)
+    await r.factory.confirmProfile(r.app.id, hash)
+    expect(r.factory.app(r.app.id)?.source?.profile?.fingerprint).toBe(hash)
+  })
+
+  it('holds on a profile main’s file no longer matches, and not while main lacks one', async () => {
+    const r = await confirmable({ '.foreman/factory.toml': OWN })
+    const app = createAppGit(r.app.folder, appGitDir(r.dataDir, r.app.id), r.dataDir)
+    const confirmed = profileFingerprint(parseRepoProfile(OWN).profile!)
+    const base = r.app.source!.baseCommit!
+    expect(await changedProfile(app, base, confirmed)).toBeUndefined()
+    await writeFile(path.join(r.source, '.foreman', 'factory.toml'), OWN.replace('affected_limit = 200', 'affected_limit = 100'))
+    await git(r.source, 'commit', '-qam', 'change')
+    const next = await app.fetchRef(r.source, 'main')
+    expect(await changedProfile(app, next, confirmed)).toContain('affected_limit = 100')
+    await git(r.source, 'rm', '-q', '.foreman/factory.toml')
+    await git(r.source, 'commit', '-qm', 'gone')
+    expect(await changedProfile(app, await app.fetchRef(r.source, 'main'), confirmed)).toBeUndefined()
   })
 })

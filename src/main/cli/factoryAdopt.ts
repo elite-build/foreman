@@ -2,7 +2,9 @@
 import type { FactoryNewResult } from '../../shared/cli/factory'
 import type { FactoryAdopt } from '../factoryAdopt'
 import type { FactoryService } from '../factory'
-import { appRefOf, appRow, factoryOn, wrap } from './factory'
+import { parseRepoProfile } from '../../shared/factoryRepoProfile'
+import { profileFingerprint } from '../factoryStations/profile'
+import { appRefOf, appRow, factoryOn, findApp, wrap } from './factory'
 import { CliCodedError, type CliHost } from './host'
 import { numberParam, paramsObject, textParam, type MethodDef } from './kit'
 import { refused } from './refs'
@@ -48,12 +50,34 @@ const adoptApp: MethodDef = {
       app: row,
       text: [
         `Adopted ${source?.url} (${source?.base} at ${source?.baseCommit?.slice(0, 12)}) as ${app.name}: ${source?.files} files, copied into Foreman’s data folder.`,
-        'Its own working tree was not read. Next: `foreman factory profile ' + appRefOf(app, apps) + '`.'
+        `Its own working tree was not read. Next: \`foreman factory profile ${appRefOf(app, apps)}\`.`
       ].join('\n')
     }
   }
 }
 
+const profile: MethodDef = {
+  tier: 'admin',
+  async handle(host, params): Promise<{ hash: string; confirmed: boolean; toml: string; text: string }> {
+    const factory = await factoryOn(host)
+    const p = paramsObject(params)
+    const app = findApp(factory.apps(), textParam(p, 'app'))
+    if (!app.source) throw refused(`${app.name} isn’t an adopted repository.`)
+    const edited = textParam(p, 'toml', { optional: true })
+    const confirm = textParam(p, 'confirm', { optional: true })
+    if (edited !== undefined) await wrap(() => factory.setProfileDraft(app.id, edited))
+    if (confirm !== undefined) await wrap(() => factory.confirmProfile(app.id, confirm))
+    const toml = factory.profileDraft(app.id)
+    if (toml === undefined) throw refused(`${app.name} has no profile yet: Copy and Profile run first. \`foreman factory status ${app.name}\` says where it is.`)
+    const parsed = parseRepoProfile(toml)
+    const hash = parsed.profile ? profileFingerprint(parsed.profile) : ''
+    const confirmed = factory.app(app.id)?.source?.profile?.fingerprint === hash
+    const first = confirmed ? `# Confirmed (${hash.slice(0, 12)}).` : `# Not confirmed. To confirm it: foreman factory profile ${app.name} --confirm ${hash.slice(0, 12)}`
+    return { hash, confirmed, toml, text: `${first}\n${toml.replace(/\n+$/, '')}` }
+  }
+}
+
 export const FACTORY_ADOPT_METHODS: Record<string, MethodDef> = {
-  'factory-adopt': adoptApp
+  'factory-adopt': adoptApp,
+  'factory-profile': profile
 }

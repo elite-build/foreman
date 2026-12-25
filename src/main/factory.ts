@@ -44,6 +44,8 @@ import {
   type OrderStation,
   type PausedFor
 } from '../shared/factory'
+import { REPO_PROFILE_PATH, parseRepoProfile } from '../shared/factoryRepoProfile'
+import { profileFingerprint } from './factoryStations/profile'
 import { RESUME_BUFFER_MS } from '../shared/usageLimit'
 import { DEFAULT_RUNNER_SETTING, isFactoryRunner, runnerOfSettings, runnerResidual, runnerSetting, runnersIn, type FactoryRunner } from '../shared/factoryRunner'
 import { BUILT_IN_PROFILES, TARGET_CHOICES, WEB_PROFILE, profileFingerprintText } from '../shared/factoryProfiles'
@@ -366,6 +368,20 @@ export class FactoryService {
 
   // ---- packets ----
 
+  /** An adopted repository waits at more than one person station; each shows its own packet. */
+  private repoPacketText(app: FactoryApp): { text: string; hash: string } | undefined {
+    if (!app.source || app.position.station !== 'confirm') return undefined
+    const draft = this.profileDraft(app.id)
+    const parsed = draft === undefined ? undefined : parseRepoProfile(draft)
+    return { text: draft ?? '', hash: parsed?.profile ? profileFingerprint(parsed.profile) : sha256Hex(draft ?? '') }
+  }
+
+  /** The profile proposed last for an adopted repository (the Profile station's, or the owner's own edit of it). */
+  profileDraft(appId: string): string | undefined {
+    const last = this.db.factoryEvents(appId, { orderId: null }).filter((e) => e.kind === 'artifact' && e.data.name === REPO_PROFILE_PATH).at(-1)
+    return typeof last?.data.sha256 === 'string' ? this.db.factoryBlob(last.data.sha256) : undefined
+  }
+
   private appPacketOf(app: FactoryApp, orders: FactoryOrder[]): { packet: AppPacket; text: string; hash: string } {
     const packet: AppPacket = {
       kind: 'app',
@@ -381,6 +397,8 @@ export class FactoryService {
       ...(app.shape?.estimate ? { estimate: app.shape.estimate } : {}),
       orders: orders.map((o) => ({ seq: o.seq, title: o.spec.title, scenarios: o.spec.scenarios }))
     }
+    const repo = this.repoPacketText(app)
+    if (repo) return { packet, ...repo }
     const text = packetText(packet)
     return { packet, text, hash: sha256Hex(text) }
   }
@@ -509,6 +527,62 @@ export class FactoryService {
       this.pending.add(app.id)
       this.schedule(app.id)
       return app
+    })
+  }
+
+  /**
+   * The owner's own text for an adopted repository's profile. It is validated and becomes what waits to be confirmed, under its
+   * own hash. Before the line has passed `confirm` it replaces the proposal; afterwards it is the next one to confirm.
+   */
+  async setProfileDraft(appId: string, text: string): Promise<{ hash: string }> {
+    return this.serial(async () => {
+      this.requireOn()
+      const app = this.mustApp(appId)
+      if (!app.source) throw new FactoryError('refused', `${app.name} isn’t an adopted repository.`)
+      const parsed = parseRepoProfile(text)
+      if (!parsed.profile) throw new FactoryError('invalid', `That profile can’t be used: ${parsed.problems.join('; ')}`)
+      const hash = profileFingerprint(parsed.profile)
+      this.tx(() => {
+        this.recordArtifacts(appId, undefined, [{ name: REPO_PROFILE_PATH, text }])
+        const at = this.mustApp(appId).position
+        if (at.status === 'waiting' && at.station === 'confirm') this.apply(appId, undefined, { kind: 'repacket', station: 'confirm', packet: hash })
+        else this.pending.add(appId)
+      })
+      return { hash }
+    })
+  }
+
+  /**
+   * The owner confirms the proposed profile by its hash (D44). It is pinned on the app: every later station reads that, never a
+   * file in the checkout. At `confirm` the line goes on to Baseline; a finished app line only takes the new pin.
+   */
+  async confirmProfile(appId: string, hashPrefix: string): Promise<{ fingerprint: string }> {
+    return this.serial(async () => {
+      this.requireOn()
+      if (!hex.test(hashPrefix)) throw new FactoryError('invalid', 'The hash must be 12 to 64 lowercase hex characters, as `foreman factory profile` prints it.')
+      const app = this.mustApp(appId)
+      if (!app.source) throw new FactoryError('refused', `${app.name} isn’t an adopted repository.`)
+      const waiting = app.position.status === 'waiting' && app.position.station === 'confirm'
+      if (!waiting && app.position.status !== 'done') throw new FactoryError('refused', `Nothing of ${app.name} waits for its profile: it is ${app.position.status} at ${app.position.station}.`)
+      const text = this.profileDraft(appId)
+      const parsed = text === undefined ? undefined : parseRepoProfile(text)
+      if (text === undefined || !parsed?.profile) throw new FactoryError('refused', `${app.name} has no profile to confirm.`)
+      const fingerprint = profileFingerprint(parsed.profile)
+      if (!fingerprint.startsWith(hashPrefix) || (waiting && app.position.packetHash !== fingerprint)) {
+        throw new FactoryError('refused', `The profile has changed: its hash is now ${fingerprint.slice(0, 12)}. Read it again with \`foreman factory profile ${app.name}\`.`)
+      }
+      const source: RepoSource = { ...app.source, profile: { blob: this.db.putFactoryBlob(text), fingerprint } }
+      if (waiting) this.apply(appId, undefined, { kind: 'approve', station: 'confirm', packet: fingerprint }, { patch: { source }, data: { via: 'cli' } })
+      else {
+        const at = this.iso()
+        this.tx(() => {
+          this.db.appendFactoryEvent({ appId, orderId: null, kind: 'approve', data: { station: 'confirm', packet: fingerprint, via: 'cli' }, at })
+          this.db.putFactoryApp({ ...app, source, updatedAt: at }, '', appPhase(app.position, this.db.factoryOrders(appId)))
+          this.pending.add(appId)
+        })
+      }
+      this.schedule(appId)
+      return { fingerprint }
     })
   }
 
@@ -1604,7 +1678,7 @@ export class FactoryService {
     const line = lineOf(app, orderId === undefined ? 'app' : 'order')
     const next = line.stations[line.stations.indexOf(station) + 1]
     if (next === undefined || line.who[next] !== 'person') return undefined
-    if (orderId === undefined) return this.appPacketOf(app, orders).hash
+    if (orderId === undefined) return this.appPacketOf({ ...app, position: { ...app.position, station: next as FactoryApp['position']['station'] } }, orders).hash
     return this.orderPacketOf(app, orders.find((o) => o.id === orderId) as FactoryOrder).hash
   }
 }

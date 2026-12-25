@@ -4,7 +4,7 @@ import type { StationRunner, StationRunners } from '../factory'
 import { buildStation } from './build'
 import { copyStation } from './copy'
 import type { StationKit } from './kit'
-import { ProfileUnavailable } from './profile'
+import { ProfileUnavailable, repoProfileStation } from './profile'
 import { pullRequestStation } from './pullRequest'
 import { reviewStation } from './review'
 import { setupStation } from './setup'
@@ -26,7 +26,7 @@ const heldOnProfile =
 
 export function makeStations(kit: StationKit): StationRunners {
   return {
-    app: { copy: copyStation(kit), shape: heldOnProfile(shapeStation(kit)), setup: heldOnProfile(setupStation(kit)) },
+    app: { copy: copyStation(kit), profile: repoProfileStation(kit), shape: heldOnProfile(shapeStation(kit)), setup: heldOnProfile(setupStation(kit)) },
     order: {
       spec: heldOnProfile(specStation(kit)),
       tests: heldOnProfile(testsStation(kit)),

@@ -1,4 +1,5 @@
 // `foreman factory adopt` and the other adopted-repository commands: the runners that send the words and print what comes back.
+import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { parseLimitUsd, parseTurns } from '../../shared/factory'
 import { usageError } from '../client'
@@ -49,6 +50,24 @@ const adopt: Run = async (ctx) => {
   )
 }
 
+const PROFILE_USAGE = 'foreman factory profile <app> [--file <toml>] [--confirm <hash>]'
+
+const profile: Run = async (ctx) => {
+  noMoreWords(ctx, 1, PROFILE_USAGE)
+  const [app] = ctx.args
+  if (!app) throw usageError(`Name the app: ${PROFILE_USAGE}`)
+  const file = str(ctx.opts.file)
+  const confirm = str(ctx.opts.confirm)
+  let toml: string | undefined
+  if (file !== undefined) {
+    toml = await readFile(path.resolve(ctx.cwd, file), 'utf8').catch(() => {
+      throw usageError(`Can’t read ${file}.`)
+    })
+  }
+  printText(ctx, await ctx.send<{ text: string }>('factory-profile', { app, ...(toml !== undefined ? { toml } : {}), ...(confirm ? { confirm } : {}) }))
+}
+
 export const factoryAdoptRunners: Record<string, Run> = {
-  'factory adopt': adopt
+  'factory adopt': adopt,
+  'factory profile': profile
 }

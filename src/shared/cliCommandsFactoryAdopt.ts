@@ -1,11 +1,15 @@
 // `foreman factory …`, the adopted-repository group (docs/research/software-factory-adopt.md §2): the software factory working
 // on an existing repository. `cliCommandsFactory.ts` includes it; the table test is tests/cliFactoryAdopt.test.ts.
 import type { CommandSpec } from './cliCommands'
-import { FACTORY_OFF_NOTE } from './cliCommandsFactoryKit'
+import { APP_REF, FACTORY_OFF_NOTE } from './cliCommandsFactoryKit'
 
 const ADOPT_DETAILS = `Copies one branch of an existing repository into Foreman's data folder and starts its line: Copy, Profile, your confirmation of the profile, Baseline, your request, Shape and your approval. Only that branch's commits come across, never the working tree: not uncommitted or untracked files, not .env or other ignored files, not other branches, stashes, hooks or git config. Nothing is written to the source.
 Give a GitHub repository with --repo (and --account for a private one, naming the gh account) or a repository on this computer with --from. It is refused when the branch holds links, submodules, more than 50,000 files or 2 GB, or what looks like a secret: the repository's own .gitleaks.toml is used when gitleaks is installed, else Foreman's own patterns. The refusal names files and never what matched; --not-secret names the ones that are test fixtures.
 Where the work runs is \`foreman factory runner\`'s to choose. Exit codes: 0 adopted, 2 a missing or unusable option, 7 refused, or the factory is off. Never from an agent turn.
+${FACTORY_OFF_NOTE}`
+
+const PROFILE_DETAILS = `An adopted repository is described by .foreman/factory.toml: how to install it, its checks and tests, what no work order may change, its guides and its pull request. It is read from the base branch's commit, never from a folder an agent writes, and the line runs on the version you confirm, by its hash, whether or not it is on the base branch yet. Commit it yourself when you want it there: \`foreman factory profile <app> > .foreman/factory.toml\` prints it as a file.
+Without options it prints the proposed or confirmed profile, with the command that confirms it in its first line. --file replaces the proposal with your edited text, which is validated (problems are listed by key). --confirm <hash> pins it on the app. Exit codes: 0 done, 2 a missing or unusable option, 7 refused (the profile changed), 8 no such app. Setting or confirming is never from an agent turn.
 ${FACTORY_OFF_NOTE}`
 
 export const FACTORY_ADOPT_COMMANDS: CommandSpec[] = [
@@ -29,5 +33,21 @@ export const FACTORY_ADOPT_COMMANDS: CommandSpec[] = [
     details: ADOPT_DETAILS,
     tier: 'admin',
     noAssistant: 'it copies a repository of yours into the factory, which is yours to decide'
+  },
+  {
+    path: ['factory', 'profile'],
+    group: 'work',
+    summary: 'Show, edit or confirm an adopted repository’s factory profile',
+    usage: 'foreman factory profile <app> [--file <toml>] [--confirm <hash>]',
+    args: [APP_REF],
+    options: {
+      file: { type: 'string', value: '<toml>', help: 'Replace the proposal with this file' },
+      confirm: { type: 'string', value: '<hash>', help: 'Confirm the profile with this hash (12 characters or more)' }
+    },
+    examples: ['foreman factory profile foreman', 'foreman factory profile foreman --file factory.toml', 'foreman factory profile foreman --confirm 1a2b3c4d5e6f'],
+    exitCodes: { 2: 'A missing or unusable option', 7: 'Refused (the profile changed, or nothing waits), or the factory is off', 8: 'No such app' },
+    details: PROFILE_DETAILS,
+    tier: 'admin',
+    noAssistant: 'the profile says what the factory runs on your computer and may change, which is yours to decide'
   }
 ]
