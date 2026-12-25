@@ -1,4 +1,5 @@
 // The methods of the adopted-repository commands (docs/research/software-factory-adopt.md §2).
+import { baselineVerdict, redId, setAside } from '../../shared/factoryBaseline'
 import type { FactoryNewResult } from '../../shared/cli/factory'
 import type { FactoryAdopt } from '../factoryAdopt'
 import type { FactoryService } from '../factory'
@@ -6,7 +7,7 @@ import { parseRepoProfile } from '../../shared/factoryRepoProfile'
 import { profileFingerprint } from '../factoryStations/profile'
 import { appRefOf, appRow, factoryOn, findApp, wrap } from './factory'
 import { CliCodedError, type CliHost } from './host'
-import { numberParam, paramsObject, textParam, type MethodDef } from './kit'
+import { flagParam, numberParam, paramsObject, textList, textParam, type MethodDef } from './kit'
 import { refused } from './refs'
 
 async function adoptOn(host: CliHost): Promise<{ factory: FactoryService; adopt: FactoryAdopt }> {
@@ -77,7 +78,44 @@ const profile: MethodDef = {
   }
 }
 
+const baseline: MethodDef = {
+  tier: 'admin',
+  async handle(host, params): Promise<{ text: string }> {
+    const factory = await factoryOn(host)
+    const p = paramsObject(params)
+    const app = findApp(factory.apps(), textParam(p, 'app'))
+    if (!app.source) throw refused(`${app.name} isn’t an adopted repository.`)
+    if (flagParam(p, 'run')) {
+      await wrap(() => factory.rerunBaseline(app.id))
+      return { text: `Baseline of ${app.name} runs again. \`foreman factory wait ${app.name}\` returns when it needs you.` }
+    }
+    const { report, quarantine } = factory.baselineOf(app.id)
+    if (!report) return { text: `${app.name} has no Baseline yet: \`foreman factory status ${app.name}\` says where it is.` }
+    const lines = [
+      `Baseline of ${report.commit.slice(0, 12)}, ${report.at}: ${baselineVerdict(report, quarantine).reason}`,
+      `${report.environment}; install ${Math.round(report.installMs / 1000)} s, suite ${Math.round(report.suiteMs / 1000)} s`,
+      ...report.checks.map((c) => `  check ${c.name}: ${c.outcome}`),
+      ...report.red.map((t) => `  red: ${redId(t)}${setAside(t, quarantine) ? ' (set aside)' : ''}`),
+      ...report.flaky.map((t) => `  flaky: ${redId(t)}`)
+    ]
+    return { text: lines.join('\n') }
+  }
+}
+
+const quarantine: MethodDef = {
+  tier: 'admin',
+  async handle(host, params): Promise<{ text: string }> {
+    const factory = await factoryOn(host)
+    const p = paramsObject(params)
+    const app = findApp(factory.apps(), textParam(p, 'app'))
+    const { aside } = await wrap(() => factory.quarantine(app.id, textList(p, 'tests'), textParam(p, 'reopenWhen')))
+    return { text: `Set aside for ${app.name}: ${aside.join('; ')}.` }
+  }
+}
+
 export const FACTORY_ADOPT_METHODS: Record<string, MethodDef> = {
+  'factory-baseline': baseline,
+  'factory-quarantine': quarantine,
   'factory-adopt': adoptApp,
   'factory-profile': profile
 }

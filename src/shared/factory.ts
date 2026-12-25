@@ -472,6 +472,10 @@ export interface RepoSource {
   // Absent until the owner confirms the profile.
   profile?: { blob: string; fingerprint: string }
 }
+// `factory_settings` keys of an adopted repository: the last Baseline's report, and the tests the owner set aside.
+export const baselineSetting = (appId: string): string => `baseline:${appId}`
+export const quarantineSetting = (appId: string): string => `quarantine:${appId}`
+
 export interface FactoryApp {
   // randomUUID
   id: string
@@ -586,6 +590,8 @@ export type FactoryEventKind =
   | 'artifact'
   | 'published'
   | 'ci-receipt'
+  // { tests, reopenWhen }: red tests of an adopted repository the owner set aside
+  | 'quarantined'
 export interface FactoryEvent {
   seq: number
   appId: string
@@ -625,6 +631,9 @@ export interface Evidence {
   notVerified?: string[]
   findings?: { severity: 'high' | 'medium' | 'low' | 'info'; file?: string; line?: number; text: string }[]
   ciReceipt?: { head: string; mergeSha?: string; runs: { id: number; job: string; conclusion: string }[]; note?: string }
+  // An adopted repository's Baseline: tests red once and green on a rerun, and red tests the owner set aside.
+  flaky?: string[]
+  quarantined?: string[]
 }
 
 // `skipped` and `neutral` never count as passed (lesson 5).
@@ -632,6 +641,7 @@ export const countsAsPassed = (o: TestOutcome): boolean => o === 'passed'
 
 const EVIDENCE_KEYS: Readonly<Record<string, readonly (keyof Evidence)[]>> = {
   setup: ['checks'],
+  baseline: ['checks', 'flaky', 'quarantined'],
   tests: ['checks'],
   build: ['checks'],
   verify: ['results', 'checks', 'frozen', 'dependencies', 'howToTry', 'notVerified'],
@@ -698,6 +708,8 @@ export function evidenceProblems(station: string, e: unknown): string[] {
   if (has('dependencies')) shape('dependencies', e.dependencies, { added: strings, allowed: strings }, {}, out)
   if (has('howToTry') && !isStr(e.howToTry)) out.push('howToTry must be text.')
   if (has('notVerified') && !strings(e.notVerified)) out.push('notVerified must be a list of text.')
+  if (has('flaky') && !strings(e.flaky)) out.push('flaky must be a list of text.')
+  if (has('quarantined') && !strings(e.quarantined)) out.push('quarantined must be a list of text.')
   if (has('findings')) each('findings', e.findings, out, (at, x) => shape(at, x, { severity: oneOf(SEVERITIES), text: isStr }, { file: isStr, line: isCount }, out))
   if (has('ciReceipt')) {
     const run: Check = exact(3, (x) => isCount(x.id) && isStr(x.job) && isStr(x.conclusion))

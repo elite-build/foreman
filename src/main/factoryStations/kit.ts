@@ -96,6 +96,11 @@ export interface StationKit {
   halted(): string | null
   planText(appId: string): string
   now(): number
+  // The runner this station's runs go to. Only the stations of an adopted repository ask.
+  runner?(appId: string): FactoryRunner
+  // Foreman's own records about an app (`factory_settings`), and where an app's installed `node_modules` are cached.
+  records?: { get<T>(key: string): T | undefined; put(key: string, value: unknown): void }
+  cacheDir?(appId: string, key: string): string
 }
 
 export interface StationDeps {
@@ -152,6 +157,9 @@ export function createStationKit(deps: StationDeps): StationKit {
       return typeof s === 'object' && typeof s.reason === 'string' ? s.reason : ''
     },
     planText: (appId) => deps.db().factoryPlanText(appId) ?? '',
-    now: () => Date.now()
+    now: () => Date.now(),
+    runner: (appId) => deps.runners?.stationRunner(appId) ?? 'docker',
+    records: { get: (key) => deps.db().factorySetting(key), put: (key, value) => deps.db().putFactorySetting(key, value) },
+    cacheDir: (appId, key) => path.join(deps.dataDir, 'factory', 'cache', appId.replace(/[^a-z0-9]/gi, '').slice(0, 8), key.replace(/[^a-z0-9]/gi, ''))
   }
 }

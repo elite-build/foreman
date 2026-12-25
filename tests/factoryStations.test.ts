@@ -46,7 +46,7 @@ describe('makeStations', () => {
   it('gives every station of both lines a runner, and nothing else', async () => {
     const { kit } = await kitRig()
     const stations = makeStations(kit)
-    expect(Object.keys(stations.app).sort()).toEqual(['copy', 'profile', 'setup', 'shape'])
+    expect(Object.keys(stations.app).sort()).toEqual(['baseline', 'copy', 'profile', 'setup', 'shape'])
     expect(Object.keys(stations.order).sort()).toEqual(['build', 'pull-request', 'review', 'spec', 'tests', 'verify'])
     // They are exactly the order's stations that are not a person's.
     expect(ORDER_LINE.stations.filter((s) => ORDER_LINE.who[s] !== 'person').sort()).toEqual(Object.keys(stations.order).sort())
@@ -61,7 +61,7 @@ describe('makeStations', () => {
     for (const [name, run] of Object.entries(stations.order)) results.push([`order.${name}`, (await run(bare)).outcome])
     // Not one of them is the month-1 stub: with no plan, no shape, no pin, no baseline, no candidate and no verified commit, each holds or fails.
     for (const [name, outcome] of results) expect(['hold', 'fail'], name).toContain(outcome)
-    expect(results).toHaveLength(10)
+    expect(results).toHaveLength(11)
     // And without an order the order stations fail, as the stubs never did.
     for (const [name, run] of Object.entries(stations.order)) expect((await run(ctxOf())).outcome, name).toBe('fail')
   })

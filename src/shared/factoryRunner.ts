@@ -11,7 +11,7 @@ export const DEFAULT_RUNNER_SETTING = 'runner:default'
 
 /** What an order's evidence says when work ran outside the sealed box. First in `notVerified`, so the pull request opens with it. */
 export const NOT_SEALED =
-  'Not sealed: agent code ran as you, with your files and logins. It could have run the foreman command as you (approving, publishing, changing runners) and rewritten Foreman’s records, this one included, and the app could have answered the judge itself.'
+  'Not sealed: agent code ran as you, with your files and logins. It could have run the foreman command as you (approving, publishing, changing runners), pushed, opened or merged pull requests as you, and rewritten Foreman’s records, this one included, and the app could have answered the judge itself.'
 export const PARTLY_SEALED = 'Partly sealed: the WSL distro has no internet allowlist, the model token was in the agent’s environment, and it shares one Linux VM with your other WSL distros and Docker Desktop.'
 /** Said where host and WSL runs have no meter: the proxy is what counts a run’s cost and turns. */
 export const NO_METER = 'No spend or turn meter ran: only each run’s own turn limit applied.'

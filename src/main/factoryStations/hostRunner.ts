@@ -15,7 +15,8 @@
 // quits. NOT_SEALED says so in every order that ran here.
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { mkdir, rm, symlink } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
+import os from 'node:os'
 import net from 'node:net'
 import path from 'node:path'
 import { bundledClaudeExecutable, agentBaseEnv, findOnPath, isWindows, killProcessTree, treeSpawnOptions } from '../platform'
@@ -43,6 +44,32 @@ export function hostEnv(base: Record<string, string>, platform: string = process
   // cmd.exe (npm's script shell on Windows) looks in the current folder, the app's, before PATH unless this is set.
   if (platform === 'win32') env.NoDefaultCurrentDirectoryInExePath = '1'
   return env
+}
+
+/**
+ * For an adopted repository's runs, so a slip doesn't act as the owner: gh reads an empty config folder, git an empty global
+ * config with the factory's identity and no credential helper. It is accident prevention, not a boundary (NOT_SEALED).
+ */
+export async function guardedLogins(dir: string): Promise<Record<string, string>> {
+  const config = path.join(dir, 'gitconfig')
+  await writeFile(config, '[user]\n\tname = Foreman Factory\n\temail = factory@foreman.invalid\n[init]\n\tdefaultBranch = main\n')
+  await mkdir(path.join(dir, 'gh'), { recursive: true })
+  return {
+    GH_CONFIG_DIR: path.join(dir, 'gh'),
+    GIT_CONFIG_GLOBAL: config,
+    GIT_CONFIG_COUNT: '1',
+    GIT_CONFIG_KEY_0: 'credential.helper',
+    GIT_CONFIG_VALUE_0: '',
+    GIT_TERMINAL_PROMPT: '0'
+  }
+}
+
+// One run of an adopted repository at a time, machine-wide (D58): its suite has failed for load alone.
+let adoptedQueue: Promise<unknown> = Promise.resolve()
+function oneAtATime<T>(task: () => Promise<T>): Promise<T> {
+  const next = adoptedQueue.then(task, task)
+  adoptedQueue = next.catch(() => undefined)
+  return next
 }
 
 /** PATH without empty or relative entries: sh reads an empty entry as the current folder, which is the app's. */
@@ -216,15 +243,29 @@ export function createHostRunner(deps: StationDeps, io: HostIo = realHostIo(deps
   }
 
   async function run(r: BoxRun): Promise<BoxResult> {
+    if (!r.app.source) return runNow(r)
+    return oneAtATime(async () => {
+      const logins = await mkdtemp(path.join(os.tmpdir(), 'foreman-factory-logins-'))
+      try {
+        // Under the profile's own environment, which wins (D57).
+        return await runNow(r, await guardedLogins(logins))
+      } finally {
+        await rm(logins, { recursive: true, force: true })
+      }
+    })
+  }
+
+  async function runNow(r: BoxRun, guards: Record<string, string> = {}): Promise<BoxResult> {
     if (r.signal.aborted) return { code: null, stdout: '', stderr: '', timedOut: false, aborted: true }
-    const profile = resolveProfile(r.app)
+    // An adopted repository has no starter profile: its station gives the environment of its factory.toml with each run.
+    const profile = r.app.source ? {} : resolveProfile(r.app)
     // The same host-side look at the folder the container runner has: no `.git`, no link, before anything runs in it.
     if (r.folder === undefined || path.resolve(r.folder).toLowerCase() === path.resolve(r.app.folder).toLowerCase()) {
       await createAppGit(r.app.folder, appGitDir(deps.dataDir, r.app.id), deps.dataDir).checkTree()
     }
     const folder = await realAppFolder(r.folder ?? r.app.folder)
     const profileEnv = (profile as { env?: Record<string, string> }).env ?? {}
-    const env = { ...hostEnv(io.baseEnv(), io.platform), ...profileEnv, ...(r.env ?? {}) }
+    const env = { ...hostEnv(io.baseEnv(), io.platform), ...guards, ...profileEnv, ...(r.env ?? {}) }
     if (r.judge) {
       if (r.proxy !== 'none') throw new Error('A judged run reaches nothing outside: its proxy must be none.')
       return runJudged(r, r.judge, folder, env)

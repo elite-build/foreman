@@ -948,7 +948,7 @@ function fakeTimers() {
 
 describe('the gates (halted, sandbox, model)', () => {
   it('names the stations each gate covers', () => {
-    expect(BOX_STATIONS).toEqual(['shape', 'setup', 'spec', 'tests', 'build', 'verify', 'review'])
+    expect(BOX_STATIONS).toEqual(['shape', 'setup', 'baseline', 'spec', 'tests', 'build', 'verify', 'review'])
     expect(MODEL_STATIONS).toEqual(['shape', 'spec', 'tests', 'build', 'review'])
   })
 

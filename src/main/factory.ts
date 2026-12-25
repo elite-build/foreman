@@ -17,6 +17,8 @@ import {
   MAX_TURNS,
   ORDER_LINE,
   REPO_LINE,
+  baselineSetting,
+  quarantineSetting,
   REPO_ORDER_LINE,
   type RepoSource,
   appPhase,
@@ -44,6 +46,7 @@ import {
   type OrderStation,
   type PausedFor
 } from '../shared/factory'
+import { redId, type BaselineReport, type Quarantined } from '../shared/factoryBaseline'
 import { REPO_PROFILE_PATH, parseRepoProfile } from '../shared/factoryRepoProfile'
 import { profileFingerprint } from './factoryStations/profile'
 import { RESUME_BUFFER_MS } from '../shared/usageLimit'
@@ -96,7 +99,7 @@ export const STATION_WRITES: { app: Readonly<Record<string, readonly string[]>>;
   order: { spec: ['files', 'dependencies', 'packetCommit'], tests: ['baseline'], build: ['candidateCommit'], 'pull-request': ['publish'] }
 }
 // The stations that need the sealed sandbox (on the app line too), and those that call the model (D16, §2.4).
-export const BOX_STATIONS: readonly string[] = ['shape', 'setup', 'spec', 'tests', 'build', 'verify', 'review']
+export const BOX_STATIONS: readonly string[] = ['shape', 'setup', 'baseline', 'spec', 'tests', 'build', 'verify', 'review']
 export const MODEL_STATIONS: readonly string[] = ['shape', 'spec', 'tests', 'build', 'review']
 export const MODEL_NOT_READY = 'Save the factory’s Claude token: `claude setup-token`, then `foreman factory key set --stdin`'
 // What a blocking fail says would let the line move again, when the station gave no reason of its own.
@@ -584,6 +587,66 @@ export class FactoryService {
       this.schedule(appId)
       return { fingerprint }
     })
+  }
+
+  private liveOrders(appId: string): FactoryOrder[] {
+    return this.db.factoryOrders(appId).filter((o) => !o.discarded && !LINE_ENDED.includes(o.position.status))
+  }
+
+  /**
+   * Runs an adopted repository's Baseline again. A held Baseline runs as it stands; a line that waits at `request`, or is done
+   * with no work order going, is reopened there.
+   */
+  async rerunBaseline(appId: string): Promise<void> {
+    return this.serial(async () => {
+      this.requireOn()
+      const app = this.mustApp(appId)
+      if (!app.source) throw new FactoryError('refused', `${app.name} isn’t an adopted repository.`)
+      const { station, status } = app.position
+      const held = station === 'baseline' && (status === 'blocked' || status === 'paused')
+      if (!held && !(station === 'request' && status === 'waiting') && !(status === 'done' && !this.liveOrders(appId).length)) {
+        throw new FactoryError('refused', `Baseline of ${app.name} can’t run now: the app line is ${status} at ${station}${status === 'done' ? ', and a work order is still going' : ''}.`)
+      }
+      this.db.putFactorySetting(baselineSetting(appId), null)
+      if (held) this.resumeNow(appId, undefined, 'cli')
+      else this.apply(appId, undefined, { kind: 'reopen', to: 'baseline', note: 'Run Baseline again.' }, { data: { via: 'cli' } })
+      this.schedule(appId)
+    })
+  }
+
+  /** Sets red tests of the last Baseline aside (§2.3): recorded here, never in the repository, and listed on every pull request. */
+  async quarantine(appId: string, tests: string[], reopenWhen: string): Promise<{ aside: string[] }> {
+    return this.serial(async () => {
+      this.requireOn()
+      const app = this.mustApp(appId)
+      const when = reopenWhen.trim()
+      if (!app.source) throw new FactoryError('refused', `${app.name} isn’t an adopted repository.`)
+      if (!when || when.length > MAX_NOTE) throw new FactoryError('invalid', 'Say when the tests should be looked at again: --reopen-when <text>.')
+      const report = this.db.factorySetting<BaselineReport | null>(baselineSetting(appId))
+      if (!report) throw new FactoryError('refused', `${app.name} has no Baseline to set tests aside from.`)
+      const names = [...new Set(tests.map((t) => t.trim()).filter(Boolean))]
+      if (!names.length) throw new FactoryError('invalid', 'Name the test files, or `file > test name`, as Baseline listed them.')
+      const unknown = names.filter((n) => !report.red.some((t) => t.file === n || redId(t) === n))
+      if (unknown.length) throw new FactoryError('invalid', `Baseline didn’t find these red on main: ${unknown.join('; ')}.`)
+      const at = this.iso()
+      const before = (this.db.factorySetting<Quarantined[]>(quarantineSetting(appId)) ?? []).filter((q) => !names.includes(q.test))
+      this.tx(() => {
+        this.db.putFactorySetting(quarantineSetting(appId), [...before, ...names.map((test) => ({ test, reopenWhen: when, at }))])
+        this.db.appendFactoryEvent({ appId, orderId: null, kind: 'quarantined', data: { tests: names, reopenWhen: when }, at })
+        this.pending.add(appId)
+      })
+      if (app.position.station === 'baseline' && app.position.status === 'blocked') {
+        this.resumeNow(appId, undefined, 'cli')
+        this.schedule(appId)
+      }
+      return { aside: names }
+    })
+  }
+
+  /** What Baseline last found for an adopted repository, and the tests set aside. */
+  baselineOf(appId: string): { report?: BaselineReport; quarantine: Quarantined[] } {
+    const report = this.db.factorySetting<BaselineReport | null>(baselineSetting(appId))
+    return { ...(report ? { report } : {}), quarantine: this.db.factorySetting<Quarantined[]>(quarantineSetting(appId)) ?? [] }
   }
 
   // ---- create ----

@@ -67,7 +67,24 @@ const profile: Run = async (ctx) => {
   printText(ctx, await ctx.send<{ text: string }>('factory-profile', { app, ...(toml !== undefined ? { toml } : {}), ...(confirm ? { confirm } : {}) }))
 }
 
+const baseline: Run = async (ctx) => {
+  noMoreWords(ctx, 1, 'foreman factory baseline <app> [--run]')
+  const [app] = ctx.args
+  if (!app) throw usageError('Name the app: foreman factory baseline <app> [--run]')
+  printText(ctx, await ctx.send<{ text: string }>('factory-baseline', { app, ...(ctx.opts.run ? { run: true } : {}) }))
+}
+
+const quarantine: Run = async (ctx) => {
+  const usage = 'foreman factory quarantine <app> <test…> --reopen-when <text>'
+  const [app, ...tests] = ctx.args
+  const reopenWhen = str(ctx.opts['reopen-when'])
+  if (!app || !tests.length || !reopenWhen) throw usageError(`Name the app, the tests and when to look again: ${usage}`)
+  printText(ctx, await ctx.send<{ text: string }>('factory-quarantine', { app, tests, reopenWhen }))
+}
+
 export const factoryAdoptRunners: Record<string, Run> = {
+  'factory baseline': baseline,
+  'factory quarantine': quarantine,
   'factory adopt': adopt,
   'factory profile': profile
 }

@@ -12,7 +12,7 @@ describe('factory adopt commands', () => {
   })
 
   it('adopt and profile are admin and never the assistant’s', () => {
-    for (const name of ['factory adopt', 'factory profile']) {
+    for (const name of FACTORY_ADOPT_COMMANDS.map(commandName)) {
       const spec = FACTORY_ADOPT_COMMANDS.find((c) => commandName(c) === name)!
       expect(spec.tier, name).toBe('admin')
       expect(spec.noAssistant, name).toBeTruthy()

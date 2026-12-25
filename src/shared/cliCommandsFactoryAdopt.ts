@@ -12,6 +12,13 @@ const PROFILE_DETAILS = `An adopted repository is described by .foreman/factory.
 Without options it prints the proposed or confirmed profile, with the command that confirms it in its first line. --file replaces the proposal with your edited text, which is validated (problems are listed by key). --confirm <hash> pins it on the app. Exit codes: 0 done, 2 a missing or unusable option, 7 refused (the profile changed), 8 no such app. Setting or confirming is never from an agent turn.
 ${FACTORY_OFF_NOTE}`
 
+const BASELINE_DETAILS = `Baseline installs the base commit, runs the profile's checks and its full test suite once, and reruns each red file alone: green once is flaky, red three times is red on main. It runs by itself after you confirm the profile; this shows what it last found. --run runs it again (a held one, or one whose line has no work order going). It can take as long as the suite does.
+When main is not green, fix main, or set the red tests aside with \`foreman factory quarantine\`. Exit codes: 0 done, 7 refused, 8 no such app. --run is never from an agent turn.
+${FACTORY_OFF_NOTE}`
+
+const QUARANTINE_DETAILS = `Sets red tests of the last Baseline aside: by file, or by \`file > test name\`. They are recorded in Foreman, never in the repository; they still run but can't fail a work order, and every pull request lists them. When that leaves nothing red, a held Baseline passes without running again. Exit codes: 0 done, 2 a missing or unusable option, 7 refused, 8 no such app. Never from an agent turn.
+${FACTORY_OFF_NOTE}`
+
 export const FACTORY_ADOPT_COMMANDS: CommandSpec[] = [
   {
     path: ['factory', 'adopt'],
@@ -49,5 +56,31 @@ export const FACTORY_ADOPT_COMMANDS: CommandSpec[] = [
     details: PROFILE_DETAILS,
     tier: 'admin',
     noAssistant: 'the profile says what the factory runs on your computer and may change, which is yours to decide'
+  },
+  {
+    path: ['factory', 'baseline'],
+    group: 'work',
+    summary: 'Show what Baseline found on an adopted repository’s base branch, or run it again',
+    usage: 'foreman factory baseline <app> [--run]',
+    args: [APP_REF],
+    options: { run: { type: 'boolean', help: 'Run it again' } },
+    examples: ['foreman factory baseline foreman', 'foreman factory baseline foreman --run'],
+    exitCodes: { 7: 'Refused, or the factory is off', 8: 'No such app' },
+    details: BASELINE_DETAILS,
+    tier: 'admin',
+    noAssistant: 'it runs the repository’s code on your computer'
+  },
+  {
+    path: ['factory', 'quarantine'],
+    group: 'work',
+    summary: 'Set aside tests that are red on an adopted repository’s base branch',
+    usage: 'foreman factory quarantine <app> <test…> --reopen-when <text>',
+    args: [APP_REF, { name: 'test', required: true, rest: true, help: 'A test file, or `file > test name`, as Baseline listed it' }],
+    options: { 'reopen-when': { type: 'string', value: '<text>', help: 'When the tests should be looked at again' } },
+    examples: ['foreman factory quarantine foreman tests/flaky.test.ts --reopen-when "the fix is on main"'],
+    exitCodes: { 2: 'A missing or unusable option', 7: 'Refused, or the factory is off', 8: 'No such app' },
+    details: QUARANTINE_DETAILS,
+    tier: 'admin',
+    noAssistant: 'deciding which tests may fail is yours'
   }
 ]

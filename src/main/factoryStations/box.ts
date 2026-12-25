@@ -16,6 +16,7 @@ export function createBox(deps: StationDeps): { run(r: BoxRun): Promise<BoxResul
     async run(r) {
       if (r.signal.aborted) return { code: null, stdout: '', stderr: '', timedOut: false, aborted: true }
       const runner = deps.runners?.stationRunner(r.app.id) ?? 'docker'
+      if (r.app.source && runner !== 'host') throw new Error('An adopted repository runs on this computer only for now: `foreman factory runner <app> host --i-accept-no-sandbox`.')
       return (runner === 'host' ? host : runner === 'wsl' ? wsl : docker).run(r)
     }
   }
