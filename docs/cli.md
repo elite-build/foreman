@@ -1729,25 +1729,25 @@ The software factory is experimental: every factory command answers “The facto
 Start the software factory on an existing repository
 
 Usage:
-  foreman factory adopt <name> (--repo <owner/name> | --from <folder>) [--base <branch>] [--account <gh account>] [--not-secret <paths>] [--limit <usd>] [--turns <n>]
+  foreman factory adopt <name> (--repo <owner/name> | --from <folder>) [--base <branch>] [--account <gh account>] [--not-secret <fingerprints>] [--limit <usd>] [--turns <n>]
 
 Arguments:
-  <name>                    What to call the app
+  <name>                           What to call the app
 
 Options:
-      --repo <owner/name>   A GitHub repository
-      --from <folder>       A repository on this computer
-      --base <branch>       The branch work starts from and pull requests target (default: main)
-      --account <account>   The gh account a private GitHub repository is read with
-      --not-secret <paths>  Comma-separated files the secret scan flagged that hold no secret
-      --limit <usd>         Spending limit for the whole app, in US dollars (API-key mode) (default: 25)
-      --turns <n>           Limit for the whole app, in model calls (subscription mode; the default is 1500)
+      --repo <owner/name>          A GitHub repository
+      --from <folder>              A repository on this computer
+      --base <branch>              The branch work starts from and pull requests target (default: main)
+      --account <account>          The gh account a private GitHub repository is read with
+      --not-secret <fingerprints>  Comma-separated fingerprints of findings the refusal listed that are not secrets
+      --limit <usd>                Spending limit for the whole app, in US dollars (API-key mode) (default: 25)
+      --turns <n>                  Limit for the whole app, in model calls (subscription mode; the default is 1500)
 
 Common options:
-      --json                Print the result as JSON (FOREMAN_JSON=1 does the same)
-  -q, --quiet               Hide progress lines and notes
-  -y, --yes                 Answer yes to confirmations
-  -h, --help                Show this command’s help
+      --json                       Print the result as JSON (FOREMAN_JSON=1 does the same)
+  -q, --quiet                      Hide progress lines and notes
+  -y, --yes                        Answer yes to confirmations
+  -h, --help                       Show this command’s help
 
 Examples:
   foreman factory adopt foreman --repo elite-build/foreman --account me
@@ -1759,7 +1759,7 @@ Exit codes:
   Every code: foreman help exit-codes
 
 Copies one branch of an existing repository into Foreman's data folder and starts its line: Copy, Profile, your confirmation of the profile, Baseline, your request, Shape and your approval. Only that branch's commits come across, never the working tree: not uncommitted or untracked files, not .env or other ignored files, not other branches, stashes, hooks or git config. Nothing is written to the source.
-Give a GitHub repository with --repo (and --account for a private one, naming the gh account) or a repository on this computer with --from. It is refused when the branch holds links, submodules, more than 50,000 files or 2 GB, or what looks like a secret: the repository's own .gitleaks.toml is used when gitleaks is installed, else Foreman's own patterns. The refusal names files and never what matched; --not-secret names the ones that are test fixtures.
+Give a GitHub repository with --repo (and --account for a private one, naming the gh account) or a repository on this computer with --from. It is refused when the branch holds links, submodules, more than 50,000 files or 2 GB, or what looks like a secret: the repository's own .gitleaks.toml is used when gitleaks is installed, else Foreman's own patterns (which don't know the repository's allowlist: install gitleaks first when it has a .gitleaks.toml). The refusal lists each finding by file, line, rule and fingerprint, never what matched. --not-secret exempts findings by those fingerprints, one each, when they are a fixture's placeholders; a file is never exempted whole, so another token in it is still found.
 Where the work runs is `foreman factory runner`'s to choose. Exit codes: 0 adopted, 2 a missing or unusable option, 7 refused, or the factory is off. Never from an agent turn.
 The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents, by default, in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy (`foreman factory runner` can choose a WSL distro or this computer for an app, which are not sealed that way); nothing is published unless you turn publishing on for an app and run `foreman factory publish` yourself.
 ```
