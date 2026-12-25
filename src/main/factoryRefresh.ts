@@ -1,0 +1,72 @@
+// Refresh (docs/research/software-factory-adopt.md §4.1): an adopted repository's work order is rebased onto the base branch
+// as it is now, in a scratch copy of Foreman's own with hooks off. Main is never merged in. A clean rebase reopens the order
+// at Verify with the new pins; a conflict in the change sends it back to Build on a rebased B, and a conflict in the tests
+// back to Tests. Neither counts a try.
+import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import path from 'node:path'
+import type { FactoryApp, FactoryOrder } from '../shared/factory'
+import { scriptsHash } from './factoryStations/pins'
+import { treeRefusal } from './factoryAdopt'
+import type { AppGit } from './factoryStations/appGit'
+import { changedProfile } from './factoryStations/profile'
+
+export interface Rebased {
+  // Where the order goes on from.
+  to: 'tests' | 'build' | 'verify'
+  note: string
+  // Its head there.
+  head: string
+  order: Pick<FactoryOrder, 'packetCommit' | 'baseline' | 'candidateCommit'>
+  // What moved in the change itself, for Review.
+  rangeDiff?: string
+}
+
+export interface RefreshDeps {
+  git: AppGit
+  // A folder of the factory's data for the scratch copies.
+  scratch: string
+  env?: Record<string, string>
+}
+
+const RANGE_DIFF_CAP = 60_000
+
+/** The rebase of one order, or why there is nothing to do. It moves no record: the caller does, with what this returns. */
+export async function rebaseOntoMain(deps: RefreshDeps, app: FactoryApp, order: FactoryOrder): Promise<Rebased | { current: string }> {
+  const { git } = deps
+  const source = app.source!
+  const { packetCommit: p, baseline, candidateCommit: c } = order
+  if (!p || !baseline || !c) throw new Error('There is nothing to refresh until the work order has a candidate.')
+  const m = await git.fetchRef(source.url, source.base, deps.env)
+  if (m === p) return { current: `${source.base} has not moved since work order ${order.seq} was built.` }
+  if (await changedProfile(git, m, source.profile?.fingerprint ?? '')) throw new Error(`The profile changed on ${source.base}. Confirm it first: \`foreman factory profile ${app.name}\`.`)
+  const bad = treeRefusal(await git.treeEntries(m))
+  if (bad) throw new Error(bad)
+
+  await mkdir(deps.scratch, { recursive: true })
+  const dir = await mkdtemp(path.join(deps.scratch, 'refresh-'))
+  try {
+    const moved = `${source.base} moved to ${m.slice(0, 12)}`
+    const index = (await git.commitsBetween(p, c)).indexOf(baseline.commit)
+    if (index < 0) throw new Error('The tests’ commit is not part of the candidate.')
+    const whole = await git.rebase(m, p, c, path.join(dir, 'whole'))
+    const pinned = async (b: string): Promise<NonNullable<FactoryOrder['baseline']>> => ({
+      ...baseline,
+      commit: b,
+      frozen: await Promise.all(baseline.frozen.map(async (f) => ({ path: f.path, blob: (await git.blobAt(b, f.path)) ?? f.blob }))),
+      scripts: scriptsHash(await git.readAt(b, 'package.json'))
+    })
+    if ('head' in whole) {
+      const b = (await git.commitsBetween(m, whole.head))[index]
+      const rangeDiff = (await git.rangeDiff(p, c, m, whole.head)).slice(0, RANGE_DIFF_CAP)
+      return { to: 'verify', note: `${moved}; the change was rebased onto it.`, head: whole.head, order: { packetCommit: m, baseline: await pinned(b), candidateCommit: whole.head }, rangeDiff }
+    }
+    const tests = await git.rebase(m, p, baseline.commit, path.join(dir, 'tests'))
+    const files = whole.conflicts.join(', ')
+    if ('head' in tests) {
+      return { to: 'build', note: `${moved} and conflicts with the change in ${files}. Make the change again on the new code.`, head: tests.head, order: { packetCommit: m, baseline: await pinned(tests.head) } }
+    }
+    return { to: 'tests', note: `${moved} and conflicts with the acceptance tests in ${tests.conflicts.join(', ')}. Write them again.`, head: m, order: { packetCommit: m } }
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+}

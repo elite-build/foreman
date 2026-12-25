@@ -1,11 +1,16 @@
 // The methods of the adopted-repository commands (docs/research/software-factory-adopt.md §2).
+import path from 'node:path'
+import { factoryBranch } from '../../shared/factoryPublish'
+import { createAppGit } from '../factoryStations/appGit'
+import { rebaseOntoMain } from '../factoryRefresh'
+import { githubEnvAsync } from '../github'
 import { baselineVerdict, redId, setAside } from '../../shared/factoryBaseline'
 import type { FactoryNewResult } from '../../shared/cli/factory'
 import type { FactoryAdopt } from '../factoryAdopt'
 import type { FactoryService } from '../factory'
 import { parseRepoProfile } from '../../shared/factoryRepoProfile'
 import { profileFingerprint } from '../factoryStations/profile'
-import { appRefOf, appRow, factoryOn, findApp, wrap } from './factory'
+import { appRefOf, appRow, factoryOn, findApp, findTarget, wrap } from './factory'
 import { CliCodedError, type CliHost } from './host'
 import { flagParam, numberParam, paramsObject, textList, textParam, type MethodDef } from './kit'
 import { refused } from './refs'
@@ -125,7 +130,50 @@ const request: MethodDef = {
   }
 }
 
+/** The adopted app and order a command names as `<app>/<n>`. */
+function adoptedOrder(factory: FactoryService, ref: string) {
+  const { app, order } = findTarget(factory, ref)
+  if (!order) throw refused('Name a work order as <app>/<n>, for example foreman/1.')
+  if (!app.source) throw refused(`${app.name} isn’t an adopted repository.`)
+  return { app, order, ref: `${app.name}/${order.seq}` }
+}
+
+const refresh: MethodDef = {
+  tier: 'act',
+  async handle(host, params, ctx): Promise<{ text: string }> {
+    const factory = await factoryOn(host)
+    if (ctx.cap) throw refused('A capped agent can’t refresh a work order.')
+    const { app, order, ref } = adoptedOrder(factory, textParam(paramsObject(params), 'order'))
+    const gitDir = host.factoryGitDir?.(app.id)
+    if (!gitDir) throw new CliCodedError('not-supported', 'This Foreman can’t refresh a work order.')
+    if (factory.stationRunning(app.id)) throw refused(`A station is running for ${app.name}; refresh when it finishes.`)
+    ctx.progress('Fetching the base branch and rebasing…')
+    const account = app.source?.account
+    const env = account ? await githubEnvAsync(account) : undefined
+    const done = await rebaseOntoMain({ git: createAppGit(app.folder, gitDir), scratch: path.join(path.dirname(path.dirname(gitDir)), 'scratch'), ...(env ? { env } : {}) }, app, order).catch((e) => {
+      throw refused(`${ref} wasn’t refreshed: ${e instanceof Error ? e.message : String(e)}`)
+    })
+    if ('current' in done) return { text: done.current }
+    await wrap(() => factory.rebaseOrder({ appId: app.id, orderId: order.id }, done))
+    return { text: `${done.note} ${ref} goes on at ${done.to}; publish it again once it has been verified and reviewed.` }
+  }
+}
+
+const takeOver: MethodDef = {
+  tier: 'admin',
+  async handle(host, params): Promise<{ text: string }> {
+    const factory = await factoryOn(host)
+    const { app, order, ref } = adoptedOrder(factory, textParam(paramsObject(params), 'order'))
+    if (!order.publish?.url || order.publish.dryRun) throw refused(`${ref} has no published pull request to take over.`)
+    await wrap(() => factory.takeOver({ appId: app.id, orderId: order.id }))
+    const branch = factoryBranch(app.name, order.seq)
+    return { text: `${ref} is yours: the factory won’t push ${branch} again. Start a workspace of ${app.name}’s repository with ${branch} as its base to go on with ${order.publish.url}.` }
+  }
+}
+
 export const FACTORY_ADOPT_METHODS: Record<string, MethodDef> = {
+  'factory-refresh': refresh,
+  'factory-take-over': takeOver,
   'factory-request': request,
   'factory-baseline': baseline,
   'factory-quarantine': quarantine,

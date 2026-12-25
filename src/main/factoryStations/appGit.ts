@@ -95,6 +95,10 @@ export interface AppGit {
   commitsBetween(from: string, to: string): Promise<string[]>
   /** The files a merge of the two commits would conflict in. Nothing is checked out or committed. */
   mergeConflicts(ours: string, theirs: string): Promise<string[]>
+  /** `from..to` applied onto `onto`, in a new repository at `dir`, hooks off. The new head (kept in the app's git directory), or the conflicted files. */
+  rebase(onto: string, from: string, to: string, dir: string): Promise<{ head: string } | { conflicts: string[] }>
+  /** `git range-diff` of one series of commits against another. */
+  rangeDiff(fromA: string, toA: string, fromB: string, toB: string): Promise<string>
   /** Every entry of a commit with its size. */
   treeEntries(sha: string): Promise<RepoTreeEntry[]>
   /** The head of one work order of an adopted repository (`refs/factory/orders/<n>`, D43a), or undefined. */
@@ -123,7 +127,7 @@ const FETCH_TIMEOUT_MS = 10 * 60_000
 const SUBMODULES_OFF = ['-c', 'diff.ignoreSubmodules=all', '-c', 'submodule.recurse=false', '-c', 'status.submoduleSummary=false']
 
 /** Every subcommand this runner will start. */
-const ALLOWED = new Set(['init', 'status', 'add', 'commit', 'rev-parse', 'merge-base', 'diff', 'ls-tree', 'ls-files', 'cat-file', 'restore', 'rm', 'fetch', 'checkout', 'config', 'update-ref', 'symbolic-ref', 'read-tree', 'check-ignore', 'rev-list', 'merge-tree'])
+const ALLOWED = new Set(['init', 'status', 'add', 'commit', 'rev-parse', 'merge-base', 'diff', 'ls-tree', 'ls-files', 'cat-file', 'restore', 'rm', 'fetch', 'checkout', 'config', 'update-ref', 'symbolic-ref', 'read-tree', 'check-ignore', 'rev-list', 'merge-tree', 'rebase', 'range-diff'])
 
 // The commands that read or write the folder's files: they get the folder as the work tree, and the folder is checked first. The
 // others (refs, objects, the index alone) run from inside the git directory and never open the folder.
@@ -547,6 +551,31 @@ class AppGitImpl implements AppGit {
     const ran = await this.guarded('merge-tree', ['--write-tree', '--name-only', '--no-messages', '-z', checkSha(ours), checkSha(theirs)], { okCodes: [1] })
     // The merged tree's id comes first, then each conflicted file.
     return ran.code === 0 ? [] : [...new Set(ran.stdout.split('\0').slice(1).filter(Boolean))]
+  }
+
+  async rebase(onto: string, from: string, to: string, dir: string): Promise<{ head: string } | { conflicts: string[] }> {
+    checkSha(onto)
+    checkSha(from)
+    await this.cloneTo(to, dir)
+    dir = this.outsideFolder(dir, 'copy folder')
+    const own = path.join(dir, '.git')
+    await this.fetchInto(own, onto)
+    const at = { cwd: dir, gitDir: own, workTree: dir }
+    const ran = await this.run('rebase', ['--quiet', '--no-autosquash', '--no-gpg-sign', '--empty=keep', '--reapply-cherry-picks', '--onto', onto, from, checkSha(to)], { ...at, identity: true, okCodes: [1, 128] })
+    if (ran.code !== 0) {
+      const conflicts = (await this.run('diff', ['--name-only', '--diff-filter=U', '-z'], at)).stdout.split('\0').filter(Boolean)
+      await this.run('rebase', ['--abort'], { ...at, okCodes: [1, 128] })
+      if (!conflicts.length) throw new Error(`git rebase failed: ${ran.stdout.trim() || 'exit ' + ran.code}`)
+      return { conflicts }
+    }
+    const head = (await this.run('rev-parse', ['--verify', 'HEAD^{commit}'], at)).stdout.trim()
+    this.checkRepo()
+    await this.fetchFrom(own, this.gitDir, `+${head}:refs/factory/${head}`)
+    return { head }
+  }
+
+  async rangeDiff(fromA: string, toA: string, fromB: string, toB: string): Promise<string> {
+    return (await this.run('range-diff', ['--no-color', `${checkSha(fromA)}..${checkSha(toA)}`, `${checkSha(fromB)}..${checkSha(toB)}`])).stdout
   }
 
   async commitsBetween(from: string, to: string): Promise<string[]> {

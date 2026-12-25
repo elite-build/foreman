@@ -22,6 +22,12 @@ ${FACTORY_OFF_NOTE}`
 const REQUEST_DETAILS = `Says what to build in an adopted repository. The text is read as data, never as instructions; Shape turns it into work orders that you approve. It is for a line that waits for a request, or one that is done with no work order going; the new orders are numbered after the earlier ones. One work order alone is \`foreman factory order add\`. From an agent turn this needs the repository's “Let agents start workspaces and queue messages”.
 ${FACTORY_OFF_NOTE}`
 
+const REFRESH_DETAILS = `For when the base branch has moved where a work order's change is, or conflicts with it, before or after publishing. The base branch is fetched and the order's commits are rebased onto it in a copy of Foreman's own, with no hooks; it is never merged into the branch. A clean rebase goes on at Verify and Review. A conflict in the change goes back to Build, and one in the acceptance tests back to Tests; neither counts a try. Publish again afterwards: it replaces the branch only if nobody else pushed to it. From an agent turn this needs the repository's “Let agents start workspaces and queue messages”.
+${FACTORY_OFF_NOTE}`
+
+const TAKE_OVER_DETAILS = `Marks a published work order as taken over, so the factory never pushes its factory/ branch again and you can work on it in a workspace of your own, started with that branch as its base. Never from an agent turn.
+${FACTORY_OFF_NOTE}`
+
 export const FACTORY_ADOPT_COMMANDS: CommandSpec[] = [
   {
     path: ['factory', 'adopt'],
@@ -85,6 +91,31 @@ export const FACTORY_ADOPT_COMMANDS: CommandSpec[] = [
     details: QUARANTINE_DETAILS,
     tier: 'admin',
     noAssistant: 'deciding which tests may fail is yours'
+  },
+  {
+    path: ['factory', 'refresh'],
+    group: 'work',
+    summary: 'Rebase an adopted repository’s work order onto its base branch as it is now',
+    usage: 'foreman factory refresh <app>/<n>',
+    args: [{ name: 'order', required: true, help: 'The work order, as <app>/<n>' }],
+    options: {},
+    examples: ['foreman factory refresh foreman/1'],
+    exitCodes: { 2: 'No work order named', 7: 'Refused, or the factory is off', 8: 'No such work order' },
+    details: REFRESH_DETAILS,
+    tier: 'act'
+  },
+  {
+    path: ['factory', 'take-over'],
+    group: 'work',
+    summary: 'Go on with a published work order by hand',
+    usage: 'foreman factory take-over <app>/<n>',
+    args: [{ name: 'order', required: true, help: 'The work order, as <app>/<n>' }],
+    options: {},
+    examples: ['foreman factory take-over foreman/1'],
+    exitCodes: { 2: 'No work order named', 7: 'Refused, or the factory is off', 8: 'No such work order' },
+    details: TAKE_OVER_DETAILS,
+    tier: 'admin',
+    noAssistant: 'taking a pull request over is yours'
   },
   {
     path: ['factory', 'request'],

@@ -2,6 +2,7 @@
 // of stations. The stations themselves are in factoryStations/; their agents run in the sealed box, and nothing is sent out except by the owner's own `factory publish --plan`. The rules of a line live in
 // shared/factory.ts (`lineStep`); this file stores the result and runs the stations. Every change to a position goes
 // through `apply`, which appends the event and writes the row in one transaction.
+import type { Rebased } from './factoryRefresh'
 import type { RepoProfile } from '../shared/factoryRepoProfile'
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, readdir, readFile, stat } from 'node:fs/promises'
@@ -98,7 +99,7 @@ export type StationEvidence = Evidence
 /** The keys a station's pass may write onto its app or work order (`StationResult.app` and `.order`); any other is dropped. */
 export const STATION_WRITES: { app: Readonly<Record<string, readonly string[]>>; order: Readonly<Record<string, readonly string[]>> } = {
   app: { shape: ['shape'], setup: ['setup'] },
-  order: { spec: ['files', 'dependencies', 'packetCommit'], tests: ['baseline'], build: ['candidateCommit'], 'pull-request': ['publish'] }
+  order: { spec: ['files', 'dependencies', 'packetCommit'], tests: ['baseline'], build: ['candidateCommit'], 'pull-request': ['publish'], rebase: ['packetCommit', 'baseline', 'candidateCommit'] }
 }
 // The stations that need the sealed sandbox (on the app line too), and those that call the model (D16, §2.4).
 export const BOX_STATIONS: readonly string[] = ['shape', 'setup', 'baseline', 'spec', 'tests', 'build', 'verify', 'review']
@@ -666,6 +667,33 @@ export class FactoryService {
     return { ...(report ? { report } : {}), quarantine: this.db.factorySetting<Quarantined[]>(quarantineSetting(appId)) ?? [] }
   }
 
+  /**
+   * Records a Refresh (factoryRefresh.ts did the git): the new pins, the verdicts on the old commit dropped, and the line back
+   * at `to`. It is Foreman's own event, and with Spec, Tests and Build the only writer of these keys.
+   */
+  async rebaseOrder(target: { appId: string; orderId: string }, rebased: Rebased): Promise<void> {
+    return this.serial(async () => {
+      this.requireOn()
+      const app = this.mustApp(target.appId)
+      const order = this.mustOrder(app.id, target.orderId)
+      if (this.stationRunning(app.id)) throw new FactoryError('refused', `A station is running for ${app.name}; refresh when it finishes.`)
+      if (order.discarded) throw new FactoryError('refused', `Work order ${order.seq} was discarded or taken over.`)
+      const writes = this.writesOf('order', 'rebase', rebased.order)
+      this.tx(() => {
+        this.apply(app.id, order.id, { kind: 'rebase', to: rebased.to, note: rebased.note }, {
+          data: { from: order.packetCommit, packetCommit: rebased.order.packetCommit },
+          patch: { ...writes, ...(rebased.to === 'tests' ? { baseline: undefined } : {}), ...(rebased.to === 'verify' ? {} : { candidateCommit: undefined }), verifiedCommit: undefined, reviewedCommit: undefined, publish: undefined }
+        })
+        this.db.putFactorySetting(`checkout:${app.id}`, null)
+        // The withheld variations' names follow the tests to their new commit.
+        const marker = this.db.factorySetting<{ commit: string } | null>(`tests:${order.id}`)
+        if (marker && marker.commit === order.baseline?.commit && rebased.order.baseline) this.db.putFactorySetting(`tests:${order.id}`, { ...marker, commit: rebased.order.baseline.commit })
+        this.db.putFactorySetting(`rangeDiff:${order.id}`, rebased.rangeDiff ? { head: rebased.head, text: rebased.rangeDiff } : null)
+      })
+      this.schedule(app.id)
+    })
+  }
+
   /** What publishing an adopted repository's order reads besides its records: the confirmed profile and the tests set aside. */
   repoFacts(app: FactoryApp): { profile: RepoProfile; fingerprint: string; quarantine: Quarantined[] } {
     const profile = repoProfileOf(app, (sha) => this.db.factoryBlob(sha))
@@ -1184,6 +1212,28 @@ export class FactoryService {
       })
       this.cancelTimer(app.id, order.id)
       this.holds.delete(order.id)
+      this.schedule(app.id)
+    })
+  }
+
+  /** "Continue by hand": the order is marked taken over, so the factory never pushes its branch again (§4.6). */
+  async takeOver(target: { appId: string; orderId: string }): Promise<void> {
+    return this.serial(async () => {
+      this.requireOn()
+      const app = this.mustApp(target.appId)
+      const order = this.mustOrder(app.id, target.orderId)
+      if (order.discarded) throw new FactoryError('refused', `${app.name}/${order.seq} was already discarded or taken over.`)
+      if (this.stationRunning(app.id)) throw new FactoryError('refused', `A station is running for ${app.name}; take over when it finishes.`)
+      const at = this.iso()
+      const next: FactoryOrder = { ...order, discarded: true, reopenWhen: 'Taken over by hand.', pausedFor: undefined, updatedAt: at }
+      const orders = this.db.factoryOrders(app.id).map((o) => (o.id === order.id ? next : o))
+      this.tx(() => {
+        this.db.appendFactoryEvent({ appId: app.id, orderId: order.id, kind: 'discarded', data: { reopenWhen: next.reopenWhen }, at })
+        this.db.putFactoryOrder(next)
+        this.db.putFactoryApp({ ...app, updatedAt: at }, '', appPhase(app.position, orders))
+        this.pending.add(app.id)
+      })
+      this.cancelTimer(app.id, order.id)
       this.schedule(app.id)
     })
   }

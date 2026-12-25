@@ -106,6 +106,8 @@ export type LineEvent<S extends string> =
   | { kind: 'pause'; reason: string }
   | { kind: 'resume' }
   | { kind: 'reopen'; to: S; note: string }
+  // An adopted repository's Refresh: the order's commits moved onto a newer base, and its line goes back to `to`.
+  | { kind: 'rebase'; to: S; note: string }
 
 export type LineRefusal = { code: 'not-allowed' | 'packet-changed'; message: string }
 export type LineStepResult<S extends string> = { ok: true; position: LinePosition<S> } | { ok: false; refusal: LineRefusal }
@@ -151,6 +153,8 @@ export function allowedEvents<S extends string>(line: LineDef<S>, at: LinePositi
   if (at.status === 'running' || at.status === 'waiting') kinds.push('limit', 'pause')
   if (at.status === 'paused' || at.status === 'blocked' || at.status === 'stopped') kinds.push('resume')
   if (at.status === 'done' && line.reopenTo.length > 0) kinds.push('reopen')
+  // Only the line a moved base can send back to Verify (D42), and never while a station or a person has it.
+  if (line.reopenTo.includes('verify' as S) && (at.status === 'done' || at.status === 'blocked' || at.status === 'paused')) kinds.push('rebase')
   if (!LINE_ENDED.includes(at.status)) kinds.push('stop')
   return kinds
 }
@@ -210,6 +214,9 @@ export function lineStep<S extends string>(line: LineDef<S>, at: LinePosition<S>
     }
     case 'reopen':
       if (!line.reopenTo.includes(event.to)) return refuse('not-allowed', `A work order can't be reopened at ${event.to}.`)
+      return { ok: true, position: enter(line, at, event.to) }
+    case 'rebase':
+      // No try is counted: the base moving is not the builder's failure.
       return { ok: true, position: enter(line, at, event.to) }
     case 'stop':
       return { ok: true, position: { ...at, status: 'stopped', reason: event.reason ?? 'Stopped by you.' } }

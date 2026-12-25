@@ -94,7 +94,18 @@ const request: Run = async (ctx) => {
   printText(ctx, await ctx.send<{ text: string }>('factory-request', { app, request: text }))
 }
 
+const orderCommand = (method: 'factory-refresh' | 'factory-take-over', usage: string): Run => async (ctx) => {
+  noMoreWords(ctx, 1, usage)
+  const [order] = ctx.args
+  if (!order) throw usageError(`Name the work order: ${usage}`)
+  printText(ctx, await ctx.send<{ text: string }>(method, { order }))
+}
+const refresh = orderCommand('factory-refresh', 'foreman factory refresh <app>/<n>')
+const takeOver = orderCommand('factory-take-over', 'foreman factory take-over <app>/<n>')
+
 export const factoryAdoptRunners: Record<string, Run> = {
+  'factory refresh': refresh,
+  'factory take-over': takeOver,
   'factory request': request,
   'factory baseline': baseline,
   'factory quarantine': quarantine,

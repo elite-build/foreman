@@ -110,6 +110,7 @@ export async function adoptedPublishInputs(deps: RepoPublishDeps, app: FactoryAp
     ...(verify?.scope ? { scope: verify.scope as AdoptedPublish['scope'] } : {}),
     blockers: []
   }
+  if (order.discarded) base.blockers.push(`Work order ${order.seq} was taken over or discarded, so the factory doesn’t push its branch.`)
   // Without a verified commit the usual blockers already say why nothing can be published.
   if (!p || !c) return base
   const template = await git.readAt(p, profile.pr?.template ?? '.github/pull_request_template.md')
@@ -121,6 +122,6 @@ export async function adoptedPublishInputs(deps: RepoPublishDeps, app: FactoryAp
     changed: await git.diffNames(p, c),
     mainAt: m,
     ahead: state.ahead,
-    blockers: mainBlockers(state, source.base, `${app.name}/${order.seq}`)
+    blockers: [...base.blockers, ...mainBlockers(state, source.base, `${app.name}/${order.seq}`)]
   }
 }

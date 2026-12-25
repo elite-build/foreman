@@ -158,6 +158,8 @@ export const reviewStation =
       const profile = repoProfileOf(app, kit.blobs.get)
       rules = await repoRules(git, profile, order.packetCommit ?? base)
       checklist = repoChecklist(profile, await git.diffNames(base, candidate), evidence.scope)
+      const moved = kit.records?.get<{ head: string; text: string } | null>(`rangeDiff:${order.id}`)
+      if (moved?.head === candidate) data.push({ label: 'what-the-rebase-changed (git range-diff)', text: moved.text })
       data.push({ label: 'checklist', text: checklist.map((line, i) => `${i + 1}. ${line}`).join('\n') })
     }
 

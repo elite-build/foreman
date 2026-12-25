@@ -196,10 +196,11 @@ describe('the writes each station may make', () => {
   it('is one table: Shape its shape and Setup its setup; Spec’s files, Tests’ baseline, Build’s candidate, Pull request’s publish', () => {
     expect(STATION_WRITES).toEqual({
       app: { shape: ['shape'], setup: ['setup'] },
-      order: { spec: ['files', 'dependencies', 'packetCommit'], tests: ['baseline'], build: ['candidateCommit'], 'pull-request': ['publish'] }
+      order: { spec: ['files', 'dependencies', 'packetCommit'], tests: ['baseline'], build: ['candidateCommit'], 'pull-request': ['publish'], rebase: ['packetCommit', 'baseline', 'candidateCommit'] }
     })
     const stations: readonly string[] = ORDER_LINE.stations
-    for (const station of Object.keys(STATION_WRITES.order)) expect(stations).toContain(station as OrderStation)
+    // `rebase` is Refresh's event, not a station.
+    for (const station of Object.keys(STATION_WRITES.order).filter((s) => s !== 'rebase')) expect(stations).toContain(station as OrderStation)
   })
 })
 

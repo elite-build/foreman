@@ -12,6 +12,8 @@ import type { AgentResult, AgentRun, BoxRun, StationKit } from '../src/main/fact
 import { profileFingerprint } from '../src/main/factoryStations/profile'
 import { buildStation } from '../src/main/factoryStations/build'
 import { FACTORY_MODELS } from '../src/main/factoryStations/kit'
+import { rebaseOntoMain, type Rebased } from '../src/main/factoryRefresh'
+import { ORDER_LINE, REPO_ORDER_LINE, lineStep } from '../src/shared/factory'
 import { reviewStation } from '../src/main/factoryStations/review'
 import { specStation } from '../src/main/factoryStations/spec'
 import { verifyStation } from '../src/main/factoryStations/verify'
@@ -402,5 +404,57 @@ describe('Review on an adopted repository', () => {
     expect(await run()).toMatchObject({ outcome: 'hold', reason: expect.stringContaining('checklist line 2') })
     text = answer(lines, 3)
     expect(await run()).toMatchObject({ outcome: 'fail', reason: expect.stringContaining('Checklist 3 not met') })
+  })
+})
+
+describe('Refresh', () => {
+  const push = async (r: Rig, file: string, text: string) => {
+    await mkdir(path.dirname(path.join(r.source, file)), { recursive: true })
+    await writeFile(path.join(r.source, file), text)
+    git(r.source, 'add', '-A')
+    git(r.source, 'commit', '-qm', 'main moved')
+    return git(r.source, 'rev-parse', 'HEAD').trim()
+  }
+  const refresh = async (r: Rig) => rebaseOntoMain({ git: r.appGit, scratch: path.join(path.dirname(path.dirname(r.app.folder)), 'scratch') }, r.app, r.order)
+
+  it('says so when main has not moved, and rebases B and C onto a main that did', async () => {
+    const r = await candidate({ 'src/a.ts': 'export const a = 2\n' })
+    expect(await refresh(r)).toEqual({ current: expect.stringContaining('has not moved') })
+    const m = await push(r, 'docs/y.md', 'y\n')
+    const done = (await refresh(r)) as Rebased
+    expect(done).toMatchObject({ to: 'verify', order: { packetCommit: m } })
+    const c = done.order.candidateCommit!
+    const b = done.order.baseline!.commit
+    expect(await r.appGit.isAncestor(m, b)).toBe(true)
+    expect(await r.appGit.isAncestor(b, c)).toBe(true)
+    expect((await r.appGit.readAt(c, 'src/a.ts'))?.trim()).toBe('export const a = 2')
+    expect(done.rangeDiff).toContain('=')
+    // Verified again on the new commits, with main's file in them.
+    Object.assign(r.order, done.order)
+    r.records.set('tests:o1', { ...(r.records.get('tests:o1') as object), commit: b })
+    expect(await verify(r)).toMatchObject({ outcome: 'pass' })
+  })
+
+  it('sends a conflict in the change back to Build on a rebased B, and one in the tests back to Tests', async () => {
+    const r = await candidate({ 'src/a.ts': 'export const a = 2\n' })
+    const m = await push(r, 'src/a.ts', 'export const a = 9\n')
+    const done = (await refresh(r)) as Rebased
+    expect(done).toMatchObject({ to: 'build', note: expect.stringContaining('src/a.ts'), order: { packetCommit: m } })
+    expect(done.order.candidateCommit).toBeUndefined()
+    expect(await r.appGit.isAncestor(m, done.order.baseline!.commit)).toBe(true)
+    await push(r, `${dirs().visible}/S1.test.ts`, 'theirs\n')
+    expect((await refresh(r)) as Rebased).toMatchObject({ to: 'tests', head: expect.any(String) })
+  })
+
+  it('refuses when the profile changed on main', async () => {
+    const r = await candidate({ 'src/a.ts': 'export const a = 2\n' })
+    await push(r, '.foreman/factory.toml', repoProfileToml({ ...PROFILE, env: { CI: '2' } }))
+    await expect(refresh(r)).rejects.toThrow('Confirm it first')
+  })
+
+  it('goes back on its own line only, without counting a try', () => {
+    const at = { station: 'pull-request' as const, status: 'done' as const, tries: { build: 2 } }
+    expect(lineStep(REPO_ORDER_LINE, at, { kind: 'rebase', to: 'verify', note: 'n' })).toEqual({ ok: true, position: expect.objectContaining({ station: 'verify', tries: { build: 2 } }) })
+    expect(lineStep(ORDER_LINE, at, { kind: 'rebase', to: 'verify', note: 'n' })).toMatchObject({ ok: false })
   })
 })
