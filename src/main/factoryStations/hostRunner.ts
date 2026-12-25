@@ -21,7 +21,7 @@ import net from 'node:net'
 import path from 'node:path'
 import { bundledClaudeExecutable, agentBaseEnv, findOnPath, isWindows, killProcessTree, treeSpawnOptions } from '../platform'
 import { realProbe, findGitSh, gitUnixBin } from '../shells'
-import { realAppFolder } from '../factorySandbox'
+import { longPath, realAppFolder } from '../factorySandbox'
 import { JUDGE_BIN } from '../factoryJudge'
 import { appGitDir, createAppGit } from './appGit'
 import { DEFAULT_OUTPUT_BYTES, attach, supervise, type RunChild, type Started } from './boxIo'
@@ -65,8 +65,9 @@ export async function guardedLogins(dir: string): Promise<Record<string, string>
   }
 }
 
+// Compared as the OS resolves them, so a Windows 8.3 alias (`C:\\Users\\RUNNER~1`) or a link to the folder can't read as outside it.
 const insideOf = (outer: string, inner: string): boolean => {
-  const rel = path.relative(path.resolve(outer).toLowerCase(), path.resolve(inner).toLowerCase())
+  const rel = path.relative(longPath(path.resolve(outer)).toLowerCase(), longPath(path.resolve(inner)).toLowerCase())
   return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel))
 }
 

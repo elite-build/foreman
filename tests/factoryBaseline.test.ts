@@ -1,7 +1,7 @@
 // Baseline of an adopted repository (docs/research/software-factory-adopt.md §2.3): the verdict, the reruns that tell flaky from
 // red, what setting tests aside does, and the install cache, with a box that answers from recorded vitest JSON.
 import { existsSync } from 'node:fs'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, symlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { baselineStation, relativeTest } from '../src/main/factoryStations/baseline'
@@ -229,5 +229,17 @@ describe('baseline helpers', () => {
     // The station's own scratch folder stands (D57).
     const own = path.join(data, 'factory-scratch', 'verify-1', 'run', 'foreman-data')
     expect(run({ FOREMAN_DATA_DIR: own }).FOREMAN_DATA_DIR).toBe(own)
+  })
+
+  it('reads a data folder reached through another name for the checkout as inside it', async () => {
+    // A Windows 8.3 alias (C:\Users\RUNNER~1) or a link names the same folder differently; the check goes by what the OS resolves.
+    const dir = await tempDir()
+    const guards = await guardedLogins(dir)
+    const folder = path.join(await tempDir('checkout-'), 'repo')
+    await mkdir(folder)
+    const alias = path.join(await tempDir('alias-'), 'link')
+    await symlink(folder, alias, 'junction')
+    const at = { folders: [folder], dataDir: path.join(await tempDir('data-'), 'foreman') }
+    expect(adoptedEnv({ FOREMAN_DATA_DIR: path.join(alias, 'data') }, guards, at).FOREMAN_DATA_DIR).toBe(guards.FOREMAN_DATA_DIR)
   })
 })
