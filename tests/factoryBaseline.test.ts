@@ -38,7 +38,6 @@ runner = "vitest"
 all = "npx vitest run --reporter=json"
 all_timeout_minutes = 45
 affected = "npx vitest related {files}"
-affected_limit = 200
 timeout_minutes = 15
 files = "npx vitest run --reporter=json {files}"
 [acceptance]

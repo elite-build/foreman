@@ -72,7 +72,6 @@ const schema = z
         all_timeout_minutes: minutes,
         affected: withFiles,
         affected_ignore: z.array(glob).optional(),
-        affected_limit: z.number().int().min(1),
         timeout_minutes: minutes,
         files: withFiles,
         assertion_errors: z.array(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, 'must be an error name')).optional(),
@@ -293,7 +292,6 @@ export function detectRepoProfile(paths: readonly string[], files: Readonly<Reco
     all: runner === 'vitest' ? 'npx vitest run --reporter=json --maxWorkers=4' : (scripts.test ? 'npm test' : bin),
     all_timeout_minutes: 45,
     affected: runner === 'vitest' ? 'npx vitest related --run --passWithNoTests --reporter=json --maxWorkers=4 {files}' : `${bin} {files}`,
-    affected_limit: 200,
     timeout_minutes: 15,
     files: runner === 'vitest' ? 'npx vitest run --reporter=json --maxWorkers=1 {files}' : `${bin} {files}`,
     ...(testing ? { assertion_errors: ['TestingLibraryElementError'] } : {})

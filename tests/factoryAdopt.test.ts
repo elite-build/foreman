@@ -249,10 +249,10 @@ describe('the profile of an adopted repository', () => {
     const confirmed = profileFingerprint(parseRepoProfile(OWN).profile!)
     const base = r.app.source!.baseCommit!
     expect(await changedProfile(app, base, confirmed)).toBeUndefined()
-    await writeFile(path.join(r.source, '.foreman', 'factory.toml'), OWN.replace('affected_limit = 200', 'affected_limit = 100'))
+    await writeFile(path.join(r.source, '.foreman', 'factory.toml'), OWN.replace('all_timeout_minutes = 45', 'all_timeout_minutes = 50'))
     await git(r.source, 'commit', '-qam', 'change')
     const next = await app.fetchRef(r.source, 'main')
-    expect(await changedProfile(app, next, confirmed)).toContain('affected_limit = 100')
+    expect(await changedProfile(app, next, confirmed)).toContain('all_timeout_minutes = 50')
     await git(r.source, 'rm', '-q', '.foreman/factory.toml')
     await git(r.source, 'commit', '-qm', 'gone')
     expect(await changedProfile(app, await app.fetchRef(r.source, 'main'), confirmed)).toBeUndefined()

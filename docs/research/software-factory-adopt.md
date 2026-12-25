@@ -311,7 +311,6 @@ Shape takes the request (typed in the screen, or `--request <file>`) and adapts 
 | `[tests] all_timeout_minutes` | int | The full suite's own timeout (Foreman: 45). |
 | `[tests] affected` | string | `{files}` gets the changed files (D50), each quoted for the host's shell. It must pass with no related test (`--passWithNoTests`), and Verify skips it when the list is empty. |
 | `[tests] affected_ignore` | globs | Changed files left out of `{files}`, because nearly every test imports them (Foreman's eight catalogues, as `test-changed.mjs` does); `also_when` covers them instead. |
-| `[tests] affected_limit` | int | Above this many related test files, Verify runs them in parts of 100 and says so. |
 | `[tests] timeout_minutes` | int | Each `affected` part's and each rerun's timeout. |
 | `[tests] files` | string | Runs named test files (reruns). `{files}`. |
 | `[[tests.also_when]]` | `{ changed: string[], run: string }` | Extra runs a change triggers. |
@@ -392,7 +391,6 @@ affected_ignore = [
   "src/shared/i18n/de.ts", "src/shared/i18n/en.ts", "src/shared/i18n/es.ts", "src/shared/i18n/fr.ts",
   "src/shared/i18n/ja.ts", "src/shared/i18n/ko.ts", "src/shared/i18n/pt-BR.ts", "src/shared/i18n/zh-CN.ts"
 ]
-affected_limit = 200
 timeout_minutes = 15
 files = "npx vitest run --reporter=json --maxWorkers=1 {files}"
 assertion_errors = ["TestingLibraryElementError"]
@@ -598,7 +596,7 @@ The facts:
 | typecheck | every Verify | 1 to 2 minutes | |
 | check:ui | every Verify | 1 to 3 minutes | Cheap, and the order is a UI change. |
 | build | every Verify | about 1 minute | |
-| affected (`vitest related`) | every Verify | 1 to 10 minutes | The prompt-template order reaches `types.ts`, which hundreds of tests import. When the related set is over `affected_limit` (200 files), Verify runs it anyway, in parts of 100 files with `--maxWorkers=4`, and says so. |
+| affected (`vitest related`) | every Verify | 1 to 10 minutes | The prompt-template order reaches `types.ts`, which hundreds of tests import. Verify always runs the whole related set: the changed files are passed in parts of up to 100 (`fillFiles`), each run with `--maxWorkers=4`. There is no limit to set (an `affected_limit` was planned and dropped, since nothing would read it). |
 | generated, protected, scope, migrations | every Verify | seconds | Static, on git objects. |
 | Reruns of a red file | when red | 1 minute per file | Alone, `--maxWorkers=1`, three times on C, and three times on P (checks) or B (`keep`). |
 | Full suite | **Baseline only** | 20 to 30 minutes | Never per order. CI runs it on the PR once it is ready, and that is the receipt. |

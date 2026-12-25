@@ -40,6 +40,13 @@ describe('parseRepoProfile', () => {
     expect(parsed().protected.with_approval).toContain('tests/**')
   })
 
+  it('has no key that nothing reads: affected_limit is refused, and a secret exemption is a fingerprint, never a path', () => {
+    const toml = readFileSync(path.join(__dirname, 'fixtures', 'factory-adopt', 'foreman.factory.toml'), 'utf8')
+    expect(parseRepoProfile(toml.replace(/\[tests\]\r?\n/, '[tests]\naffected_limit = 200\n')).problems.join('; ')).toContain('affected_limit')
+    expect(parseRepoProfile(toml.replace('allow = []', 'allow = ["tests/fixture.ts"]')).problems.join('; ')).toContain('fingerprint')
+    expect(parseRepoProfile(toml.replace('allow = []', 'allow = ["0123456789abcdef"]')).problems).toEqual([])
+  })
+
   it('goes round: TOML to profile to TOML', () => {
     const profile = parsed()
     const again = parseRepoProfile(repoProfileToml(profile))

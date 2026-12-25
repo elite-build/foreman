@@ -34,7 +34,8 @@ const MARKER = '.foreman-demo'
 // 9: the factory's app pages: ledger-desk (Electron, past Setup, a work order paused at the usage limit) and shelf-api (Shape's questions open).
 // 10: the factory's budgets in turns, not dollars, and tiny-habits on the host runner.
 // 11: an adopted repository (foreman) on the factory floor.
-export const DEMO_VERSION = 11
+// 12: the adopted repository's profile without affected_limit, which nothing read.
+export const DEMO_VERSION = 12
 const READY = `ready ${DEMO_VERSION}`
 
 /** What this launch was asked to start with: `full` unless a scenario is named. A name nobody knows ends the launch. */

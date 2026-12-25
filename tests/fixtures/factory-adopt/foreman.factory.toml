@@ -53,7 +53,6 @@ affected_ignore = [
   "src/shared/i18n/de.ts", "src/shared/i18n/en.ts", "src/shared/i18n/es.ts", "src/shared/i18n/fr.ts",
   "src/shared/i18n/ja.ts", "src/shared/i18n/ko.ts", "src/shared/i18n/pt-BR.ts", "src/shared/i18n/zh-CN.ts"
 ]
-affected_limit = 200
 timeout_minutes = 15
 files = "npx vitest run --reporter=json --maxWorkers=1 {files}"
 assertion_errors = ["TestingLibraryElementError"]

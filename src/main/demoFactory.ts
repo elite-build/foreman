@@ -389,7 +389,7 @@ const FOREMAN_PROFILE: RepoProfile = {
     { name: 'check:ui', command: 'npm run check:ui', timeout_minutes: 10 },
     { name: 'build', command: 'npm run build', timeout_minutes: 10 }
   ],
-  tests: { runner: 'vitest', all: 'npx vitest run --reporter=json', all_timeout_minutes: 45, affected: 'npx vitest related --run --reporter=json {files}', affected_limit: 200, timeout_minutes: 15, files: 'npx vitest run --reporter=json {files}' },
+  tests: { runner: 'vitest', all: 'npx vitest run --reporter=json', all_timeout_minutes: 45, affected: 'npx vitest related --run --reporter=json {files}', timeout_minutes: 15, files: 'npx vitest run --reporter=json {files}' },
   acceptance: { mode: 'in-repo', dir: 'tests/factory', withheld_dir: 'tests/factory-withheld', command: 'npx vitest run --reporter=json {files}', timeout_minutes: 10, style: ['Assert by role and accessible name.'], examples: ['tests/promptTemplates.test.ts'] },
   protected: { never: ['.github/**', 'AGENTS.md', 'package-lock.json', 'src/renderer/src/ui/**'], with_approval: ['src/main/db.ts', 'tests/**'], package_json: ['scripts'] },
   review: { checklist: ['Every new string is in all eight locales.'], sensitive: ['src/main/cli/policy.ts'] },
