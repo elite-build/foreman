@@ -25,6 +25,9 @@ import { FACTORY_RUNNERS, type FactoryRunner } from '../../shared/factoryRunner'
 import { FactoryError, holdAsk, type FactoryHold, type FactoryService } from '../factory'
 import { factoryKeyProblem } from '../factoryEgress'
 import { HardenedGit, publishDryRun } from '../factoryPublish'
+import { adoptedPublishInputs } from '../factoryRepoPublish'
+import { createAppGit } from '../factoryStations/appGit'
+import { githubEnvAsync } from '../github'
 import type { CliHost } from './host'
 import { CliCodedError } from './host'
 import { columns, flagParam, invalid, numberParam, paramsObject, textParam, type MethodDef } from './kit'
@@ -403,6 +406,14 @@ const doctor: MethodDef = {
   }
 }
 
+async function adoptedInputs(factory: FactoryService, app: FactoryApp, order: FactoryOrder, gitDir: string) {
+  const account = app.source?.account
+  const env = account ? await githubEnvAsync(account) : undefined
+  return adoptedPublishInputs({ git: createAppGit(app.folder, gitDir), ...factory.repoFacts(app), events: factory.events(app.id), ...(env ? { env } : {}) }, app, order).catch((e) => {
+    throw refused(`The base branch couldn’t be checked, so no plan was made: ${e instanceof Error ? e.message : String(e)}`)
+  })
+}
+
 const publish: MethodDef = {
   tier: 'admin',
   async handle(host, params): Promise<FactoryPublishResult> {
@@ -412,9 +423,9 @@ const publish: MethodDef = {
     const given = textParam(p, 'plan', { optional: true })
     // A real publish names the plan it was shown, so what is pushed is what was read.
     if (!dryRun && !given) throw refused(PUBLISH_NEEDS_PLAN)
-    const base = textParam(p, 'base', { optional: true }) ?? 'main'
     const { app, order } = findTarget(factory, textParam(p, 'order'))
     if (!order) throw invalid('Name a work order as <app>/<n>, for example acme/1.')
+    const base = textParam(p, 'base', { optional: true }) ?? app.source?.base ?? 'main'
     const publishing = host.factoryPublishing
     const record = publishing?.record(app.id)
     if (!dryRun && !publishing) throw new CliCodedError('not-supported', 'This Foreman cannot publish.')
@@ -424,7 +435,8 @@ const publish: MethodDef = {
     if (!dryRun && factory.stationRunning(app.id)) throw refused(`A station is running for ${app.name}; publish when it finishes.`)
     // Reads rows and one commit object from the app's git directory (never the app folder), outside the service's queue; nothing is written.
     const gitDir = host.factoryGitDir?.(app.id)
-    const run = await publishDryRun(app, order, factory.events(app.id), { ...(record ? { optIn: { repo: record.repo, account: record.account } } : {}), base }, gitDir ? new HardenedGit(app.folder, undefined, gitDir) : undefined)
+    const adopted = app.source && gitDir ? await adoptedInputs(factory, app, order, gitDir) : undefined
+    const run = await publishDryRun(app, order, factory.events(app.id), { ...(record ? { optIn: { repo: record.repo, account: record.account } } : {}), base, ...(adopted ? { adopted } : {}) }, gitDir ? new HardenedGit(app.folder, undefined, gitDir) : undefined)
     const result = { dryRun, ...(run.plan ? { plan: run.plan } : {}), ...(run.hash ? { hash: run.hash } : {}), blockers: run.blockers, text: run.text }
     if (dryRun || !run.plan || !run.hash || !publishing) return result
     if (given !== run.hash) throw refused('The plan has changed since the one you named.', 'Run the command with --dry-run again and read the new plan.')

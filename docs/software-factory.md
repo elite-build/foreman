@@ -127,6 +127,21 @@ foreman factory publish acme/1 --plan <hash>
 
 The dry run prints the plan and its hash and pushes nothing. `publish --plan` is refused while a station of that app is running ("A station is running for <app>; publish when it finishes."), because the next work order may be writing the folder; it reads only Foreman's copy of the history, by the exact commit, never the folder. `--plan <hash>` publishes exactly that plan, and refuses if the plan has changed since. `--base <branch>` names the branch the pull request targets (`main` by default). The Pull request station never pushes and never opens a pull request, whether publishing is on or off. It builds the plan and its hash, stores them with the evidence, and finishes the work order at "ready to publish": the order shows under Needs you (and as `Needs you:` in `status`) with the dry run to read first, and its page shows both commands to copy. Only `publish --plan <hash>`, which you run (it is admin and refused to the assistant), pushes. It still needs publishing turned on for the app, and the plan's exact hash. A work order whose push you have run stops waiting, and a halt turns publishing off, so run `publishing on` again before publishing afterwards. `publishing off <app>` and `publishing status [<app>]` do the rest, and `ci-receipt <app>/<n>` reads the pull request's checks.
 
+## Adopt a repository
+
+The factory can also work on a repository you already have. It copies one branch into its own data folder: nothing of your working folder (uncommitted files, `.env`, stashes, hooks, git config) comes across. The design is in [docs/research/software-factory-adopt.md](research/software-factory-adopt.md).
+
+This needs the host runner, which is not sealed (see [Where agents run](#where-agents-run)): the agent and the repository's own code run as you, and could push, open or merge pull requests as you. Install [gitleaks](https://github.com/gitleaks/gitleaks) if the repository has a `.gitleaks.toml`, so its own allowlist is used.
+
+1. `foreman factory adopt <name> --repo <owner/name>` (or `--from <folder>`). It refuses links, submodules and anything that looks like a secret, naming the files; `--not-secret <paths>` marks test fixtures.
+2. `foreman factory profile <name>` shows the profile, read from `.foreman/factory.toml` on the base branch or proposed for you. Commit that file to the repository yourself, or pass your own with `--file`. Confirm it with `--confirm <hash>`.
+3. `foreman factory runner <name> host --i-accept-no-sandbox`, then the Baseline runs: the install, the checks and the whole test suite on the base branch. Main has to be green. A test that is red there can be set aside with `foreman factory quarantine <name> <test> --reopen-when <text>`; every pull request lists it.
+4. `foreman factory request <name> --file <file>` asks for a change. Approve the request, then the shaped work orders, as for a new app.
+5. Each work order writes its spec, commits acceptance tests to the repository's test folder, builds, verifies (with hidden variations of those tests, the profile's checks and the tests that import the change) and reviews.
+6. `foreman factory publishing on <name> --repo <owner/name> --account <login>`, then `foreman factory publish <name>/<n> --dry-run`, read it, and publish with `--plan <hash>`. Nothing else pushes. The pull request is a draft in the repository's own template; mark it ready on GitHub to run CI, and merge it yourself.
+
+If the base branch moves where the change is, or conflicts with it, the publish is held until the order is refreshed and verified again. A change main doesn't touch is published as it is, and CI checks the merge.
+
 ## Halt and resume
 
 `foreman factory halt --reason "Checking the bill"` is the kill switch: every running station stops, nothing new starts, and publishing is switched off for every app. Records and branches are kept. Only you can undo it with `foreman factory unhalt`; what was running runs its station again, and publishing stays off until you turn it on per app.

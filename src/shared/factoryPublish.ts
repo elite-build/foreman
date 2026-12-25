@@ -1,4 +1,5 @@
 import { stable } from './flows'
+import { repoPrBody, type AdoptedPublish } from './factoryRepoPr'
 import { ORDER_STATIONS, usdText, type Evidence, type FactoryScenario, type LineStatus, type OrderStation, type ScenarioCheck } from './factory'
 
 // What publishing would do, to the app's own repository (D36). Pure: no git, no network, no clock. Main gathers the inputs
@@ -50,12 +51,17 @@ export interface PublishInputs {
   base: string
   line: { name: string; version: number }
   profile: { name: string; version: number } | null
+  // Set for an adopted repository: its pull request follows the repository's template and its base branch may have moved.
+  adopted?: AdoptedPublish
 }
 
 export interface PublishPlan {
   order: string
   appId: string
   commit: string
+  // An adopted repository: the base commit the change was verified on, and the base branch when this plan was made.
+  verifiedBase?: string
+  mainAt?: string
   // The opted-in repository (owner/name) and the gh account that pushes and opens the pull request.
   repo: string
   account: string
@@ -165,6 +171,12 @@ export function publishBlockers(i: PublishInputs): string[] {
 
   if (!o.title.trim()) out.push('The work order has no title, so the pull request would have none.')
   else if (oneLine(o.title).startsWith('-')) out.push('The work order’s title starts with a dash, which gh would read as an option, so it can’t be the pull request’s title.')
+  if (i.adopted) {
+    const title = oneLine(o.title)
+    if (title.length > 80) out.push('The work order’s title is over 80 characters, which the repository’s rule for pull request titles doesn’t allow.')
+    if (title.endsWith('.')) out.push('The work order’s title ends with a period, which the repository’s rule for pull request titles doesn’t allow.')
+    out.push(...i.adopted.blockers)
+  }
   if (o.scenarios.length === 0) out.push('The work order has no scenarios to report on.')
   for (const s of o.scenarios) {
     const r = i.results.find((x) => x.id === s.id)
@@ -289,11 +301,12 @@ export function publishPlan(i: PublishInputs): PublishPlan {
   const title = oneLine(i.order.title)
   // The same repository: the head is the branch itself.
   const head = branch
-  const text = body(i, sha)
+  const text = i.adopted ? repoPrBody(i, i.adopted, sha) : body(i, sha)
   return {
     order: `${i.app.name}/${i.order.seq}`,
     appId: i.app.id,
     commit: sha,
+    ...(i.adopted ? { verifiedBase: i.adopted.verifiedBase, mainAt: i.adopted.mainAt } : {}),
     repo,
     account,
     remoteUrl,

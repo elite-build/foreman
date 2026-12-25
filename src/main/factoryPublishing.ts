@@ -5,7 +5,8 @@
 // shapes the push: AppGit.mirrorCommit fetches only the commit's objects into the mirror, and the push runs from the mirror
 // with an empty hooks folder and no fsmonitor. (git still parses the folder's config while it reads those objects; the
 // hardened options outrank what it could set, and no hook runs for a read.)
-// Only three kinds of command can run, and `run` refuses anything else: `git push`, `gh pr create` and `gh pr view`, each
+// Only four kinds of command can run, and `run` refuses anything else: `git push`, `gh pr create`, `gh pr view` and, to
+// bring a republished pull request's body up to date, `gh pr edit --body-file`, each
 // in exactly the shape publishing builds.
 import { execFile } from 'node:child_process'
 import path from 'node:path'
@@ -96,8 +97,8 @@ export function allowedPush(args: readonly string[]): boolean {
   return !!lease && !!spec && lease[1] === spec[2] && !rest[3].startsWith('-')
 }
 /**
- * `gh pr create --draft` with the body on standard input, or `gh pr view --json` of one pull request: no other gh command,
- * and only in the shape publishing builds. The repository, base and factory branch are checked, and the title can't start
+ * `gh pr create --draft` with the body on standard input, `gh pr view --json` of one pull request, or `gh pr edit` of its
+ * body alone: no other gh command, and only in the shape publishing builds. The repository, base and factory branch are checked, and the title can't start
  * with a dash, so no value can be read as an option.
  */
 export function allowedGh(args: readonly string[]): boolean {
@@ -108,6 +109,7 @@ export function allowedGh(args: readonly string[]): boolean {
     if (args.length !== shape.length || args.some((a, i) => a !== shape[i])) return false
     return !!parseUpstream(repo) && isRefSafe(base) && BRANCH.test(head) && isRefSafe(head) && base !== head && title.trim() !== '' && !title.startsWith('-')
   }
+  if (args[1] === 'edit') return args.length === 7 && PR_URL_ONLY.test(args[2]) && args[3] === '--repo' && !!parseUpstream(args[4]) && args[5] === '--body-file' && args[6] === '-'
   if (args[1] === 'view') return args.length === 7 && PR_URL_ONLY.test(args[2]) && args[3] === '--repo' && !!parseUpstream(args[4]) && args[5] === '--json' && args[6] === VIEW_FIELDS
   return false
 }
@@ -256,7 +258,7 @@ export class FactoryPublishing {
       throw new Error('The plan’s pull request is not one publishing opens (a draft in the opted-in repository, from its factory branch, with a title that is not an option), so nothing was published.')
     }
     const prior = this.published(plan.appId, plan.branch)
-    if (prior?.url && prior.head === plan.commit) return { url: prior.url, head: prior.head }
+    if (prior?.url && prior.head === plan.commit && (!plan.verifiedBase || prior.planHash === hash)) return { url: prior.url, head: prior.head }
     const app = this.db.factoryApps().find((a) => a.id === plan.appId)
     if (!app) throw new Error('That factory app is gone.')
 
@@ -295,7 +297,14 @@ export class FactoryPublishing {
     const record: PublishedRecord = { head: plan.commit, planHash: hash, at: this.iso(), ...(prior?.url ? { url: prior.url } : {}) }
     this.db.putFactorySetting(publishedKey(plan.appId, plan.branch), record)
 
-    if (prior?.url) return { url: prior.url, head: plan.commit }
+    if (prior?.url && !plan.verifiedBase) return { url: prior.url, head: plan.commit }
+    if (prior?.url) {
+      // An adopted repository's body says which commit was verified and on what, so a new push brings it up to date.
+      this.recheck(plan.appId)
+      const edited = await this.run('gh', ['pr', 'edit', prior.url, '--repo', plan.repo, '--body-file', '-'], { cwd: mirror, env, stdin: plan.pr.body, ...(signal ? { signal } : {}) })
+      if (edited.code !== 0) throw new Error(`The branch ${plan.branch} was pushed, but the pull request's body could not be updated: ${clean(edited.stderr || edited.stdout) || `exit ${edited.code}`}. Publish again to retry.`)
+      return { url: prior.url, head: plan.commit }
+    }
     // And again before the pull request: a halt during the push stops the rest.
     this.recheck(plan.appId)
     if (signal?.aborted) throw new Error(`The branch ${plan.branch} was pushed, but publishing was stopped before the draft pull request was opened. Publish again to open it.`)

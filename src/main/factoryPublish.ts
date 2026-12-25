@@ -283,6 +283,8 @@ export interface PublishOptions {
   // What the app opted in to (`factory publishing on`): the plan is for exactly this repository and account.
   optIn?: { repo: string; account: string }
   base: string
+  // What an adopted repository's pull request is made from (factoryRepoPublish.ts).
+  adopted?: PublishInputs['adopted']
 }
 
 /** The inputs of a plan, from the order's rows and events, with the commit read from the app folder. */
@@ -316,6 +318,7 @@ export async function gatherPublishInputs(app: FactoryApp, order: FactoryOrder, 
     unresolvedFindings: findings,
     notVerified,
     changedFiles,
+    ...(opts.adopted ? { adopted: opts.adopted } : {}),
     ...(howToTry ? { howToTry } : {}),
     ...(opts.optIn ? { repo: opts.optIn.repo, account: opts.optIn.account, optIn: opts.optIn } : {}),
     base: opts.base,

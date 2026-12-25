@@ -93,6 +93,8 @@ export interface AppGit {
   cloneTo(sha: string, dir: string): Promise<void>
   /** The commits after `from` up to `to`, oldest first. */
   commitsBetween(from: string, to: string): Promise<string[]>
+  /** The files a merge of the two commits would conflict in. Nothing is checked out or committed. */
+  mergeConflicts(ours: string, theirs: string): Promise<string[]>
   /** Every entry of a commit with its size. */
   treeEntries(sha: string): Promise<RepoTreeEntry[]>
   /** The head of one work order of an adopted repository (`refs/factory/orders/<n>`, D43a), or undefined. */
@@ -121,7 +123,7 @@ const FETCH_TIMEOUT_MS = 10 * 60_000
 const SUBMODULES_OFF = ['-c', 'diff.ignoreSubmodules=all', '-c', 'submodule.recurse=false', '-c', 'status.submoduleSummary=false']
 
 /** Every subcommand this runner will start. */
-const ALLOWED = new Set(['init', 'status', 'add', 'commit', 'rev-parse', 'merge-base', 'diff', 'ls-tree', 'ls-files', 'cat-file', 'restore', 'rm', 'fetch', 'checkout', 'config', 'update-ref', 'symbolic-ref', 'read-tree', 'check-ignore', 'rev-list'])
+const ALLOWED = new Set(['init', 'status', 'add', 'commit', 'rev-parse', 'merge-base', 'diff', 'ls-tree', 'ls-files', 'cat-file', 'restore', 'rm', 'fetch', 'checkout', 'config', 'update-ref', 'symbolic-ref', 'read-tree', 'check-ignore', 'rev-list', 'merge-tree'])
 
 // The commands that read or write the folder's files: they get the folder as the work tree, and the folder is checked first. The
 // others (refs, objects, the index alone) run from inside the git directory and never open the folder.
@@ -539,6 +541,12 @@ class AppGitImpl implements AppGit {
     const own = path.join(dir, '.git')
     await this.fetchInto(own, sha)
     await this.run('checkout', ['--force', '--quiet', '-B', BRANCH, sha], { cwd: dir, gitDir: own, workTree: path.resolve(dir) })
+  }
+
+  async mergeConflicts(ours: string, theirs: string): Promise<string[]> {
+    const ran = await this.guarded('merge-tree', ['--write-tree', '--name-only', '--no-messages', '-z', checkSha(ours), checkSha(theirs)], { okCodes: [1] })
+    // The merged tree's id comes first, then each conflicted file.
+    return ran.code === 0 ? [] : [...new Set(ran.stdout.split('\0').slice(1).filter(Boolean))]
   }
 
   async commitsBetween(from: string, to: string): Promise<string[]> {

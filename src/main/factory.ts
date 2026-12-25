@@ -2,6 +2,7 @@
 // of stations. The stations themselves are in factoryStations/; their agents run in the sealed box, and nothing is sent out except by the owner's own `factory publish --plan`. The rules of a line live in
 // shared/factory.ts (`lineStep`); this file stores the result and runs the stations. Every change to a position goes
 // through `apply`, which appends the event and writes the row in one transaction.
+import type { RepoProfile } from '../shared/factoryRepoProfile'
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, readdir, readFile, stat } from 'node:fs/promises'
 import path from 'node:path'
@@ -48,7 +49,7 @@ import {
 } from '../shared/factory'
 import { redId, type BaselineReport, type Quarantined } from '../shared/factoryBaseline'
 import { REPO_PROFILE_PATH, parseRepoProfile } from '../shared/factoryRepoProfile'
-import { profileFingerprint } from './factoryStations/profile'
+import { profileFingerprint, repoProfileOf } from './factoryStations/profile'
 import { RESUME_BUFFER_MS } from '../shared/usageLimit'
 import { DEFAULT_RUNNER_SETTING, isFactoryRunner, runnerOfSettings, runnerResidual, runnerSetting, runnersIn, type FactoryRunner } from '../shared/factoryRunner'
 import { BUILT_IN_PROFILES, TARGET_CHOICES, WEB_PROFILE, profileFingerprintText } from '../shared/factoryProfiles'
@@ -663,6 +664,12 @@ export class FactoryService {
   baselineOf(appId: string): { report?: BaselineReport; quarantine: Quarantined[] } {
     const report = this.db.factorySetting<BaselineReport | null>(baselineSetting(appId))
     return { ...(report ? { report } : {}), quarantine: this.db.factorySetting<Quarantined[]>(quarantineSetting(appId)) ?? [] }
+  }
+
+  /** What publishing an adopted repository's order reads besides its records: the confirmed profile and the tests set aside. */
+  repoFacts(app: FactoryApp): { profile: RepoProfile; fingerprint: string; quarantine: Quarantined[] } {
+    const profile = repoProfileOf(app, (sha) => this.db.factoryBlob(sha))
+    return { profile, fingerprint: profileFingerprint(profile), quarantine: this.baselineOf(app.id).quarantine }
   }
 
   /**
