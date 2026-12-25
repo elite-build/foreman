@@ -25,6 +25,7 @@ import { FACTORY_RUNNERS, type FactoryRunner } from '../../shared/factoryRunner'
 import { FactoryError, holdAsk, type FactoryHold, type FactoryService } from '../factory'
 import { factoryKeyProblem } from '../factoryEgress'
 import { HardenedGit, publishDryRun } from '../factoryPublish'
+import { checkedRunner } from './factoryRunnerCheck'
 import type { CliHost } from './host'
 import { CliCodedError } from './host'
 import { columns, flagParam, invalid, numberParam, paramsObject, textParam, type MethodDef } from './kit'
@@ -196,6 +197,14 @@ const newApp: MethodDef = {
     const line = textParam(p, 'line', { optional: true })
     const limitUsd = numberParam(p, 'limitUsd')
     const turns = numberParam(p, 'turns')
+    // The runner for this app is the window's alone to set here: `factory new` is open to agents, and setting a runner is not.
+    let runner: FactoryRunner | undefined
+    const given = ctx.window ? textParam(p, 'runner', { optional: true }) : undefined
+    const accept = ctx.window ? flagParam(p, 'acceptNoSandbox') : false
+    if (given !== undefined) {
+      if (!host.factoryRunners) throw new CliCodedError('not-supported', 'This Foreman has no runners to choose between.')
+      runner = await checkedRunner(host.factoryRunners, given, accept)
+    }
     const app = await wrap(() =>
       factory.create({
         folder,
@@ -203,7 +212,8 @@ const newApp: MethodDef = {
         ...(target !== undefined ? { target } : {}),
         ...(limitUsd !== undefined ? { limitCents: centsOf(limitUsd) } : {}),
         ...(turns !== undefined ? { turnLimit: turns } : {}),
-        ...(line !== undefined ? { line } : {})
+        ...(line !== undefined ? { line } : {}),
+        ...(runner ? { runner, acceptNoSandbox: accept } : {})
       })
     )
     const { row } = rowsOf(factory, app.id)
@@ -342,12 +352,12 @@ const wait: MethodDef = {
 
 const approve: MethodDef = {
   tier: 'admin',
-  async handle(host, params): Promise<FactoryApproveResult> {
+  async handle(host, params, ctx): Promise<FactoryApproveResult> {
     const factory = await factoryOn(host)
     const p = paramsObject(params)
     const { app, order } = findTarget(factory, textParam(p, 'target'))
     const prefix = textParam(p, 'packet')
-    await wrap(() => factory.approve({ appId: app.id, ...(order ? { orderId: order.id } : {}) }, prefix))
+    await wrap(() => factory.approve({ appId: app.id, ...(order ? { orderId: order.id } : {}) }, prefix, ctx.window ? 'window' : 'cli'))
     const rows = rowsOf(factory, app.id)
     const stations = (order ? ORDER_LINE : APP_LINE).stations as readonly string[]
     const next = stations[stations.indexOf('approve') + 1]
@@ -386,7 +396,7 @@ const doctor: MethodDef = {
       const onOutput = (chunk: string): void => {
         for (const line of chunk.split(/\r?\n/)) if (line.trim()) ctx.progress(line.trimEnd())
       }
-      const found = runner === 'docker' || !runners ? await host.factorySandbox.doctor({ onOutput }) : await runners.doctor(runner, { onOutput })
+      const found = runner === 'docker' || !runners ? await host.factorySandbox.doctor({ onOutput, ...(ctx.onItem ? { onItem: ctx.onItem } : {}) }) : await runners.doctor(runner, { onOutput })
       items.push(...(runner === 'docker' ? found : found.map((i) => ({ ...i, name: i.name.startsWith(runner) ? i.name : `${runner}: ${i.name}` }))))
     }
     const unsealed = [...used].filter((r) => r !== 'docker')
@@ -404,7 +414,7 @@ const doctor: MethodDef = {
 
 const publish: MethodDef = {
   tier: 'admin',
-  async handle(host, params): Promise<FactoryPublishResult> {
+  async handle(host, params, ctx): Promise<FactoryPublishResult> {
     const factory = await factoryOn(host)
     const p = paramsObject(params)
     const dryRun = flagParam(p, 'dryRun')
@@ -424,7 +434,7 @@ const publish: MethodDef = {
     // Reads rows and one commit object from the app's git directory (never the app folder), outside the service's queue; nothing is written.
     const gitDir = host.factoryGitDir?.(app.id)
     const run = await publishDryRun(app, order, factory.events(app.id), { ...(record ? { optIn: { repo: record.repo, account: record.account } } : {}), base }, gitDir ? new HardenedGit(app.folder, undefined, gitDir) : undefined)
-    const result = { dryRun, ...(run.plan ? { plan: run.plan } : {}), ...(run.hash ? { hash: run.hash } : {}), blockers: run.blockers, text: run.text }
+    const result = { dryRun, ...(ctx.window && run.files ? { files: run.files } : {}), ...(run.plan ? { plan: run.plan } : {}), ...(run.hash ? { hash: run.hash } : {}), blockers: run.blockers, text: run.text }
     if (dryRun || !run.plan || !run.hash || !publishing) return result
     if (given !== run.hash) throw refused('The plan has changed since the one you named.', 'Run the command with --dry-run again and read the new plan.')
     const armed = publishing.armedNow(app.id)

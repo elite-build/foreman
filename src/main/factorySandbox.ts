@@ -741,7 +741,7 @@ export class FactorySandbox {
   }
 
   /** One run at a time: a second call waits for the first and gets its answer. */
-  doctor(o: { onOutput?: (chunk: string) => void } = {}): Promise<DoctorItem[]> {
+  doctor(o: { onOutput?: (chunk: string) => void; onItem?: (item: DoctorItem) => void } = {}): Promise<DoctorItem[]> {
     if (this.options.demo?.()) return Promise.resolve(this.demoRecording())
     this.running ??= this.runDoctor(o).finally(() => {
       this.running = null
@@ -767,8 +767,16 @@ export class FactorySandbox {
     ]
   }
 
-  private async runDoctor(o: { onOutput?: (chunk: string) => void }): Promise<DoctorItem[]> {
+  private async runDoctor(o: { onOutput?: (chunk: string) => void; onItem?: (item: DoctorItem) => void }): Promise<DoctorItem[]> {
+    // Each check is told as it is found, for the screen that watches the run.
     const items: DoctorItem[] = []
+    Object.defineProperty(items, 'push', {
+      value: (...found: DoctorItem[]): number => {
+        const length = Array.prototype.push.apply(items, found)
+        for (const item of found) o.onItem?.(item)
+        return length
+      }
+    })
     this.passed = null
     const finish = (): DoctorItem[] => {
       const problems = items.filter((i) => i.status === 'problem')

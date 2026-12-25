@@ -7,6 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import type { BranchPrefixType, GithubAccount, GithubStatus, GitStatus, PrCheck, PullRequestInfo, Settings, Workspace } from '../shared/types'
 import type { PrListing } from '../shared/employeeEvents'
+import { isGithubLogin } from '../shared/factoryPublish'
 import { baseStartPoint, git, revParse, type GitTarget } from './git'
 import { commandLabel, perf } from './perf'
 import { cloudSandboxes, workspaceTarget } from './runtime'
@@ -39,6 +40,25 @@ export async function githubAccounts(): Promise<GithubAccount[]> {
   activeLookup = null
   setActive(hosts.find((a) => a.active && a.state === 'success')?.login)
   return hosts.filter((a) => a.state === 'success').map((a) => ({ login: a.login, active: a.active }))
+}
+
+/**
+ * Makes `login` gh's active github.com account, for publishing. Only a login gh already holds, spelled exactly, and the
+ * answer is read back.
+ */
+export async function switchGithubAccount(
+  login: string,
+  deps: { accounts(): Promise<GithubAccount[]>; run(args: string[]): Promise<unknown>; active(): Promise<string | undefined> } = {
+    accounts: githubAccounts,
+    run: (args) => runGh(process.cwd(), args, 10_000, {}, true),
+    active: () => ghActiveAccountAsync(true)
+  }
+): Promise<void> {
+  if (!isGithubLogin(login)) throw new Error(`“${login}” is not a GitHub login.`)
+  if (!(await deps.accounts()).some((a) => a.login === login)) throw new Error(`gh isn’t signed in as ${login}. Run \`gh auth login\`.`)
+  await deps.run(['auth', 'switch', '--hostname', 'github.com', '--user', login])
+  forgetAccountTokens()
+  if ((await deps.active()) !== login) throw new Error(`gh’s active account didn’t change to ${login}.`)
 }
 
 // gh takes over a second to answer on some machines, and the main process must never wait for it: every

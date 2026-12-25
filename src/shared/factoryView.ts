@@ -71,6 +71,8 @@ export interface FactoryOverview {
   targets: FactoryTargetView[]
   // Apps and work orders that wait on a person (a discarded order never does).
   needsYou: number
+  // The kill switch, while it is on: why, and since when.
+  halted?: { reason: string; at?: string }
 }
 
 /** One scenario's result as Verify recorded it. `partly` is its own outcome: it never reads as passed. */

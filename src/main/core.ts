@@ -34,7 +34,7 @@ import { makeRepository } from './makeRepo'
 import { cloneRepo, githubRepos, gitProtocol, quickStart } from './repoSources'
 import { cliStatus, installCli, macAdmin } from './cliInstall'
 import { baseStartPoint, git, gitBlob, gitOut, noteWorktreeChanged, repoEvidence, revParse } from './git'
-import { accountToken, accountTokenAsync, branchPrefix, forgetAccountTokens, forgetIdentityLogins, ghActiveAccount, ghActiveAccountAsync, ghActiveAccountReady, ghAs, githubAccounts, githubEnv, githubEnvOrNone, githubLogin, githubSlug, githubStatus, refreshGhActiveAccount, setGithubIdentities, useGithubToken, warmGithub, remoteGitEnv, type PrListResult, type PrResult } from './github'
+import { accountToken, accountTokenAsync, branchPrefix, forgetAccountTokens, forgetIdentityLogins, ghActiveAccount, ghActiveAccountAsync, ghActiveAccountReady, ghAs, githubAccounts, githubEnv, switchGithubAccount, githubEnvOrNone, githubLogin, githubSlug, githubStatus, refreshGhActiveAccount, setGithubIdentities, useGithubToken, warmGithub, remoteGitEnv, type PrListResult, type PrResult } from './github'
 import { SandboxManager } from './cloud/sandboxes'
 import { CloudPtyBackend, cloudTerminalFolder } from './cloud/terminal'
 import { CloudTurnHost } from './cloud/turnHost'
@@ -142,6 +142,7 @@ import { isRunGoing, type EmployeeTask } from '../shared/employeeWork'
 import { ProjectService } from './projects'
 import { FactoryService, MODEL_NOT_READY } from './factory'
 import { factoryDetail, factoryOverview } from './factoryView'
+import { FactoryWindow, type FactoryHostParts } from './factoryWindow'
 import { FactoryEgress, FactoryKeyStore } from './factoryEgress'
 import { FactoryPublishing } from './factoryPublishing'
 import { FactorySandbox } from './factorySandbox'
@@ -438,6 +439,8 @@ export class Core {
   readonly factoryPublishing: FactoryPublishing
   // Where an app's git directory is: Foreman's data folder, outside the app folder (factoryStations/appGit.ts).
   readonly factoryGitDir: (appId: string) => string
+  // What the Factory screen's actions run on (main/factoryWindow.ts).
+  readonly factoryWindow: FactoryWindow
   // The proxy's built bundle (out/main/factoryProxy.js); set by index.ts, which knows where the build is. Null: not built.
   factoryProxyBundle: () => string | null = () => null
   // Set by index.ts in the dev demo only (never in a packaged build): the factory's line is frozen, its doctor answers with a
@@ -1155,6 +1158,18 @@ export class Core {
       // On the host the agent uses the owner's own Claude login (the doctor checks it), so no factory credential is needed.
       modelReady: (appId) => (this.factoryRunners.of(appId) === 'host' || this.factoryKey.get() ? null : MODEL_NOT_READY),
       budgetMode: () => this.factoryKey.get()?.mode ?? 'api'
+    })
+    this.factoryWindow = new FactoryWindow({
+      parts: () => this.factoryHostParts(),
+      state: () => store.state,
+      db: () => store.db,
+      records: this.factoryPublishing,
+      demo: () => this.demoMode,
+      changed: () => {
+        if (store.state.settings.flows) host.broadcast({ type: 'factory-changed', appId: '' })
+      },
+      githubAccounts,
+      switchAccount: (login) => switchGithubAccount(login)
     })
     // The window's Factory mode asks again when an app's records change (only while Flows is on).
     this.factory.onChange((appId) => {
@@ -2067,6 +2082,21 @@ export class Core {
     for (const file of files) {
       const dir = path.dirname(file)
       if (path.dirname(dir) === this.stagingDir) void rm(dir, { recursive: true, force: true }).catch(() => undefined)
+    }
+  }
+
+  /**
+   * The factory's part of the command line's host, for `foreman factory` and the Factory screen alike. The demo has no
+   * runners to set up and nothing to publish with, so neither can reach WSL, gh or GitHub from it.
+   */
+  factoryHostParts(): FactoryHostParts {
+    return {
+      factory: this.factory,
+      factorySandbox: this.factorySandbox,
+      factoryRunners: this.demoMode ? undefined : this.factoryRunners,
+      factoryKey: this.factoryKey,
+      factoryPublishing: this.demoMode ? undefined : this.factoryPublishing,
+      factoryGitDir: this.factoryGitDir
     }
   }
 
@@ -4504,6 +4534,10 @@ export class Core {
     deletePersonalPersona: async (id) => this.deletePersonalPersona(id),
     factoryOverview: async () => factoryOverview(this.factory, Boolean(this.store.state.settings.flows)),
     factoryDetail: async (input) => factoryDetail(this.factory, Boolean(this.store.state.settings.flows), input),
+    factorySetup: () => this.factoryWindow.setup(),
+    factoryAct: (action) => this.factoryWindow.act(action),
+    factoryInspect: (input) => this.factoryWindow.inspect(input),
+    factoryPublishView: (input) => this.factoryWindow.publishView(input),
     flowRunPreview: async (input) => this.flowRunPreview(input),
     startFlowRun: async (input) => this.startFlowRun(input),
     stopFlowRun: async (runId) => {

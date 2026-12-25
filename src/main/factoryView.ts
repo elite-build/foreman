@@ -30,7 +30,7 @@ import { BOX_STATIONS, sha256Hex, type FactoryService } from './factory'
 import { FACTORY_MODELS } from './factoryStations/kit'
 import { STATION_LIMITS, type AgentStation } from './factoryStations/prompts'
 
-type Source = Pick<FactoryService, 'apps' | 'orders' | 'events' | 'holdOfApp' | 'holdOfOrder' | 'orderPacket' | 'appPacket'> & Partial<Pick<FactoryService, 'runnerOf'>>
+type Source = Pick<FactoryService, 'apps' | 'orders' | 'events' | 'holdOfApp' | 'holdOfOrder' | 'orderPacket' | 'appPacket'> & Partial<Pick<FactoryService, 'runnerOf' | 'haltedInfo'>>
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 const text = (v: unknown): v is string => typeof v === 'string' && v.length > 0
@@ -207,7 +207,8 @@ export function factoryOverview(factory: Source, enabled: boolean): FactoryOverv
   if (!enabled) return EMPTY_FACTORY_OVERVIEW
   const apps = factory.apps()
   const views = apps.map((a) => appView(a, apps, factory))
-  return { enabled: true, apps: views, targets: factoryTargets(), needsYou: countNeedsYou(views) }
+  const halted = factory.haltedInfo?.()
+  return { enabled: true, apps: views, targets: factoryTargets(), needsYou: countNeedsYou(views), ...(halted ? { halted } : {}) }
 }
 
 /**

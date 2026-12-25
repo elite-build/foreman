@@ -5,8 +5,9 @@
 // shapes the push: AppGit.mirrorCommit fetches only the commit's objects into the mirror, and the push runs from the mirror
 // with an empty hooks folder and no fsmonitor. (git still parses the folder's config while it reads those objects; the
 // hardened options outrank what it could set, and no hook runs for a read.)
-// Only three kinds of command can run, and `run` refuses anything else: `git push`, `gh pr create` and `gh pr view`, each
-// in exactly the shape publishing builds.
+// Only a few commands can run, and `run` refuses anything else: `git push` to a `factory/*` branch, `gh pr create` and
+// `gh pr view`, and, for a repository the Factory screen creates, `gh repo view`, `gh repo create --private` and the one
+// `git push` that creates its `main`. Each in exactly the shape publishing builds.
 import { execFile } from 'node:child_process'
 import path from 'node:path'
 import type { FactoryApp } from '../shared/factory'
@@ -67,6 +68,8 @@ export interface PublishingDeps {
   activeAccount?: () => Promise<string | undefined>
   // The URL pushed to. Tests give a local bare repository; the default is https://github.com/<repo>.git.
   remoteUrl?: (plan: PublishPlan) => string
+  // The URL a new repository's `main` is pushed to. The default is https://github.com/<repo>.git.
+  newRepoUrl?: (repo: string) => string
   now?: () => number
 }
 
@@ -95,12 +98,42 @@ export function allowedPush(args: readonly string[]): boolean {
   const spec = /^([0-9a-f]{40}):refs\/heads\/(factory\/[a-z0-9][a-z0-9-]*)$/.exec(rest[4])
   return !!lease && !!spec && lease[1] === spec[2] && !rest[3].startsWith('-')
 }
+/** The options a push may have before the subcommand. */
+const hardPushPrefix = (args: readonly string[]): boolean => args.every((a) => a === '-c' || a.startsWith('core.hooksPath=') || a === 'core.fsmonitor=false' || a === '--no-replace-objects' || a.startsWith('--git-dir='))
+
+/**
+ * The one push to `main`: of one sha into a repository publishing has just created, with an empty lease, so it can only
+ * create the branch and never move one that is there.
+ */
+export function allowedFirstPush(args: readonly string[]): boolean {
+  const at = args.indexOf('push')
+  if (at < 0 || !hardPushPrefix(args.slice(0, at))) return false
+  const rest = args.slice(at + 1)
+  return (
+    rest.length === 5 &&
+    rest[0] === '--no-verify' &&
+    rest[1] === '--porcelain' &&
+    rest[2] === '--force-with-lease=refs/heads/main:' &&
+    !rest[3].startsWith('-') &&
+    /^[0-9a-f]{40}:refs\/heads\/main$/.test(rest[4])
+  )
+}
+
+const REPO_VIEW_FIELDS = 'isEmpty'
+export const repoViewArgs = (repo: string): string[] => ['repo', 'view', repo, '--json', REPO_VIEW_FIELDS]
+export const repoCreateArgs = (repo: string): string[] => ['repo', 'create', repo, '--private']
+
 /**
  * `gh pr create --draft` with the body on standard input, or `gh pr view --json` of one pull request: no other gh command,
  * and only in the shape publishing builds. The repository, base and factory branch are checked, and the title can't start
  * with a dash, so no value can be read as an option.
  */
 export function allowedGh(args: readonly string[]): boolean {
+  const same = (shape: readonly string[]): boolean => args.length === shape.length && shape.every((a, i) => args[i] === a)
+  if (args[0] === 'repo') {
+    const repo = args[2] ?? ''
+    return !!parseUpstream(repo) && !repo.startsWith('-') && (same(repoViewArgs(repo)) || same(repoCreateArgs(repo)))
+  }
   if (args[0] !== 'pr') return false
   if (args[1] === 'create') {
     const [repo, base, head, title] = [args[3] ?? '', args[5] ?? '', args[7] ?? '', args[9] ?? '']
@@ -198,7 +231,7 @@ export class FactoryPublishing {
 
   private run(command: 'git' | 'gh', args: string[], o: Parameters<Exec>[2]): Promise<ExecResult> {
     // Every command passes here, and only these may run (D36): there is no way to close, edit or call the API.
-    if (command === 'git' ? !allowedPush(args) : !allowedGh(args)) return Promise.reject(new Error(`${command} ${args[0] ?? ''} is not one of the commands publishing may run.`))
+    if (command === 'git' ? !allowedPush(args) && !allowedFirstPush(args) : !allowedGh(args)) return Promise.reject(new Error(`${command} ${args[0] ?? ''} is not one of the commands publishing may run.`))
     return this.exec(command, args, o)
   }
 
@@ -228,6 +261,10 @@ export class FactoryPublishing {
     } catch (err) {
       throw new Error(`The gh account ${account} can't be used: ${err instanceof Error ? err.message : String(err)}`)
     }
+  }
+
+  private mirrorOf(appId: string): string {
+    return path.join(this.deps.dataDir, 'factory', 'mirrors', `${appId.replace(/[^a-z0-9]/gi, '').slice(0, 8) || 'app'}.git`)
   }
 
   private recheck(appId: string): PublishingRecord {
@@ -281,7 +318,7 @@ export class FactoryPublishing {
     if (links.length) throw new Error(`The verified commit holds a link or submodule (${links.slice(0, 5).join(', ')}), which can point outside any folder it is checked out into, so it is not published.`)
 
     // The commit goes into a bare repository Foreman made; nothing but objects comes out of the app folder.
-    const mirror = path.join(this.deps.dataDir, 'factory', 'mirrors', `${plan.appId.replace(/[^a-z0-9]/gi, '').slice(0, 8) || 'app'}.git`)
+    const mirror = this.mirrorOf(plan.appId)
     await appGit.mirrorCommit(plan.commit, mirror)
 
     // The kill switch, once more, right before anything leaves this computer.
@@ -306,6 +343,68 @@ export class FactoryPublishing {
     }
     this.db.putFactorySetting(publishedKey(plan.appId, plan.branch), { ...record, url })
     return { url, head: plan.commit }
+  }
+
+  /**
+   * Creates the app's repository, private, pushes Setup's first commit to it as `main` (so a pull request has a base) and
+   * turns publishing on. The Factory screen's, behind its confirmation. A repository that is already there is used only
+   * when it is empty (an earlier try that stopped before the push).
+   */
+  createRepo(app: FactoryApp, repo: string, account: string): Promise<PublishingRecord> {
+    return this.serial(app.id, () => this.createRepoNow(app, repo, account))
+  }
+
+  private async createRepoNow(app: FactoryApp, repo: string, account: string): Promise<PublishingRecord> {
+    if (!parseUpstream(repo)) throw new Error(`"${repo}" is not a repository in the form owner/name.`)
+    if (!isGithubLogin(account)) throw new Error(`"${account}" is not a GitHub login.`)
+    const commit = app.setup?.commit
+    if (!commit || !/^[0-9a-f]{40}$/.test(commit)) throw new Error(`Setup hasn't finished for ${app.name}, so there is no first commit to push as main.`)
+    const halted = (): void => {
+      const why = this.halted()
+      if (why !== null) throw new Error(`The factory is halted${why ? `: ${why}` : ''}.`)
+    }
+    halted()
+    const ghEnv = await this.accountEnv(account)
+    const secrets = [ghEnv.GH_TOKEN, ghEnv.GITHUB_TOKEN].filter((t): t is string => !!t)
+    const clean = (s: string): string => redact(s, secrets)
+    const env = { ...hardenedGitEnv(), ...ghEnv, GIT_TERMINAL_PROMPT: '0' }
+
+    const appGit = createAppGit(app.folder, appGitDir(this.deps.dataDir, app.id), this.deps.dataDir)
+    let links: string[]
+    try {
+      const tree = await appGit.lsTree(commit)
+      links = linksIn(tree, tree.map((e) => e.path))
+    } catch (e) {
+      throw new Error(`The first commit could not be checked for links, so nothing was created: ${e instanceof Error ? e.message : String(e)}`)
+    }
+    if (links.length) throw new Error(`The first commit holds a link or submodule (${links.slice(0, 5).join(', ')}), so it is not published.`)
+    const mirror = this.mirrorOf(app.id)
+    await appGit.mirrorCommit(commit, mirror)
+
+    halted()
+    const seen = await this.run('gh', repoViewArgs(repo), { cwd: mirror, env })
+    if (seen.code === 0) {
+      let empty = false
+      try {
+        empty = (JSON.parse(seen.stdout) as { isEmpty?: unknown }).isEmpty === true
+      } catch {
+        // Read as not empty.
+      }
+      if (!empty) throw new Error(`${repo} already exists and isn't empty. Choose "Use a repository that exists".`)
+    } else {
+      // Anything but "there is no such repository" (no network, no access) stops here rather than guess.
+      if (!/could not resolve to a repository|not found/i.test(seen.stderr)) throw new Error(`gh could not look for ${repo}: ${clean(seen.stderr) || `exit ${seen.code}`}`)
+      const made = await this.run('gh', repoCreateArgs(repo), { cwd: mirror, env })
+      if (made.code !== 0) throw new Error(`${repo} could not be created: ${clean(made.stderr || made.stdout) || `exit ${made.code}`}`)
+    }
+
+    halted()
+    const url = this.deps.newRepoUrl ? this.deps.newRepoUrl(repo) : `https://github.com/${repo}.git`
+    const push = [...hardenedGitOptions(), `--git-dir=${mirror}`, 'push', '--no-verify', '--porcelain', '--force-with-lease=refs/heads/main:', url, `${commit}:refs/heads/main`]
+    const pushed = await this.run('git', push, { cwd: mirror, env })
+    if (pushed.code !== 0) throw new Error(`${repo} was created, but pushing main failed: ${clean(pushed.stderr || pushed.stdout) || `exit ${pushed.code}`}. Try again.`)
+    halted()
+    return this.optIn(app, repo, account)
   }
 
   /** Reads the draft pull request's head, merge commit and checks. A read: it changes nothing on GitHub. */

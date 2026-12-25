@@ -31,6 +31,7 @@ export class FactoryRunners {
   private readonly pinned = new Map<string, FactoryRunner>()
   // The last doctor run of the host and of WSL in this process: the problems it found, or null for a pass.
   private readonly last = new Map<FactoryRunner, string[] | null>()
+  private readonly at = new Map<FactoryRunner, string>()
   private readonly running = new Map<FactoryRunner, Promise<DoctorItem[]>>()
 
   constructor(private readonly o: FactoryRunnersOptions) {}
@@ -95,6 +96,7 @@ export class FactoryRunners {
       .then((items) => {
         const problems = items.filter((i) => i.status === 'problem')
         this.last.set(runner, problems.length ? problems.map((p) => `${p.name}: ${p.detail}`) : null)
+        this.at.set(runner, new Date().toISOString())
         return items
       })
       .finally(() => this.running.delete(runner))
@@ -120,6 +122,11 @@ export class FactoryRunners {
     } finally {
       this.forget('host')
     }
+  }
+
+  /** When the host's or WSL's doctor last passed in this process; undefined when it hasn't. */
+  passedAt(runner: 'host' | 'wsl'): string | undefined {
+    return this.last.get(runner) === null ? this.at.get(runner) : undefined
   }
 
   /** Forgets a runner's result (its setup changed), so the gate asks for a new doctor run. */

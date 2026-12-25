@@ -79,11 +79,11 @@ const answer: MethodDef = {
 
 const sendBack: MethodDef = {
   tier: 'act',
-  async handle(host, params): Promise<FactorySendBackResult> {
+  async handle(host, params, ctx): Promise<FactorySendBackResult> {
     const factory = await factoryOn(host)
     const p = paramsObject(params)
     const { app, order } = findTarget(factory, textParam(p, 'target'))
-    const done = await wrap(() => factory.sendBack({ appId: app.id, ...(order ? { orderId: order.id } : {}) }, textParam(p, 'note')))
+    const done = await wrap(() => factory.sendBack({ appId: app.id, ...(order ? { orderId: order.id } : {}) }, textParam(p, 'note'), ctx.window ? 'window' : 'cli'))
     const { result } = rowsOf(factory, app.id, order?.id)
     const name = order ? `${result.app.name}/${order.seq}` : result.app.name
     return { ...result, to: done.to, reopened: done.reopened, text: done.reopened ? `Reopened ${name} at ${done.to}, with your note.` : `Sent ${name} back to ${done.to}, with your note.` }
@@ -92,10 +92,10 @@ const sendBack: MethodDef = {
 
 const pause: MethodDef = {
   tier: 'act',
-  async handle(host, params): Promise<FactoryControlResult> {
+  async handle(host, params, ctx): Promise<FactoryControlResult> {
     const factory = await factoryOn(host)
     const { app, order } = findTarget(factory, textParam(paramsObject(params), 'target'))
-    const done = await wrap(() => factory.pause({ appId: app.id, ...(order ? { orderId: order.id } : {}) }))
+    const done = await wrap(() => factory.pause({ appId: app.id, ...(order ? { orderId: order.id } : {}) }, ctx.window ? 'window' : 'cli'))
     const { result, order: paused } = rowsOf(factory, app.id, done.orderId)
     const name = paused ? `${result.app.name}/${paused.seq}` : result.app.name
     return { ...result, text: `Paused ${name}. \`foreman factory resume ${name}\` starts it again.` }
@@ -109,7 +109,7 @@ const resume: MethodDef = {
     // Resuming restarts agent work on its own, as adding a work order does (policy.ts): not from a capped turn.
     if (ctx.cap) throw refused(CAPPED_RESUME_REFUSAL)
     const { app, order } = findTarget(factory, textParam(paramsObject(params), 'target'))
-    const done = await wrap(() => factory.resume({ appId: app.id, ...(order ? { orderId: order.id } : {}) }))
+    const done = await wrap(() => factory.resume({ appId: app.id, ...(order ? { orderId: order.id } : {}) }, ctx.window ? 'window' : 'cli'))
     const { result, order: first } = rowsOf(factory, app.id, done.orderIds[0])
     const name = order && first ? `${result.app.name}/${first.seq}` : result.app.name
     const what = [...(done.line ? ['its line'] : []), ...(done.orderIds.length ? [plural(done.orderIds.length, 'work order', 'work orders')] : [])]

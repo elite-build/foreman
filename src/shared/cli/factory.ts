@@ -120,6 +120,8 @@ export interface FactoryKeyResult {
  */
 export interface FactoryPublishResult {
   dryRun: boolean
+  // The files the commit changes, when there is a plan.
+  files?: string[]
   plan?: PublishPlan
   // sha256 of the plan's canonical text; present with a plan
   hash?: string
