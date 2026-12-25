@@ -12,7 +12,6 @@ import { matchGlob } from '../../shared/factoryPaths'
 import type { RepoProfile } from '../../shared/factoryRepoProfile'
 import { parseResults, scenarioResults, withAssertionErrors, type ParsedResults } from '../../shared/factoryResults'
 import { orderTestDirs, scopeCheck } from '../../shared/factoryScope'
-import { isSecretFileName } from '../../shared/factorySecrets'
 import { RERUNS, dependencyFacts, lockfileProblems, pinProblems, scenarioOutcome, staticDecision, verifyDecision, type CheckFacts, type ScenarioFacts } from '../../shared/factoryVerify'
 import type { StationContext, StationResult } from '../factory'
 import { treeRefusal } from '../factoryAdopt'
@@ -22,7 +21,7 @@ import { filesInside, removeInside, writeInside } from './fsSafe'
 import type { BoxResult, StationKit } from './kit'
 import { repoProfileOf } from './profile'
 import { installInto, lockKey, passed, profileEnv, runIn, type RepoCommand } from './repoRun'
-import { builtinScan, runGitleaks } from './secretScan'
+import { builtinScan, findingLine, nameFindings, runGitleaks, unexempted, type SecretFinding } from './secretScan'
 
 const LOG_IN_EVIDENCE = 2000
 const PUBLICATION_PATHS = 'scripts/publication-paths.mjs'
@@ -45,13 +44,17 @@ interface Test {
   text: string
 }
 
-/** The secrets of every commit after P, since publishing pushes each of them: the files named, never what matched. */
-async function secretFiles(kit: StationKit, git: AppGit, profile: RepoProfile, marks: ReadonlySet<string>, p: string, commits: readonly string[], work: string): Promise<{ files: string[]; scanner: string }> {
+/**
+ * The secrets of every commit after P, since publishing pushes each of them: by file, line, rule and fingerprint, never what
+ * matched. Each file a commit changes is written as its bytes, outside the folders scanned, with P's gitleaks rules. Only a
+ * fingerprint the owner exempted (when adopting, or in the confirmed profile's `[secrets] allow`) lets one finding through.
+ */
+async function secretFindings(kit: StationKit, git: AppGit, profile: RepoProfile, allowed: readonly string[], p: string, commits: readonly string[], work: string): Promise<{ findings: SecretFinding[]; scanner: string }> {
   const rules = await git.readAt(p, profile.secrets?.gitleaks ?? '.gitleaks.toml')
   // Outside the folders scanned, and from P: the candidate can't loosen the rules it is read with.
   const config = path.join(work, 'gitleaks.toml')
   if (rules !== undefined) await writeFile(config, rules)
-  const found = new Set<string>()
+  const found: SecretFinding[] = []
   let scanner = 'built-in'
   let before = p
   for (const [i, commit] of commits.entries()) {
@@ -59,21 +62,23 @@ async function secretFiles(kit: StationKit, git: AppGit, profile: RepoProfile, m
     await mkdir(dir, { recursive: true })
     const entries: { path: string; size: number }[] = []
     for (const file of await git.diffNames(before, commit)) {
-      const text = await git.readAt(commit, file)
-      if (text === undefined) continue
-      await writeInside(dir, file, text)
-      entries.push({ path: file, size: Buffer.byteLength(text) })
+      const bytes = await git.bytesAt(commit, file)
+      if (bytes === undefined) continue
+      await writeInside(dir, file, bytes)
+      entries.push({ path: file, size: bytes.byteLength })
     }
     before = commit
     if (!entries.length) continue
-    let hits: string[] | undefined
+    let hits: SecretFinding[] | undefined
     if (rules !== undefined) hits = await (kit.gitleaks ?? runGitleaks)({ dir, config, work })
-    if (hits) scanner = 'gitleaks'
-    hits ??= await builtinScan(dir, entries)
-    for (const file of [...hits, ...entries.map((e) => e.path).filter(isSecretFileName)]) found.add(file)
+    if (hits) {
+      scanner = 'gitleaks'
+      hits = [...hits, ...(await nameFindings(dir, entries.map((e) => e.path)))]
+    }
+    hits ??= await builtinScan(dir, entries, { unread: true })
+    found.push(...hits)
   }
-  const allowed = (file: string): boolean => marks.has(file) || matches(profile.secrets?.allow, file)
-  return { files: [...found].filter((f) => !allowed(f)).sort(), scanner }
+  return { findings: unexempted(found, allowed), scanner }
 }
 
 export async function verifyRepo(kit: StationKit, ctx: StationContext): Promise<StationResult> {
@@ -144,9 +149,11 @@ export async function verifyRepo(kit: StationKit, ctx: StationContext): Promise<
     const env = profileEnv(profile, home)
     const command = (dir: string): RepoCommand => ({ kit, app, order, station: 'verify', dir, env, signal })
 
-    const marks = new Set(app.source?.notSecrets ?? [])
-    const secrets = await secretFiles(kit, git, profile, marks, p, commits, work.dir)
-    if (secrets.files.length) problems.push(`these files hold what look like secrets (in any commit of the change): ${secrets.files.slice(0, 10).join(', ')}`)
+    const secrets = await secretFindings(kit, git, profile, [...(app.source?.notSecrets ?? []), ...(profile.secrets?.allow ?? [])], p, commits, work.dir)
+    if (secrets.findings.length) {
+      const listed = secrets.findings.slice(0, 10).map(findingLine).join(', ')
+      problems.push(`these hold what look like secrets, in a commit of the change (file:line, rule, fingerprint): ${listed}. A real one comes out of every commit; a fixture's placeholder is exempted by its fingerprint in [secrets] allow of the profile, which you confirm`)
+    }
 
     // The repository's own list of paths that must never be published, as it is on P, over every file any commit adds.
     const guard = await git.readAt(p, PUBLICATION_PATHS)

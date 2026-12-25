@@ -88,7 +88,8 @@ const schema = z
     together: z.array(z.object({ when: glob, paths: z.array(glob).min(1), why: text }).strict()).optional(),
     review: z.object({ checklist: z.array(text), sensitive: z.array(glob) }).strict().optional(),
     guides: z.object({ files: z.array(glob) }).strict().optional(),
-    secrets: z.object({ gitleaks: glob.optional(), allow: z.array(glob) }).strict().optional(),
+    // `allow` holds findings' fingerprints (16 hex characters, as a refusal lists them), one finding each and never a file.
+    secrets: z.object({ gitleaks: glob.optional(), allow: z.array(z.string().regex(/^[0-9a-f]{16}$/, 'must be a finding’s fingerprint, as the scan listed it, never a path')) }).strict().optional(),
     pr: z
       .object({ template: glob.optional(), title_rule: text, release_note: z.enum(['required', 'optional']), sections: z.record(z.string(), z.string()) })
       .strict()

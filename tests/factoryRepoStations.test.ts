@@ -24,6 +24,7 @@ import { editedMigrations, migrationList, weakenedTest } from '../src/shared/fac
 import { parseRepoProfile, repoProfileToml } from '../src/shared/factoryRepoProfile'
 import { orderTestDirs, scopeCheck } from '../src/shared/factoryScope'
 import { parseResults, withAssertionErrors } from '../src/shared/factoryResults'
+import { findingFingerprint } from '../src/main/factoryStations/secretScan'
 import { makeRepo, tempDir } from './helpers'
 
 const OWN = readFileSync(path.join(__dirname, 'fixtures', 'factory-adopt', 'foreman.factory.toml'), 'utf8')
@@ -346,6 +347,27 @@ describe('Verify on an adopted repository', () => {
     expect(result.reason).not.toContain(token)
     expect(r.boxRuns.length).toBe(ran)
     expect(evidenceProblems('verify', result.evidence)).toEqual([])
+  })
+
+  it('lets through only the finding the owner exempted by fingerprint, not another token in the same file', async () => {
+    const r = await candidate({ 'src/fixture.ts': `export const t = '${token}'\n` })
+    r.app.source!.notSecrets = [findingFingerprint('src/fixture.ts', 'github-token', token)]
+    expect((await verify(r)).reason ?? '').not.toContain('secrets')
+    const other = `ghp_${'c3D4'.repeat(9)}`
+    await r.write('src/fixture.ts', `export const t = '${token}'\nexport const u = '${other}'\n`)
+    r.order.candidateCommit = await r.appGit.commitAll('Build again', 'Foreman-Factory-Build: o1/2')
+    const result = await verify(r)
+    expect(result).toMatchObject({ outcome: 'fail', reason: expect.stringMatching(/src\/fixture\.ts:2 github-token [0-9a-f]{16}/) })
+    expect(result.reason).not.toContain('fixture.ts:1 ')
+    expect(result.reason).not.toContain(other)
+  })
+
+  it('reads a changed file as its bytes, so a token in a UTF-16 or binary file is found', async () => {
+    const r = await candidate({})
+    await mkdir(path.join(r.app.folder, 'src'), { recursive: true })
+    await writeFile(path.join(r.app.folder, 'src', 'blob.bin'), Buffer.concat([Buffer.from([0, 0xff, 0xfe, 0x80]), Buffer.from(token)]))
+    r.order.candidateCommit = await r.appGit.commitAll('Build again', 'Foreman-Factory-Build: o1/2')
+    expect(await verify(r)).toMatchObject({ outcome: 'fail', reason: expect.stringContaining('src/blob.bin:1 github-token') })
   })
 
   it('finds a secret a later commit took out again', async () => {

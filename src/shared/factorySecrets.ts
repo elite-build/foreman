@@ -37,6 +37,33 @@ export function tokenRule(text: string): string | undefined {
   return TOKENS.find((t) => t.re.test(text))?.rule
 }
 
+export interface SecretMatch {
+  rule: string
+  // 1-based, where the match starts.
+  line: number
+  // What matched, to be hashed into the finding's fingerprint and never shown.
+  text: string
+}
+
+// A private key's whole block, so a fingerprint of a placeholder's header can't stand for a real key under it.
+const PRIVATE_KEY_BLOCK = /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g
+const REGISTRY_LINE = /^.*(?:_authToken|npmAuthToken).*$/gm
+
+const lineAt = (text: string, index: number): number => text.slice(0, index).split('\n').length
+
+/** Every match in a file, each one apart (two tokens in a file are two matches): its name, a registry token, each token. */
+export function secretMatches(file: string, text: string): SecretMatch[] {
+  const out: SecretMatch[] = []
+  const name = baseName(file.replaceAll('\\', '/')).toLowerCase()
+  if (isSecretFileName(file)) out.push({ rule: 'secret-file-name', line: 1, text })
+  const all = (rule: string, re: RegExp): void => {
+    for (const m of text.matchAll(new RegExp(re.source, re.flags.includes('g') ? re.flags : `${re.flags}g`))) out.push({ rule, line: lineAt(text, m.index), text: m[0] })
+  }
+  if (name === '.npmrc' || name === '.yarnrc.yml' || name === '.yarnrc') all('registry-token', REGISTRY_LINE)
+  for (const t of TOKENS) all(t.rule, t.rule === 'private-key' ? PRIVATE_KEY_BLOCK : t.re)
+  return out
+}
+
 /** The rule a file trips by its name or content, or undefined. */
 export function secretRule(file: string, text: string): string | undefined {
   if (isSecretFileName(file)) return 'secret-file-name'

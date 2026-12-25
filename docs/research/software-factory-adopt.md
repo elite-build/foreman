@@ -326,7 +326,7 @@ Shape takes the request (typed in the screen, or `--request <file>`) and adapts 
 | `[review] sensitive` | globs | Changes here make Review use the strong model with the security checklist, and the PR lists them first. |
 | `[guides] files` | string[] | `path` or `path#Heading`, read at P. |
 | `[secrets] gitleaks` | path | The repo's gitleaks config, used for the copy and diff scans when gitleaks is installed. |
-| `[secrets] allow` | string[] | Tracked paths the built-in scan flags that the owner says are not secrets (fixtures). |
+| `[secrets] allow` | string[] | Fingerprints of findings the owner says are not secrets (a fixture's placeholder): 16 hex characters each, as the scan lists them, one finding each. Never a path: a file is never exempted whole. |
 | `[pr]` | `{ template, title_rule, release_note, sections }` | §4.7. |
 | `[ci]` | `{ runs_on_draft, required }` | D56. |
 | `[docker]` | `{ image, network }` | Read only once Docker supports adopted repos (§4.8). |
@@ -670,7 +670,8 @@ profile's `affected` plus `also_when`.
 
 - **Never copied:** the working tree (D40). Only committed objects come across, so `.env`, `.env.local`, credentials in ignored
   files and anything uncommitted stay where they are.
-- **Scanned at copy, with the repository's own rules first.** Foreman's repo already has a `.gitleaks.toml` (gitleaks v8.30, `useDefault` plus allowlists for its synthetic test fixtures) that `npm run check:security` runs. When the base has a `.gitleaks.toml` and `gitleaks` is on PATH, Copy runs `gitleaks dir <export> --config <base's .gitleaks.toml> --redact=100` (the flags `check-security.mjs` uses) and refuses on any leak. A naive scan would refuse Foreman: the patterns below, even with lengths, match 20 tracked files at `1681bf5f` (the i18n catalogues' placeholder examples, the factory's proxy and publishing tests' fake tokens, `installers.yml`'s PEM check). Without gitleaks, Foreman's built-in scan runs, and each hit is shown in the Adopt dialog by file name for the owner to mark "not a secret"; the marks are kept in Foreman's records (the profile isn't on main yet) and written into the proposed profile's `[secrets] allow`.
+- **Scanned at copy, with the repository's own rules first.** Foreman's repo already has a `.gitleaks.toml` (gitleaks v8.30, `useDefault` plus allowlists for its synthetic test fixtures) that `npm run check:security` runs. When the base has a `.gitleaks.toml` and `gitleaks` is on PATH, Copy runs `gitleaks dir <export> --config <base's .gitleaks.toml> --redact=100` (the flags `check-security.mjs` uses) and refuses on any leak. A naive scan would refuse Foreman: the patterns below, even with lengths, match 20 tracked files at `1681bf5f` (the i18n catalogues' placeholder examples, the factory's proxy and publishing tests' fake tokens, `installers.yml`'s PEM check). Without gitleaks, Foreman's built-in scan runs; it doesn't know the repository's allowlist and flags 18 of Foreman's tracked files (the eight catalogues' `glpat-` placeholder, `installers.yml`'s PEM check, `.gitleaks.toml`'s own example, nine tests' fake tokens). **Before adopting Foreman, install gitleaks 8.30.1 or later** (its `minVersion`); the refusal says so when the base has a `.gitleaks.toml` and gitleaks isn't on PATH.
+- **Exemptions are by finding, and the owner's.** Every finding has a fingerprint: 16 hex characters of the hash of its file, its rule and the text that matched (a private key's whole block, not its header; for gitleaks, whose report is redacted, the lines it reported, read from the scanned copy; for a credential-named file, its whole content). The refusal lists each as `file:line rule fingerprint`, never what matched. `factory adopt --not-secret <fingerprint,…>` (admin, never from an agent turn) exempts those findings; they are kept on the app and carried into a proposed profile's `[secrets] allow`, which the owner confirms. A second token in an exempted file is a new finding, so an order can't hide one in a fixture or a catalogue it edits.
 - **The scan's config is read from P, never C**, and gitleaks runs with `check-security.mjs`'s own flags:
   `--ignore-gitleaks-allow`, `--gitleaks-ignore-path` pointing at an empty file, `--max-decode-depth=5`, `--redact=100`.
 - **Refused at copy** when tracked at the base and not allowed (by the repo's gitleaks allowlist, or the owner's marks):
@@ -681,8 +682,7 @@ profile's `affected` plus `also_when`.
     `-----BEGIN [A-Z ]*PRIVATE KEY-----`, `glpat-`, each with a word boundary and its real length (`ghp_` plus 36, `sk-ant-` plus 20 or more), never a bare `sk-`.
   - The refusal names the files and never prints the match. Foreman at `1681bf5f` has no secret-named file, and its gitleaks allowlist covers its fixtures. Its `secrets.ts` and the Codex
     protocol's `*Credential*.ts` are code, not secrets, and match no content pattern.
-- **Refused in a candidate:** the same scan runs in Verify on **every commit in P..C**, not only the final diff, because publish pushes every commit. A new secret-like file or token is a `fail`, and the
-  file name goes to Build, not the match.
+- **Refused in a candidate:** the same scan runs in Verify on **every commit in P..C**, not only the final diff, because publish pushes every commit. Each changed file is written as its bytes (a binary or UTF-16 file is not mangled into UTF-8 first), every match in a file counts, and a file too big for the built-in scan to read is a finding of its own. A finding not exempted by fingerprint (the app's or the confirmed profile's `[secrets] allow`) is a `fail`; its file, line, rule and fingerprint go to Build, not the match.
 - **Never put into runs:** the host runner already strips `FOREMAN_*`, `GH_TOKEN`, `GITHUB_TOKEN` and `GITLAB_TOKEN`. The
   profile's `[env]` may not hold anything that looks like a token. The repo's own secrets (Foreman's live Vercel smoke test, for
   instance) stay out: the profile never names `cloud:smoke`, and Build's prompt says live tests are out of scope.
@@ -917,7 +917,7 @@ own methods (`factoryWindow.ts`). They use only existing `ui/` controls, as mock
 
 New `FactoryAction`s (`src/shared/factoryActions.ts`) and Api methods, all window scope like the rest:
 
-- `{ kind: 'adopt'; repo?: string; account?: string; from?: string; base: string; runner?: FactoryRunner; acceptNoSandbox?: boolean; notSecrets?: string[] }` (`notSecrets`: the files the owner marked when the built-in scan ran)
+- `{ kind: 'adopt'; repo?: string; account?: string; from?: string; base: string; runner?: FactoryRunner; acceptNoSandbox?: boolean; notSecrets?: string[] }` (`notSecrets`: the fingerprints of the findings the owner exempted)
 - `{ kind: 'profile-confirm'; appId: string; hash: string; text: string }`
 - `{ kind: 'baseline'; appId: string }`
 - `{ kind: 'quarantine'; appId: string; tests: string[]; reopenWhen: string }`

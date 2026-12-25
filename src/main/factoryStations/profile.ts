@@ -85,7 +85,7 @@ export const repoProfileStation =
       const files: Record<string, string> = {}
       for (const p of paths.filter(detectorReads)) files[p] = (await git.readAt(commit, p)) ?? ''
       const detected = detectRepoProfile(paths, files, app.source?.base)
-      // The files the owner marked when the built-in scan flagged them: the later scans read them from the profile.
+      // The findings the owner exempted by fingerprint when adopting: the later scans read them from the profile too.
       const marked = app.source?.notSecrets ?? []
       if (marked.length) detected.profile.secrets = { ...detected.profile.secrets, allow: marked }
       text = repoProfileToml(detected.profile)

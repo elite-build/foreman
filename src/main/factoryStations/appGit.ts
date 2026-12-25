@@ -73,6 +73,8 @@ export interface AppGit {
   blobAt(sha: string, file: string): Promise<string | undefined>
   /** The text of a path at a commit, or undefined when it isn't there. */
   readAt(sha: string, file: string): Promise<string | undefined>
+  /** The bytes of a path at a commit, as they are (a binary, a UTF-16 file), or undefined when it isn't there. */
+  bytesAt(sha: string, file: string): Promise<Buffer | undefined>
   /** The files of a commit that match any glob (all of them when no glob is given). */
   lsTree(sha: string, globs?: readonly string[]): Promise<AppGitTreeEntry[]>
   /** Puts paths back as they are at the commit (index and folder); a path the commit lacks is deleted. */
@@ -150,11 +152,14 @@ interface RunOptions {
   guardConfig?: boolean
   /** Set the factory's commit identity for this command. */
   identity?: boolean
+  /** Keep standard output as bytes (`Ran.bytes`), for a file that may not be UTF-8 text. */
+  bytes?: boolean
 }
 
 interface Ran {
   code: number
   stdout: string
+  bytes?: Buffer
 }
 
 function exec(args: string[], cwd: string, env: Record<string, string>, timeout = 120_000): Promise<Ran & { stderr: string }> {
@@ -165,6 +170,17 @@ function exec(args: string[], cwd: string, env: Record<string, string>, timeout 
       const code = typeof (err as { code?: unknown }).code === 'number' ? ((err as { code: number }).code) : -1
       if (code > 0) return resolve({ code, stdout, stderr })
       reject(new Error(`git ${args.find((a) => ALLOWED.has(a)) ?? ''} failed: ${stderr.trim() || err.message}`))
+    })
+  })
+}
+
+function execBytes(args: string[], cwd: string, env: Record<string, string>): Promise<Ran & { stderr: string }> {
+  return new Promise((resolve, reject) => {
+    execFile('git', args, { cwd, env, windowsHide: true, timeout: 120_000, maxBuffer: 64 * 1024 * 1024, shell: false, encoding: 'buffer' }, (err, stdout, stderr) => {
+      if (!err) return resolve({ code: 0, stdout: '', bytes: stdout, stderr: stderr.toString('utf8') })
+      const code = typeof (err as { code?: unknown }).code === 'number' ? ((err as { code: number }).code) : -1
+      if (code > 0) return resolve({ code, stdout: '', bytes: stdout, stderr: stderr.toString('utf8') })
+      reject(new Error(`git ${args.find((a) => ALLOWED.has(a)) ?? ''} failed: ${stderr.toString('utf8').trim() || err.message}`))
     })
   })
 }
@@ -321,7 +337,7 @@ class AppGitImpl implements AppGit {
     if (o.guardConfig) pre.push(...(await configGuards(cwd, env, own ? this.repoOptions(tree) : [])))
     // check-ignore takes paths, not pathspecs, and refuses the magic that --literal-pathspecs sets.
     if (sub !== 'check-ignore') pre.push('--literal-pathspecs')
-    const ran = await exec([...pre, sub, ...args], cwd, env)
+    const ran = o.bytes ? await execBytes([...pre, sub, ...args], cwd, env) : await exec([...pre, sub, ...args], cwd, env)
     if (ran.code !== 0 && !(o.okCodes ?? []).includes(ran.code)) throw new Error(`git ${sub} failed: ${ran.stdout.trim() || ran.stderr.trim() || 'exit ' + ran.code}`)
     return ran
   }
@@ -449,6 +465,12 @@ class AppGitImpl implements AppGit {
     const blob = await this.blobAt(sha, file)
     if (!blob) return undefined
     return (await this.run('cat-file', ['blob', blob])).stdout
+  }
+
+  async bytesAt(sha: string, file: string): Promise<Buffer | undefined> {
+    const blob = await this.blobAt(sha, file)
+    if (!blob) return undefined
+    return (await this.run('cat-file', ['blob', blob], { bytes: true })).bytes
   }
 
   async lsTree(sha: string, globs?: readonly string[]): Promise<AppGitTreeEntry[]> {

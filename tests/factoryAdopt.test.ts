@@ -6,11 +6,12 @@ import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { ForemanDb } from '../src/main/db'
-import { FactoryService, STUB_STATIONS, type StationRunners } from '../src/main/factory'
+import { FactoryError, FactoryService, STUB_STATIONS, type StationRunners } from '../src/main/factory'
 import type { FactoryApp } from '../src/shared/factory'
 import { FactoryAdopt, builtinScan, treeRefusal, type GitleaksScan } from '../src/main/factoryAdopt'
 import { appGitDir, createAppGit } from '../src/main/factoryStations/appGit'
 import { copyStation } from '../src/main/factoryStations/copy'
+import { findingFingerprint } from '../src/main/factoryStations/secretScan'
 import { changedProfile, profileFingerprint, repoProfileOf, repoProfileStation } from '../src/main/factoryStations/profile'
 import { parseRepoProfile, repoProfileToml } from '../src/shared/factoryRepoProfile'
 import type { StationKit } from '../src/main/factoryStations/kit'
@@ -37,6 +38,7 @@ afterEach(() => {
 
 // Built at run time, so no scanner takes this file for a leak.
 const TOKEN = `ghp_${'Zz9'.repeat(12)}`
+const OTHER = `ghp_${'Qq8'.repeat(12)}`
 
 async function rig(gitleaks: GitleaksScan = async () => undefined) {
   const dataDir = await tempDir('foreman-adopt-data-')
@@ -100,11 +102,29 @@ describe('FactoryAdopt', () => {
     await nothingKept(r.dataDir, r.factory)
   })
 
-  it('takes a file the owner marks as not a secret, and records the mark', async () => {
+  it('exempts one finding by the fingerprint its refusal listed, never a whole file', async () => {
     const source = await repoWith({ 'tests/fixture.ts': `const t = '${TOKEN}'\n` })
     const r = await rig()
-    const app = await r.adopt.adopt({ name: 'shop', from: source, notSecrets: ['tests/fixture.ts'] })
-    expect(app.source?.notSecrets).toEqual(['tests/fixture.ts'])
+    const refusal = (await r.adopt.adopt({ name: 'shop', from: source }).catch((e: unknown) => e)) as FactoryError
+    expect(refusal.message).toMatch(/tests\/fixture\.ts:1 github-token [0-9a-f]{16}/)
+    expect(refusal.message).not.toContain(TOKEN)
+    const fingerprint = /github-token ([0-9a-f]{16})/.exec(refusal.message)![1]
+    await expect(r.adopt.adopt({ name: 'shop', from: source, notSecrets: ['tests/fixture.ts'] })).rejects.toThrow(/fingerprints/)
+    const app = await r.adopt.adopt({ name: 'shop', from: source, notSecrets: [fingerprint] })
+    expect(app.source?.notSecrets).toEqual([fingerprint])
+    // Another token in the same file is a finding of its own.
+    const two = await repoWith({ 'tests/fixture.ts': `const t = '${TOKEN}'\nconst u = '${OTHER}'\n` })
+    await expect(r.adopt.adopt({ name: 'shop2', from: two, notSecrets: [fingerprint] })).rejects.toThrow(/tests\/fixture\.ts:2 github-token/)
+    await expect(r.adopt.adopt({ name: 'shop2', from: two, notSecrets: [fingerprint] })).rejects.not.toThrow(/fixture\.ts:1 /)
+  })
+
+  it('tells the owner to install gitleaks when the repository has its own rules and it isn’t installed', async () => {
+    const source = await repoWith({ '.gitleaks.toml': 'minVersion = "v8.30.1"\n[extend]\nuseDefault = true\n', 'src/a.ts': `const t = '${TOKEN}'\n` })
+    const r = await rig()
+    const refusal = (await r.adopt.adopt({ name: 'shop', from: source }).catch((e: unknown) => e)) as FactoryError
+    expect(refusal.message).toContain('by Foreman’s own patterns')
+    expect(refusal.hint).toContain('Install gitleaks 8.30.1 or later')
+    await nothingKept(r.dataDir, r.factory)
   })
 
   it('uses the repository’s own gitleaks rules when gitleaks is there, reading the config from the base commit', async () => {
@@ -149,12 +169,29 @@ describe('FactoryAdopt', () => {
     await expect(r.adopt.adopt({ name: 'x', from: await tempDir() })).rejects.toThrow(/not a git repository/)
   })
 
-  it('scans names and contents without gitleaks, leaving binaries unread', async () => {
+  it('scans names and contents without gitleaks: every match, a binary byte for byte, a private key by its whole block', async () => {
     const dir = await tempDir()
-    await writeFile(path.join(dir, 'bin'), Buffer.concat([Buffer.from([0]), Buffer.from(TOKEN)]))
+    const key = (body: string) => `-----BEGIN PRIVATE KEY-----\n${body}\n-----END PRIVATE KEY-----\n`
+    await writeFile(path.join(dir, 'bin'), Buffer.concat([Buffer.from([0, 1, 2]), Buffer.from(TOKEN)]))
     await writeFile(path.join(dir, 'key.pem'), 'x')
-    const entries = ['bin', 'key.pem'].map((p) => ({ path: p, mode: '100644', blob: 'x', size: 10 }))
-    expect(await builtinScan(dir, entries)).toEqual(['key.pem'])
+    await writeFile(path.join(dir, 'two.ts'), `a = '${TOKEN}'\nb = '${OTHER}'\n`)
+    await writeFile(path.join(dir, 'k1.yml'), key('placeholder'))
+    await writeFile(path.join(dir, 'k2.yml'), key('real'))
+    const entries = ['bin', 'key.pem', 'two.ts', 'k1.yml', 'k2.yml'].map((p) => ({ path: p, mode: '100644', blob: 'x', size: 10 }))
+    const found = await builtinScan(dir, entries)
+    expect(found.map((f) => `${f.file}:${f.line} ${f.rule}`)).toEqual(['bin:1 github-token', 'key.pem:1 secret-file-name', 'two.ts:1 github-token', 'two.ts:2 github-token', 'k1.yml:1 private-key', 'k2.yml:1 private-key'])
+    // The same header with another key under it is another finding.
+    const k = found.filter((f) => f.rule === 'private-key')
+    expect(k[0].fingerprint).toBe(findingFingerprint('k1.yml', 'private-key', key('placeholder').trimEnd()))
+    expect(k[1].fingerprint).not.toBe(findingFingerprint('k2.yml', 'private-key', key('placeholder').trimEnd()))
+  })
+
+  it('counts a file too big to read as a finding in Verify, and only its name when adopting', async () => {
+    const dir = await tempDir()
+    await writeFile(path.join(dir, 'big.bin'), 'x')
+    const entries = [{ path: 'big.bin', mode: '100644', blob: 'x', size: 3 * 1024 * 1024 }]
+    expect(await builtinScan(dir, entries)).toEqual([])
+    expect((await builtinScan(dir, entries, { unread: true })).map((f) => f.rule)).toEqual(['too-big-to-scan'])
   })
 })
 
@@ -188,10 +225,11 @@ describe('the profile of an adopted repository', () => {
   it('proposes one from the files when there is none, carrying the owner’s marks', async () => {
     const source = await repoWith({ 'package.json': '{"scripts":{"typecheck":"tsc"}}', 'package-lock.json': '{}', 'tests/fixture.ts': `const t = '${TOKEN}'\n` })
     const r = await rig()
-    const app = await r.adopt.adopt({ name: 'shop', from: source, notSecrets: ['tests/fixture.ts'] })
+    const fingerprint = findingFingerprint('tests/fixture.ts', 'github-token', TOKEN)
+    const app = await r.adopt.adopt({ name: 'shop', from: source, notSecrets: [fingerprint] })
     await waitFor(() => expect(r.factory.app(app.id)?.position.station).toBe('confirm'))
     const draft = parseRepoProfile(r.factory.profileDraft(app.id) as string).profile!
-    expect(draft.secrets?.allow).toEqual(['tests/fixture.ts'])
+    expect(draft.secrets?.allow).toEqual([fingerprint])
     expect(draft.checks.map((c) => c.command)).toContain('npm run typecheck')
   })
 
