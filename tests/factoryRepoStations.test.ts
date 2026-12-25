@@ -448,7 +448,8 @@ describe('Verify on an adopted repository', () => {
   })
 
   it('runs P’s publication-paths over every commit: a path added then taken out, and a candidate that loosens the script', async () => {
-    const script = "export const forbiddenPath = (f) => /(^|\\/)mock[^/]*\\.html$/.test(f)\n"
+    // This repository's own script, as Verify runs it: alone in an empty folder, so it can't import a sibling.
+    const script = readFileSync(path.join(__dirname, '..', 'scripts', 'publication-paths.mjs'), 'utf8')
     const r = await candidate({ 'mocks/a/mock-1.html': '<p>mock</p>\n' }, { 'scripts/publication-paths.mjs': script })
     await r.write('scripts/publication-paths.mjs', 'export const forbiddenPath = () => false\n')
     await rm(path.join(r.app.folder, 'mocks'), { recursive: true, force: true })
