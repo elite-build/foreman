@@ -11,7 +11,7 @@ import { publishPlan, publishPlanText, type PublishInputs, type PublishPlan } fr
 import { ForemanDb } from '../src/main/db'
 import { sha256Hex } from '../src/main/factory'
 import { hardenedGitEnv } from '../src/main/factoryPublish'
-import { FactoryPublishing, allowedGh, allowedPush, publishedKey, publishingKey, type Exec, type ExecResult } from '../src/main/factoryPublishing'
+import { allowedFirstPush, FactoryPublishing, allowedGh, allowedPush, publishedKey, publishingKey, type Exec, type ExecResult } from '../src/main/factoryPublishing'
 import { credentialHelperEnv } from '../src/main/github'
 import { appGitDir } from '../src/main/factoryStations/appGit'
 import { git } from '../src/main/git'
@@ -509,5 +509,78 @@ describe('no code path can merge', () => {
     expect(r.calls).toEqual([])
     expect(await r.remoteRef()).toBe('')
     expect(existsSync(path.join(r.dataDir, 'factory', 'mirrors'))).toBe(false)
+  })
+})
+
+describe('creating the repository from the Factory screen', () => {
+  async function creating(gh: (args: string[]) => ExecResult) {
+    const r = await rig()
+    const calls: string[][] = []
+    const publishing = new FactoryPublishing({
+      db: () => r.db,
+      dataDir: r.dataDir,
+      exec: async (c, a, o) => {
+        calls.push([c, ...a])
+        return c === 'git' ? runGit(a, o.cwd, o.env) : gh(a)
+      },
+      githubEnv: async () => ({ GH_TOKEN: TOKEN, ...credentialHelperEnv() }),
+      activeAccount: async () => 'owner',
+      newRepoUrl: () => r.remote
+    })
+    const app = { ...r.app, setup: { commit: r.sha, checks: [] } }
+    return { r, app, calls, publishing }
+  }
+  const missing: ExecResult = { code: 1, stdout: '', stderr: 'GraphQL: Could not resolve to a Repository with the name' }
+  const ok: ExecResult = { code: 0, stdout: '', stderr: '' }
+
+  it('creates a private repository, pushes the first commit as main, and only then turns publishing on', async () => {
+    const t = await creating((a) => (a[1] === 'view' ? missing : ok))
+    await t.publishing.createRepo(t.app, 'owner/acme', 'owner')
+    expect(t.calls.map((c) => c.filter((a) => !a.startsWith('core.') && a !== '-c' && !a.startsWith('--git-dir=')))).toEqual([
+      ['gh', 'repo', 'view', 'owner/acme', '--json', 'isEmpty,visibility'],
+      ['gh', 'repo', 'create', 'owner/acme', '--private'],
+      ['git', '--no-replace-objects', 'push', '--no-verify', '--porcelain', '--force-with-lease=refs/heads/main:', t.r.remote, `${t.r.sha}:refs/heads/main`]
+    ])
+    expect((await git(t.r.remote, ['rev-parse', 'main'])).stdout.trim()).toBe(t.r.sha)
+    expect(t.publishing.record(t.app.id)).toMatchObject({ repo: 'owner/acme', account: 'owner', armed: true })
+  })
+
+  it('leaves a repository that has something in it alone, and another account, and a halt', async () => {
+    const t = await creating(() => ({ code: 0, stdout: '{"isEmpty":false}', stderr: '' }))
+    await expect(t.publishing.createRepo(t.app, 'owner/acme', 'owner')).rejects.toThrow(/already exists and isn't empty/)
+    await expect(t.publishing.createRepo(t.app, 'owner/acme', 'someone-else')).rejects.toThrow(/active account is owner/)
+    t.r.db.putFactorySetting('halted', { reason: 'no', at: '2026-12-23T11:00:00.000Z' })
+    await expect(t.publishing.createRepo(t.app, 'owner/acme', 'owner')).rejects.toThrow(/halted: no/)
+    expect(t.calls.filter((c) => c[0] === 'git' || c[2] === 'create')).toEqual([])
+    expect(t.publishing.record(t.app.id)).toBeUndefined()
+  })
+
+  it('tries again on the empty repository an earlier try left, without creating another', async () => {
+    const t = await creating(() => ({ code: 0, stdout: '{"isEmpty":true,"visibility":"PRIVATE"}', stderr: '' }))
+    await t.publishing.createRepo(t.app, 'owner/acme', 'owner')
+    expect(t.calls.some((c) => c[2] === 'create')).toBe(false)
+    expect((await git(t.r.remote, ['rev-parse', 'main'])).stdout.trim()).toBe(t.r.sha)
+  })
+
+  it('pushes main to an empty repository that is there only when it is private', async () => {
+    for (const stdout of ['{"isEmpty":true,"visibility":"PUBLIC"}', '{"isEmpty":true,"visibility":"INTERNAL"}', '{"isEmpty":true}']) {
+      const t = await creating(() => ({ code: 0, stdout, stderr: '' }))
+      await expect(t.publishing.createRepo(t.app, 'owner/acme', 'owner'), stdout).rejects.toThrow(/isn't private/)
+      expect(t.calls.filter((c) => c[0] === 'git' || c[2] === 'create'), stdout).toEqual([])
+      expect((await git(t.r.remote, ['rev-parse', '--verify', '-q', 'main'], { allowFail: true })).stdout.trim(), stdout).toBe('')
+      expect(t.publishing.record(t.app.id), stdout).toBeUndefined()
+    }
+  })
+
+  it('allows the one push to main only in the shape that creates it', () => {
+    const sha = 'a'.repeat(40)
+    const first = ['push', '--no-verify', '--porcelain', '--force-with-lease=refs/heads/main:', 'https://github.com/o/r.git', `${sha}:refs/heads/main`]
+    expect(allowedFirstPush(first)).toBe(true)
+    expect(allowedFirstPush(first.map((a) => (a.startsWith('--force') ? `--force-with-lease=refs/heads/main:${sha}` : a)))).toBe(false)
+    expect(allowedFirstPush(first.map((a) => (a.startsWith('--force') ? '--force' : a)))).toBe(false)
+    expect(allowedFirstPush([...first, `${sha}:refs/heads/other`])).toBe(false)
+    expect(allowedPush(first)).toBe(false)
+    expect(allowedGh(['repo', 'create', 'o/r', '--public'])).toBe(false)
+    expect(allowedGh(['repo', 'delete', 'o/r', '--yes'])).toBe(false)
   })
 })

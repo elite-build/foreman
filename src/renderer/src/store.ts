@@ -1850,9 +1850,11 @@ export function closeMemory(): void {
 export interface FactoryRoute {
   appId: string | null
   orderId?: string
+  // The setup page, asked for by name.
+  setup?: boolean
 }
 
-/** Opens the factory page (docs/research/software-factory-impl-2.md §5.2), read only. */
+/** Opens the factory page (docs/research/software-factory-impl-2.md §5.2). */
 export function openFactory(route: FactoryRoute = { appId: null }): void {
   setState({ factoryView: route, memoryView: null, employeesView: null, settingsPage: null, automations: null, assistantOpen: false, overlay: null })
 }

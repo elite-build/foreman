@@ -107,7 +107,7 @@ describe('the Shape station', () => {
     ])
     const shape = res.app?.shape
     expect(shape?.questions).toEqual([
-      { id: 'Q1', text: 'Should notes sync between devices?', recommended: 'No, keep them local' },
+      { id: 'Q1', text: 'Should notes sync between devices?', recommended: 'No, keep them local', why: 'the plan has no accounts' },
       { id: 'Q2', text: 'Markdown in notes?', recommended: 'Plain text' }
     ])
     expect(shape?.estimate).toEqual({ turns: 400 })

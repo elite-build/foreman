@@ -1,5 +1,5 @@
-// A new work order (docs/research/software-factory-impl-2.md §5.2, mock 03): a requirement and an app. Read only (D38): the
-// dialog composes `foreman factory order add …` and its primary button copies it; it files nothing itself.
+// A new work order (docs/research/software-factory-impl-2.md §5.2, mock 03): a requirement and an app. Add files it; the
+// `foreman factory order add …` command can be copied instead.
 import { Check, Copy } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { orderAddCommand, type FactoryAppView } from '../../../../shared/factoryView'
@@ -7,6 +7,7 @@ import { useT } from '../../i18n'
 import { formatChord } from '../../shortcuts'
 import { useStore } from '../../store'
 import { Button, Dialog, Field, Kbd, Select, TextArea } from '../../ui'
+import { act } from './act'
 import '../../styles/factory.css'
 
 export function NewOrderDialog({ apps, appId, onClose }: { apps: readonly FactoryAppView[]; appId: string; onClose: () => void }) {
@@ -20,6 +21,14 @@ export function NewOrderDialog({ apps, appId, onClose }: { apps: readonly Factor
   const name = apps.find((a) => a.app.id === app)?.app.name ?? ''
   const ready = requirement.trim().length > 0 && name !== ''
   const command = ready ? orderAddCommand(name, requirement) : ''
+  const [busy, setBusy] = useState(false)
+  const add = async () => {
+    if (!ready || busy) return
+    setBusy(true)
+    const result = await act({ kind: 'order-add', appId: app, requirement: requirement.trim() })
+    setBusy(false)
+    if (result?.ok) onClose()
+  }
   const copy = () => {
     if (!ready) return
     void navigator.clipboard.writeText(command).then(() => {
@@ -38,8 +47,11 @@ export function NewOrderDialog({ apps, appId, onClose }: { apps: readonly Factor
       footer={
         <>
           <Button onClick={onClose}>{t('common.cancel')}</Button>
-          <Button variant="primary" icon={copied ? <Check size={13} /> : <Copy size={13} />} disabled={!ready} onClick={copy}>
-            {copied ? t('factory.copied') : t('factory.copy')} {!copied && <Kbd>{formatChord('mod+Enter', platform)}</Kbd>}
+          <Button variant="ghost" icon={copied ? <Check size={13} /> : <Copy size={13} />} disabled={!ready} onClick={copy}>
+            {copied ? t('factory.copied') : t('factory.copy')}
+          </Button>
+          <Button variant="primary" disabled={!ready || busy} onClick={() => void add()}>
+            {t('factory.new.add')} <Kbd>{formatChord('mod+Enter', platform)}</Kbd>
           </Button>
         </>
       }
@@ -49,7 +61,7 @@ export function NewOrderDialog({ apps, appId, onClose }: { apps: readonly Factor
         onKeyDown={(e) => {
           if (e.key === 'Enter' && (platform === 'darwin' ? e.metaKey : e.ctrlKey)) {
             e.preventDefault()
-            copy()
+            void add()
           }
         }}
       >

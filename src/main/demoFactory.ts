@@ -14,6 +14,8 @@ import path from 'node:path'
 import { appPhase, type FactoryApp, type FactoryOrder, type FactoryQuestion, type LineEvent, type OrderSpec } from '../shared/factory'
 import type { ForemanDb } from './db'
 import { FactoryService, sha256Hex, usageLimitReason, type StationEvidence, type StationResult, type StationRunners } from './factory'
+import { publishingKey } from './factoryPublishing'
+import { appGitDir, createAppGit } from './factoryStations/appGit'
 import { gitOut } from './git'
 import type { OrganizationSeed } from './screensOrganization'
 
@@ -418,7 +420,10 @@ export async function seedFactory(seed: OrganizationSeed): Promise<void> {
               'factory/changes.md': changesFile(['Split “pause a habit” out of “tick a habit off” so a holiday does not break a streak.', 'Gap: the plan did not say how long a pause may last. Recommended answer: fourteen days.'], 'about 150 to 250 turns')
             }
         await writeFiles(app.folder, files)
-        return { outcome: 'pass', target: 'web', orders }
+        // What Shape records of those files, so the App tab shows them with the app's approval.
+        const hash = (name: string) => sha256Hex(files[`factory/${name}.md`])
+        const shape = { files: { spec: hash('spec'), features: hash('features'), target: hash('target'), changes: hash('changes') }, questions: [], planCoverage: [] }
+        return { outcome: 'pass', target: 'web', orders, app: { shape } }
       },
       setup: async ({ app }) => {
         if (app.name === LEDGER_NAME) {
@@ -586,6 +591,10 @@ export async function seedFactory(seed: OrganizationSeed): Promise<void> {
   jump(12)
   const shelf = await service.create({ folder: shelfFolder, plan: path.join(shelfFolder, 'plan.md'), target: 'api', turnLimit: 1500 })
   await settle(shelf)
-  // No setting is written here: the demo turns Flows on itself (index.ts), and a screenshot run must keep the fixture's
+  // Acme publishes to a made-up repository, so its Pull request page shows the dry run. Nothing is pushed: the demo has no publisher.
+  db.putFactorySetting(publishingKey(first.id), { repo: 'ada-example/acme-reports', account: 'ada-example', armed: true, armedAt: new Date(t).toISOString() })
+  // Its history moves where the app keeps it, out of the app folder, as every station's does.
+  await createAppGit(acme, appGitDir(store.dir, first.id), store.dir).adoptLegacy()
+  // The Flows setting isn't written here: the demo turns it on itself (index.ts), and a screenshot run must keep the fixture's
   // switch, or the factory would start and sweep Docker there (it is frozen only in the demo).
 }

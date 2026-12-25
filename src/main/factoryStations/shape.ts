@@ -210,7 +210,7 @@ export const shapeStation = (kit: StationKit): StationRunner =>
 
     // 5. Pass.
     const files = Object.fromEntries(SHAPE_FILES.map((k) => [k, kit.blobs.put(read.files[k])])) as Record<ShapeFileKey, string>
-    const questions: FactoryQuestion[] = parsed.questions.questions.map(({ id, text, recommended }) => ({ id, text, recommended }))
+    const questions: FactoryQuestion[] = parsed.questions.questions.map(({ id, text, recommended, why }) => ({ id, text, recommended, ...(why ? { why } : {}) }))
     return {
       outcome: 'pass',
       orders,

@@ -1,5 +1,6 @@
 // The registry: each method the command line can call, the tier it sits in and the handler behind it.
 // A method is added by adding a row; the server, the policy and the error codes need no change.
+import type { DoctorItem } from '../../cli/protocol'
 import type { TurnCaller } from '../../shared/agentReports'
 import { templatePlaceholders, templateSlug } from '../../shared/promptTemplates'
 import { qualifiedName } from '../../shared/repoTemplates'
@@ -53,6 +54,10 @@ export interface CliContext {
   progress(text: string, percent?: number): void
   // docs/agent-access.md §4: the cap of the turn whose token an act-tier call carries; whatever it starts or queues carries it.
   cap?: TurnCap
+  // Set only by the Factory screen's actions (main/factoryWindow.ts), never by a request: the desktop window pressed it.
+  window?: boolean
+  // The window's check watches the doctor's items as they arrive.
+  onItem?(item: DoctorItem): void
 }
 
 export interface CliMethod {

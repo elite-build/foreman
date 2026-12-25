@@ -202,6 +202,9 @@ export interface FactoryHost {
   budgetMode?: () => BudgetMode
 }
 
+/** Who pressed it, as the record says: the command line, or the Factory screen. */
+export type FactoryVia = 'cli' | 'window'
+
 export const sha256Hex = (data: string | Buffer): string => createHash('sha256').update(data).digest('hex')
 
 export class FactoryError extends Error {
@@ -241,6 +244,56 @@ const resumable = (status: string): boolean => status === 'paused' || status ===
 const going = (status: string): boolean => status === 'running' || status === 'waiting'
 /** The questions Shape asked that have no answer yet. */
 const openQuestions = (app: FactoryApp): FactoryQuestion[] => (app.shape?.questions ?? []).filter((q) => !app.answers?.[q.id])
+
+/** The plan's bytes and text, read only; throws in plain words when it isn't a readable text file. */
+export async function readPlan(planPath: string): Promise<{ bytes: Buffer; text: string }> {
+  const invalid = (m: string) => new FactoryError('invalid', m)
+  let planStat
+  try {
+    planStat = await stat(planPath)
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') throw invalid(`No plan at ${planPath}.`)
+    throw invalid(`Can’t read the plan at ${planPath}: ${(err as Error).message}`)
+  }
+  if (!planStat.isFile()) throw invalid(`The plan at ${planPath} is not a file.`)
+  if (planStat.size === 0) throw invalid('The plan is empty.')
+  if (planStat.size > MAX_PLAN_BYTES) throw invalid('The plan is over 1 MiB.')
+  const bytes = await readFile(planPath)
+  if (bytes.length === 0) throw invalid('The plan is empty.')
+  if (bytes.length > MAX_PLAN_BYTES) throw invalid('The plan is over 1 MiB.')
+  if (bytes.includes(0)) throw invalid('The plan isn’t text.')
+  return { bytes, text: bytes.toString('utf8') }
+}
+
+/** The entries of a folder that stop an app being started in it: all but the system's own files and the plan itself. */
+export async function folderExtras(folder: string, planPath?: string): Promise<string[]> {
+  const holdsPlan = planPath !== undefined && caseKey(path.dirname(planPath)) === caseKey(folder)
+  const junk = JUNK_FILES.map(caseKey)
+  return (await readdir(folder)).filter((name) => !junk.includes(caseKey(name)) && !(holdsPlan && caseKey(name) === caseKey(path.basename(planPath!)))).sort()
+}
+
+/** Whether the folder exists; throws unless it is missing (with its parent there) or empty. */
+export async function checkFolder(folder: string, planPath?: string): Promise<boolean> {
+  const invalid = (m: string) => new FactoryError('invalid', m)
+  let folderStat
+  try {
+    folderStat = await stat(folder)
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw invalid(`Can’t read ${folder}: ${(err as Error).message}`)
+    const parent = path.dirname(folder)
+    const parentStat = await stat(parent).catch(() => undefined)
+    if (!parentStat?.isDirectory()) throw invalid(`The folder’s parent ${parent} doesn’t exist.`)
+    return false
+  }
+  if (!folderStat.isDirectory()) throw invalid(`${folder} exists and is not a folder.`)
+  const extra = await folderExtras(folder, planPath)
+  if (extra.length) {
+    const shown = extra.slice(0, 3).join(', ')
+    const more = extra.length > 3 ? ` (and ${extra.length - 3} more)` : ''
+    throw new FactoryError('refused', `${folder} isn’t empty: it holds ${shown}${more}. The factory starts from an empty folder, or one that holds only the plan. Nothing was written.`)
+  }
+  return true
+}
 
 export class FactoryService {
   private queue: Promise<unknown> = Promise.resolve()
@@ -465,7 +518,9 @@ export class FactoryService {
 
   // ---- create ----
 
-  async create(input: { folder: string; plan: string; target?: string; limitCents?: number; turnLimit?: number; line?: string }): Promise<FactoryApp> {
+  // `runner` sets the app's own runner before its first station starts. Only the window passes one (cli/factory.ts), and the
+  // caller has made `foreman factory runner`'s checks; `host` still needs `acceptNoSandbox` here.
+  async create(input: { folder: string; plan: string; target?: string; limitCents?: number; turnLimit?: number; line?: string; runner?: FactoryRunner; acceptNoSandbox?: boolean }): Promise<FactoryApp> {
     return this.serial(async () => {
       this.requireOn()
       const invalid = (m: string) => new FactoryError('invalid', m)
@@ -477,6 +532,7 @@ export class FactoryService {
       const folder = path.resolve(input.folder)
       const planPath = path.resolve(input.plan)
       // (b) options
+      if (input.runner === 'host' && !input.acceptNoSandbox) throw invalid('The host runner isn’t sealed, and you haven’t accepted that.')
       if (input.line !== undefined && input.line !== 'default') throw invalid(`There is no line “${input.line}”; the only line is “default”.`)
       const target = input.target ?? 'web'
       if (!(TARGET_CHOICES as readonly string[]).includes(target)) throw invalid(`The target must be one of ${TARGET_CHOICES.join(', ')}.`)
@@ -490,47 +546,9 @@ export class FactoryService {
       }
       const turnLimit = input.turnLimit ?? (this.mode() === 'subscription' ? DEFAULT_APP_TURNS : undefined)
       // (c) the plan, opened read-only
-      let planStat
-      try {
-        planStat = await stat(planPath)
-      } catch (err) {
-        if ((err as NodeJS.ErrnoException).code === 'ENOENT') throw invalid(`No plan at ${planPath}.`)
-        throw invalid(`Can’t read the plan at ${planPath}: ${(err as Error).message}`)
-      }
-      if (!planStat.isFile()) throw invalid(`The plan at ${planPath} is not a file.`)
-      if (planStat.size === 0) throw invalid('The plan is empty.')
-      if (planStat.size > MAX_PLAN_BYTES) throw invalid('The plan is over 1 MiB.')
-      const bytes = await readFile(planPath)
-      if (bytes.length === 0) throw invalid('The plan is empty.')
-      if (bytes.length > MAX_PLAN_BYTES) throw invalid('The plan is over 1 MiB.')
-      if (bytes.includes(0)) throw invalid('The plan isn’t text.')
-      const planText = bytes.toString('utf8')
+      const { bytes, text: planText } = await readPlan(planPath)
       // (d) the folder
-      let exists = true
-      let folderStat
-      try {
-        folderStat = await stat(folder)
-      } catch (err) {
-        if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw invalid(`Can’t read ${folder}: ${(err as Error).message}`)
-        exists = false
-      }
-      if (!exists) {
-        const parent = path.dirname(folder)
-        const parentStat = await stat(parent).catch(() => undefined)
-        if (!parentStat?.isDirectory()) throw invalid(`The folder’s parent ${parent} doesn’t exist.`)
-      } else {
-        if (!folderStat?.isDirectory()) throw invalid(`${folder} exists and is not a folder.`)
-        const holdsPlan = caseKey(path.dirname(planPath)) === caseKey(folder)
-        const junk = JUNK_FILES.map(caseKey)
-        const extra = (await readdir(folder))
-          .filter((name) => !junk.includes(caseKey(name)) && !(holdsPlan && caseKey(name) === caseKey(path.basename(planPath))))
-          .sort()
-        if (extra.length) {
-          const shown = extra.slice(0, 3).join(', ')
-          const more = extra.length > 3 ? ` (and ${extra.length - 3} more)` : ''
-          throw refused(`${folder} isn’t empty: it holds ${shown}${more}. The factory starts from an empty folder, or one that holds only the plan. Nothing was written.`)
-        }
-      }
+      const exists = await checkFolder(folder, planPath)
       // (e) one app per folder
       const key = folderKey(folder)
       const taken = this.db.factoryAppByFolder(key)
@@ -556,6 +574,12 @@ export class FactoryService {
       this.tx(() => {
         this.db.putFactoryApp(app, key, appPhase(app.position, []), planText)
         this.db.appendFactoryEvent({ appId: app.id, orderId: null, kind: 'app-created', data: { folder, plan: app.plan, target, limitCents, ...(turnLimit !== undefined ? { turnLimit } : {}) }, at })
+        if (input.runner) {
+          // Before the first station starts, so Shape never runs anywhere else.
+          const from = this.runnerOf(app.id)
+          this.db.putFactorySetting(runnerSetting(app.id), input.runner)
+          if (from !== input.runner) this.db.appendFactoryEvent({ appId: app.id, orderId: null, kind: 'runner-set', data: { runner: input.runner, from, scope: 'app' }, at })
+        }
         this.pending.add(app.id)
         this.apply(app.id, undefined, { kind: 'start' })
       })
@@ -566,7 +590,7 @@ export class FactoryService {
 
   // ---- approve and stop ----
 
-  async approve(target: { appId: string; orderId?: string }, packetPrefix: string): Promise<void> {
+  async approve(target: { appId: string; orderId?: string }, packetPrefix: string, via: FactoryVia = 'cli'): Promise<void> {
     await this.serial(async () => {
       this.requireOn()
       if (!hex.test(packetPrefix)) throw new FactoryError('invalid', 'The packet hash must be 12 to 64 lowercase hex characters, as `foreman factory show <target> --packet` prints it.')
@@ -584,7 +608,7 @@ export class FactoryService {
       const changed = () => new FactoryError('refused', `What you approved has changed: the packet is now ${now.hash.slice(0, 12)}. Run \`foreman factory show ${ref} --packet\` again.`)
       if (!position.packetHash || now.hash !== position.packetHash) throw changed()
       if (!now.hash.startsWith(packetPrefix)) throw changed()
-      this.apply(app.id, order?.id, { kind: 'approve', station: 'approve', packet: position.packetHash }, { data: { via: 'cli' }, ...(order ? { patch: { approvedPacket: position.packetHash } } : {}) })
+      this.apply(app.id, order?.id, { kind: 'approve', station: 'approve', packet: position.packetHash }, { data: { via }, ...(order ? { patch: { approvedPacket: position.packetHash } } : {}) })
       this.schedule(app.id)
     })
   }
@@ -615,6 +639,14 @@ export class FactoryService {
   }
 
   // ---- controls (C1): answers, the kill switch, pause and resume, budgets, send-back, orders ----
+
+  /** Why the factory is halted and since when, or null. */
+  haltedInfo(): { reason: string; at?: string } | null {
+    const reason = this.halted()
+    if (reason === null) return null
+    const at = this.db.factorySetting<{ at?: unknown } | null>(HALTED_KEY)?.at
+    return { reason, ...(typeof at === 'string' ? { at } : {}) }
+  }
 
   /** Why the factory is halted, or null: the host's say, else the stored kill switch. */
   halted(): string | null {
@@ -725,7 +757,7 @@ export class FactoryService {
    * Pauses an order, or an app: its line while that is going, else its current work order. A running station is aborted and
    * runs again after `resume` (spend until then is still recorded).
    */
-  async pause(target: { appId: string; orderId?: string }): Promise<{ orderId?: string }> {
+  async pause(target: { appId: string; orderId?: string }, via: FactoryVia = 'cli'): Promise<{ orderId?: string }> {
     return this.serial(async () => {
       this.requireOn()
       const app = this.mustApp(target.appId)
@@ -739,7 +771,7 @@ export class FactoryService {
       }
       const position = order ? order.position : app.position
       if (position.status === 'running' && (order === undefined || current?.id === order.id)) this.active.get(app.id)?.abort()
-      this.apply(app.id, order?.id, { kind: 'pause', reason: 'Paused by you.' }, { data: { via: 'cli' } })
+      this.apply(app.id, order?.id, { kind: 'pause', reason: 'Paused by you.' }, { data: { via } })
       return { ...(order ? { orderId: order.id } : {}) }
     })
   }
@@ -749,7 +781,7 @@ export class FactoryService {
    * that is resumable, and its current work order; when every unfinished work order was stopped (a whole-app stop), all of
    * them. A blocked line starts its tries over. A line paused for the plan's usage limit stops waiting for the reset.
    */
-  async resume(target: { appId: string; orderId?: string }): Promise<{ orderIds: string[]; line: boolean }> {
+  async resume(target: { appId: string; orderId?: string }, via: FactoryVia = 'cli'): Promise<{ orderIds: string[]; line: boolean }> {
     return this.serial(async () => {
       this.requireOn()
       const app = this.mustApp(target.appId)
@@ -768,11 +800,11 @@ export class FactoryService {
       this.tx(() => {
         if (line) {
           this.cancelTimer(app.id, undefined)
-          this.resumeNow(app.id, undefined, 'cli')
+          this.resumeNow(app.id, undefined, via)
         }
         for (const o of picked) {
           this.cancelTimer(app.id, o.id)
-          this.resumeNow(app.id, o.id, 'cli', { reopenWhen: undefined, ...(o.discarded ? { discarded: undefined } : {}) }, o.discarded ? { undiscarded: true } : {})
+          this.resumeNow(app.id, o.id, via, { reopenWhen: undefined, ...(o.discarded ? { discarded: undefined } : {}) }, o.discarded ? { undiscarded: true } : {})
         }
       })
       this.schedule(app.id)
@@ -845,7 +877,7 @@ export class FactoryService {
    * A person's send-back with a note. An app waiting at its approval goes back to Shape, a work order waiting at its approval
    * back to Spec; a finished work order is reopened at Build. The note is what the station reads as its feedback.
    */
-  async sendBack(target: { appId: string; orderId?: string }, note: string): Promise<{ to: string; reopened: boolean }> {
+  async sendBack(target: { appId: string; orderId?: string }, note: string, via: FactoryVia = 'cli'): Promise<{ to: string; reopened: boolean }> {
     return this.serial(async () => {
       this.requireOn()
       const text = note.trim()
@@ -857,7 +889,7 @@ export class FactoryService {
       const position = order ? order.position : app.position
       if (position.status === 'waiting' && position.station === 'approve') {
         const to = (order ? ORDER_LINE : APP_LINE).sendBackTo.approve as string
-        this.apply(app.id, order?.id, { kind: 'send-back', station: 'approve', note: text }, { data: { via: 'cli' } })
+        this.apply(app.id, order?.id, { kind: 'send-back', station: 'approve', note: text }, { data: { via } })
         this.schedule(app.id)
         return { to, reopened: false }
       }
@@ -865,7 +897,7 @@ export class FactoryService {
         // Whatever another work order is running now stops: the reopened one is the lowest and goes first.
         const current = currentOrder(this.db.factoryOrders(app.id))
         if (current && current.id !== order.id) this.active.get(app.id)?.abort()
-        this.apply(app.id, order.id, { kind: 'reopen', to: 'build', note: text }, { data: { via: 'cli' } })
+        this.apply(app.id, order.id, { kind: 'reopen', to: 'build', note: text }, { data: { via } })
         this.schedule(app.id)
         return { to: 'build', reopened: true }
       }
