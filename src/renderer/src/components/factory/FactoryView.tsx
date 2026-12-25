@@ -1,12 +1,14 @@
 // The Factory page (docs/research/software-factory-impl-2.md §5.2), the first, minimal screen: what needs you, then the
 // floor, a board of the work orders by station. It only reads (D38): what a person could do is shown as a command to copy.
-import { Factory, X } from 'lucide-react'
+import { Factory, Settings2, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { FactoryAppView, FactoryDetail } from '../../../../shared/factoryView'
 import { useT } from '../../i18n'
-import { api, closeFactory, useStore } from '../../store'
-import { ActionRow, Callout, IconButton, Select, Spinner, Status, Tab, TabList, TabPanel, Tabs, Tag } from '../../ui'
+import { api, closeFactory, openFactory, useStore } from '../../store'
+import { ActionRow, Button, Callout, IconButton, Select, Spinner, Status, Tab, TabList, TabPanel, Tabs, Tag } from '../../ui'
+import { FactoryFoot, useCanAct, useSetup } from './act'
 import { CopyCommand } from './CopyCommand'
+import { CheckHead, FactorySetup } from './FactorySetup'
 import { AppPacket } from './AppPacket'
 import { FactoryBoard } from './FactoryBoard'
 import { FactoryLine } from './FactoryLine'
@@ -99,6 +101,12 @@ export function FactoryView() {
   const apps = factory?.apps ?? []
   const waiting = asks(apps)
   const [page, setPage] = useState<Page>('board')
+  const canAct = useCanAct()
+  const [setup, reload] = useSetup()
+  // Where a page's decision bar is drawn (act.tsx, FootBar).
+  const [foot, setFoot] = useState<HTMLDivElement | null>(null)
+  // Until it has been passed once, setup is the page; after that it opens from the title bar.
+  const setupShown = canAct && setup !== null && (route?.setup === true || !setup.done)
   return (
     <div className="factory-view">
       <header className="titlebar drag factory-head">
@@ -106,13 +114,26 @@ export function FactoryView() {
           <Factory size={15} aria-hidden /> {t('factory.title')}
         </span>
         <span className="factory-head-end">
+          {setup && flows && !setupShown && (
+            <>
+              <span className="factory-head-check">
+                <CheckHead status={setup} compact />
+              </span>
+              <Button size="sm" variant="ghost" icon={<Settings2 size={13} />} onClick={() => openFactory({ appId: route?.appId ?? null, setup: true })}>
+                {t('factory.head.setup')}
+              </Button>
+            </>
+          )}
           <IconButton label={t('factory.close')} onClick={closeFactory}>
             <X size={15} />
           </IconButton>
         </span>
       </header>
       <div className="factory-body">
-        {!flows ? (
+        <FactoryFoot.Provider value={foot}>
+        {setupShown ? (
+          <FactorySetup status={setup} reload={reload} onDone={setup.done ? () => openFactory({ appId: route?.appId ?? null }) : undefined} />
+        ) : !flows ? (
           <Callout tone="info">{t('factory.off')}</Callout>
         ) : !factory ? (
           <Spinner label={t('factory.loading')} />
@@ -180,7 +201,9 @@ export function FactoryView() {
             )}
           </>
         )}
+        </FactoryFoot.Provider>
       </div>
+      <div ref={setFoot} className="factory-foot" />
     </div>
   )
 }
