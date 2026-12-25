@@ -152,7 +152,12 @@ describe('the Factory screen’s actions', () => {
     const set = await r.win.act({ kind: 'key-set', key: token })
     expect(set).toMatchObject({ ok: true })
     expect(r.saved.key).toBe(token)
-    expect(JSON.stringify([set, await r.win.setup()])).not.toContain('aaaaaaaa')
+    // Not even its last characters, which the CLI prints.
+    for (const part of ['aaaaaaaa', 'WXYZ']) expect(JSON.stringify([set, await r.win.setup()])).not.toContain(part)
+    const api = `sk-ant-api03-${'b'.repeat(80)}QRST`
+    const setApi = await r.win.act({ kind: 'key-set', key: api, capUsd: 20 })
+    expect(setApi).toMatchObject({ ok: true })
+    expect(JSON.stringify([setApi, await r.win.setup()])).not.toContain('QRST')
     expect((await r.win.setup()).key).toEqual({ mode: 'subscription', setAt: '2026-12-25T10:00:00.000Z' })
   })
 

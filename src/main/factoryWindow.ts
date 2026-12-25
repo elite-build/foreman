@@ -161,8 +161,12 @@ export class FactoryWindow {
         await this.check()
         if (this.error) throw new Error(this.error)
         return { text: '' }
-      case 'key-set':
-        return text('factory-key-set', { key: action.key, ...(action.capUsd !== undefined ? { api: true, capUsd: action.capUsd } : {}) })
+      case 'key-set': {
+        const api = action.capUsd !== undefined
+        await this.call('factory-key-set', { key: action.key, ...(api ? { api: true, capUsd: action.capUsd } : {}) })
+        // Not the CLI's sentence: it names the key's last characters, and no part of the key comes back to the window.
+        return { text: api ? 'Saved the factory’s API key.' : 'Saved the factory’s Claude subscription token.' }
+      }
       case 'key-clear':
         return text('factory-key-clear', {})
       case 'publishing-on': {
