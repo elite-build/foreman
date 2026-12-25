@@ -377,6 +377,17 @@ describe('publishing', () => {
     expect(screen.queryByRole('button', { name: 'Take it off the line…' })).toBeNull()
   })
 
+  it('says why the dry run could not be read instead of loading for ever', async () => {
+    openPr(view())
+    fakeApi.factoryPublishView = vi.fn(async () => {
+      throw new Error('The app’s git directory could not be read.')
+    })
+    cleanup()
+    start()
+    expect((await screen.findByRole('alert')).textContent).toContain('could not be read')
+    expect(screen.queryByRole('status', { name: 'Reading the publishing state…' })).toBeNull()
+  })
+
   it('keeps Push off while a station runs, and lists why nothing can be published', async () => {
     openPr(view({ plan: undefined, blockers: ['Review is not done.'], stationRunning: true }))
     expect(await screen.findByText('Review is not done.')).toBeTruthy()

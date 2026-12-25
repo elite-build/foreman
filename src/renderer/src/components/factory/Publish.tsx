@@ -22,6 +22,8 @@ export function PublishPanel({ appId, appName, order }: { appId: string; appName
   const canAct = useCanAct()
   const factory = useStore((s) => s.factory)
   const [view, setView] = useState<FactoryPublishView | null>(null)
+  // Why the dry run couldn't be read (main's words), instead of a spinner that never ends.
+  const [failed, setFailed] = useState<string | null>(null)
   const [again, setAgain] = useState(0)
   const reload = useCallback(() => setAgain((n) => n + 1), [])
   useEffect(() => {
@@ -30,9 +32,13 @@ export function PublishPanel({ appId, appName, order }: { appId: string; appName
     api
       .factoryPublishView({ appId, orderId: order.id })
       .then((v) => {
-        if (live) setView(v ?? null)
+        if (!live) return
+        setView(v ?? null)
+        setFailed(null)
       })
-      .catch(() => undefined)
+      .catch((err: unknown) => {
+        if (live) setFailed(err instanceof Error ? err.message : String(err))
+      })
     return () => {
       live = false
     }
@@ -45,7 +51,14 @@ export function PublishPanel({ appId, appName, order }: { appId: string; appName
         <CopyCommand command={publishDryRunCommand(order.ref)} forRef={t('factory.pr.copy.dryRun', { ref: order.ref })} />
       </div>
     )
-  if (!view) return <Spinner label={t('factory.publish.loading')} />
+  if (!view)
+    return failed ? (
+      <Callout tone="warn" role="alert">
+        {failed}
+      </Callout>
+    ) : (
+      <Spinner label={t('factory.publish.loading')} />
+    )
   // What was pushed, until the line verifies another commit (sent back and built again): then its plan, to push the update.
   const current = Boolean(view.published?.url) && (!view.plan || view.plan.commit === view.published?.head)
   return (

@@ -69,7 +69,7 @@ export function PullRequestDoc({ app, detail }: { app: FactoryAppView; detail: F
         </Callout>
       )}
 
-      {order.station === 'pull-request' ? <PublishPanel appId={app.app.id} appName={app.app.name} order={order} /> : <p className="faint small">{t('factory.publish.later')}</p>}
+      {order.station === 'pull-request' ? <PublishPanel key={order.id} appId={app.app.id} appName={app.app.name} order={order} /> : <p className="faint small">{t('factory.publish.later')}</p>}
 
       <h4 className="factory-subheading">{t('factory.pr.try.heading')}</h4>
       {pr.howToTry ? <p className="factory-prewrap">{pr.howToTry}</p> : <p className="faint small">{t('factory.pr.try.none')}</p>}
