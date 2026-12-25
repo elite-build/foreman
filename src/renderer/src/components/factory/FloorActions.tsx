@@ -139,7 +139,7 @@ export function LineMenu({ view, order }: { view: FactoryAppView; order?: Factor
   const command = `foreman factory ${paused ? 'resume' : 'pause'} ${shellWord(name)}`
   return (
     <>
-      <MenuButton label={t('factory.card.menu', { ref: name })} trigger={<MoreHorizontal size={14} aria-hidden />} iconOnly look="icon">
+      <MenuButton label={t('factory.card.menu', { ref: name })} trigger={<MoreHorizontal size={14} aria-hidden />} iconOnly look="icon" portal>
         {order && <MenuItem onSelect={() => openFactory({ appId, orderId: order.id })}>{t('common.open')}</MenuItem>}
         {canAct && (
           <>

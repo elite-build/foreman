@@ -9,6 +9,7 @@ import { FACTORY_METHODS } from '../src/main/cli/factory'
 import type { CliContext } from '../src/main/cli/methods'
 import { FactoryEgress } from '../src/main/factoryEgress'
 import { FactoryService, STUB_STATIONS, type StationRunners } from '../src/main/factory'
+import { appGitDir } from '../src/main/factoryStations/appGit'
 import { FactorySandbox } from '../src/main/factorySandbox'
 import type { DockerCli } from '../src/main/cloud/dockerProvider'
 import { git } from '../src/main/git'
@@ -131,13 +132,14 @@ describe('the demo factory part', () => {
       expect(shelf).toMatchObject({ target: 'api', position: { station: 'approve', status: 'waiting' } })
       expect((shelf.shape?.questions ?? []).filter((q) => !shelf.answers?.[q.id])).toHaveLength(3)
 
-      // The folders: shaped files for all, and a real local repository for Acme.
+      // The folders: shaped files for all, and a real local repository for Acme, kept outside its folder.
       for (const app of [acme, tiny, ledger, shelf]) {
         expect(readFileSync(path.join(app.folder, 'plan.md'), 'utf8')).toMatch(/^# /)
         for (const f of ['spec.md', 'features.md', 'target.md', 'changes.md']) expect(existsSync(path.join(app.folder, 'factory', f)), `${app.name} ${f}`).toBe(true)
       }
-      expect((await git(acme.folder, ['log', '--format=%s'])).stdout.trim().split(/\r?\n/)).toEqual(['Bulk delete with undo', 'Export a report as CSV', 'Starter commit from the web profile'])
-      expect((await git(acme.folder, ['remote'])).stdout.trim()).toBe('')
+      expect((await git(appGitDir(store.dir, acme.id), ['log', '--format=%s'])).stdout.trim().split(/\r?\n/)).toEqual(['Bulk delete with undo', 'Export a report as CSV', 'Starter commit from the web profile'])
+      expect((await git(appGitDir(store.dir, acme.id), ['remote'])).stdout.trim()).toBe('')
+      expect(existsSync(path.join(acme.folder, '.git'))).toBe(false)
       expect(existsSync(path.join(tiny.folder, '.git'))).toBe(false)
 
       // Starting the service in the demo moves nothing and runs no station.
@@ -177,7 +179,7 @@ describe('the demo factory part', () => {
     try {
       // The app opted in to publishing to its own repository (`factory publishing on`), as the CLI reads it.
       const factoryPublishing = { record: () => ({ repo: 'acme/reports', account: 'acme-dev' }) } as unknown as FactoryPublishing
-      const host = stubHost({ state: () => ({ repos: [], workspaces: [], sessions: [], settings: { ...defaultSettings(), flows: true } }), factory: service, factoryPublishing })
+      const host = stubHost({ state: () => ({ repos: [], workspaces: [], sessions: [], settings: { ...defaultSettings(), flows: true } }), factory: service, factoryPublishing, factoryGitDir: (id: string) => appGitDir(store.dir, id) })
       const status =(await FACTORY_METHODS['factory-status'].handle(host, {}, ctx)) as FactoryStatusResult
       const rows = status.apps ?? []
 const row = (name: string) => rows.find((a) => a.name === name)!

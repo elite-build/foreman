@@ -236,7 +236,6 @@ function TokenCard({ status, needed, run }: { status: FactorySetupStatus; needed
               command="claude-setup-token"
               commandLabel="claude setup-token"
               buttonLabel={t('cloud.claude.token.run')}
-              hint={t('cloud.claude.token.terminalHint')}
               onDone={() => undefined}
             />
           )}

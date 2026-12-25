@@ -203,6 +203,8 @@ async function factoryAt(app: string, tab: string, shows: string, order?: number
 async function factoryAsk(button: string, opens: string): Promise<string | null> {
   const found = await waitFor(() => document.querySelector<HTMLButtonElement>(`${button}:not(:disabled)`))
   if (!found) return null
+  // The scroll that brought the page here is reported a frame later, and a menu closes on a scroll.
+  await new Promise((done) => setTimeout(done, 100))
   found.click()
   return (await waitFor(element(opens))) ? opens : null
 }
