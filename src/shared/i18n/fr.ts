@@ -3269,6 +3269,7 @@ export const fr: Catalogue = {
   'factory.publish.changed': 'Le plan a changé depuis votre lecture',
   'factory.publish.changedBody': 'Rien n’a été poussé. Vous avez lu le plan {was} ; il est différent désormais. Lisez le nouveau, puis poussez-le.',
   'factory.publish.nothing': 'Rien n’a été poussé',
+  'factory.publish.pushedOnly': 'La branche a été poussée, mais aucune pull request en brouillon n’a été ouverte',
   'factory.publish.showNew': 'Afficher le nouveau plan',
   'factory.publish.opened': 'Pull request en brouillon ouverte',
   'factory.publish.pushed': '{commit} poussé.',

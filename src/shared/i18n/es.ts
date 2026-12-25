@@ -3315,6 +3315,7 @@ export const es: Catalogue = {
   'factory.publish.changed': 'El plan cambió desde que lo leíste',
   'factory.publish.changedBody': 'No se subió nada. Leíste el plan {was}; ahora es distinto. Lee el nuevo y súbelo.',
   'factory.publish.nothing': 'No se subió nada',
+  'factory.publish.pushedOnly': 'Se subió la rama, pero no se abrió ningún pull request en borrador',
   'factory.publish.showNew': 'Mostrar el plan nuevo',
   'factory.publish.opened': 'Pull request en borrador abierto',
   'factory.publish.pushed': 'Se subió {commit}.',

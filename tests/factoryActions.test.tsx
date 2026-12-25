@@ -340,6 +340,17 @@ describe('publishing', () => {
     expect(alert.textContent).toContain('Nothing was pushed')
   })
 
+  it('says the branch was pushed when only the pull request failed', async () => {
+    answer = () => ({ ok: false, refusal: 'pushed', message: 'The branch factory/1-greet was pushed, but the draft pull request could not be opened: HTTP 502. Publish again to retry.' })
+    const user = openPr(view())
+    await user.click(await screen.findByRole('button', { name: 'Push and open draft PR…' }))
+    await user.click(button('Push and open draft PR', await dialog('Push and open a draft pull request?')))
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain('The branch was pushed, but no draft pull request was opened')
+    expect(alert.textContent).toContain('Publish again to retry')
+    expect(alert.textContent).not.toContain('Nothing was pushed')
+  })
+
   it('shows the draft pull request for what was pushed, and the plan again once another commit is verified', async () => {
     const published = { url: 'https://github.com/ada/acme/pull/7', head: 'e'.repeat(40), at: '2026-12-25T10:00:00.000Z' }
     openPr(view({ published }))

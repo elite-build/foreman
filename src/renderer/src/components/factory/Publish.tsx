@@ -15,7 +15,7 @@ import { SendBackDialog } from './SendBackDialog'
 import '../../styles/factory.css'
 
 type Plan = NonNullable<FactoryPublishView['plan']>
-type Refusal = { kind: 'plan' | 'running' | 'other'; message: string; was: string; now?: string }
+type Refusal = { kind: 'plan' | 'running' | 'pushed' | 'other'; message: string; was: string; now?: string }
 
 export function PublishPanel({ appId, appName, order }: { appId: string; appName: string; order: FactoryOrderView }) {
   const t = useT()
@@ -188,7 +188,8 @@ function PlanView({ appId, appName, order, view, reload }: { appId: string; appN
     setAsking(null)
     reload()
     if (!result || result.ok) return
-    setRefused({ kind: result.refusal === 'plan-changed' ? 'plan' : result.refusal === 'station-running' ? 'running' : 'other', message: result.message, was: asking.hash, now: result.hash })
+    const kind = result.refusal === 'plan-changed' ? 'plan' : result.refusal === 'station-running' ? 'running' : result.refusal === 'pushed' ? 'pushed' : 'other'
+    setRefused({ kind, message: result.message, was: asking.hash, now: result.hash })
   }
   const short = (h: string) => h.slice(0, 12)
   return (
@@ -280,7 +281,7 @@ function PlanView({ appId, appName, order, view, reload }: { appId: string; appN
       {refused && (
         <Refused
           title={t('factory.publish.confirmTitle')}
-          heading={t(refused.kind === 'plan' ? 'factory.publish.changed' : 'factory.publish.nothing')}
+          heading={t(refused.kind === 'plan' ? 'factory.publish.changed' : refused.kind === 'pushed' ? 'factory.publish.pushedOnly' : 'factory.publish.nothing')}
           action={refused.kind === 'plan' ? t('factory.publish.showNew') : undefined}
           onAction={() => setRefused(null)}
           onClose={() => setRefused(null)}

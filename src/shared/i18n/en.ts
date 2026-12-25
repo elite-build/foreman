@@ -3571,6 +3571,7 @@ export const en = {
   'factory.publish.changed': 'The plan changed since you read it',
   'factory.publish.changedBody': 'Nothing was pushed. You read plan {was}; the plan is now different. Read the new plan, then push it.',
   'factory.publish.nothing': 'Nothing was pushed',
+  'factory.publish.pushedOnly': 'The branch was pushed, but no draft pull request was opened',
   'factory.publish.showNew': 'Show the new plan',
   'factory.publish.opened': 'Draft pull request opened',
   'factory.publish.pushed': 'Pushed {commit}.',

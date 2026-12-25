@@ -13,7 +13,14 @@ import { switchGithubAccount } from '../src/main/github'
 import { computerSession, METHOD_SCOPES, WINDOW_SESSION, type ApiSession } from '../src/shared/api'
 import { hostAccepts, UNAVAILABLE_REMOTELY } from '../src/shared/remote'
 import { API_METHODS } from '../src/shared/types'
+import { claimDemoFolder, demoDataDir, seedDemo } from '../src/main/demo'
+import { appGitDir } from '../src/main/factoryStations/appGit'
+import { seedScreens } from '../src/main/screenshots'
+import { Store } from '../src/main/store'
 import { tempDir, waitFor } from './helpers'
+
+// screenshots.ts reads nativeTheme only while it captures; seeding the demo's factory needs none of Electron.
+vi.mock('electron', () => ({ nativeTheme: {} }))
 
 const opened: ForemanDb[] = []
 afterEach(() => {
@@ -224,5 +231,63 @@ describe('gh auth switch', () => {
     const untouched = deps()
     await expect(switchGithubAccount('nobody', untouched)).rejects.toThrow(/isn’t signed in/)
     expect(untouched.run).not.toHaveBeenCalled()
+  })
+})
+
+describe('publishing from the window', () => {
+  // The demo's acme-reports/1 is verified, reviewed and opted in to a made-up repository: its plan has no blockers.
+  async function publishable(gh: (args: string[]) => { code: number; stdout: string; stderr: string } = () => ({ code: 0, stdout: 'https://github.com/ada-example/acme-reports/pull/3\n', stderr: '' })) {
+    const root = path.join(await tempDir('foreman-factory-window-publish-'), 'demo')
+    claimDemoFolder(root, true)
+    await seedDemo(root, (r, dataDir) => seedScreens(r, dataDir, { flows: true, terminalShell: 'auto' }, { parts: ['factory'] }), ['factory'])
+    const store = new Store(demoDataDir(root))
+    await store.load()
+    opened.push(store.db)
+    const factory = new FactoryService({ db: () => store.db, enabled: () => true, stations: STUB_STATIONS, frozen: () => true })
+    const calls: string[][] = []
+    // Nothing leaves this computer: git and gh are answered here.
+    const exec = vi.fn(async (command: 'git' | 'gh', args: string[]) => {
+      calls.push([command, ...args])
+      return command === 'git' ? { code: 0, stdout: '', stderr: '' } : gh(args)
+    })
+    let active = 'ada-example'
+    const publishing = new FactoryPublishing({ db: () => store.db, dataDir: store.dir, exec, activeAccount: async () => active, githubEnv: async () => ({ GH_TOKEN: 't' }) })
+    const parts: FactoryHostParts = { factory, factoryPublishing: publishing, factoryGitDir: (id) => appGitDir(store.dir, id) }
+    const win = new FactoryWindow({
+      parts: () => parts,
+      state: () => ({ repos: [], workspaces: [], sessions: [], settings: { flows: true } }) as never,
+      db: () => store.db,
+      records: publishing,
+      demo: () => false,
+      changed: () => undefined,
+      githubAccounts: async () => [{ login: active, active: true }],
+      switchAccount: async () => undefined
+    })
+    const acme = factory.apps().find((a) => a.name === 'acme-reports')!
+    const first = factory.orders(acme.id).find((o) => o.seq === 1)!
+    const view = await win.publishView({ appId: acme.id, orderId: first.id })
+    expect(view.blockers).toEqual([])
+    return { win, publishing, calls, acme, first, plan: view.plan!, switchTo: (login: string) => void (active = login) }
+  }
+  const pushes = (calls: string[][]) => calls.filter((c) => c[0] === 'git')
+
+  it('pushes only the plan whose hash the screen showed', async () => {
+    const p = await publishable()
+    const stale = await p.win.act({ kind: 'publish', appId: p.acme.id, orderId: p.first.id, planHash: 'f'.repeat(64) })
+    expect(stale).toEqual({ ok: false, refusal: 'plan-changed', hash: p.plan.hash, message: expect.stringContaining('plan has changed') })
+    expect(p.calls).toEqual([])
+    p.switchTo('someone-else')
+    expect(await p.win.act({ kind: 'publish', appId: p.acme.id, orderId: p.first.id, planHash: p.plan.hash })).toMatchObject({ ok: false, refusal: 'gh-account' })
+    expect(p.calls).toEqual([])
+    p.switchTo('ada-example')
+    expect(await p.win.act({ kind: 'publish', appId: p.acme.id, orderId: p.first.id, planHash: p.plan.hash })).toEqual({ ok: true, text: expect.stringContaining('draft pull request'), url: 'https://github.com/ada-example/acme-reports/pull/3' })
+    expect(pushes(p.calls).map((c) => c[c.length - 1])).toEqual([`${p.plan.commit}:refs/heads/${p.plan.branch}`])
+  })
+
+  it('says the branch went out when the pull request could not be opened, not that nothing was pushed', async () => {
+    const p = await publishable(() => ({ code: 1, stdout: '', stderr: 'HTTP 502' }))
+    const result = await p.win.act({ kind: 'publish', appId: p.acme.id, orderId: p.first.id, planHash: p.plan.hash })
+    expect(result).toEqual({ ok: false, refusal: 'pushed', message: expect.stringContaining('was pushed, but the draft pull request could not be opened') })
+    expect(pushes(p.calls)).toHaveLength(1)
   })
 })

@@ -3269,6 +3269,7 @@ export const ptBR: Catalogue = {
   'factory.publish.changed': 'O plano mudou desde que você leu',
   'factory.publish.changedBody': 'Nada foi enviado. Você leu o plano {was}; agora ele é outro. Leia o novo e envie.',
   'factory.publish.nothing': 'Nada foi enviado',
+  'factory.publish.pushedOnly': 'O branch foi enviado, mas nenhum pull request em rascunho foi aberto',
   'factory.publish.showNew': 'Mostrar o plano novo',
   'factory.publish.opened': 'Pull request em rascunho aberto',
   'factory.publish.pushed': '{commit} enviado.',

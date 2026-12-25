@@ -3269,6 +3269,7 @@ export const ko: Catalogue = {
   'factory.publish.changed': '읽은 뒤 계획이 바뀌었습니다',
   'factory.publish.changedBody': '아무것도 푸시되지 않았습니다. 읽은 계획은 {was}였으나 지금은 다릅니다. 새 계획을 읽고 푸시하세요.',
   'factory.publish.nothing': '아무것도 푸시되지 않았습니다',
+  'factory.publish.pushedOnly': '브랜치는 푸시되었지만 초안 풀 리퀘스트는 열리지 않았습니다',
   'factory.publish.showNew': '새 계획 보기',
   'factory.publish.opened': '초안 풀 리퀘스트를 열었습니다',
   'factory.publish.pushed': '{commit}을 푸시했습니다.',

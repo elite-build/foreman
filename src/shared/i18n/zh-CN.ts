@@ -3269,6 +3269,7 @@ export const zhCN: Catalogue = {
   'factory.publish.changed': '计划在你阅读后已更改',
   'factory.publish.changedBody': '未推送任何内容。你阅读的是计划 {was}，现在的计划已不同。请阅读新计划后再推送。',
   'factory.publish.nothing': '未推送任何内容',
+  'factory.publish.pushedOnly': '分支已推送，但未创建草稿拉取请求',
   'factory.publish.showNew': '显示新计划',
   'factory.publish.opened': '已创建草稿拉取请求',
   'factory.publish.pushed': '已推送 {commit}。',

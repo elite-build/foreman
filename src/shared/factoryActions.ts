@@ -34,7 +34,8 @@ export type FactoryAction =
   | { kind: 'gh-switch'; account: string }
 
 /** Why an action did nothing, where the screen has its own words for it. */
-export type FactoryRefusal = 'packet-changed' | 'plan-changed' | 'station-running' | 'gh-account' | 'refused'
+// `pushed`: the branch went out, but the draft pull request wasn't opened (publishing again opens it).
+export type FactoryRefusal = 'packet-changed' | 'plan-changed' | 'station-running' | 'pushed' | 'gh-account' | 'refused'
 
 export type FactoryActionResult =
   // `text` is the CLI's own sentence, in English like the CLI's output.

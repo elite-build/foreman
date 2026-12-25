@@ -3269,6 +3269,7 @@ export const ja: Catalogue = {
   'factory.publish.changed': '読んだ後に計画が変わりました',
   'factory.publish.changedBody': '何も push していません。読んだ計画は {was} ですが、今は内容が異なります。新しい計画を読んでから push してください。',
   'factory.publish.nothing': '何も push していません',
+  'factory.publish.pushedOnly': 'ブランチは push しましたが、ドラフトのプルリクエストは開いていません',
   'factory.publish.showNew': '新しい計画を表示',
   'factory.publish.opened': 'ドラフトのプルリクエストを開きました',
   'factory.publish.pushed': '{commit} を push しました。',

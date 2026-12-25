@@ -3269,6 +3269,7 @@ export const de: Catalogue = {
   'factory.publish.changed': 'Der Plan hat sich seit dem Lesen geändert',
   'factory.publish.changedBody': 'Nichts wurde gepusht. Gelesen hast du Plan {was}; der Plan ist jetzt anders. Lies den neuen und pushe ihn dann.',
   'factory.publish.nothing': 'Nichts wurde gepusht',
+  'factory.publish.pushedOnly': 'Der Branch wurde gepusht, aber kein Draft-Pull-Request geöffnet',
   'factory.publish.showNew': 'Neuen Plan anzeigen',
   'factory.publish.opened': 'Draft-Pull-Request geöffnet',
   'factory.publish.pushed': '{commit} gepusht.',
