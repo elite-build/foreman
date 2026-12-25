@@ -42,7 +42,7 @@ export function Budget({ row, label }: { row: { turnLimit?: number; turnsUsed?: 
   )
 }
 
-export function FactoryBoard({ apps, selectedId, onPage }: { apps: readonly FactoryAppView[]; selectedId: string | null | undefined; onPage?: (page: 'app' | 'new') => void }) {
+export function FactoryBoard({ apps, selectedId, onPage, onNewApp }: { apps: readonly FactoryAppView[]; selectedId: string | null | undefined; onPage?: (page: 'app') => void; onNewApp?: () => void }) {
   const t = useT()
   const [adding, setAdding] = useState(false)
   const view = apps.find((a) => a.app.id === selectedId) ?? apps[0]
@@ -50,8 +50,8 @@ export function FactoryBoard({ apps, selectedId, onPage }: { apps: readonly Fact
     return (
       <div className="factory-section">
         <p className="faint">{t('factory.apps.empty')}</p>
-        {onPage && (
-          <Button size="sm" onClick={() => onPage('new')}>
+        {onNewApp && (
+          <Button size="sm" onClick={onNewApp}>
             {t('factory.board.newApp')}
           </Button>
         )}
@@ -73,8 +73,8 @@ export function FactoryBoard({ apps, selectedId, onPage }: { apps: readonly Fact
           <Budget row={app} label={app.name} />
         </span>
         {onPage && <LinkButton onClick={() => onPage('app')}>{t('factory.board.appPage')}</LinkButton>}
-        {onPage && (
-          <Button size="sm" onClick={() => onPage('new')}>
+        {onNewApp && (
+          <Button size="sm" onClick={onNewApp}>
             {t('factory.board.newApp')}
           </Button>
         )}

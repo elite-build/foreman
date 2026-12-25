@@ -530,3 +530,11 @@
 .factory-checks li + li {
   border-top: 1px solid var(--border);
 }
+.factory-path {
+  display: flex;
+  gap: 8px;
+}
+.factory-path > :first-child {
+  flex: 1;
+  min-width: 0;
+}

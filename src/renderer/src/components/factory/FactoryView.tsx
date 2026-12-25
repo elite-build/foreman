@@ -13,10 +13,10 @@ import { AppPacket } from './AppPacket'
 import { FactoryBoard } from './FactoryBoard'
 import { FactoryLine } from './FactoryLine'
 import { FactoryRecords } from './FactoryRecords'
-import { NewApp } from './NewApp'
 import { OrderPage } from './OrderStrip'
 import { SetupView } from './SetupView'
 import { ShapeOutput } from './ShapeOutput'
+import { StartApp } from './StartApp'
 import { UsageLimit } from './UsageLimit'
 import { STATION_WORD, STATUS_TONE, STATUS_WORD, shownStatus } from './words'
 import '../../styles/factory.css'
@@ -40,7 +40,7 @@ function asks(apps: readonly FactoryAppView[]): Ask[] {
   return out
 }
 
-type Page = 'board' | 'app' | 'records' | 'line' | 'new'
+type Page = 'board' | 'app' | 'records' | 'line'
 
 /** The app's own pages, the records, scorecard and line of one app, asked again whenever the factory changes. */
 function AppPages({ apps, selectedId, page }: { apps: readonly FactoryAppView[]; selectedId: string | null | undefined; page: 'app' | 'records' | 'line' }) {
@@ -106,6 +106,7 @@ export function FactoryView() {
   // Where a page's decision bar is drawn (act.tsx, FootBar).
   const [foot, setFoot] = useState<HTMLDivElement | null>(null)
   // Until it has been passed once, setup is the page; after that it opens from the title bar.
+  const [starting, setStarting] = useState(false)
   const setupShown = canAct && setup !== null && (route?.setup === true || !setup.done)
   return (
     <div className="factory-view">
@@ -180,10 +181,9 @@ export function FactoryView() {
                   <Tab value="app">{t('factory.pages.app')}</Tab>
                   <Tab value="records">{t('factory.pages.records')}</Tab>
                   <Tab value="line">{t('factory.pages.line')}</Tab>
-                  <Tab value="new">{t('factory.pages.new')}</Tab>
                 </TabList>
                 <TabPanel value="board" className="factory-packet-panel">
-                  <FactoryBoard apps={apps} selectedId={route?.appId} onPage={setPage} />
+                  <FactoryBoard apps={apps} selectedId={route?.appId} onPage={setPage} onNewApp={canAct ? () => setStarting(true) : undefined} />
                 </TabPanel>
                 <TabPanel value="app" className="factory-packet-panel">
                   <AppPages apps={apps} selectedId={route?.appId} page="app" />
@@ -194,13 +194,11 @@ export function FactoryView() {
                 <TabPanel value="line" className="factory-packet-panel">
                   <AppPages apps={apps} selectedId={route?.appId} page="line" />
                 </TabPanel>
-                <TabPanel value="new" className="factory-packet-panel">
-                  <NewApp targets={factory.targets} />
-                </TabPanel>
               </Tabs>
             )}
           </>
         )}
+        {starting && <StartApp setup={setup} onClose={() => setStarting(false)} />}
         </FactoryFoot.Provider>
       </div>
       <div ref={setFoot} className="factory-foot" />
