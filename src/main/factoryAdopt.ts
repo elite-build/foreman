@@ -1,29 +1,26 @@
 // Adopting an existing repository (docs/research/software-factory-adopt.md §2.1 and §4.5): one branch is fetched into a bare
 // repository in Foreman's data folder and its tree checked (links, submodules, size, secrets) before an app is recorded. The
 // source's working tree is never read, so an untracked `.env`, a stash, hooks and git config can't come across.
-import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { existsSync, lstatSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { isSecretFileName, secretRule } from '../shared/factorySecrets'
+import { isSecretFileName } from '../shared/factorySecrets'
 import { normalizePath } from '../shared/factoryPaths'
 import type { FactoryApp, RepoSource } from '../shared/factory'
 import { FactoryError, type FactoryService } from './factory'
 import { appGitDir, createAppGit, type AppGit, type RepoTreeEntry } from './factoryStations/appGit'
+import { builtinScan, runGitleaks, type GitleaksScan } from './factoryStations/secretScan'
 import { gitRepoProblem } from './factoryPublish'
 import { githubEnvAsync } from './github'
 
 export const MAX_REPO_FILES = 50_000
 export const MAX_REPO_BYTES = 2 * 1024 ** 3
-// A file bigger than this isn't read by the built-in scan (its name is still checked).
-const MAX_SCANNED_BYTES = 2 * 1024 * 1024
 const SHOWN = 20
+export { builtinScan, runGitleaks, type GitleaksScan }
+
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
 const GITHUB_REPO = /^[A-Za-z0-9](?:[A-Za-z0-9-]*)\/(?!\.\.?$)[A-Za-z0-9._-]+$/
-
-/** What gitleaks found, as file paths; undefined when gitleaks isn't installed. */
-export type GitleaksScan = (input: { dir: string; config: string; work: string }) => Promise<string[] | undefined>
 
 export interface FactoryAdoptDeps {
   factory(): FactoryService
@@ -48,27 +45,6 @@ const invalid = (m: string) => new FactoryError('invalid', m)
 const refused = (m: string, hint?: string) => new FactoryError('refused', m, hint)
 const list = (paths: string[]): string => `${paths.slice(0, SHOWN).join(', ')}${paths.length > SHOWN ? ` and ${paths.length - SHOWN} more` : ''}`
 
-/** gitleaks with the flags `scripts/check-security.mjs` uses, so a repository that passes its own check passes this one. */
-export const runGitleaks: GitleaksScan = async ({ dir, config, work }) => {
-  const report = path.join(work, 'gitleaks.json')
-  const ignore = path.join(work, 'gitleaksignore')
-  await writeFile(ignore, '')
-  const args = ['dir', dir, '--config', config, '--gitleaks-ignore-path', ignore, '--ignore-gitleaks-allow', '--redact=100', '--no-banner', '--no-color', '--max-decode-depth=5', '--max-archive-depth=2', '--timeout=300', '--report-format=json', '--report-path', report]
-  const code = await new Promise<number | 'missing'>((resolve, reject) => {
-    execFile('gitleaks', args, { cwd: work, windowsHide: true, timeout: 330_000, maxBuffer: 8 * 1024 * 1024 }, (err) => {
-      if (!err) return resolve(0)
-      const c = (err as { code?: unknown }).code
-      if (c === 'ENOENT') return resolve('missing')
-      if (typeof c === 'number') return resolve(c)
-      reject(err)
-    })
-  })
-  if (code === 'missing') return undefined
-  if (code !== 0 && code !== 1) throw new Error(`gitleaks failed (status ${code}), so the secret scan is incomplete.`)
-  const found = JSON.parse(await readFile(report, 'utf8')) as { File?: string }[]
-  return [...new Set(found.map((f) => path.relative(dir, path.resolve(dir, f.File ?? '')).replaceAll('\\', '/')))]
-}
-
 /** Why the base tree can't be adopted, or undefined: links, submodules, odd paths and size. */
 export function treeRefusal(entries: readonly RepoTreeEntry[]): string | undefined {
   const links = entries.filter((e) => e.mode === '120000').map((e) => e.path)
@@ -80,21 +56,6 @@ export function treeRefusal(entries: readonly RepoTreeEntry[]): string | undefin
   if (entries.length > MAX_REPO_FILES) return `The repository has ${entries.length} files; the factory copies up to ${MAX_REPO_FILES}.`
   if (entries.reduce((n, e) => n + e.size, 0) > MAX_REPO_BYTES) return 'The repository is over 2 GB.'
   return undefined
-}
-
-/** The paths of an exported tree the built-in scan flags, by name or content. */
-export async function builtinScan(dir: string, entries: readonly RepoTreeEntry[]): Promise<string[]> {
-  const flagged: string[] = []
-  for (const e of entries) {
-    let text = ''
-    if (e.size <= MAX_SCANNED_BYTES) {
-      const bytes = await readFile(path.join(dir, ...e.path.split('/')))
-      // Binary files aren't searched for tokens.
-      if (!bytes.subarray(0, 8000).includes(0)) text = bytes.toString('utf8')
-    }
-    if (secretRule(e.path, text)) flagged.push(e.path)
-  }
-  return flagged
 }
 
 export class FactoryAdopt {

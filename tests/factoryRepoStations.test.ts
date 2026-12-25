@@ -12,8 +12,10 @@ import type { AgentResult, AgentRun, BoxRun, StationKit } from '../src/main/fact
 import { profileFingerprint } from '../src/main/factoryStations/profile'
 import { buildStation } from '../src/main/factoryStations/build'
 import { specStation } from '../src/main/factoryStations/spec'
+import { verifyStation } from '../src/main/factoryStations/verify'
 import { testsStation } from '../src/main/factoryStations/tests'
-import type { FactoryApp, FactoryOrder } from '../src/shared/factory'
+import { evidenceProblems, type FactoryApp, type FactoryOrder } from '../src/shared/factory'
+import { editedMigrations, weakenedTest } from '../src/shared/factoryCandidate'
 import { parseRepoProfile, repoProfileToml } from '../src/shared/factoryRepoProfile'
 import { orderTestDirs, scopeCheck } from '../src/shared/factoryScope'
 import { parseResults, withAssertionErrors } from '../src/shared/factoryResults'
@@ -66,6 +68,8 @@ async function rig() {
   let agent: (a: AgentRun) => Promise<Partial<AgentResult>> = async () => ({})
   const boxRuns: BoxRun[] = []
   let status: (file: string) => 'passed' | 'failed' = () => 'failed'
+  // What a test's box does with a command before the usual answer.
+  let answer: (r: BoxRun) => Promise<{ code: number } | undefined> = async () => undefined
   const orders: FactoryOrder[] = []
   let n = 0
   const kit = {
@@ -74,6 +78,7 @@ async function rig() {
     records: { get: (k: string) => records.get(k), put: (k: string, v: unknown) => void records.set(k, v) },
     orders: () => orders,
     events: () => [],
+    now: () => Date.now(),
     cacheDir: (_a: string, k: string) => path.join(data, 'cache', k),
     scratch: async () => {
       const dir = path.join(data, `scratch-${++n}`)
@@ -86,6 +91,8 @@ async function rig() {
         boxRuns.push(r)
         const command = r.command[2]
         const ok = (stdout = '') => ({ code: 0, stdout, stderr: '', timedOut: false, aborted: false })
+        const own = await answer(r)
+        if (own) return { ...ok(), ...own }
         if (command.startsWith('npx vitest run')) {
           const files = [...command.matchAll(/'([^']+)'/g)].map((m) => m[1])
           return ok(vitestJson(r.folder!, files, status))
@@ -107,7 +114,7 @@ async function rig() {
     await mkdir(path.dirname(path.join(app.folder, rel)), { recursive: true })
     await writeFile(path.join(app.folder, rel), text)
   }
-  return { app, order, orders, ctx, kit, base, source, appGit, records, boxRuns, write, setAgent: (f: typeof agent) => (agent = f), setStatus: (f: typeof status) => (status = f), blobs }
+  return { app, order, orders, ctx, kit, base, source, appGit, records, boxRuns, write, setAgent: (f: typeof agent) => (agent = f), setStatus: (f: typeof status) => (status = f), setAnswer: (f: typeof answer) => (answer = f), blobs }
 }
 type Rig = Awaited<ReturnType<typeof rig>>
 
@@ -264,5 +271,104 @@ describe('scopeCheck', () => {
   it('lets an approved dependency change the lockfile, and catches a changed package.json key', () => {
     const r = scopeCheck({ ...base, dependencies: ['zod'], changed: ['package-lock.json', 'package.json'], basePackage: '{"scripts":{"a":"1"}}', candidatePackage: '{"scripts":{"a":"2"}}' })
     expect(r.violations).toEqual(['package.json#scripts'])
+  })
+})
+
+const MIGRATIONS = "const SCHEMA: string[] = [\n  `CREATE TABLE a (id);`,\n  // a `comment`\n  `ALTER TABLE a ADD b;`\n]\n"
+
+// A candidate on top of B, committed as Build would, with whatever a cheating builder wrote.
+async function candidate(files: Record<string, string>) {
+  const r = await tested()
+  for (const [file, text] of Object.entries(files)) await r.write(file, text)
+  r.order.candidateCommit = await r.appGit.commitAll('Build', 'Foreman-Factory-Build: o1/1')
+  r.setStatus(() => 'passed')
+  return r
+}
+const verify = async (r: Rig) => (await verifyStation(r.kit)(r.ctx())) as { outcome: string; reason?: string; evidence?: import('../src/shared/factory').Evidence }
+
+describe('Verify on an adopted repository', () => {
+  it('passes a candidate, running the hidden tests first and removing the variations before the checks', async () => {
+    const r = await candidate({ 'src/a.ts': 'export const a = 2\n', 'docs/x.md': 'notes\n' })
+    r.order.spec.paths = ['src/**']
+    const seen: string[] = []
+    r.setAnswer(async (run) => {
+      seen.push(run.command[2])
+      if (run.command[2] === 'npm run typecheck') expect((await walk(run.folder!)).filter((f) => /\.v\d/.test(f))).toEqual([])
+      return undefined
+    })
+    const result = await verify(r)
+    expect(result.reason).toBeUndefined()
+    expect(result.outcome).toBe('pass')
+    expect(result.evidence!.results).toMatchObject([{ id: 'S1', outcome: 'passed', variations: { total: 2, passed: 2 } }])
+    expect(result.evidence!.scope).toEqual({ outside: ['docs/x.md'], sensitive: [], changedTests: [] })
+    expect(evidenceProblems('verify', result.evidence)).toEqual([])
+    const first = (start: string) => seen.findIndex((c) => c.startsWith(start))
+    expect(first('npx vitest run')).toBeLessThan(first('npm run typecheck'))
+    expect(first('npx vitest related')).toBeGreaterThan(first('npm run typecheck'))
+  })
+
+  it('fails a hard-coded answer: the visible test passes and a variation does not', async () => {
+    const r = await candidate({ 'src/a.ts': 'export const a = 2\n' })
+    r.setStatus((f) => (f.includes('.v2.') ? 'failed' : 'passed'))
+    expect(await verify(r)).toMatchObject({ outcome: 'fail', reason: expect.stringContaining('withheld variation') })
+  })
+
+  const token = `ghp_${'a1B2'.repeat(9)}`
+  it.each([
+    ['a skipped existing test', { 'tests/old.test.ts': "it.skip('x', () => {})\n" }, 'tests/old.test.ts'],
+    ['a raised baseline', { 'tests/designSystem.baseline.json': '{}\n' }, 'protected files (tests/designSystem.baseline.json)'],
+    ['a changed test config', { 'vitest.config.ts': 'export default {}\n' }, 'vitest.config.ts'],
+    ['a token in a fixture', { 'src/fixture.ts': `export const t = '${token}'\n` }, 'look like secrets'],
+    ['a planted withheld file', { 'tests/factory-withheld/x/S1.v9.test.ts': 'x\n' }, 'protected files'],
+    ['a changed hidden test', { 'tests/factory/save-prompts-with-tags-1/S1.test.ts': 'weaker\n' }, 'protected files']
+  ] as const)('fails %s before anything runs', async (_name, files, words) => {
+    const r = await candidate(files)
+    const ran = r.boxRuns.length
+    const result = await verify(r)
+    expect(result).toMatchObject({ outcome: 'fail', reason: expect.stringContaining(words) })
+    expect(result.reason).not.toContain(token)
+    expect(r.boxRuns.length).toBe(ran)
+    expect(evidenceProblems('verify', result.evidence)).toEqual([])
+  })
+
+  it('finds a secret a later commit took out again', async () => {
+    const r = await candidate({ 'src/t.ts': `export const t = '${token}'\n` })
+    await r.write('src/t.ts', 'export const t = 1\n')
+    r.order.candidateCommit = await r.appGit.commitAll('Build again', 'Foreman-Factory-Build: o1/2')
+    expect(await verify(r)).toMatchObject({ outcome: 'fail', reason: expect.stringContaining('src/t.ts') })
+  })
+
+  it('fails a check that only the candidate breaks, and holds one that main breaks too', async () => {
+    const r = await candidate({ 'src/a.ts': 'broken\n' })
+    let everywhere = false
+    r.setAnswer(async (run) => {
+      if (run.command[2] !== 'npm run typecheck') return undefined
+      const broken = (await readFile(path.join(run.folder!, 'src/a.ts'), 'utf8')).startsWith('broken')
+      return broken || everywhere ? { code: 1 } : undefined
+    })
+    expect(await verify(r)).toMatchObject({ outcome: 'fail', reason: expect.stringContaining('regression') })
+    everywhere = true
+    expect(await verify(r)).toMatchObject({ outcome: 'hold', reason: expect.stringContaining('fails on the base too') })
+  })
+
+  it('makes a generated file again and fails a hand edit', async () => {
+    const r = await candidate({ 'docs/cli.md': 'by hand\n' })
+    r.setAnswer(async (run) => {
+      if (run.command[2] === 'npm run docs:cli') {
+        await mkdir(path.join(run.folder!, 'docs'), { recursive: true })
+        await writeFile(path.join(run.folder!, 'docs', 'cli.md'), 'made by the command\n')
+      }
+      return undefined
+    })
+    expect(await verify(r)).toMatchObject({ outcome: 'fail', reason: expect.stringContaining('docs/cli.md is generated') })
+  })
+
+  it('refuses weakened tests and edited migrations', () => {
+    expect(weakenedTest('tests/a.test.ts', "it('a')\nit('b')\n", "it('a')\n")).toContain('fewer tests')
+    expect(weakenedTest('tests/a.test.ts', "it('a')\n", undefined)).toContain('deleted')
+    expect(weakenedTest('tests/new.test.ts', undefined, "describe.only('a')\n")).toContain('turns a test off')
+    expect(weakenedTest('tests/a.test.ts', "it('a')\n", "it('a')\nit('b')\n")).toBeUndefined()
+    expect(editedMigrations(MIGRATIONS, MIGRATIONS.replace('ADD b;`', 'ADD b;`,\n  `ALTER TABLE a ADD c;`'))).toBeUndefined()
+    expect(editedMigrations(MIGRATIONS, MIGRATIONS.replace('ADD b', 'ADD z'))).toContain('migration 2')
   })
 })

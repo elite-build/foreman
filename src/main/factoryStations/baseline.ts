@@ -38,7 +38,7 @@ export function relativeTest(file: string | undefined, dir: string): string {
   return norm(file)
 }
 
-const redOf = (results: ParsedResults, dir: string): RedTest[] =>
+export const redOf = (results: ParsedResults, dir: string): RedTest[] =>
   results.tests.filter((t) => t.outcome === 'failed').map((t) => ({ file: relativeTest(t.file, dir), name: t.suiteError ? '(the file)' : t.name }))
 
 export const baselineStation =

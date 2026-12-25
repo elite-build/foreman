@@ -17,6 +17,7 @@ import { createAgent } from './agent'
 import { appGitDir, createAppGit, type AppGit } from './appGit'
 import { createBox } from './box'
 import { resolveProfile } from './profile'
+import type { GitleaksScan } from './secretScan'
 import { githubEnvAsync } from '../github'
 
 export type { AppGit } from './appGit'
@@ -107,6 +108,8 @@ export interface StationKit {
   // The app's work orders (to wait for one another, D43), and the environment a private source repository is read with.
   orders?(appId: string): FactoryOrder[]
   sourceEnv?(account: string): Promise<Record<string, string>>
+  // The secret scan's gitleaks; the installed one when not given.
+  gitleaks?: GitleaksScan
 }
 
 export interface StationDeps {

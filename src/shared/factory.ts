@@ -647,6 +647,12 @@ export interface Evidence {
   // An adopted repository's Baseline: tests red once and green on a rerun, and red tests the owner set aside.
   flaky?: string[]
   quarantined?: string[]
+  // An adopted repository's Verify: changes outside the order's Paths, in sensitive paths and to existing tests; the generated
+  // files it made again; the tests that import the change; and the commits it searched for secrets.
+  scope?: { outside: string[]; sensitive: string[]; changedTests: string[] }
+  generated?: string[]
+  affected?: { files: number; flaky: string[]; quarantined: string[] }
+  secrets?: { commits: number; scanner: string }
 }
 
 // `skipped` and `neutral` never count as passed (lesson 5).
@@ -657,7 +663,7 @@ const EVIDENCE_KEYS: Readonly<Record<string, readonly (keyof Evidence)[]>> = {
   baseline: ['checks', 'flaky', 'quarantined'],
   tests: ['checks'],
   build: ['checks'],
-  verify: ['results', 'checks', 'frozen', 'dependencies', 'howToTry', 'notVerified'],
+  verify: ['results', 'checks', 'frozen', 'dependencies', 'howToTry', 'notVerified', 'scope', 'generated', 'affected', 'secrets'],
   review: ['findings'],
   'pull-request': ['ciReceipt']
 }
@@ -723,6 +729,10 @@ export function evidenceProblems(station: string, e: unknown): string[] {
   if (has('notVerified') && !strings(e.notVerified)) out.push('notVerified must be a list of text.')
   if (has('flaky') && !strings(e.flaky)) out.push('flaky must be a list of text.')
   if (has('quarantined') && !strings(e.quarantined)) out.push('quarantined must be a list of text.')
+  if (has('scope')) shape('scope', e.scope, { outside: strings, sensitive: strings, changedTests: strings }, {}, out)
+  if (has('generated') && !strings(e.generated)) out.push('generated must be a list of text.')
+  if (has('affected')) shape('affected', e.affected, { files: isCount, flaky: strings, quarantined: strings }, {}, out)
+  if (has('secrets')) shape('secrets', e.secrets, { commits: isCount, scanner: isStr }, {}, out)
   if (has('findings')) each('findings', e.findings, out, (at, x) => shape(at, x, { severity: oneOf(SEVERITIES), text: isStr }, { file: isStr, line: isCount }, out))
   if (has('ciReceipt')) {
     const run: Check = exact(3, (x) => isCount(x.id) && isStr(x.job) && isStr(x.conclusion))

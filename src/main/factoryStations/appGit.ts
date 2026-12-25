@@ -89,6 +89,10 @@ export interface AppGit {
    * the hardened environment (the gh account a private repository is read with).
    */
   fetchRef(source: string, branch: string, env?: Record<string, string>): Promise<string>
+  /** A copy of `sha` in `dir` that is a repository, with its history, for a check that compares commits (D50). Scratch only. */
+  cloneTo(sha: string, dir: string): Promise<void>
+  /** The commits after `from` up to `to`, oldest first. */
+  commitsBetween(from: string, to: string): Promise<string[]>
   /** Every entry of a commit with its size. */
   treeEntries(sha: string): Promise<RepoTreeEntry[]>
   /** The head of one work order of an adopted repository (`refs/factory/orders/<n>`, D43a), or undefined. */
@@ -117,7 +121,7 @@ const FETCH_TIMEOUT_MS = 10 * 60_000
 const SUBMODULES_OFF = ['-c', 'diff.ignoreSubmodules=all', '-c', 'submodule.recurse=false', '-c', 'status.submoduleSummary=false']
 
 /** Every subcommand this runner will start. */
-const ALLOWED = new Set(['init', 'status', 'add', 'commit', 'rev-parse', 'merge-base', 'diff', 'ls-tree', 'ls-files', 'cat-file', 'restore', 'rm', 'fetch', 'checkout', 'config', 'update-ref', 'symbolic-ref', 'read-tree', 'check-ignore'])
+const ALLOWED = new Set(['init', 'status', 'add', 'commit', 'rev-parse', 'merge-base', 'diff', 'ls-tree', 'ls-files', 'cat-file', 'restore', 'rm', 'fetch', 'checkout', 'config', 'update-ref', 'symbolic-ref', 'read-tree', 'check-ignore', 'rev-list'])
 
 // The commands that read or write the folder's files: they get the folder as the work tree, and the folder is checked first. The
 // others (refs, objects, the index alone) run from inside the git directory and never open the folder.
@@ -524,6 +528,22 @@ class AppGitImpl implements AppGit {
     } finally {
       rmSync(holder, { recursive: true, force: true })
     }
+  }
+
+  async cloneTo(sha: string, dir: string): Promise<void> {
+    checkSha(sha)
+    dir = this.outsideFolder(dir, 'copy folder')
+    if (lexists(dir) && (!lstatSync(dir).isDirectory() || readdirSync(dir).length > 0)) throw new Error('The copy folder must be new or empty.')
+    mkdirSync(dir, { recursive: true })
+    await this.run('init', ['-q', '--template=', `--initial-branch=${BRANCH}`, '--', dir], { cwd: dir })
+    const own = path.join(dir, '.git')
+    await this.fetchInto(own, sha)
+    await this.run('checkout', ['--force', '--quiet', '-B', BRANCH, sha], { cwd: dir, gitDir: own, workTree: path.resolve(dir) })
+  }
+
+  async commitsBetween(from: string, to: string): Promise<string[]> {
+    const out = (await this.run('rev-list', ['--reverse', `${checkSha(from)}..${checkSha(to)}`])).stdout
+    return out.split('\n').map((l) => l.trim()).filter((l) => SHA.test(l))
   }
 
   async fetchRef(source: string, branch: string, extra: Record<string, string> = {}): Promise<string> {

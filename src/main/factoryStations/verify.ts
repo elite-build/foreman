@@ -34,6 +34,7 @@ import { runAcceptance } from './acceptance'
 import { UnsafePath, checkInside, filesInside, removeInside, writeInside } from './fsSafe'
 import type { BoxResult, StationKit } from './kit'
 import { scriptsHash } from './pins'
+import { verifyRepo } from './verifyRepo'
 import { buildStep, installSteps } from './profile'
 
 const INSTALL_MS = 10 * 60_000
@@ -51,6 +52,7 @@ export const verifyStation =
   (kit: StationKit): StationRunner =>
   async (ctx) => {
     const { app, order } = ctx
+    if (app.source) return verifyRepo(kit, ctx)
     const profile = kit.profile(app)
     const notVerified = [...profile.notVerified, ...judgeResidual(profile.name)]
     const evidence = { notVerified }
