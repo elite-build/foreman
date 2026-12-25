@@ -10,6 +10,7 @@ import { adoptedPublishInputs } from '../factoryRepoPublish'
 import { profileFingerprint, repoProfileOf } from './profile'
 import { publishBlockers, publishPlan, publishPlanText } from '../../shared/factoryPublish'
 import { linksIn } from '../../shared/factoryVerify'
+import { tokenRule } from '../../shared/factorySecrets'
 import { sha256Hex, type StationResult, type StationRunner } from '../factory'
 import { gatherPublishInputs, publishText, type HardenedGit } from '../factoryPublish'
 import type { StationKit } from './kit'
@@ -97,6 +98,7 @@ export const pullRequestStation = (kit: StationKit): StationRunner => {
     if (blockers.length) return hold(`Nothing can be published yet: ${blockers.join(' ')}`)
 
     const plan = publishPlan(inputs)
+    if (tokenRule(plan.pr.title) || tokenRule(plan.pr.body)) return hold('The pull request’s title or body holds what looks like a secret (a token of a real shape), so it is not planned.')
     const hash = sha256Hex(publishPlanText(plan))
     const evidence = { ciReceipt: { head: plan.commit, runs: [], note: CI_NOTE } }
     const artifacts = [{ name: 'pull-request.md', text: publishText(plan, hash) }]

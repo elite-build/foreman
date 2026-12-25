@@ -16,6 +16,7 @@ import { linksIn } from '../shared/factoryVerify'
 import type { ForemanDb } from './db'
 import { sha256Hex } from './factory'
 import { hardenedGitEnv, hardenedGitOptions } from './factoryPublish'
+import { tokenRule } from '../shared/factorySecrets'
 import { appGitDir, createAppGit } from './factoryStations/appGit'
 import { ghActiveAccountAsync, githubEnvAsync } from './github'
 
@@ -257,6 +258,8 @@ export class FactoryPublishing {
     if (plan.pr.repo !== plan.repo || !allowedGh(plan.pr.args) || plan.pr.args.join('\n') !== prCreateArgs(plan.pr).join('\n')) {
       throw new Error('The plan’s pull request is not one publishing opens (a draft in the opted-in repository, from its factory branch, with a title that is not an option), so nothing was published.')
     }
+    // A pull request never carries a secret: the commits were scanned at Verify, and its words are scanned here.
+    if (tokenRule(plan.pr.title) || tokenRule(plan.pr.body)) throw new Error('The pull request’s title or body holds what looks like a secret (a token of a real shape), so nothing was published. Send the work order back with what to take out.')
     const prior = this.published(plan.appId, plan.branch)
     if (prior?.url && prior.head === plan.commit && (!plan.verifiedBase || prior.planHash === hash)) return { url: prior.url, head: prior.head }
     const app = this.db.factoryApps().find((a) => a.id === plan.appId)

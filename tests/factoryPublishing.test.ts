@@ -268,6 +268,18 @@ describe('publish', () => {
     expect(await r.remoteRef()).toBe('')
   })
 
+  it('refuses a pull request whose title or body holds what looks like a secret, before anything runs', async () => {
+    const r = await rig()
+    r.on()
+    const { plan } = r.planFor(r.sha)
+    const token = `ghp_${'k7M'.repeat(12)}`
+    const leaky: PublishPlan = { ...plan, pr: { ...plan.pr, body: `${plan.pr.body}\nSee ${token}` } }
+    await expect(r.publishing.publish(leaky, sha256Hex(publishPlanText(leaky)))).rejects.toThrow(/looks like a secret/)
+    await expect(r.publishing.publish(leaky, sha256Hex(publishPlanText(leaky)))).rejects.not.toThrow(token)
+    expect(r.calls).toEqual([])
+    expect(await r.remoteRef()).toBe('')
+  })
+
   it('redacts the token from what gh says when the CI receipt can’t be read', async () => {
     const r = await rig()
     r.on()
