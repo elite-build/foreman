@@ -164,6 +164,8 @@ export class FactoryWindow {
         if (this.error) throw new Error(this.error)
         return { text: '' }
       case 'key-set': {
+        // The demo calls no model and sends nothing out: a real token pasted there would only be kept in its data folder.
+        if (this.deps.demo()) throw new Error('The demo keeps no token: it calls no model and nothing leaves it.')
         const api = action.capUsd !== undefined
         await this.call('factory-key-set', { key: action.key, ...(api ? { api: true, capUsd: action.capUsd } : {}) })
         // Not the CLI's sentence: it names the key's last characters, and no part of the key comes back to the window.

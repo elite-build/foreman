@@ -190,6 +190,9 @@ describe('the Factory screen’s actions', () => {
     }
     expect(r.switched).toEqual([])
     expect(r.exec).not.toHaveBeenCalled()
+    // Nor does it keep a token pasted into it.
+    expect(await r.win.act({ kind: 'key-set', key: `sk-ant-oat01-${'a'.repeat(80)}` })).toMatchObject({ ok: false, message: expect.stringContaining('demo') })
+    expect(r.saved.key).toBeUndefined()
   })
 })
 

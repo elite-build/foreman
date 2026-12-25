@@ -248,7 +248,7 @@ function TokenCard({ status, needed, run }: { status: FactorySetupStatus; needed
             </Field>
           )}
           <div className="factory-setup-row">
-            <Button size="sm" variant="primary" disabled={!status.flows || !ready} onClick={() => setAsking('save')}>
+            <Button size="sm" variant="primary" disabled={!status.flows || status.demo || !ready} onClick={() => setAsking('save')}>
               {t('factory.token.save')}
             </Button>
             {editing && (
