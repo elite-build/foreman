@@ -37,6 +37,8 @@ import {
   openHandOffTo,
   clientKind,
   openNewWorkspace,
+  getState,
+  openFactory,
   openOverlay,
   openReportProblem,
   openSettingsPage,
@@ -744,6 +746,8 @@ export function Sidebar({ resize, side = 'left', views, list = true, railNames =
 
   const pick = (next: SidebarMode) => {
     setSidebarMode(next)
+    // With no apps the Factory list has nothing to pick, so the Factory screen, where Start is, opens with the mode.
+    if (next === 'factory' && !getState().factory?.apps.length && !getState().factoryView) openFactory({ appId: null })
     // The Editor layout's rail had another view picked: the list comes back to show the mode.
     if (views && !list) pickEditorSidebar('workspaces')
   }

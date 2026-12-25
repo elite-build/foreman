@@ -3,13 +3,14 @@
 // at Verify with the new pins; a conflict in the change sends it back to Build on a rebased B, and a conflict in the tests
 // (or tests the rebase changed) back to Tests. None counts a try. The approval holds because what was approved, the order's
 // packet, has no pin in it; recording the rebase checks that (FactoryService.rebaseOrder).
-import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp } from 'node:fs/promises'
 import path from 'node:path'
 import type { FactoryApp, FactoryOrder } from '../shared/factory'
 import { scriptsHash } from './factoryStations/pins'
 import { treeRefusal } from './factoryAdopt'
 import type { AppGit } from './factoryStations/appGit'
 import { changedProfile } from './factoryStations/profile'
+import { removeScratch } from './factoryStations/fsSafe'
 
 export interface Rebased {
   // Where the order goes on from.
@@ -88,6 +89,6 @@ export async function rebaseOntoMain(deps: RefreshDeps, app: FactoryApp, order: 
     }
     return { from, to: 'tests', note: `${moved} and conflicts with the acceptance tests in ${tests.conflicts.join(', ')}. Write them again.`, head: m, order: { packetCommit: m } }
   } finally {
-    await rm(dir, { recursive: true, force: true })
+    await removeScratch(dir)
   }
 }

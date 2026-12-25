@@ -9,13 +9,14 @@
 // that needs only objects and refs runs from inside the git directory and never opens the folder; one that needs the files first
 // has the folder checked (`checkTree`: no `.git`, no link, in any case).
 import { execFile } from 'node:child_process'
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync } from 'node:fs'
 import { rename, rm, stat, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { matchGlob, normalizePath } from '../../shared/factoryPaths'
 import { assertGitRepoSafe, hardenedGitEnv, hardenedGitOptions } from '../factoryPublish'
 import { findTreeProblem, treeProblemText } from './workTree'
+import { removeScratch, removeTree } from './fsSafe'
 
 export const FACTORY_AUTHOR = { name: 'Foreman Factory', email: 'factory@foreman.invalid' } as const
 
@@ -378,7 +379,7 @@ class AppGitImpl implements AppGit {
       assertGitRepoSafe(this.folder, old)
       // Built beside its place and renamed into it, so the git directory is whole or absent.
       const staged = `${this.gitDir}.moving`
-      await rm(staged, { recursive: true, force: true })
+      await removeTree(staged)
       mkdirSync(staged, { recursive: true })
       try {
         await this.run('init', ['-q', '--bare', `--initial-branch=${BRANCH}`, '--template=', '--', staged], { cwd: staged })
@@ -386,14 +387,14 @@ class AppGitImpl implements AppGit {
         await writeFile(path.join(staged, MOVING), 'The history of this app is moving in from the app folder’s .git.\n')
         await rename(staged, this.gitDir)
       } catch (e) {
-        await rm(staged, { recursive: true, force: true })
+        await removeTree(staged)
         throw e
       }
     }
     // The index the old repository had is not kept (the box could have written it): it is made from HEAD, so the files that are
     // there compare against the last commit, as before.
     if ((await this.head()) !== undefined) await this.run('read-tree', ['HEAD'])
-    await rm(old, { recursive: true, force: true })
+    await removeTree(old)
     await rm(marker, { force: true })
     return 'moved'
   }
@@ -552,9 +553,9 @@ class AppGitImpl implements AppGit {
       mkdirSync(dir, { recursive: true })
       await this.run('checkout', ['--force', '--quiet', sha, '--', '.'], { cwd: dir, gitDir: bare, workTree: path.resolve(dir) })
       // A tree can't carry a `.git` through checkout, but the promise is cheap to keep.
-      await rm(path.join(dir, '.git'), { recursive: true, force: true })
+      await removeTree(path.join(dir, '.git'))
     } finally {
-      rmSync(holder, { recursive: true, force: true })
+      await removeScratch(holder)
     }
   }
 

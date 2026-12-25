@@ -304,7 +304,8 @@ export class FactoryWindow {
     return {
       flows: Boolean(this.deps.state().settings.flows),
       demo: this.deps.demo(),
-      done: this.deps.db().factorySetting(SETUP_DONE) === true || factory.apps().length > 0,
+      // A check that passed, from this page or Foreman's own at start, finishes setup as well as one run here.
+      done: this.deps.db().factorySetting(SETUP_DONE) === true || factory.apps().length > 0 || state.passed,
       defaultRunner: factory.defaultRunner(),
       ...(unavailable ? { wslUnavailable: unavailable } : {}),
       ...(key ? { key: { mode: key.mode ?? 'api', setAt: key.setAt, ...((key.mode ?? 'api') === 'api' ? { capUsd: key.monthlyCapCents / 100 } : {}) } } : {}),

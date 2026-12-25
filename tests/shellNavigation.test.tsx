@@ -664,6 +664,29 @@ describe('the rail', () => {
     }
   })
 
+  it('opens the Factory screen, where Start is, when Factory is picked with no apps yet', async () => {
+    const user = userEvent.setup()
+    const settings = fakeState.snapshot.settings
+    fakeState.snapshot.settings = { ...settings, flows: true }
+    try {
+      for (const apps of [[], [{ app: { id: 'a1' }, orders: [] }]]) {
+        vi.clearAllMocks()
+        Object.assign(fakeState, { factory: { enabled: true, apps, targets: [], needsYou: 0 }, factoryView: null })
+        render(<Sidebar />)
+        await user.click(within(screen.getByRole('navigation', { name: 'Spaces' })).getByRole('button', { name: /^Factory/ }))
+        expect(spy('setSidebarMode')).toHaveBeenCalledWith('factory')
+        // With an app, its row opens it: picking the mode changes nothing else.
+        if (apps.length) expect(spy('openFactory')).not.toHaveBeenCalled()
+        else expect(spy('openFactory')).toHaveBeenCalledWith({ appId: null })
+        cleanup()
+      }
+    } finally {
+      fakeState.snapshot.settings = settings
+      delete fakeState.factory
+      delete fakeState.factoryView
+    }
+  })
+
   it('a repository’s ⋯ opens its menu: a workspace in it, its settings, its path, remove', async () => {
     const user = userEvent.setup()
     render(<Sidebar />)

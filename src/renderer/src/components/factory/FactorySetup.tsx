@@ -113,13 +113,22 @@ export function FactorySetup({ status, reload, onDone }: { status: FactorySetupS
           </div>
         )}
         <div className="factory-setup-row">
-          <Button variant="primary" disabled={!flows || status.check.running} onClick={() => void run({ kind: 'check' })}>
+          <Button variant={onDone ? 'default' : 'primary'} disabled={!flows || status.check.running} onClick={() => void run({ kind: 'check' })}>
             {t(status.check.items.length > 0 ? 'factory.check.again' : 'factory.check.run')}
           </Button>
           <span className="faint small">{t('factory.setupPage.check.restart')}</span>
           <CopyCommand command="foreman factory doctor" forRef={t('factory.setupPage.step.check')} />
         </div>
       </Card>
+
+      {/* Where the steps end, as well as beside the heading: a long page hides the one at the top. */}
+      {onDone && (
+        <div className="factory-setup-row">
+          <Button variant="primary" onClick={onDone}>
+            {t('common.done')}
+          </Button>
+        </div>
+      )}
 
       {runner && (
         <RunnerConfirm
@@ -229,7 +238,8 @@ function TokenCard({ status, needed, run }: { status: FactorySetupStatus; needed
             {t('factory.token.remove')}
           </Button>
         </div>
-      ) : (
+      ) : !needed && !editing ? null : (
+        // On this computer the agent uses your own login: no token to paste until a runner that needs one is chosen.
         <>
           {!api && (
             <LoginTerminal

@@ -156,6 +156,22 @@ describe('setup and doctor', () => {
     await user.click(confirm)
     expect(sent).toEqual([{ kind: 'runner', runner: 'host', acceptNoSandbox: true }])
   })
+
+  it('asks for no token on this computer, where the agent uses your own login', async () => {
+    fresh({ defaultRunner: 'host', check: { running: false, runners: ['host'], items: [], passed: false } })
+    expect(await screen.findByText('Not needed')).toBeTruthy()
+    expect(screen.queryByLabelText(/token/i, { selector: 'input[type="password"]' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Save token…' })).toBeNull()
+  })
+
+  it('offers Done where the steps end once the check has passed, and it opens the Floor', async () => {
+    const user = fresh({ done: true, defaultRunner: 'host', check: { running: false, runners: ['host'], items: [{ name: 'host: claude', status: 'ok', detail: 'found' }], passed: true } })
+    fakeState.factoryView = { appId: null, setup: true }
+    const dones = await screen.findAllByRole('button', { name: 'Done' })
+    expect(dones.length).toBe(2)
+    await user.click(dones[dones.length - 1])
+    expect(spy('openFactory')).toHaveBeenCalledWith({ appId: null })
+  })
 })
 
 describe('starting an app', () => {

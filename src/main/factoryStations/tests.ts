@@ -6,7 +6,7 @@
 //
 // Crash-safe: B carries the trailer `Foreman-Factory-Tests: <orderId>` and a marker file that names the order and lists the
 // withheld blobs. A re-run that finds the marker at HEAD makes no second commit; it rebuilds the pass from B.
-import { lstat, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { lstat, readdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { FactoryOrder } from '../../shared/factory'
 import { frozenSet, normalizePath, outOfScope } from '../../shared/factoryPaths'
@@ -21,6 +21,7 @@ import { FACTORY_MODELS, type AgentResult, type StationKit } from './kit'
 import { buildStep, installSteps } from './profile'
 import { testsRepo } from './testsRepo'
 import { commitTrailer } from './trailer'
+import { removeTree } from './fsSafe'
 
 /** Each scenario needs this many withheld variations (the design asks for 2-3). */
 export const MIN_VARIATIONS = 2
@@ -176,12 +177,12 @@ export const testsStation = (kit: StationKit): StationRunner => {
         held = await walk(root)
         visible = (await walk(path.join(app.folder, dir))).filter((f) => !f.startsWith('.withheld/') && f !== '.tests.json')
       } catch (e) {
-        await rm(root, { recursive: true, force: true })
+        await removeTree(root)
         await git.cleanPaths([`${dir}/**`])
         return fail(`The test writer left something that is not a plain file in ${dir}/ (${e instanceof Error ? e.message : String(e)}).`)
       }
       if (held.length + visible.length > MAX_FILES) {
-        await rm(root, { recursive: true, force: true })
+        await removeTree(root)
         await git.cleanPaths([`${dir}/**`])
         return fail('The test writer left too many files.')
       }
@@ -206,7 +207,7 @@ export const testsStation = (kit: StationKit): StationRunner => {
         }
       }
       // Never committed, never left in the folder (also when something above failed).
-      await rm(root, { recursive: true, force: true })
+      await removeTree(root)
       for (const sc of scenarios) {
         const n = withheld.filter((w) => w.scenario === sc.id).length
         if (n < MIN_VARIATIONS) problems.push(`Scenario ${sc.id} has ${n} withheld variation${n === 1 ? '' : 's'}; it needs at least ${MIN_VARIATIONS}.`)

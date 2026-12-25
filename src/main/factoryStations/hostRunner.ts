@@ -27,6 +27,7 @@ import { appGitDir, createAppGit } from './appGit'
 import { DEFAULT_OUTPUT_BYTES, attach, supervise, type RunChild, type Started } from './boxIo'
 import { resolveProfile } from './profile'
 import type { BoxJudge, BoxResult, BoxRun, StationDeps } from './kit'
+import { removeScratch } from './fsSafe'
 
 // How much of the app's own output a judged run keeps.
 const APP_LOG_BYTES = 16 * 1024
@@ -273,7 +274,7 @@ export function createHostRunner(deps: StationDeps, io: HostIo = realHostIo(deps
         // Under the profile's own environment (D57), with the guards it can't undo.
         return await runNow(r, await guardedLogins(logins))
       } finally {
-        await rm(logins, { recursive: true, force: true })
+        await removeScratch(logins)
       }
     })
   }
