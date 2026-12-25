@@ -234,9 +234,9 @@ function Baseline({ view, repo }: { view: FactoryAppView; repo: FactoryRepoView 
             <>
               <h4 className="factory-subheading">{t('factory.baseline.red')}</h4>
               <p className="faint small">{t('factory.baseline.redHelp')}</p>
-              <ul className="factory-list">
+              <div className="factory-section">
                 {report.red.map((r) => (
-                  <li key={r.id}>
+                  <div key={r.id}>
                     {r.reopenWhen !== undefined ? (
                       <span className="factory-setup-row">
                         <span className="mono">{r.id}</span>
@@ -250,9 +250,9 @@ function Baseline({ view, repo }: { view: FactoryAppView; repo: FactoryRepoView 
                     ) : (
                       <span className="mono">{r.id}</span>
                     )}
-                  </li>
+                  </div>
                 ))}
-              </ul>
+              </div>
             </>
           )}
           {report.flaky.length > 0 && (

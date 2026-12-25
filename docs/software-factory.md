@@ -147,7 +147,9 @@ The factory can also work on a repository you already have. It copies one branch
 
 This needs the host runner, which is not sealed (see [Where agents run](#where-agents-run)): the agent and the repository's own code run as you, and could push, open or merge pull requests as you. Install [gitleaks](https://github.com/gitleaks/gitleaks) if the repository has a `.gitleaks.toml`, so its own allowlist is used.
 
-1. `foreman factory adopt <name> --repo <owner/name>` (or `--from <folder>`). It refuses links, submodules and anything that looks like a secret, naming the files; `--not-secret <paths>` marks test fixtures.
+On the Factory screen, **New app** offers **Existing repository**; the App tab then has the profile to edit and confirm (it warns when the text leaves one of the repository's guard files changeable), the Baseline with **Set aside…**, and the request. The commands below do the same.
+
+1. `foreman factory adopt <name> --repo <owner/name>` (or `--from <folder>`). It refuses links, submodules and anything that looks like a secret, naming the files; `--not-secret <fingerprints>` exempts findings that are test fixtures.
 2. `foreman factory profile <name>` shows the profile, read from `.foreman/factory.toml` on the base branch or proposed for you. Commit that file to the repository yourself, or pass your own with `--file`. Confirm it with `--confirm <hash>`.
 3. `foreman factory runner <name> host --i-accept-no-sandbox`, then the Baseline runs: the install, the checks and the whole test suite on the base branch. Main has to be green. A test that is red there can be set aside with `foreman factory quarantine <name> <test> --reopen-when <text>`; every pull request lists it.
 4. `foreman factory request <name> --file <file>` asks for a change. Approve the request, then the shaped work orders, as for a new app.
