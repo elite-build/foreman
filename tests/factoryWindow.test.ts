@@ -188,6 +188,15 @@ describe('the Factory screen’s actions', () => {
     expect(s.check.items).toEqual([{ name: 'docker', status: 'ok', detail: 'Docker 1' }])
   })
 
+  it('counts setup done once the check has passed, though Foreman ran it rather than this page', async () => {
+    const r = await rig()
+    await r.factory.setRunner(null, 'host')
+    expect((await r.win.setup()).done).toBe(false)
+    // Foreman's own check at start, not the page's Check again.
+    await r.runners.doctor('host')
+    expect((await r.win.setup()).done).toBe(true)
+  })
+
   it('reaches nothing outside from the demo', async () => {
     const r = await rig({ demo: true })
     for (const action of [
