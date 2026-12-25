@@ -1,12 +1,13 @@
 // The floor at the usage limit (docs/research/software-factory-impl-2.md §5.2, mock 13): when the plan's usage limit is
 // reached every running line stops at once, and nothing fails. A banner says so and when work resumes, a table lists the work
 // orders (and app lines) that wait, where they stopped, when they carry on and how much of their budget they have used
-// (budgets are in model calls, as turns), and the apps' budgets sit under it. Read only (D38): a line whose reset time isn't
-// known shows `foreman factory resume …` to copy; the others resume by themselves.
+// (budgets are in model calls, as turns), and the apps' budgets sit under it. A line whose reset time isn't known
+// has Resume (and the command to copy); the others resume by themselves.
 import type { FactoryAppView } from '../../../../shared/factoryView'
 import { formatClock } from '../../../../shared/i18n/time'
 import { useLocale, useT } from '../../i18n'
-import { Callout, Status } from '../../ui'
+import { Button, Callout, Status } from '../../ui'
+import { act, useCanAct } from './act'
 import { Budget } from './FactoryBoard'
 import { CopyCommand } from './CopyCommand'
 import { STATION_WORD, STATUS_TONE, STATUS_WORD } from './words'
@@ -14,6 +15,8 @@ import '../../styles/factory.css'
 
 interface Waiting {
   key: string
+  appId: string
+  orderId?: string
   ref: string
   title?: string
   station: string
@@ -26,9 +29,9 @@ function waiting(apps: readonly FactoryAppView[]): Waiting[] {
   const out: Waiting[] = []
   for (const v of apps) {
     const { app } = v
-    if (v.pausedFor && app.status === 'paused') out.push({ key: app.id, ref: app.name, station: app.station, resetsAt: v.pausedFor.resetsAt, budget: app, command: v.command })
+    if (v.pausedFor && app.status === 'paused') out.push({ key: app.id, appId: app.id, ref: app.name, station: app.station, resetsAt: v.pausedFor.resetsAt, budget: app, command: v.command })
     for (const o of v.orders) {
-      if (o.status === 'paused' && o.pausedFor && !o.discarded) out.push({ key: o.id, ref: o.ref, title: o.title, station: o.station, resetsAt: o.pausedFor.resetsAt, budget: o, command: o.command })
+      if (o.status === 'paused' && o.pausedFor && !o.discarded) out.push({ key: o.id, appId: app.id, orderId: o.id, ref: o.ref, title: o.title, station: o.station, resetsAt: o.pausedFor.resetsAt, budget: o, command: o.command })
     }
   }
   return out
@@ -37,6 +40,7 @@ function waiting(apps: readonly FactoryAppView[]): Waiting[] {
 export function UsageLimit({ apps }: { apps: readonly FactoryAppView[] }) {
   const t = useT()
   const locale = useLocale()
+  const canAct = useCanAct()
   const rows = waiting(apps)
   if (rows.length === 0) return null
   // The first time any of them resumes: a reset the line was told about, soonest first.
@@ -71,6 +75,11 @@ export function UsageLimit({ apps }: { apps: readonly FactoryAppView[] }) {
                 <span className="factory-resumes">
                   <Status tone={STATUS_TONE.paused} label={t(STATUS_WORD.paused)} />{' '}
                   <span>{r.resetsAt ? t('factory.limit.resumesAt', { time: formatClock(r.resetsAt, locale) }) : t('factory.limit.resumeUnknown')}</span>
+                  {!r.resetsAt && canAct && (
+                    <Button size="sm" aria-label={t('factory.limit.resume', { ref: r.ref })} onClick={() => void act({ kind: 'resume', appId: r.appId, ...(r.orderId ? { orderId: r.orderId } : {}) })}>
+                      {t('factory.card.resume')}
+                    </Button>
+                  )}
                   {!r.resetsAt && r.command && <CopyCommand command={r.command} forRef={r.ref} />}
                 </span>
               </td>

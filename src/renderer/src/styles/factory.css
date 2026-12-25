@@ -550,3 +550,10 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+.factory-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  align-self: stretch;
+  gap: 4px;
+}

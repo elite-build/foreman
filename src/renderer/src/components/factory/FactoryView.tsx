@@ -1,5 +1,6 @@
-// The Factory page (docs/research/software-factory-impl-2.md §5.2), the first, minimal screen: what needs you, then the
-// floor, a board of the work orders by station. It only reads (D38): what a person could do is shown as a command to copy.
+// The Factory page (docs/research/software-factory-impl-2.md §5.2): what needs you, then the floor, a board of the work
+// orders by station. It acts (decision 2026-12-25): every action is a button in the desktop window, each carried out by the
+// method `foreman factory` calls, with the command still beside it. A browser, or a window on another computer, only reads.
 import { Factory, Settings2, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { FactoryAppView, FactoryDetail } from '../../../../shared/factoryView'
@@ -12,6 +13,7 @@ import { CheckHead, FactorySetup } from './FactorySetup'
 import { AppPacket } from './AppPacket'
 import { FactoryBoard } from './FactoryBoard'
 import { FactoryLine } from './FactoryLine'
+import { HaltButton, HaltedBanner } from './FloorActions'
 import { FactoryRecords } from './FactoryRecords'
 import { OrderPage } from './OrderStrip'
 import { SetupView } from './SetupView'
@@ -119,16 +121,18 @@ export function FactoryView() {
           <Factory size={15} aria-hidden /> {t('factory.title')}
         </span>
         <span className="factory-head-end">
+          {flows && factory?.halted && <Status tone="warn" label={t('factory.halt.state')} />}
           {setup && flows && !setupShown && (
             <>
               <span className="factory-head-check">
-                <CheckHead status={setup} compact />
+                {!factory?.halted && <CheckHead status={setup} compact />}
               </span>
               <Button size="sm" variant="ghost" icon={<Settings2 size={13} />} onClick={() => openFactory({ appId: route?.appId ?? null, setup: true })}>
                 {t('factory.head.setup')}
               </Button>
             </>
           )}
+          {flows && factory && <HaltButton halted={Boolean(factory.halted)} />}
           <IconButton label={t('factory.close')} onClick={closeFactory}>
             <X size={15} />
           </IconButton>
@@ -144,7 +148,8 @@ export function FactoryView() {
           <Spinner label={t('factory.loading')} />
         ) : (
           <>
-            <Callout tone="info">{t('factory.readOnly')}</Callout>
+            {factory.halted && <HaltedBanner halted={factory.halted} />}
+            {!canAct && <Callout tone="info">{t('factory.elsewhere')}</Callout>}
             <section className="factory-section" aria-labelledby="factory-needs">
               <h2 id="factory-needs" className="factory-heading">
                 {t('factory.needs.heading')}
@@ -205,7 +210,7 @@ export function FactoryView() {
                   <Tab value="line">{t('factory.pages.line')}</Tab>
                 </TabList>
                 <TabPanel value="board" className="factory-packet-panel">
-                  <FactoryBoard apps={apps} selectedId={route?.appId} onPage={setPage} onNewApp={canAct ? () => setStarting(true) : undefined} />
+                  <FactoryBoard apps={apps} selectedId={route?.appId} onPage={setPage} onNewApp={canAct ? () => setStarting(true) : undefined} setup={setup} />
                 </TabPanel>
                 <TabPanel value="app" className="factory-packet-panel">
                   <AppPages key={route?.appId ?? ''} apps={apps} selectedId={route?.appId} page="app" />

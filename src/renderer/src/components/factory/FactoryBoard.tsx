@@ -1,7 +1,7 @@
-// The floor as a board (docs/research/software-factory-impl-2.md §5.2, mock 02 A): one column per station of the work-order
-// line, a card for each work order in the column it is at. Read only (D38): a card that needs you carries the command to copy.
-// Tab goes column by column, then card by card: the title, then Copy. There is no arrow-key grid, since no exported
-// component provides one; headings give the screen-reader jump between columns.
+// The floor as a board (docs/research/software-factory-impl-2.md §5.2, mocks 02 A and 19): one column per station of the
+// work-order line, a card for each work order in the column it is at, with its menu (LineMenu). Tab goes column by column,
+// then card by card. There is no arrow-key grid, since no exported component provides one; headings give the screen-reader
+// jump between columns.
 import { Plus } from 'lucide-react'
 import { useState } from 'react'
 import { MAX_TRIES, ORDER_STATIONS, usdText } from '../../../../shared/factory'
@@ -9,7 +9,10 @@ import type { FactoryAppView, FactoryOrderView } from '../../../../shared/factor
 import { useT } from '../../i18n'
 import { openFactory } from '../../store'
 import { Button, Card, LinkButton, Meter, Select, Status, Tag } from '../../ui'
+import type { FactorySetupStatus } from '../../../../shared/factoryActions'
+import { useCanAct } from './act'
 import { CopyCommand } from './CopyCommand'
+import { LineMenu, RunnerChip } from './FloorActions'
 import { NewOrderDialog } from './NewOrderDialog'
 import { STATION_WORD, STATUS_TONE, STATUS_WORD, shownStatus } from './words'
 import '../../styles/factory.css'
@@ -41,9 +44,10 @@ export function Budget({ row, label }: { row: { turnLimit?: number; turnsUsed?: 
   )
 }
 
-export function FactoryBoard({ apps, selectedId, onPage, onNewApp }: { apps: readonly FactoryAppView[]; selectedId: string | null | undefined; onPage?: (page: 'app') => void; onNewApp?: () => void }) {
+export function FactoryBoard({ apps, selectedId, onPage, onNewApp, setup }: { apps: readonly FactoryAppView[]; selectedId: string | null | undefined; onPage?: (page: 'app') => void; onNewApp?: () => void; setup?: FactorySetupStatus | null }) {
   const t = useT()
   const [adding, setAdding] = useState(false)
+  const canAct = useCanAct()
   const view = apps.find((a) => a.app.id === selectedId) ?? apps[0]
   if (!view)
     return (
@@ -71,13 +75,15 @@ export function FactoryBoard({ apps, selectedId, onPage, onNewApp }: { apps: rea
         <span className="factory-floor-budget">
           <Budget row={app} label={app.name} />
         </span>
+        <RunnerChip view={view} defaultRunner={setup?.defaultRunner} wslUnavailable={setup?.wslUnavailable} />
+        <LineMenu view={view} />
         {onPage && <LinkButton onClick={() => onPage('app')}>{t('factory.board.appPage')}</LinkButton>}
         {onNewApp && (
           <Button size="sm" onClick={onNewApp}>
             {t('factory.board.newApp')}
           </Button>
         )}
-        <Button variant="primary" size="sm" icon={<Plus size={13} />} onClick={() => setAdding(true)}>
+        <Button variant="primary" size="sm" icon={<Plus size={13} />} disabled={!canAct} onClick={() => setAdding(true)}>
           {t('factory.board.new')}
         </Button>
       </div>
@@ -96,7 +102,7 @@ export function FactoryBoard({ apps, selectedId, onPage, onNewApp }: { apps: rea
               ) : (
                 <ul className="factory-col-list">
                   {here.map((o) => (
-                    <OrderCard key={o.id} appId={app.id} order={o} runner={app.runner} />
+                    <OrderCard key={o.id} view={view} order={o} />
                   ))}
                 </ul>
               )}
@@ -120,16 +126,21 @@ function CardRef({ value }: { value: string }) {
   )
 }
 
-function OrderCard({ appId, order, runner }: { appId: string; order: FactoryOrderView; runner?: 'wsl' | 'host' }) {
+function OrderCard({ view, order }: { view: FactoryAppView; order: FactoryOrderView }) {
   const t = useT()
+  const appId = view.app.id
+  const runner = view.app.runner
   const status = shownStatus(order)
   const tries = order.tries[order.station] ?? 0
   const reason = order.needsYou ?? order.reason
   return (
     <Card as="li" interactive className="factory-card" stripe={order.needsYou ? 'warn' : undefined}>
-      <LinkButton className="factory-card-title" onClick={() => openFactory({ appId, orderId: order.id })}>
-        <CardRef value={order.ref} /> <span className="factory-card-name">{order.title}</span>
-      </LinkButton>
+      <span className="factory-card-head">
+        <LinkButton className="factory-card-title" onClick={() => openFactory({ appId, orderId: order.id })}>
+          <CardRef value={order.ref} /> <span className="factory-card-name">{order.title}</span>
+        </LinkButton>
+        <LineMenu view={view} order={order} />
+      </span>
       <Status tone={STATUS_TONE[status]} label={t(STATUS_WORD[status])} />
       {/* The CLI's own sentence, in English like the CLI's output. */}
       {reason && <span className="faint small">{reason}</span>}
