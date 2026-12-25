@@ -16,6 +16,9 @@ import {
   MAX_TITLE,
   MAX_TURNS,
   ORDER_LINE,
+  REPO_LINE,
+  REPO_ORDER_LINE,
+  type RepoSource,
   appPhase,
   currentOrder,
   evidenceProblems,
@@ -462,6 +465,50 @@ export class FactoryService {
       }
       this.db.putFactoryApp(nextApp, '', appPhase(nextApp.position, nextOrders))
       this.pending.add(appId)
+    })
+  }
+
+  // ---- adopt ----
+
+  /**
+   * Records an adopted repository's app and starts its line. `factoryAdopt.ts` does the reading (the fetch and the checks) before
+   * it calls this, so nothing is recorded for a repository that was refused.
+   */
+  async addAdopted(input: { id: string; name: string; folder: string; source: RepoSource; limitCents?: number; turnLimit?: number }): Promise<FactoryApp> {
+    return this.serial(async () => {
+      this.requireOn()
+      const limitCents = input.limitCents ?? DEFAULT_APP_LIMIT_CENTS
+      if (!Number.isInteger(limitCents) || limitCents < 1 || limitCents > MAX_LIMIT_CENTS) throw new FactoryError('invalid', `The limit must be between ${usdText(1)} and ${usdText(MAX_LIMIT_CENTS)}.`)
+      if (input.turnLimit !== undefined && (!Number.isInteger(input.turnLimit) || input.turnLimit < 1 || input.turnLimit > MAX_TURNS)) {
+        throw new FactoryError('invalid', `The turn limit must be between 1 and ${MAX_TURNS}.`)
+      }
+      const turnLimit = input.turnLimit ?? (this.mode() === 'subscription' ? DEFAULT_APP_TURNS : undefined)
+      const at = this.iso()
+      const planText = `# ${input.name}\n\nAdopted from ${input.source.url} (${input.source.base}).\n`
+      const app: FactoryApp = {
+        id: input.id,
+        name: input.name,
+        folder: input.folder,
+        // An adopted app has no plan file: the source stands in for it.
+        plan: { path: input.source.url, sha256: sha256Hex(planText), bytes: Buffer.byteLength(planText, 'utf8') },
+        target: 'web',
+        profile: null,
+        line: { name: REPO_ORDER_LINE.name, version: REPO_ORDER_LINE.version },
+        source: input.source,
+        limitCents,
+        spentCents: 0,
+        ...(turnLimit !== undefined ? { turnLimit, turnsUsed: 0 } : {}),
+        position: initialPosition(REPO_LINE) as FactoryApp['position'],
+        createdAt: at,
+        updatedAt: at
+      }
+      this.tx(() => {
+        this.db.putFactoryApp(app, folderKey(input.folder), appPhase(app.position, []), planText)
+        this.db.appendFactoryEvent({ appId: app.id, orderId: null, kind: 'app-created', data: { folder: app.folder, source: app.source, limitCents, ...(turnLimit !== undefined ? { turnLimit } : {}) }, at })
+      })
+      this.pending.add(app.id)
+      this.schedule(app.id)
+      return app
     })
   }
 

@@ -15,6 +15,7 @@ import type { FactoryService } from '../factory'
 import type { FactorySandbox } from '../factorySandbox'
 import type { FactoryKeyStore } from '../factoryEgress'
 import type { FactoryPublishing } from '../factoryPublishing'
+import type { FactoryAdopt } from '../factoryAdopt'
 import type { FactoryRunners } from '../factoryRunners'
 import type { UpdateOutcome } from '../serviceUpdate'
 
@@ -99,6 +100,8 @@ export interface CliHost {
   factoryKey?: FactoryKeyStore
   // Per-app publishing to the app's own repository (src/main/factoryPublishing.ts), for `foreman factory publishing` and `publish`.
   factoryPublishing?: FactoryPublishing
+  // Adopting an existing repository, for `foreman factory adopt`.
+  factoryAdopt?: FactoryAdopt
   // Which runner each factory app uses (`foreman factory runner`), and the doctor for each.
   factoryRunners?: FactoryRunners
   // Where Foreman keeps an app's git directory (outside the app folder), for the plan's read of the verified commit.

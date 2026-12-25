@@ -1032,6 +1032,7 @@ async function main(): Promise<void> {
     factoryRunners: demoRoot ? undefined : started.factoryRunners,
     factoryKey: started.factoryKey,
     factoryPublishing: demoRoot ? undefined : started.factoryPublishing,
+    factoryAdopt: demoRoot ? undefined : started.factoryAdopt,
     factoryGitDir: started.factoryGitDir
   }
   // The assistant's Run button runs commands against the same host, in process.

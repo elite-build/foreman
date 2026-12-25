@@ -461,6 +461,11 @@ export interface RepoSource {
   baseCommit?: string
   // The gh account a private repository is read with.
   account?: string
+  // Files the owner marked as not secrets when the built-in scan flagged them.
+  notSecrets?: string[]
+  // The base tree's size at Copy.
+  files?: number
+  bytes?: number
   // Absent until the owner confirms the profile.
   profile?: { blob: string; fingerprint: string }
 }

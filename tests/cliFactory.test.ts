@@ -33,6 +33,7 @@ import { FACTORY_CONTROL_COMMANDS } from '../src/shared/cliCommandsFactoryContro
 import { FACTORY_PUBLISHING_COMMANDS } from '../src/shared/cliCommandsFactoryPublishing'
 import { FACTORY_RECORDS_COMMANDS } from '../src/shared/cliCommandsFactoryRecords'
 import { FACTORY_RUNNER_COMMANDS } from '../src/shared/cliCommandsFactoryRunner'
+import { FACTORY_ADOPT_COMMANDS } from '../src/shared/cliCommandsFactoryAdopt'
 import { factoryControlRunners } from '../src/cli/commands/factoryControl'
 import { factoryPublishingRunners } from '../src/cli/commands/factoryPublishing'
 import { CLI_DEDICATED_TOOLS } from '../src/shared/foremanCli'
@@ -590,7 +591,7 @@ describe('the command groups', () => {
   it('are in the registries: the core table and the whole one agree', () => {
     // The control, records and publishing groups have their own table tests (tests/cliFactoryControl.test.ts, cliFactoryRecords.test.ts, cliFactoryPublishing.test.ts).
     expect(FACTORY_PUBLISHING_COMMANDS.length).toBeGreaterThan(0)
-    expect(FACTORY_COMMANDS).toEqual([...FACTORY_CORE_COMMANDS, ...FACTORY_CONTROL_COMMANDS, ...FACTORY_RECORDS_COMMANDS, ...FACTORY_PUBLISHING_COMMANDS, ...FACTORY_RUNNER_COMMANDS])
+    expect(FACTORY_COMMANDS).toEqual([...FACTORY_CORE_COMMANDS, ...FACTORY_CONTROL_COMMANDS, ...FACTORY_RECORDS_COMMANDS, ...FACTORY_PUBLISHING_COMMANDS, ...FACTORY_RUNNER_COMMANDS, ...FACTORY_ADOPT_COMMANDS])
     for (const group of [FACTORY_PUBLISHING_METHODS, factoryPublishingRunners]) expect(Object.keys(group).length).toBeGreaterThan(0)
     // Every core command has a runner and a method, so a group added later changes nothing about them.
     for (const c of FACTORY_CORE_COMMANDS) {

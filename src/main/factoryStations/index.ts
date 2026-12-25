@@ -2,6 +2,7 @@
 // a stub. A station whose app is pinned to a profile this build lacks is held here, once, whichever station asked for it.
 import type { StationRunner, StationRunners } from '../factory'
 import { buildStation } from './build'
+import { copyStation } from './copy'
 import type { StationKit } from './kit'
 import { ProfileUnavailable } from './profile'
 import { pullRequestStation } from './pullRequest'
@@ -25,7 +26,7 @@ const heldOnProfile =
 
 export function makeStations(kit: StationKit): StationRunners {
   return {
-    app: { shape: heldOnProfile(shapeStation(kit)), setup: heldOnProfile(setupStation(kit)) },
+    app: { copy: copyStation(kit), shape: heldOnProfile(shapeStation(kit)), setup: heldOnProfile(setupStation(kit)) },
     order: {
       spec: heldOnProfile(specStation(kit)),
       tests: heldOnProfile(testsStation(kit)),

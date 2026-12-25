@@ -41,7 +41,7 @@ export const CAPPED_FACTORY_REFUSAL =
   'A factory app can’t be started from this turn: it was started through an outside agent’s access, and starting an app is the user’s to approve. Ask the user to start it.'
 
 /** Every factory method refuses while the switch is off, and where this Foreman has no factory. */
-async function factoryOn(host: CliHost): Promise<FactoryService> {
+export async function factoryOn(host: CliHost): Promise<FactoryService> {
   if (!host.state().settings.flows) throw refused(FACTORY_OFF, '`foreman settings set experimental.flows on` does the same.')
   if (!host.factory) throw new CliCodedError('not-supported', 'This Foreman has no software factory.')
   await host.factory.start()

@@ -144,6 +144,7 @@ import { FactoryService, MODEL_NOT_READY } from './factory'
 import { factoryDetail, factoryOverview } from './factoryView'
 import { FactoryEgress, FactoryKeyStore } from './factoryEgress'
 import { FactoryPublishing } from './factoryPublishing'
+import { FactoryAdopt } from './factoryAdopt'
 import { FactorySandbox } from './factorySandbox'
 import { FactoryRunners } from './factoryRunners'
 import { runnerChecks } from './factoryRunnerChecks'
@@ -436,6 +437,8 @@ export class Core {
   readonly factoryKey: FactoryKeyStore
   // Per-app publishing to the app's own repository (an opt-in per app), for `foreman factory publishing` and `publish`.
   readonly factoryPublishing: FactoryPublishing
+  // Adopting an existing repository (`foreman factory adopt`).
+  readonly factoryAdopt: FactoryAdopt
   // Where an app's git directory is: Foreman's data folder, outside the app folder (factoryStations/appGit.ts).
   readonly factoryGitDir: (appId: string) => string
   // The proxy's built bundle (out/main/factoryProxy.js); set by index.ts, which knows where the build is. Null: not built.
@@ -1115,6 +1118,7 @@ export class Core {
     this.factoryKey = new FactoryKeyStore(secrets)
     this.factoryRunners = new FactoryRunners({ db: () => store.db, sandbox: this.factorySandbox, checks: runnerChecks({ dataDir: store.dir, key: () => this.factoryKey.get() }) })
     this.factoryPublishing = new FactoryPublishing({ db: () => store.db, dataDir: store.dir })
+    this.factoryAdopt = new FactoryAdopt({ factory: () => this.factory, dataDir: store.dir })
     this.factoryGitDir = (appId) => appGitDir(store.dir, appId)
     this.factoryEgress = new FactoryEgress({
       cli: dockerCli,
