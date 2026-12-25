@@ -2,7 +2,7 @@
 // orders by station. It acts (decision 2026-12-25): every action is a button in the desktop window, each carried out by the
 // method `foreman factory` calls, with the command still beside it. A browser, or a window on another computer, only reads.
 import { Factory, Settings2, X } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { FactoryAppView, FactoryDetail } from '../../../../shared/factoryView'
 import { useT } from '../../i18n'
 import { api, closeFactory, openFactory, useStore } from '../../store'
@@ -20,7 +20,7 @@ import { SetupView } from './SetupView'
 import { ShapeOutput } from './ShapeOutput'
 import { StartApp } from './StartApp'
 import { UsageLimit } from './UsageLimit'
-import { STATION_WORD, STATUS_TONE, STATUS_WORD, shownStatus } from './words'
+import { STATION_WORD, STATUS_TONE, STATUS_WORD, askWords, shownStatus } from './words'
 import '../../styles/factory.css'
 
 interface Ask {
@@ -33,12 +33,17 @@ interface Ask {
   station: string
   detail: string
   command?: string
+  // Shape's questions still wait for an answer.
+  unanswered?: boolean
 }
 
 function asks(apps: readonly FactoryAppView[]): Ask[] {
   const out: Ask[] = []
-  for (const { app, orders, command } of apps) {
-    if (app.needsYou) out.push({ key: app.id, appId: app.id, ref: app.name, status: app, station: app.station, detail: app.needsYou, command })
+  for (const { app, orders, command, questions } of apps) {
+    // An app's line says what its current work order asks: Open goes to that order, where it can be done.
+    const about = orders.find((o) => o.needsYou === app.needsYou && !o.discarded)
+    const unanswered = Boolean(questions?.some((q) => q.answer === undefined))
+    if (app.needsYou) out.push({ key: app.id, appId: app.id, orderId: about?.id, ref: app.name, status: app, station: app.station, detail: app.needsYou, command, unanswered })
     for (const o of orders) if (o.needsYou && !o.discarded) out.push({ key: o.id, appId: app.id, orderId: o.id, ref: o.ref, title: o.title, status: o, station: o.station, detail: o.needsYou, command: o.command })
   }
   return out
@@ -113,6 +118,16 @@ export function FactoryView() {
   const [foot, setFoot] = useState<HTMLDivElement | null>(null)
   // Until it has been passed once, setup is the page; after that it opens from the title bar.
   const [starting, setStarting] = useState(false)
+  // The app's page opens below what needs you: Open brings it into view, with the keyboard on its tab.
+  const pages = useRef<HTMLDivElement>(null)
+  const [showApp, setShowApp] = useState(0)
+  useEffect(() => {
+    if (!showApp) return
+    pages.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus()
+    pages.current?.scrollIntoView?.({ block: 'start' })
+  }, [showApp])
+  // A work order's page stands alone (mock 17), so it opens at its top.
+  const onOrder = Boolean(route?.appId && route.orderId)
   const setupShown = canAct && setup !== null && (route?.setup === true || !setup.done)
   return (
     <div className="factory-view">
@@ -150,6 +165,8 @@ export function FactoryView() {
           <>
             {factory.halted && <HaltedBanner halted={factory.halted} />}
             {!canAct && <Callout tone="info">{t('factory.elsewhere')}</Callout>}
+            {!onOrder && (
+            <>
             <section className="factory-section" aria-labelledby="factory-needs">
               <h2 id="factory-needs" className="factory-heading">
                 {t('factory.needs.heading')}
@@ -173,7 +190,10 @@ export function FactoryView() {
                                 aria-label={t('factory.needs.openFor', { ref: a.ref })}
                                 onClick={() => {
                                   openFactory({ appId: a.appId, ...(a.orderId ? { orderId: a.orderId } : {}) })
-                                  if (!a.orderId) setPage('app')
+                                  if (!a.orderId) {
+                                    setPage('app')
+                                    setShowApp((n) => n + 1)
+                                  }
                                 }}
                               >
                                 {t('factory.needs.open')}
@@ -188,8 +208,8 @@ export function FactoryView() {
                               {a.title && <span>{a.title}</span>}
                               <Tag>{t(STATION_WORD[a.station])}</Tag>
                             </span>
-                            {/* The CLI's own sentence, in English like the CLI's output. */}
-                            <span className="faint small">{a.detail}</span>
+                            {/* A recorded reason is in English, like the CLI's output. */}
+                            <span className="faint small">{askWords(t, a.detail, a.unanswered)}</span>
                           </span>
                         </ActionRow>
                       </li>
@@ -199,9 +219,12 @@ export function FactoryView() {
               )}
             </section>
             <UsageLimit apps={apps} />
+            </>
+            )}
             {route?.appId && route.orderId ? (
               <OrderPage appId={route.appId} orderId={route.orderId} />
             ) : (
+              <div ref={pages}>
               <Tabs value={page} onChange={(v) => setPage(v as Page)}>
                 <TabList label={t('factory.pages.label')}>
                   <Tab value="board">{t('factory.pages.board')}</Tab>
@@ -222,6 +245,7 @@ export function FactoryView() {
                   <AppPages apps={apps} selectedId={route?.appId} page="line" />
                 </TabPanel>
               </Tabs>
+              </div>
             )}
           </>
         )}

@@ -1,6 +1,6 @@
 # Using the software factory
 
-The software factory is experimental. It builds an app from a plan, one work order at a time, in a sealed container, and you approve at two points. You work it from the **Factory** screen in the desktop window; each step also has a command, copied from beside its button. The design is in [research/software-factory.md](research/software-factory.md); files and code are in [map.md](map.md). Every command below is `foreman factory <command>`; `foreman factory <command> --help` has the options. A browser, the phone, and a window showing another computer can't act: they only read.
+The software factory is experimental. It builds an app from a plan, one work order at a time, in a sealed container, and you approve at two points. You work it from the **Factory** screen in the desktop window; each step also has a command, copied from beside its button. The design is in [research/software-factory.md](research/software-factory.md); files and code are in [map.md](map.md). Every command below is `foreman factory <command>`; `foreman factory <command> --help` has the options. A browser and a window showing another computer can't act: they only read. The phone app has no factory screen.
 
 The targets are `web`, `electron` and `api`. Electron is built and tested on Linux, so what only Windows or macOS can show (the installer, signing, auto-update, native modules, Windows paths, tray and GPU behaviour) is listed as not verified in each Verify.
 

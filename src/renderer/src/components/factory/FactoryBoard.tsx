@@ -14,7 +14,7 @@ import { useCanAct } from './act'
 import { CopyCommand } from './CopyCommand'
 import { LineMenu, RunnerChip } from './FloorActions'
 import { NewOrderDialog } from './NewOrderDialog'
-import { STATION_WORD, STATUS_TONE, STATUS_WORD, shownStatus } from './words'
+import { askWords, STATION_WORD, STATUS_TONE, STATUS_WORD, shownStatus } from './words'
 import '../../styles/factory.css'
 
 export function Budget({ row, label }: { row: { turnLimit?: number; turnsUsed?: number; limitUsd?: number; spentUsd?: number }; label: string }) {
@@ -132,7 +132,7 @@ function OrderCard({ view, order }: { view: FactoryAppView; order: FactoryOrderV
   const runner = view.app.runner
   const status = shownStatus(order)
   const tries = order.tries[order.station] ?? 0
-  const reason = order.needsYou ?? order.reason
+  const reason = order.needsYou ? askWords(t, order.needsYou) : order.reason
   return (
     <Card as="li" interactive className="factory-card" stripe={order.needsYou ? 'warn' : undefined}>
       <span className="factory-card-head">
@@ -142,7 +142,7 @@ function OrderCard({ view, order }: { view: FactoryAppView; order: FactoryOrderV
         <LineMenu view={view} order={order} />
       </span>
       <Status tone={STATUS_TONE[status]} label={t(STATUS_WORD[status])} />
-      {/* The CLI's own sentence, in English like the CLI's output. */}
+      {/* A recorded reason is in English, like the CLI's output. */}
       {reason && <span className="faint small">{reason}</span>}
       <Budget row={order} label={order.ref} />
       {tries > 0 && <Tag>{t('factory.tries', { n: Math.min(tries, MAX_TRIES), max: MAX_TRIES })}</Tag>}

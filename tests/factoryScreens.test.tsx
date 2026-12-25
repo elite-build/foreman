@@ -135,7 +135,7 @@ describe('the page', () => {
     fakeState.factory = overview([app({}, [order({ station: 'pull-request', status: 'done', needsYou: ready, command: 'foreman factory publish acme/1 --dry-run' })])])
     render(<FactoryView />)
     const needs = screen.getByRole('region', { name: 'Needs you' })
-    expect(needs.textContent).toContain('is ready to publish')
+    expect(needs.textContent).toContain('Ready to publish')
     await user.click(within(needs).getByRole('button', { name: 'Copy the command for acme/1' }))
     expect(await navigator.clipboard.readText()).toBe('foreman factory publish acme/1 --dry-run')
     expect(fakeApi.factoryAct).toBeUndefined()

@@ -33,6 +33,7 @@ const MARKER = '.foreman-demo'
 // 8: the factory's evidence in the shared schema (scenario variations, severities low/medium/high/info).
 // 9: the factory's app pages: ledger-desk (Electron, past Setup, a work order paused at the usage limit) and shelf-api (Shape's questions open).
 // 10: the factory's budgets in turns, not dollars, and tiny-habits on the host runner.
+// 11: Acme's history outside its folder with a made-up publishing opt-in, and Shape's record on acme-reports and tiny-habits.
 export const DEMO_VERSION = 11
 const READY = `ready ${DEMO_VERSION}`
 

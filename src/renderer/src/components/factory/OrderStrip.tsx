@@ -14,7 +14,7 @@ import { Button, CardButton, Callout, Spinner, Status, type StatusTone, Tag } fr
 import { Budget } from './FactoryBoard'
 import { OrderPacket } from './OrderPacket'
 import { PullRequestDoc } from './PullRequestDoc'
-import { STATION_WORD, STATUS_TONE, STATUS_WORD, shownStatus } from './words'
+import { askWords, STATION_WORD, STATUS_TONE, STATUS_WORD, shownStatus } from './words'
 import '../../styles/factory.css'
 
 interface Mark {
@@ -42,7 +42,7 @@ export function OrderStrip({ order }: { order: FactoryOrderView }) {
   const tries = order.tries[shown] ?? 0
   const resetsAt = order.pausedFor?.resetsAt
   const paused = order.status === 'paused' && order.pausedFor !== undefined
-  const reason = order.needsYou ?? order.reason
+  const reason = order.needsYou ? askWords(t, order.needsYou) : order.reason
   return (
     <section className="factory-strip-section" aria-labelledby="factory-strip">
       <h3 id="factory-strip" className="factory-heading">

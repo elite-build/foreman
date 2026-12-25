@@ -189,6 +189,7 @@ export function RunnerChip({ view, defaultRunner, wslUnavailable }: { view: Fact
         aria-label={`${t(`factory.runner.${runner}`)}. ${t('factory.runner.where', { app: name })}`}
         look="chip"
         small
+        portal
         tone={runner === 'docker' ? 'neutral' : 'warn'}
         trigger={
           <>

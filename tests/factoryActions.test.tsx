@@ -6,6 +6,7 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FactoryView } from '../src/renderer/src/components/factory/FactoryView'
+import { ExperimentalPage } from '../src/renderer/src/components/settings/ExperimentalPage'
 import type { FactoryAction, FactoryActionResult, FactoryPublishView, FactorySetupStatus } from '../src/shared/factoryActions'
 import type { FactoryAppPageView, FactoryAppView, FactoryDetail, FactoryOrderDetail, FactoryOrderView, FactoryOverview } from '../src/shared/factoryView'
 import { countNeedsYou } from '../src/shared/factoryView'
@@ -355,6 +356,52 @@ describe('publishing', () => {
     await user.click(await screen.findByRole('button', { name: 'Turn on publishing…' }))
     await user.click(button('Turn on publishing', await dialog('Turn on publishing for acme?')))
     expect(sent[1]).toEqual({ kind: 'publishing-on', appId: 'a1', repo: 'bob/acme', account: 'bob' })
+  })
+})
+
+describe('finding setup, creating a repository and opening what needs you', () => {
+  it('turns Flows on from Settings and opens the setup page', async () => {
+    const user = userEvent.setup()
+    fakeState.snapshot = { ...original, settings: { ...original.settings, flows: false } }
+    render(<ExperimentalPage />)
+    await user.click(screen.getByRole('button', { name: 'Set up the software factory' }))
+    await waitFor(() => expect(spy('openFactory')).toHaveBeenCalledWith({ appId: null, setup: true }))
+    expect(fakeApi.updateSettings).toHaveBeenCalledWith({ flows: true })
+  })
+
+  it('creates a private repository only after its confirmation', async () => {
+    const o = order({ station: 'pull-request', status: 'waiting' })
+    const pullRequest = { howToTry: '', target: 'web', results: [], checks: [], findings: [], notVerified: [], verified: 'e'.repeat(40), reviewed: 'e'.repeat(40), pullRequest: {}, commands: { dryRun: 'x' } }
+    fakeApi.factoryDetail = vi.fn(async () => ({ enabled: true, app: app({}, [o]), detail: { order: o, scenarios: [], packet: { hash: HASH, files: [], dependencies: [] }, pullRequest } }) as unknown as FactoryDetail)
+    fakeApi.factoryPublishView = vi.fn(async () => ({ publishing: { on: false }, accounts: [{ login: 'ada', active: true }], firstCommit: 'f'.repeat(40), blockers: [], stationRunning: false }) as FactoryPublishView)
+    fakeState.factoryView = { appId: 'a1', orderId: 'o1' }
+    fakeState.factory = overview([app({}, [o])])
+    const user = start()
+    await user.click(await screen.findByRole('radio', { name: 'Create a new private repository' }))
+    await user.type(screen.getByRole('textbox', { name: 'Owner and name' }), 'ada/acme')
+    await user.click(button('Turn on publishing…'))
+    const asked = await dialog('Turn on publishing for acme?')
+    expect(sent).toEqual([])
+    await user.click(button('Create repository and turn on', asked))
+    expect(sent).toEqual([{ kind: 'publishing-on', appId: 'a1', repo: 'ada/acme', account: 'ada', create: true }])
+  })
+
+  const sentence = 'Work order 1 is waiting at approve for you: read it with `foreman factory show acme/1 --packet`, then run `foreman factory approve acme/1 --packet <hash>`.'
+
+  it('says what needs you in the screen’s words, and opens the work order it is about', async () => {
+    fakeState.factory = overview([app({ needsYou: sentence }, [order({ needsYou: sentence })])])
+    const user = start()
+    expect(screen.queryByText(/foreman factory show/)).toBeNull()
+    expect(screen.getAllByText(/^Waiting for your approval/).length).toBeGreaterThan(0)
+    await user.click(button('Open acme'))
+    expect(spy('openFactory')).toHaveBeenCalledWith({ appId: 'a1', orderId: 'o1' })
+  })
+
+  it('puts the keyboard on the App tab when Open goes to an app’s page', async () => {
+    fakeState.factory = overview([app({ station: 'approve', status: 'waiting', needsYou: 'The app is waiting.' }, [])])
+    const user = start()
+    await user.click(button('Open acme'))
+    expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'App' }))
   })
 })
 

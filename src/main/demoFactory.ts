@@ -595,6 +595,6 @@ export async function seedFactory(seed: OrganizationSeed): Promise<void> {
   db.putFactorySetting(publishingKey(first.id), { repo: 'ada-example/acme-reports', account: 'ada-example', armed: true, armedAt: new Date(t).toISOString() })
   // Its history moves where the app keeps it, out of the app folder, as every station's does.
   await createAppGit(acme, appGitDir(store.dir, first.id), store.dir).adoptLegacy()
-  // No setting is written here: the demo turns Flows on itself (index.ts), and a screenshot run must keep the fixture's
+  // The Flows setting isn't written here: the demo turns it on itself (index.ts), and a screenshot run must keep the fixture's
   // switch, or the factory would start and sweep Docker there (it is frozen only in the demo).
 }
