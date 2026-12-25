@@ -196,6 +196,32 @@ describe('the host runner', () => {
     expect(s.stdin).toBe('the prompt')
   })
 
+  it('gives an adopted repository’s runs scratch logins and data that its profile can’t undo, one run at a time', async () => {
+    const f = fakeIo()
+    const r = await rig(f.io)
+    const app = { ...r.app, source: { kind: 'repo', url: 'x', base: 'main' } } as FactoryApp
+    const copy = await tempDir('host-copy-')
+    // A profile pointing the run at the checkout's data and the owner's gh login.
+    const env = { FOREMAN_DATA_DIR: path.join(copy, 'data'), GH_CONFIG_DIR: 'C:\\Users\\me\\AppData\\Roaming\\GitHub CLI' }
+    const first = r.runner.run(r.base({ app, folder: copy, command: ['sh', '-c', 'npm test'], env }))
+    const second = r.runner.run(r.base({ app, folder: copy, command: ['sh', '-c', 'npm test'], env }))
+    await vi.waitFor(() => expect(f.spawned).toHaveLength(1))
+    const s = f.spawned[0]
+    const scratch = path.dirname(s.env.GH_CONFIG_DIR)
+    expect(path.basename(scratch)).toMatch(/^foreman-factory-logins-/)
+    expect(s.env.FOREMAN_DATA_DIR).toBe(path.join(scratch, 'foreman-data'))
+    expect(s.env.GIT_CONFIG_GLOBAL.startsWith(scratch)).toBe(true)
+    // The second waits for the first.
+    await new Promise((done) => setTimeout(done, 50))
+    expect(f.spawned).toHaveLength(1)
+    s.finish(0)
+    await first
+    await vi.waitFor(() => expect(f.spawned).toHaveLength(2))
+    expect(existsSync(scratch)).toBe(false)
+    f.spawned[1].finish(0)
+    await second
+  })
+
   it('runs a shell line with Git’s sh and puts Git’s unix tools first on the PATH', async () => {
     const f = fakeIo({ baseEnv: () => ({ Path: 'C:\\bin' }) })
     const r = await rig(f.io)

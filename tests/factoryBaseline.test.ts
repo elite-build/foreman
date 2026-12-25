@@ -5,7 +5,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { baselineStation, relativeTest } from '../src/main/factoryStations/baseline'
-import { guardedLogins } from '../src/main/factoryStations/hostRunner'
+import { adoptedEnv, guardedLogins } from '../src/main/factoryStations/hostRunner'
 import type { BoxRun, StationKit } from '../src/main/factoryStations/kit'
 import { profileFingerprint } from '../src/main/factoryStations/profile'
 import { baselineSetting, evidenceProblems, quarantineSetting, type FactoryApp } from '../src/shared/factory'
@@ -197,5 +197,24 @@ describe('baseline helpers', () => {
     expect(env.GH_CONFIG_DIR.startsWith(dir)).toBe(true)
     expect(env.GIT_CONFIG_GLOBAL.startsWith(dir)).toBe(true)
     expect(env).toMatchObject({ GIT_CONFIG_KEY_0: 'credential.helper', GIT_CONFIG_VALUE_0: '' })
+    expect(env.FOREMAN_DATA_DIR.startsWith(dir)).toBe(true)
+  })
+
+  it('keeps the guards over the profile’s environment, and a data folder only where it reaches no real data', async () => {
+    const dir = await tempDir()
+    const guards = await guardedLogins(dir)
+    const data = path.resolve('/data/foreman')
+    const folder = path.resolve('/data/foreman/factory/repos/x')
+    const at = { folders: [folder], dataDir: data }
+    const run = (env: Record<string, string>) => adoptedEnv(env, guards, at)
+    // The profile can't point gh or git at the owner's logins.
+    expect(run({ GH_CONFIG_DIR: '/home/me/.config/gh', GIT_CONFIG_GLOBAL: '/home/me/.gitconfig' })).toMatchObject({ GH_CONFIG_DIR: guards.GH_CONFIG_DIR, GIT_CONFIG_GLOBAL: guards.GIT_CONFIG_GLOBAL })
+    // With none set, or one that is the real data folder, above it, inside it, in the checkout or relative, the run's scratch one.
+    for (const bad of [undefined, data, path.dirname(data), path.join(data, 'factory'), path.join(folder, 'data'), 'rel/data']) {
+      expect(run(bad === undefined ? {} : { FOREMAN_DATA_DIR: bad }).FOREMAN_DATA_DIR, String(bad)).toBe(guards.FOREMAN_DATA_DIR)
+    }
+    // The station's own scratch folder stands (D57).
+    const own = path.join(data, 'factory-scratch', 'verify-1', 'run', 'foreman-data')
+    expect(run({ FOREMAN_DATA_DIR: own }).FOREMAN_DATA_DIR).toBe(own)
   })
 })

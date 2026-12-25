@@ -55,6 +55,7 @@ export async function guardedLogins(dir: string): Promise<Record<string, string>
   await writeFile(config, '[user]\n\tname = Foreman Factory\n\temail = factory@foreman.invalid\n[init]\n\tdefaultBranch = main\n')
   await mkdir(path.join(dir, 'gh'), { recursive: true })
   return {
+    FOREMAN_DATA_DIR: path.join(dir, 'foreman-data'),
     GH_CONFIG_DIR: path.join(dir, 'gh'),
     GIT_CONFIG_GLOBAL: config,
     GIT_CONFIG_COUNT: '1',
@@ -62,6 +63,27 @@ export async function guardedLogins(dir: string): Promise<Record<string, string>
     GIT_CONFIG_VALUE_0: '',
     GIT_TERMINAL_PROMPT: '0'
   }
+}
+
+const insideOf = (outer: string, inner: string): boolean => {
+  const rel = path.relative(path.resolve(outer).toLowerCase(), path.resolve(inner).toLowerCase())
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel))
+}
+
+/**
+ * The environment of an adopted repository's run: the profile's (D57), then the guards, which it can't undo. The login
+ * guards always win. Its `FOREMAN_DATA_DIR` stands only when it is an absolute folder outside the folders the run sees, not
+ * Foreman's own data folder, one holding it or one inside it (but its scratch); else the run's scratch one is used, so no
+ * test reaches real data.
+ */
+export function adoptedEnv(env: Record<string, string>, guards: Record<string, string>, at: { folders: readonly string[]; dataDir: string }): Record<string, string> {
+  const out = { ...env }
+  for (const [k, v] of Object.entries(guards)) if (k !== 'FOREMAN_DATA_DIR') out[k] = v
+  const data = out.FOREMAN_DATA_DIR
+  const scratch = path.join(at.dataDir, 'factory-scratch')
+  const safe = !!data && path.isAbsolute(data) && !at.folders.some((f) => insideOf(f, data)) && !insideOf(data, at.dataDir) && (!insideOf(at.dataDir, data) || insideOf(scratch, data))
+  if (!safe && guards.FOREMAN_DATA_DIR) out.FOREMAN_DATA_DIR = guards.FOREMAN_DATA_DIR
+  return out
 }
 
 // One run of an adopted repository at a time, machine-wide (D58): its suite has failed for load alone.
@@ -247,7 +269,7 @@ export function createHostRunner(deps: StationDeps, io: HostIo = realHostIo(deps
     return oneAtATime(async () => {
       const logins = await mkdtemp(path.join(os.tmpdir(), 'foreman-factory-logins-'))
       try {
-        // Under the profile's own environment, which wins (D57).
+        // Under the profile's own environment (D57), with the guards it can't undo.
         return await runNow(r, await guardedLogins(logins))
       } finally {
         await rm(logins, { recursive: true, force: true })
@@ -265,7 +287,8 @@ export function createHostRunner(deps: StationDeps, io: HostIo = realHostIo(deps
     }
     const folder = await realAppFolder(r.folder ?? r.app.folder)
     const profileEnv = (profile as { env?: Record<string, string> }).env ?? {}
-    const env = { ...hostEnv(io.baseEnv(), io.platform), ...guards, ...profileEnv, ...(r.env ?? {}) }
+    const merged = { ...hostEnv(io.baseEnv(), io.platform), ...profileEnv, ...(r.env ?? {}) }
+    const env = r.app.source ? adoptedEnv(merged, guards, { folders: [folder, r.app.folder], dataDir: deps.dataDir }) : merged
     if (r.judge) {
       if (r.proxy !== 'none') throw new Error('A judged run reaches nothing outside: its proxy must be none.')
       return runJudged(r, r.judge, folder, env)
