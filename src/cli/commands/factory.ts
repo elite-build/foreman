@@ -8,6 +8,7 @@ import { FACTORY_WAIT_EXIT, type FactoryDoctorResult, type FactoryKeyResult, typ
 import { CliError, usageError } from '../client'
 import type { Run } from '../command'
 import { noMoreWords, printText, str, wholeOption } from './automationKit'
+import { factoryAdoptRunners } from './factoryAdopt'
 import { factoryControlRunners } from './factoryControl'
 import { factoryPublishingRunners } from './factoryPublishing'
 import { factoryRunnerRunners } from './factoryRunner'
@@ -164,4 +165,4 @@ const factoryCoreRunners: Record<string, Run> = {
   'factory publish': publish
 }
 
-export const factoryRunners: Record<string, Run> = { ...factoryCoreRunners, ...factoryControlRunners, ...factoryRecordsRunners, ...factoryPublishingRunners, ...factoryRunnerRunners }
+export const factoryRunners: Record<string, Run> = { ...factoryCoreRunners, ...factoryControlRunners, ...factoryRecordsRunners, ...factoryPublishingRunners, ...factoryRunnerRunners, ...factoryAdoptRunners }

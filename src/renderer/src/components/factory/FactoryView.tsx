@@ -16,6 +16,7 @@ import { FactoryLine } from './FactoryLine'
 import { HaltButton, HaltedBanner } from './FloorActions'
 import { FactoryRecords } from './FactoryRecords'
 import { OrderPage } from './OrderStrip'
+import { RepoApp } from './RepoApp'
 import { SetupView } from './SetupView'
 import { ShapeOutput } from './ShapeOutput'
 import { StartApp } from './StartApp'
@@ -88,12 +89,14 @@ function AppPages({ apps, selectedId, page }: { apps: readonly FactoryAppView[];
         <Spinner label={t('factory.loading')} />
       ) : page === 'app' && ready.app && ready.page ? (
         <>
+          {/* Keyed, so what was typed for one app never carries to another. */}
+          {ready.page.repo && <RepoApp key={ready.app.app.id} view={ready.app} repo={ready.page.repo} />}
           {/* The approval first once nothing is left to answer; Shape's questions and files first until then. */}
           {ready.page.shape && ready.app.app.station !== 'shape' && ready.app.app.station === 'approve' && ready.page.open === 0 && <AppPacket view={ready.app} page={ready.page} />}
           {ready.page.shape && <ShapeOutput view={ready.app} page={ready.page} />}
           {ready.page.shape && ready.app.app.station !== 'shape' && !(ready.app.app.station === 'approve' && ready.page.open === 0) && <AppPacket view={ready.app} page={ready.page} />}
           {ready.app.app.station === 'setup' && <SetupView view={ready.app} page={ready.page} />}
-          {!ready.page.shape && <p className="faint">{t('factory.shape.none')}</p>}
+          {!ready.page.shape && !ready.page.repo && <p className="faint">{t('factory.shape.none')}</p>}
         </>
       ) : page === 'line' && ready.line ? (
         <FactoryLine line={ready.line} />

@@ -4,9 +4,13 @@
 // owner's own `foreman factory publish <order> --plan <hash>` does, and the kit holds no publisher to call.
 // The body comes from shared/factoryPublish.ts, which makes every agent-written word inert. Nothing here closes or
 // edits a pull request, and nothing here reads the app folder's current head: the plan holds the verified sha and no other.
-import type { FactoryEvent } from '../../shared/factory'
+import { quarantineSetting, type FactoryApp, type FactoryEvent, type FactoryOrder } from '../../shared/factory'
+import type { Quarantined } from '../../shared/factoryBaseline'
+import { adoptedPublishInputs } from '../factoryRepoPublish'
+import { profileFingerprint, repoProfileOf } from './profile'
 import { publishBlockers, publishPlan, publishPlanText } from '../../shared/factoryPublish'
 import { linksIn } from '../../shared/factoryVerify'
+import { tokenRule } from '../../shared/factorySecrets'
 import { sha256Hex, type StationResult, type StationRunner } from '../factory'
 import { gatherPublishInputs, publishText, type HardenedGit } from '../factoryPublish'
 import type { StationKit } from './kit'
@@ -28,6 +32,23 @@ const passedCommit = (events: FactoryEvent[], station: string): string | undefin
 }
 
 const hold = (reason: string): StationResult => ({ outcome: 'hold', reason, reopenWhen: REOPEN })
+
+async function adoptedInputs(kit: StationKit, app: FactoryApp, order: FactoryOrder, events: FactoryEvent[]) {
+  const profile = repoProfileOf(app, kit.blobs.get)
+  const account = app.source?.account
+  return adoptedPublishInputs(
+    {
+      git: kit.git(app),
+      profile,
+      fingerprint: profileFingerprint(profile),
+      quarantine: kit.records?.get<Quarantined[]>(quarantineSetting(app.id)) ?? [],
+      events,
+      ...(account && kit.sourceEnv ? { env: await kit.sourceEnv(account) } : {})
+    },
+    app,
+    order
+  )
+}
 
 export const pullRequestStation = (kit: StationKit): StationRunner => {
   return async (ctx) => {
@@ -51,7 +72,7 @@ export const pullRequestStation = (kit: StationKit): StationRunner => {
     if (order.baseline?.commit && /^[0-9a-f]{40}$/.test(verified)) {
       const g = kit.git(app)
       // A commit the folder doesn't have is the planner's to refuse, below.
-      const links = linksIn(await g.lsTree(verified).catch(() => []), await g.diffNames(order.baseline.commit, verified).catch(() => []))
+      const links = linksIn(await g.lsTree(verified).catch(() => []), await g.diffNames(app.source ? order.packetCommit : order.baseline.commit, verified).catch(() => []))
       if (links.length) return hold(`The verified commit holds a link or submodule (${links.slice(0, 5).join(', ')}), which can point outside any folder it is checked out into, so it is not published.`)
     }
 
@@ -70,13 +91,14 @@ export const pullRequestStation = (kit: StationKit): StationRunner => {
       order,
       // The app line's events too: they say whether Shape or Setup ran outside the box.
       [...kit.events(app.id, null), ...events],
-      { optIn, base: BASE },
+      { optIn, base: app.source?.base ?? BASE, ...(app.source ? { adopted: await adoptedInputs(kit, app, order, events) } : {}) },
       folderGit
     )
     const blockers = publishBlockers(inputs)
     if (blockers.length) return hold(`Nothing can be published yet: ${blockers.join(' ')}`)
 
     const plan = publishPlan(inputs)
+    if (tokenRule(plan.pr.title) || tokenRule(plan.pr.body)) return hold('The pull request’s title or body holds what looks like a secret (a token of a real shape), so it is not planned.')
     const hash = sha256Hex(publishPlanText(plan))
     const evidence = { ciReceipt: { head: plan.commit, runs: [], note: CI_NOTE } }
     const artifacts = [{ name: 'pull-request.md', text: publishText(plan, hash) }]

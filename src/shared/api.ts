@@ -185,7 +185,7 @@ export const METHOD_SCOPES = {
   openRepoSettingsFile: 'window', previewUrl: 'window', openPreview: 'window',
   // The software factory's actions (decision 2026-12-25): approving, publishing and the rest are pressed at this computer,
   // never by a phone, a browser, a paired computer or an agent. Seeing the factory is `factoryOverview` and `factoryDetail`.
-  factorySetup: 'window', factoryAct: 'window', factoryInspect: 'window', factoryPublishView: 'window',
+  factorySetup: 'window', factoryAct: 'window', factoryInspect: 'window', factoryProfileCheck: 'window', factoryPublishView: 'window',
   // Codex's browser sign-in: its callback and the browser belong to one computer.
   codexSignIn: 'window', codexSignInCancel: 'window',
   // A hosted MCP server's browser sign-in, the same way: its loopback callback and the browser are this computer's.

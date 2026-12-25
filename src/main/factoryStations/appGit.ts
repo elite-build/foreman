@@ -41,6 +41,11 @@ export interface AppGitTreeEntry {
   mode: string
 }
 
+export interface RepoTreeEntry extends AppGitTreeEntry {
+  /** The blob's size in bytes; 0 for a submodule. */
+  size: number
+}
+
 export interface AppGit {
   readonly folder: string
   /** The app's git directory: Foreman's, outside the folder. */
@@ -68,6 +73,8 @@ export interface AppGit {
   blobAt(sha: string, file: string): Promise<string | undefined>
   /** The text of a path at a commit, or undefined when it isn't there. */
   readAt(sha: string, file: string): Promise<string | undefined>
+  /** The bytes of a path at a commit, as they are (a binary, a UTF-16 file), or undefined when it isn't there. */
+  bytesAt(sha: string, file: string): Promise<Buffer | undefined>
   /** The files of a commit that match any glob (all of them when no glob is given). */
   lsTree(sha: string, globs?: readonly string[]): Promise<AppGitTreeEntry[]>
   /** Puts paths back as they are at the commit (index and folder); a path the commit lacks is deleted. */
@@ -79,6 +86,29 @@ export interface AppGit {
   /** Copies the commit and its history into a bare repository Foreman owns, made at `bareDir` when missing. */
   mirrorCommit(sha: string, bareDir: string): Promise<void>
   /**
+   * Fetches one branch of another repository (a URL, or a folder on this computer) into `refs/remotes/origin/<branch>` and gives
+   * its commit. Only objects and that ref come across: no working tree, hooks, config, stash or other branch. `env` is added to
+   * the hardened environment (the gh account a private repository is read with).
+   */
+  fetchRef(source: string, branch: string, env?: Record<string, string>): Promise<string>
+  /** A copy of `sha` in `dir` that is a repository, with its history, for a check that compares commits (D50). Scratch only. */
+  cloneTo(sha: string, dir: string): Promise<void>
+  /** The commits after `from` up to `to`, oldest first. */
+  commitsBetween(from: string, to: string): Promise<string[]>
+  /** The files a merge of the two commits would conflict in. Nothing is checked out or committed. */
+  mergeConflicts(ours: string, theirs: string): Promise<string[]>
+  /** `from..to` applied onto `onto`, in a new repository at `dir`, hooks off. The new head (kept in the app's git directory), or the conflicted files. */
+  rebase(onto: string, from: string, to: string, dir: string): Promise<{ head: string } | { conflicts: string[] }>
+  /** `git range-diff` of one series of commits against another. */
+  rangeDiff(fromA: string, toA: string, fromB: string, toB: string): Promise<string>
+  /** Every entry of a commit with its size. */
+  treeEntries(sha: string): Promise<RepoTreeEntry[]>
+  /** The head of one work order of an adopted repository (`refs/factory/orders/<n>`, D43a), or undefined. */
+  orderRef(seq: number): Promise<string | undefined>
+  setOrderRef(seq: number, sha: string): Promise<void>
+  /** Puts `main` at `sha` and makes the folder its files. Untracked files stay. `.factory/` is excluded from git from here on. */
+  checkoutAt(sha: string): Promise<void>
+  /**
    * Puts HEAD back on `main` at `sha`, leaving the folder's files as they are: a commit an agent made itself is taken out of the
    * history (Foreman makes every commit) while its work stays, uncommitted, for the next try.
    */
@@ -88,6 +118,8 @@ export interface AppGit {
 const SHA = /^[0-9a-f]{40}$/
 const TRAILER = /^[A-Za-z][A-Za-z0-9-]*: [^\r\n\0]+$/
 const BRANCH = 'main'
+const BRANCH_NAME = /^(?!-)(?!.*\.\.)[A-Za-z0-9._/-]+$/
+const FETCH_TIMEOUT_MS = 10 * 60_000
 
 /**
  * A repository the agent made one folder down (`git init sub` in the box, where only `/work/.git` is read-only) becomes a gitlink
@@ -97,7 +129,7 @@ const BRANCH = 'main'
 const SUBMODULES_OFF = ['-c', 'diff.ignoreSubmodules=all', '-c', 'submodule.recurse=false', '-c', 'status.submoduleSummary=false']
 
 /** Every subcommand this runner will start. */
-const ALLOWED = new Set(['init', 'status', 'add', 'commit', 'rev-parse', 'merge-base', 'diff', 'ls-tree', 'ls-files', 'cat-file', 'restore', 'rm', 'fetch', 'checkout', 'config', 'update-ref', 'symbolic-ref', 'read-tree', 'check-ignore'])
+const ALLOWED = new Set(['init', 'status', 'add', 'commit', 'rev-parse', 'merge-base', 'diff', 'ls-tree', 'ls-files', 'cat-file', 'restore', 'rm', 'fetch', 'checkout', 'config', 'update-ref', 'symbolic-ref', 'read-tree', 'check-ignore', 'rev-list', 'merge-tree', 'rebase', 'range-diff'])
 
 // The commands that read or write the folder's files: they get the folder as the work tree, and the folder is checked first. The
 // others (refs, objects, the index alone) run from inside the git directory and never open the folder.
@@ -120,21 +152,35 @@ interface RunOptions {
   guardConfig?: boolean
   /** Set the factory's commit identity for this command. */
   identity?: boolean
+  /** Keep standard output as bytes (`Ran.bytes`), for a file that may not be UTF-8 text. */
+  bytes?: boolean
 }
 
 interface Ran {
   code: number
   stdout: string
+  bytes?: Buffer
 }
 
-function exec(args: string[], cwd: string, env: Record<string, string>): Promise<Ran & { stderr: string }> {
+function exec(args: string[], cwd: string, env: Record<string, string>, timeout = 120_000): Promise<Ran & { stderr: string }> {
   return new Promise((resolve, reject) => {
     // Never a shell: the arguments reach git as they are.
-    execFile('git', args, { cwd, env, windowsHide: true, timeout: 120_000, maxBuffer: 64 * 1024 * 1024, shell: false, encoding: 'utf8' }, (err, stdout, stderr) => {
+    execFile('git', args, { cwd, env, windowsHide: true, timeout, maxBuffer: 64 * 1024 * 1024, shell: false, encoding: 'utf8' }, (err, stdout, stderr) => {
       if (!err) return resolve({ code: 0, stdout, stderr })
       const code = typeof (err as { code?: unknown }).code === 'number' ? ((err as { code: number }).code) : -1
       if (code > 0) return resolve({ code, stdout, stderr })
       reject(new Error(`git ${args.find((a) => ALLOWED.has(a)) ?? ''} failed: ${stderr.trim() || err.message}`))
+    })
+  })
+}
+
+function execBytes(args: string[], cwd: string, env: Record<string, string>): Promise<Ran & { stderr: string }> {
+  return new Promise((resolve, reject) => {
+    execFile('git', args, { cwd, env, windowsHide: true, timeout: 120_000, maxBuffer: 64 * 1024 * 1024, shell: false, encoding: 'buffer' }, (err, stdout, stderr) => {
+      if (!err) return resolve({ code: 0, stdout: '', bytes: stdout, stderr: stderr.toString('utf8') })
+      const code = typeof (err as { code?: unknown }).code === 'number' ? ((err as { code: number }).code) : -1
+      if (code > 0) return resolve({ code, stdout: '', bytes: stdout, stderr: stderr.toString('utf8') })
+      reject(new Error(`git ${args.find((a) => ALLOWED.has(a)) ?? ''} failed: ${stderr.toString('utf8').trim() || err.message}`))
     })
   })
 }
@@ -291,7 +337,7 @@ class AppGitImpl implements AppGit {
     if (o.guardConfig) pre.push(...(await configGuards(cwd, env, own ? this.repoOptions(tree) : [])))
     // check-ignore takes paths, not pathspecs, and refuses the magic that --literal-pathspecs sets.
     if (sub !== 'check-ignore') pre.push('--literal-pathspecs')
-    const ran = await exec([...pre, sub, ...args], cwd, env)
+    const ran = o.bytes ? await execBytes([...pre, sub, ...args], cwd, env) : await exec([...pre, sub, ...args], cwd, env)
     if (ran.code !== 0 && !(o.okCodes ?? []).includes(ran.code)) throw new Error(`git ${sub} failed: ${ran.stdout.trim() || ran.stderr.trim() || 'exit ' + ran.code}`)
     return ran
   }
@@ -421,6 +467,12 @@ class AppGitImpl implements AppGit {
     return (await this.run('cat-file', ['blob', blob])).stdout
   }
 
+  async bytesAt(sha: string, file: string): Promise<Buffer | undefined> {
+    const blob = await this.blobAt(sha, file)
+    if (!blob) return undefined
+    return (await this.run('cat-file', ['blob', blob], { bytes: true })).bytes
+  }
+
   async lsTree(sha: string, globs?: readonly string[]): Promise<AppGitTreeEntry[]> {
     const out = (await this.run('ls-tree', ['-r', '-z', '--full-tree', checkSha(sha)])).stdout
     const files: AppGitTreeEntry[] = []
@@ -504,6 +556,103 @@ class AppGitImpl implements AppGit {
     } finally {
       rmSync(holder, { recursive: true, force: true })
     }
+  }
+
+  async cloneTo(sha: string, dir: string): Promise<void> {
+    checkSha(sha)
+    dir = this.outsideFolder(dir, 'copy folder')
+    if (lexists(dir) && (!lstatSync(dir).isDirectory() || readdirSync(dir).length > 0)) throw new Error('The copy folder must be new or empty.')
+    mkdirSync(dir, { recursive: true })
+    await this.run('init', ['-q', '--template=', `--initial-branch=${BRANCH}`, '--', dir], { cwd: dir })
+    const own = path.join(dir, '.git')
+    await this.fetchInto(own, sha)
+    await this.run('checkout', ['--force', '--quiet', '-B', BRANCH, sha], { cwd: dir, gitDir: own, workTree: path.resolve(dir) })
+  }
+
+  async mergeConflicts(ours: string, theirs: string): Promise<string[]> {
+    const ran = await this.guarded('merge-tree', ['--write-tree', '--name-only', '--no-messages', '-z', checkSha(ours), checkSha(theirs)], { okCodes: [1] })
+    // The merged tree's id comes first, then each conflicted file.
+    return ran.code === 0 ? [] : [...new Set(ran.stdout.split('\0').slice(1).filter(Boolean))]
+  }
+
+  async rebase(onto: string, from: string, to: string, dir: string): Promise<{ head: string } | { conflicts: string[] }> {
+    checkSha(onto)
+    checkSha(from)
+    await this.cloneTo(to, dir)
+    dir = this.outsideFolder(dir, 'copy folder')
+    const own = path.join(dir, '.git')
+    await this.fetchInto(own, onto)
+    const at = { cwd: dir, gitDir: own, workTree: dir }
+    const ran = await this.run('rebase', ['--quiet', '--no-autosquash', '--no-gpg-sign', '--empty=keep', '--reapply-cherry-picks', '--onto', onto, from, checkSha(to)], { ...at, identity: true, okCodes: [1, 128] })
+    if (ran.code !== 0) {
+      const conflicts = (await this.run('diff', ['--name-only', '--diff-filter=U', '-z'], at)).stdout.split('\0').filter(Boolean)
+      await this.run('rebase', ['--abort'], { ...at, okCodes: [1, 128] })
+      if (!conflicts.length) throw new Error(`git rebase failed: ${ran.stdout.trim() || 'exit ' + ran.code}`)
+      return { conflicts }
+    }
+    const head = (await this.run('rev-parse', ['--verify', 'HEAD^{commit}'], at)).stdout.trim()
+    this.checkRepo()
+    await this.fetchFrom(own, this.gitDir, `+${head}:refs/factory/${head}`)
+    return { head }
+  }
+
+  async rangeDiff(fromA: string, toA: string, fromB: string, toB: string): Promise<string> {
+    return (await this.run('range-diff', ['--no-color', `${checkSha(fromA)}..${checkSha(toA)}`, `${checkSha(fromB)}..${checkSha(toB)}`])).stdout
+  }
+
+  async commitsBetween(from: string, to: string): Promise<string[]> {
+    const out = (await this.run('rev-list', ['--reverse', `${checkSha(from)}..${checkSha(to)}`])).stdout
+    return out.split('\n').map((l) => l.trim()).filter((l) => SHA.test(l))
+  }
+
+  async fetchRef(source: string, branch: string, extra: Record<string, string> = {}): Promise<string> {
+    if (source.startsWith('-') || !BRANCH_NAME.test(branch)) throw new Error('That isn’t a repository and branch the factory can fetch.')
+    this.checkRepo()
+    const ref = `refs/remotes/origin/${branch}`
+    const pre = [...hardenedGitOptions(), '-c', 'protocol.version=2', '-c', 'core.autocrlf=false', '-c', 'fetch.fsckObjects=true', `--git-dir=${this.gitDir}`]
+    const ran = await exec(
+      [...pre, 'fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--no-recurse-submodules', '--no-auto-gc', '--', source, `+refs/heads/${branch}:${ref}`],
+      this.gitDir,
+      { ...hardenedGitEnv(), ...extra, GIT_TERMINAL_PROMPT: '0' },
+      FETCH_TIMEOUT_MS
+    )
+    if (ran.code !== 0) throw new Error(`git fetch failed: ${ran.stderr.trim() || 'exit ' + ran.code}`)
+    return (await this.run('rev-parse', ['--verify', `${ref}^{commit}`])).stdout.trim()
+  }
+
+  async treeEntries(sha: string): Promise<RepoTreeEntry[]> {
+    const out = (await this.run('ls-tree', ['-r', '-l', '-z', '--full-tree', checkSha(sha)])).stdout
+    const entries: RepoTreeEntry[] = []
+    for (const line of out.split('\0')) {
+      const tab = line.indexOf('\t')
+      if (tab < 0) continue
+      const [mode, , blob, size] = line.slice(0, tab).split(/ +/)
+      entries.push({ path: line.slice(tab + 1), blob, mode, size: Number(size) || 0 })
+    }
+    return entries
+  }
+
+  async orderRef(seq: number): Promise<string | undefined> {
+    const r = await this.run('rev-parse', ['--verify', '--quiet', `refs/factory/orders/${Math.trunc(seq)}^{commit}`], { okCodes: [1, 128] })
+    const sha = r.stdout.trim()
+    return r.code === 0 && SHA.test(sha) ? sha : undefined
+  }
+
+  async setOrderRef(seq: number, sha: string): Promise<void> {
+    await this.run('update-ref', ['--no-deref', `refs/factory/orders/${Math.trunc(seq)}`, checkSha(sha)])
+  }
+
+  async checkoutAt(sha: string): Promise<void> {
+    checkSha(sha)
+    this.checkRepo()
+    mkdirSync(this.folder, { recursive: true })
+    await this.checkTree()
+    mkdirSync(path.join(this.gitDir, 'info'), { recursive: true })
+    await writeFile(path.join(this.gitDir, 'info', 'exclude'), '.factory/\nnode_modules/\n')
+    await this.run('symbolic-ref', ['HEAD', `refs/heads/${BRANCH}`])
+    await this.run('update-ref', ['--no-deref', `refs/heads/${BRANCH}`, sha])
+    await this.run('read-tree', ['--reset', '-u', sha], { cwd: this.folder, gitDir: this.gitDir, workTree: this.folder, guardConfig: true })
+    await this.checkTree()
   }
 
   async rewindTo(sha: string): Promise<void> {

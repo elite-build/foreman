@@ -167,7 +167,7 @@ describe('starting an app', () => {
   const fill = async () => {
     const user = start()
     await user.click(await screen.findByRole('button', { name: 'New app' }))
-    const asked = await dialog('Start an app from a plan')
+    const asked = await dialog('Start')
     expect(button('Start Shape', asked).disabled).toBe(true)
     await user.type(within(asked).getByRole('textbox', { name: 'Folder for the app' }), '/apps/ledger')
     await user.type(within(asked).getByRole('textbox', { name: 'Plan file' }), '/apps/plan.md')
@@ -549,5 +549,86 @@ describe('the floor', () => {
     await user.keyboard('{Control>}{Enter}{/Control}')
     expect(sent).toEqual([{ kind: 'order-add', appId: 'a1', requirement: 'Add dark mode' }])
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+})
+
+describe('an adopted repository', () => {
+  const repo = (over: Partial<NonNullable<FactoryAppPageView['repo']>> = {}): NonNullable<FactoryAppPageView['repo']> => ({
+    url: 'https://github.com/example/shop.git',
+    base: 'main',
+    commit: 'a'.repeat(40),
+    files: 3,
+    bytes: 2048,
+    profile: 'version = 1',
+    canRunBaseline: false,
+    canRequest: false,
+    ...over
+  })
+  const openApp = async (view: FactoryAppView, r: NonNullable<FactoryAppPageView['repo']>) => {
+    const page: FactoryAppPageView = { repo: r, folder: '/data/shop', plan: { path: r.url, sha256: 'a'.repeat(64), bytes: 1 }, target: 'web', runner: 'host', open: 0, packet: { hash: HASH, orders: [], answers: [] }, verifies: [], notVerified: [] }
+    fakeApi.factoryDetail = vi.fn(async () => ({ enabled: true, app: view, detail: null, page }) as FactoryDetail)
+    fakeState.factory = overview([view])
+    const user = start()
+    await user.click(screen.getByRole('tab', { name: 'App' }))
+    return user
+  }
+
+  it('confirms the profile text with the hash shown, and warns of an unprotected guard', async () => {
+    fakeApi.factoryProfileCheck = vi.fn(async () => ({ hash: NEXT, problems: [], unprotected: ['src/renderer/src/ui/**'] }))
+    const user = await openApp(app({ station: 'confirm', status: 'waiting' }, []), repo())
+    expect(await screen.findByText(NEXT)).toBeTruthy()
+    expect(screen.getByText('A work order could change the repository’s own guards')).toBeTruthy()
+    expect(screen.getByText('src/renderer/src/ui/**')).toBeTruthy()
+    await user.click(button('Confirm this profile'))
+    expect(sent).toEqual([{ kind: 'profile-confirm', appId: 'a1', toml: 'version = 1', hash: NEXT }])
+  })
+
+  it('keeps Confirm off while the text has problems', async () => {
+    fakeApi.factoryProfileCheck = vi.fn(async () => ({ problems: ['version: must be 1'], unprotected: [] }))
+    await openApp(app({ station: 'confirm', status: 'waiting' }, []), repo())
+    expect(await screen.findByText('version: must be 1')).toBeTruthy()
+    expect(button('Confirm this profile').disabled).toBe(true)
+  })
+
+  it('sets the ticked red tests aside, with when to look again', async () => {
+    const baseline = { commit: 'a'.repeat(40), at: '2026-12-25T10:00:00.000Z', environment: 'Windows', green: false, checks: [{ name: 'typecheck', outcome: 'passed' as const, ms: 4000 }], red: [{ id: 'tests/a.test.ts > adds' }], flaky: [] }
+    const user = await openApp(app({ station: 'baseline', status: 'blocked' }, []), repo({ baseline, canRunBaseline: true }))
+    await user.click(await screen.findByRole('checkbox', { name: 'tests/a.test.ts > adds' }))
+    await user.click(button('Set aside…'))
+    const asked = await dialog('Set tests aside')
+    await user.type(within(asked).getByRole('textbox', { name: 'Look at them again when' }), 'the clock is fixed')
+    await user.click(button('Set aside', asked))
+    expect(sent).toEqual([{ kind: 'quarantine', appId: 'a1', tests: ['tests/a.test.ts > adds'], reopenWhen: 'the clock is fixed' }])
+  })
+
+  it('does not call a newer profile text confirmed, and asks to confirm it', async () => {
+    fakeApi.factoryProfileCheck = vi.fn(async () => ({ hash: NEXT, problems: [], unprotected: [] }))
+    await openApp(app({ station: 'approve', status: 'done' }, []), repo({ confirmed: HASH, pending: true }))
+    expect(await screen.findByText('New text, not confirmed')).toBeTruthy()
+    expect(screen.queryByText('Confirmed')).toBeNull()
+    await waitFor(() => expect(button('Confirm this profile').disabled).toBe(false))
+  })
+
+  it('only reads in a window on another computer', async () => {
+    fakeState.computers = { viewing: 'desk' }
+    await openApp(app({ station: 'confirm', status: 'waiting' }, []), repo({ canRequest: true }))
+    expect(await screen.findByText('Factory profile')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Confirm this profile' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Start Shape' })).toBeNull()
+  })
+
+  it('adopts from the Start dialog with gh’s active account, on this computer once accepted', async () => {
+    fakeApi.githubAccounts = vi.fn(async () => [{ login: 'other', active: false }, { login: 'ada', active: true }])
+    const user = start()
+    await user.click(await screen.findByRole('button', { name: 'New app' }))
+    const asked = await dialog('Start')
+    await user.click(within(asked).getByRole('radio', { name: 'Existing repository' }))
+    await user.type(within(asked).getByRole('textbox', { name: 'Owner and name' }), 'example/shop')
+    await waitFor(() => expect((within(asked).getByRole('combobox', { name: 'GitHub account' }) as HTMLSelectElement).value).toBe('ada'))
+    await user.click(button('Copy and read it', asked))
+    const host = await dialog('Run agents on this computer, not sealed?')
+    await user.click(within(host).getByRole('checkbox'))
+    await user.click(button('Copy and read it', host))
+    expect(sent).toEqual([{ kind: 'adopt', name: 'shop', repo: 'example/shop', account: 'ada', base: 'main', runner: 'host', acceptNoSandbox: true }])
   })
 })

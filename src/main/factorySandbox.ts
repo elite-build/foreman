@@ -368,7 +368,7 @@ const shown = (p: string): string => shownPath(longPath(p), { home: longPath(os.
  * `p` with its longest existing part resolved by the OS, so a Windows 8.3 alias (`C:\Users\RUNNER~1`, as the temp folder often
  * is) reads as the long name the home folder has and is shown from `~`. What doesn't exist yet is kept as it was written.
  */
-function longPath(p: string): string {
+export function longPath(p: string): string {
   if (!path.isAbsolute(p)) return p
   let head = p
   const rest: string[] = []

@@ -145,6 +145,7 @@ import { factoryDetail, factoryOverview } from './factoryView'
 import { FactoryWindow, type FactoryHostParts } from './factoryWindow'
 import { FactoryEgress, FactoryKeyStore } from './factoryEgress'
 import { FactoryPublishing } from './factoryPublishing'
+import { FactoryAdopt } from './factoryAdopt'
 import { FactorySandbox } from './factorySandbox'
 import { FactoryRunners } from './factoryRunners'
 import { runnerChecks } from './factoryRunnerChecks'
@@ -437,6 +438,8 @@ export class Core {
   readonly factoryKey: FactoryKeyStore
   // Per-app publishing to the app's own repository (an opt-in per app), for `foreman factory publishing` and `publish`.
   readonly factoryPublishing: FactoryPublishing
+  // Adopting an existing repository (`foreman factory adopt`).
+  readonly factoryAdopt: FactoryAdopt
   // Where an app's git directory is: Foreman's data folder, outside the app folder (factoryStations/appGit.ts).
   readonly factoryGitDir: (appId: string) => string
   // What the Factory screen's actions run on (main/factoryWindow.ts).
@@ -1118,6 +1121,7 @@ export class Core {
     this.factoryKey = new FactoryKeyStore(secrets)
     this.factoryRunners = new FactoryRunners({ db: () => store.db, sandbox: this.factorySandbox, checks: runnerChecks({ dataDir: store.dir, key: () => this.factoryKey.get() }) })
     this.factoryPublishing = new FactoryPublishing({ db: () => store.db, dataDir: store.dir })
+    this.factoryAdopt = new FactoryAdopt({ factory: () => this.factory, dataDir: store.dir })
     this.factoryGitDir = (appId) => appGitDir(store.dir, appId)
     this.factoryEgress = new FactoryEgress({
       cli: dockerCli,
@@ -2096,6 +2100,7 @@ export class Core {
       factoryRunners: this.demoMode ? undefined : this.factoryRunners,
       factoryKey: this.factoryKey,
       factoryPublishing: this.demoMode ? undefined : this.factoryPublishing,
+      factoryAdopt: this.demoMode ? undefined : this.factoryAdopt,
       factoryGitDir: this.factoryGitDir
     }
   }
@@ -4537,6 +4542,7 @@ export class Core {
     factorySetup: () => this.factoryWindow.setup(),
     factoryAct: (action) => this.factoryWindow.act(action),
     factoryInspect: (input) => this.factoryWindow.inspect(input),
+    factoryProfileCheck: (input) => this.factoryWindow.profileCheck(input),
     factoryPublishView: (input) => this.factoryWindow.publishView(input),
     flowRunPreview: async (input) => this.flowRunPreview(input),
     startFlowRun: async (input) => this.startFlowRun(input),

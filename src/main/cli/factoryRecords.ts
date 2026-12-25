@@ -1,7 +1,7 @@
 // `foreman factory …`, the records group's methods (docs/research/software-factory-impl-2.md §4.9, §6): the records, the
 // scorecard, the target profiles and the line. All are reads; nothing here writes an event or a row. Shared helpers
 // (findTarget, appRefOf, wrap) come from './factory'.
-import { APP_LINE, ORDER_LINE, type LineDef } from '../../shared/factory'
+import { APP_LINE, ORDER_LINE, REPO_LINE, REPO_ORDER_LINE, type LineDef } from '../../shared/factory'
 import { BUILT_IN_PROFILES } from '../../shared/factoryProfiles'
 import {
   appRecords,
@@ -179,10 +179,18 @@ const targetShow: MethodDef = {
 const lineShow: MethodDef = {
   tier: 'read',
   async handle(host): Promise<FactoryLineShowResult> {
-    await factoryOn(host)
+    const factory = await factoryOn(host)
+    // The adopted repository's lines are shown once there is one.
+    const adopted = factory.apps().some((a) => a.source)
     const defs: FactoryLineShowResult['lines'] = [
       { kind: 'app', line: APP_LINE as unknown as LineDef<string> },
-      { kind: 'order', line: ORDER_LINE as unknown as LineDef<string> }
+      { kind: 'order', line: ORDER_LINE as unknown as LineDef<string> },
+      ...(adopted
+        ? [
+            { kind: 'app' as const, line: REPO_LINE as unknown as LineDef<string> },
+            { kind: 'order' as const, line: REPO_ORDER_LINE as unknown as LineDef<string> }
+          ]
+        : [])
     ]
     const lines: string[] = []
     for (const { kind, line } of defs) {

@@ -10,6 +10,7 @@ import type { StationContext, StationResult, StationRunner } from '../factory'
 import { FACTORY_MODELS, type StationKit } from './kit'
 import { PERSONAS, STATION_LIMITS, buildPrompt, type DataBlock } from './prompts'
 import { changedSince } from './scope'
+import { specRepo } from './specRepo'
 import { commitTrailer } from './trailer'
 
 const TRAILER_KEY = 'Foreman-Factory-Spec'
@@ -79,6 +80,7 @@ export const specStation = (kit: StationKit): StationRunner =>
     const { app, order } = ctx
     if (!order) return { outcome: 'fail', reason: 'The Spec station needs a work order.' }
     if (ctx.signal.aborted) return { outcome: 'fail', reason: 'Spec was stopped before it started.' }
+    if (app.source) return specRepo(kit, ctx, order)
     const paths = specPaths(order.seq)
     const own = [paths.spec, paths.scenarios]
     const git = kit.git(app)

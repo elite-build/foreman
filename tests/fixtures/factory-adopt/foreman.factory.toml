@@ -1,0 +1,164 @@
+# How the Foreman software factory works on this repository (docs/research/software-factory-adopt.md).
+# Read from main's git objects, never from a working folder. The owner confirms each change in Foreman.
+version = 1
+
+[repo]
+base = "main"
+
+[runner]
+# The suite is maintained on Windows (CI) and macOS (Nightly), not Linux; node-pty is native.
+default = "host"
+
+[env]
+CI = "1"
+# Tests and agent code never touch the installed Foreman's data (AGENTS.md: a disposable FOREMAN_DATA_DIR).
+FOREMAN_DATA_DIR = "{scratch}/foreman-data"
+NODE_OPTIONS = "--max-old-space-size=8192"
+
+[install]
+# What CI runs: no lifecycle scripts, no Electron download, then the one reviewed native rebuild.
+commands = ["npm ci --ignore-scripts --no-audit --no-fund", "npm rebuild node-pty"]
+cache = ["package-lock.json"]
+timeout_minutes = 15
+
+[[checks]]
+name = "typecheck"
+command = "npm run typecheck"
+timeout_minutes = 10
+
+[[checks]]
+name = "check:ui"
+command = "npm run check:ui"
+timeout_minutes = 10
+
+[[checks]]
+name = "build"
+command = "npm run build"
+timeout_minutes = 10
+
+[[checks]]
+name = "new-component boundary"
+command = "node scripts/check-new-components.mjs {base}"
+needs_git = true
+when = ["src/renderer/**"]
+timeout_minutes = 2
+
+[tests]
+runner = "vitest"
+all = "npx vitest run --reporter=json --maxWorkers=4"
+all_timeout_minutes = 45
+affected = "npx vitest related --run --passWithNoTests --reporter=json --maxWorkers=4 {files}"
+# test-changed.mjs's rule: 417 test files import the catalogues; check:ui checks them instead (also_when below).
+affected_ignore = [
+  "src/shared/i18n/de.ts", "src/shared/i18n/en.ts", "src/shared/i18n/es.ts", "src/shared/i18n/fr.ts",
+  "src/shared/i18n/ja.ts", "src/shared/i18n/ko.ts", "src/shared/i18n/pt-BR.ts", "src/shared/i18n/zh-CN.ts"
+]
+timeout_minutes = 15
+files = "npx vitest run --reporter=json --maxWorkers=1 {files}"
+assertion_errors = ["TestingLibraryElementError"]
+
+[[tests.also_when]]
+changed = ["src/renderer/**", "src/shared/i18n/**"]
+run = "npm run check:ui"
+
+[acceptance]
+mode = "in-repo"
+# vitest.config.ts includes tests/**/*.test.{ts,tsx}; visible tests ship with the PR.
+dir = "tests/factory"
+# Only in Verify's scratch copy; never committed, never in the checkout.
+withheld_dir = "tests/factory-withheld"
+command = "npx vitest run --reporter=json --maxWorkers=2 {files}"
+timeout_minutes = 10
+style = [
+  "Vitest. A renderer test starts with `// @vitest-environment jsdom` and uses Testing Library and user-event, asserting by role and accessible name.",
+  "Assert with expect (queryByRole plus expect(...).not.toBeNull()), so a missing control fails as an assertion.",
+  "Service tests use temporary directories and real Git repositories through tests/helpers.ts; no real credentials or user repositories.",
+  "Import only modules that exist on main; a new export is reached through a component or module that exists.",
+  "Text comes from src/shared/i18n: assert on the English catalogue's words (en.ts), not hard-coded strings."
+]
+examples = ["tests/promptTemplates.test.ts", "tests/labelBar.test.tsx", "tests/ui/Tag.test.tsx"]
+
+[protected]
+never = [
+  ".github/**", ".githooks/**", ".claude/**", ".foreman/factory.toml",
+  "AGENTS.md", "CLAUDE.md",
+  "package-lock.json", "tsconfig*.json", "vitest.config.ts", "electron.vite.config.ts",
+  "tests/setup.ts", "tests/globalSetup.ts",
+  "tests/designSystem*", "tests/contrast*", "tests/ui/coralBrandOnly*", "tests/newComponents*",
+  "tests/i18nCatalogue*", "tests/i18n.test.ts", "tests/contentA11y*", "tests/ui/componentKit*",
+  "tests/repositoryPolicy*", "tests/dependencyLicenses*", "tests/thirdPartyNotices*",
+  ".npmrc", ".yarnrc*", ".nvmrc", ".gitleaks.toml", ".gitleaksignore",
+  "scripts/check-*", "scripts/test-changed.mjs", "scripts/publication-paths.mjs", "scripts/postinstall.mjs", "scripts/release.mjs",
+  "src/renderer/src/ui/**", "src/shared/phoneContract.ts", "src/shared/protocol.ts",
+  "src/shared/cliCommandsFactory*.ts", "src/main/cli/factory*.ts",
+  "CHANGELOG.md", "LICENSE", "build/**",
+  "mocks/**", "mockups/**", "**/mock*.html"
+]
+with_approval = [
+  "src/main/db.ts", "docs/decisions.md",
+  "src/main/factory*", "src/main/factoryStations/**", "src/main/factoryProxy/**", "src/shared/factory*", "resources/factory/**",
+  "src/main/cli/policy.ts", "src/main/cli/token.ts", "src/main/secrets.ts", "src/main/mobile.ts",
+  "tests/**"
+]
+package_json = ["scripts", "engines", "overrides", "build", "version", "type", "main"]
+
+[[generated]]
+paths = ["docs/cli.md"]
+command = "npm run docs:cli"
+inputs = ["src/shared/cliCommands*.ts", "src/shared/cli/**", "scripts/cliDocs.mjs"]
+
+[[together]]
+when = "src/shared/i18n/en.ts"
+paths = ["src/shared/i18n/*.ts"]
+why = "A key added to en.ts goes into all eight locales with its interpolation parameters and plural forms."
+
+[[together]]
+when = "src/main/demo*.ts"
+paths = ["src/main/demo.ts"]
+why = "Bump DEMO_VERSION when the demo's seed changes."
+
+[review]
+checklist = [
+  "Every control comes from src/renderer/src/ui/ (exported on main); no raw button, input, select, textarea, ARIA role on a plain element or clickable div.",
+  "Feature CSS sets layout only; no new background, border, radius, shadow or outline beyond tests/designSystem.baseline.json.",
+  "No raw colours, font sizes or radii; coral (--accent) only where it is brand.",
+  "Every new string is in all eight locales (de, en, es, fr, ja, ko, pt-BR, zh-CN) with the same parameters; user content is not translated.",
+  "Every control has an accessible name; state is never shown by colour alone; it works with the keyboard.",
+  "No guard weakened, no baseline raised, no allowlist entry added, no test deleted, skipped (.skip, .todo, .only) or loosened.",
+  "Existing business logic, hooks, store and API clients are reused; no parallel implementation of something that exists.",
+  "Persisted shapes stay backward compatible; a shipped migration is never edited.",
+  "No secret in settings, logs, snapshots or fixtures; the renderer gets no raw Node or Electron capability."
+]
+sensitive = [
+  "src/main/factory*", "src/main/factoryStations/**", "src/main/factoryProxy/**", "src/main/cli/policy.ts", "src/main/cli/token.ts",
+  "src/main/secrets.ts", "src/main/mobile.ts", "src/main/connect*.ts", "src/shared/cliCommandsFactory*.ts", "src/main/cli/factory*.ts", "src/preload/**", "src/main/index.ts"
+]
+
+[guides]
+files = [
+  "AGENTS.md",
+  "docs/map.md#Areas and entry points",
+  "docs/design-system.md#Finding and choosing a component",
+  "docs/design-system.md#i18n",
+  ".claude/skills/create-pr/SKILL.md#6. Write the title and body"
+]
+
+[secrets]
+# The repository's own .gitleaks.toml (used by npm run check:security) is the scan's allowlist.
+gitleaks = ".gitleaks.toml"
+allow = []
+
+[pr]
+template = ".github/pull_request_template.md"
+title_rule = "The outcome, in plain words, sentence case, no prefix and no trailing period, under about 80 characters."
+release_note = "required"
+sections = { summary = "spec.summary", Why = "spec.why", "What changed" = "diff.files", UI = "ui", Verification = "verify", Compatibility = "compat", "Release note" = "spec.releaseNote" }
+
+[ci]
+runs_on_draft = false
+required = ["Types and design system", "Tests and build"]
+
+[docker]
+# Later (docs/research/software-factory-adopt.md §4.8); ignored until Docker supports adopted repos.
+image = "node-native"
+network = ["registry.npmjs.org", "nodejs.org"]

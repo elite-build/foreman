@@ -2,6 +2,7 @@
 // Flows switch. Its own file, not inside AUTOMATION_COMMANDS, whose set a test pins.
 import { TARGET_CHOICES } from './factoryProfiles'
 import type { CommandSpec } from './cliCommands'
+import { FACTORY_ADOPT_COMMANDS } from './cliCommandsFactoryAdopt'
 import { FACTORY_CONTROL_COMMANDS } from './cliCommandsFactoryControl'
 import { FACTORY_PUBLISHING_COMMANDS } from './cliCommandsFactoryPublishing'
 import { FACTORY_RUNNER_COMMANDS } from './cliCommandsFactoryRunner'
@@ -217,4 +218,4 @@ ${FACTORY_OFF_NOTE}`,
   }
 ]
 
-export const FACTORY_COMMANDS: CommandSpec[] = [...FACTORY_CORE_COMMANDS, ...FACTORY_CONTROL_COMMANDS, ...FACTORY_RECORDS_COMMANDS, ...FACTORY_PUBLISHING_COMMANDS, ...FACTORY_RUNNER_COMMANDS]
+export const FACTORY_COMMANDS: CommandSpec[] = [...FACTORY_CORE_COMMANDS, ...FACTORY_CONTROL_COMMANDS, ...FACTORY_RECORDS_COMMANDS, ...FACTORY_PUBLISHING_COMMANDS, ...FACTORY_RUNNER_COMMANDS, ...FACTORY_ADOPT_COMMANDS]

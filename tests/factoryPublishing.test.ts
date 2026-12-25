@@ -5,15 +5,15 @@ import { execFile } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
-import type { FactoryApp } from '../src/shared/factory'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { FactoryApp, FactoryOrder } from '../src/shared/factory'
 import { publishPlan, publishPlanText, type PublishInputs, type PublishPlan } from '../src/shared/factoryPublish'
 import { ForemanDb } from '../src/main/db'
 import { sha256Hex } from '../src/main/factory'
 import { hardenedGitEnv } from '../src/main/factoryPublish'
 import { allowedFirstPush, FactoryPublishing, allowedGh, allowedPush, publishedKey, publishingKey, type Exec, type ExecResult } from '../src/main/factoryPublishing'
 import { credentialHelperEnv } from '../src/main/github'
-import { appGitDir } from '../src/main/factoryStations/appGit'
+import { appGitDir, createAppGit } from '../src/main/factoryStations/appGit'
 import { git } from '../src/main/git'
 import { tempDir } from './helpers'
 
@@ -268,6 +268,37 @@ describe('publish', () => {
     expect(await r.remoteRef()).toBe('')
   })
 
+  it('never pushes the branch of a work order that was taken over, even one taken over while publishing ran', async () => {
+    const r = await rig()
+    r.on()
+    const { plan, hash } = r.planFor(r.sha)
+    const at = '2026-01-01T00:00:00.000Z'
+    const order = { id: 'o1', appId: APP_ID, seq: 1, spec: { title: 'Add a counter', scenarios: [] }, position: { station: 'pull-request', status: 'done', tries: {} }, spentCents: 0, createdAt: at, updatedAt: at } as unknown as FactoryOrder
+    r.db.putFactoryOrder({ ...order, discarded: true, reopenWhen: 'Taken over by hand.' })
+    await expect(r.publishing.publish(plan, hash)).rejects.toThrow(/taken over or discarded/)
+    expect(await r.remoteRef()).toBe('')
+    // Taken over after publishing started: the check right before the push stops it.
+    r.db.putFactoryOrder(order)
+    const mirror = vi.spyOn(Object.getPrototypeOf(createAppGit(r.folder, r.gd)), 'mirrorCommit')
+    mirror.mockImplementation(async () => void r.db.putFactoryOrder({ ...order, discarded: true }))
+    await expect(r.publishing.publish(plan, hash)).rejects.toThrow(/taken over or discarded/)
+    expect(r.calls.filter((c) => c.args.includes('push'))).toEqual([])
+    expect(await r.remoteRef()).toBe('')
+    mirror.mockRestore()
+  })
+
+  it('refuses a pull request whose title or body holds what looks like a secret, before anything runs', async () => {
+    const r = await rig()
+    r.on()
+    const { plan } = r.planFor(r.sha)
+    const token = `ghp_${'k7M'.repeat(12)}`
+    const leaky: PublishPlan = { ...plan, pr: { ...plan.pr, body: `${plan.pr.body}\nSee ${token}` } }
+    await expect(r.publishing.publish(leaky, sha256Hex(publishPlanText(leaky)))).rejects.toThrow(/looks like a secret/)
+    await expect(r.publishing.publish(leaky, sha256Hex(publishPlanText(leaky)))).rejects.not.toThrow(token)
+    expect(r.calls).toEqual([])
+    expect(await r.remoteRef()).toBe('')
+  })
+
   it('redacts the token from what gh says when the CI receipt can’t be read', async () => {
     const r = await rig()
     r.on()
@@ -373,6 +404,42 @@ describe('publish', () => {
     expect(await r.remoteRef(r.decoy)).toBe('')
     expect(existsSync(marker)).toBe(false)
     expect(existsSync(path.join(r.base, 'fsmonitor-ran'))).toBe(false)
+  })
+
+  it('edits an adopted repository’s pull request body again when the edit failed', async () => {
+    const r = await rig()
+    r.on()
+    // A plan of an adopted repository names the base it was verified on.
+    const adopted = (commit: string) => {
+      const plan = { ...r.planFor(commit).plan, verifiedBase: r.sha }
+      return { plan, hash: sha256Hex(publishPlanText(plan)) }
+    }
+    const first = adopted(r.sha)
+    await r.publishing.publish(first.plan, first.hash)
+    const next = adopted(await r.commitMore('two.txt'))
+    r.setPrFails(true)
+    await expect(r.publishing.publish(next.plan, next.hash)).rejects.toThrow('could not be updated')
+    r.setPrFails(false)
+    await r.publishing.publish(next.plan, next.hash)
+    expect(r.calls.filter((c) => c.command === 'gh' && c.args[1] === 'edit')).toHaveLength(2)
+    // Once it is edited, the same plan runs nothing more.
+    await r.publishing.publish(next.plan, next.hash)
+    expect(r.calls.filter((c) => c.command === 'gh' && c.args[1] === 'edit')).toHaveLength(2)
+  })
+
+  it('refuses an adopted repository’s plan whose commit is no longer the order’s verified one, as after a refresh', async () => {
+    const r = await rig()
+    r.on()
+    const plan = { ...r.planFor(r.sha).plan, verifiedBase: r.sha }
+    const at = '2026-01-01T00:00:00.000Z'
+    const order = { id: 'o1', appId: APP_ID, seq: 1, spec: { title: 'Add a counter', scenarios: [] }, position: { station: 'verify', status: 'running', tries: {} }, spentCents: 0, createdAt: at, updatedAt: at } as unknown as FactoryOrder
+    // Refreshed: the rebase cleared the verified commit.
+    r.db.putFactoryOrder(order)
+    await expect(r.publishing.publish(plan, sha256Hex(publishPlanText(plan)))).rejects.toThrow(/no longer what was verified/)
+    expect(await r.remoteRef()).toBe('')
+    r.db.putFactoryOrder({ ...order, verifiedCommit: r.sha })
+    await r.publishing.publish(plan, sha256Hex(publishPlanText(plan)))
+    expect(await r.remoteRef()).toBe(r.sha)
   })
 
   it('leases the push to the last sha it pushed: a branch that moved on the remote is not overwritten', async () => {

@@ -17,20 +17,24 @@ import {
   type FactoryOrderView,
   type FactoryOverview,
   type FactoryPullRequestView,
+  type FactoryRepoView,
   type FactoryShapeFileView,
   type FactoryTargetView
 } from '../shared/factoryView'
-import { MAX_TRIES, ORDER_LINE, ORDER_STATIONS, type FactoryApp, type FactoryEvent, type FactoryOrder, type TestOutcome } from '../shared/factory'
+import { LINE_ENDED, MAX_TRIES, ORDER_STATIONS, lineOf, type FactoryApp, type FactoryEvent, type FactoryOrder, type TestOutcome } from '../shared/factory'
+import { baselineVerdict, redId } from '../shared/factoryBaseline'
 import { FACTORY_FROZEN } from '../shared/factoryPaths'
+import { parseRepoProfile } from '../shared/factoryRepoProfile'
 import { runnerResidual, runnersIn, withRunnerResidual } from '../shared/factoryRunner'
 import { BUILT_IN_PROFILES } from '../shared/factoryProfiles'
 import { appRecords, appScorecard, orderRecord } from '../shared/factoryRecords'
 import { appRefOf, appRow, orderRow } from './cli/factory'
 import { BOX_STATIONS, sha256Hex, type FactoryService } from './factory'
 import { FACTORY_MODELS } from './factoryStations/kit'
+import { profileFingerprint } from './factoryStations/profile'
 import { STATION_LIMITS, type AgentStation } from './factoryStations/prompts'
 
-type Source = Pick<FactoryService, 'apps' | 'orders' | 'events' | 'holdOfApp' | 'holdOfOrder' | 'orderPacket' | 'appPacket'> & Partial<Pick<FactoryService, 'runnerOf' | 'haltedInfo'>>
+type Source = Pick<FactoryService, 'apps' | 'orders' | 'events' | 'holdOfApp' | 'holdOfOrder' | 'orderPacket' | 'appPacket'> & Partial<Pick<FactoryService, 'runnerOf' | 'haltedInfo' | 'profileDraft' | 'baselineOf'>>
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 const text = (v: unknown): v is string => typeof v === 'string' && v.length > 0
@@ -42,7 +46,7 @@ export function factoryLine(app: Pick<FactoryApp, 'line'>): FactoryLineView {
     name: app.line.name,
     version: app.line.version,
     stations: ORDER_STATIONS.map((station) => {
-      const who = ORDER_LINE.who[station]
+      const who = lineOf(app, 'order').who[station]
       const agent = who === 'agent' ? (station as AgentStation) : undefined
       return {
         station,
@@ -87,6 +91,50 @@ function shapeFiles(app: FactoryApp): FactoryShapeFileView[] {
   })
 }
 
+function fingerprintOf(text: string): string | undefined {
+  const parsed = parseRepoProfile(text).profile
+  return parsed && profileFingerprint(parsed)
+}
+
+/** An adopted repository's profile and Baseline, and what can be done with them as the app line stands. */
+function repoView(app: FactoryApp, view: FactoryAppView, factory: Source): FactoryRepoView | undefined {
+  const source = app.source
+  if (!source) return undefined
+  const { station, status } = app.position
+  const idle = status === 'done' && !view.orders.some((o) => !o.discarded && !LINE_ENDED.includes(o.status))
+  const asking = station === 'request' && status === 'waiting'
+  const profile = factory.profileDraft?.(app.id)
+  const { report, quarantine = [] } = factory.baselineOf?.(app.id) ?? {}
+  return {
+    url: source.url,
+    base: source.base,
+    commit: source.baseCommit ?? '',
+    files: source.files ?? 0,
+    bytes: source.bytes ?? 0,
+    ...(profile !== undefined ? { profile } : {}),
+    ...(source.profile ? { confirmed: source.profile.fingerprint } : {}),
+    ...(source.profile && profile !== undefined && fingerprintOf(profile) !== source.profile.fingerprint ? { pending: true } : {}),
+    ...(report
+      ? {
+          baseline: {
+            commit: report.commit,
+            at: report.at,
+            environment: report.environment,
+            green: baselineVerdict(report, quarantine).green,
+            checks: report.checks.map((c) => ({ name: c.name, outcome: c.outcome, ms: c.ms })),
+            red: report.red.map((test) => {
+              const aside = quarantine.find((q) => q.test === test.file || q.test === redId(test))
+              return { id: redId(test), ...(aside ? { reopenWhen: aside.reopenWhen } : {}) }
+            }),
+            flaky: report.flaky.map(redId)
+          }
+        }
+      : {}),
+    canRunBaseline: asking || idle || (station === 'baseline' && (status === 'blocked' || status === 'paused')),
+    canRequest: asking || idle
+  }
+}
+
 /** Shape's result, the app packet and Setup's result: the app's own pages. */
 function appPage(app: FactoryApp, view: FactoryAppView, factory: Source): FactoryAppPageView {
   const { packet, hash } = factory.appPacket(app.id)
@@ -95,7 +143,9 @@ function appPage(app: FactoryApp, view: FactoryAppView, factory: Source): Factor
   const questions = new Map((app.shape?.questions ?? []).map((q) => [q.id, q.text]))
   const verifies = profile ? [...profile.checks.map((c) => c.name), ...(profile.realInterface ? [profile.realInterface.kind] : [])] : []
   const runner = factory.runnerOf?.(app.id) ?? 'docker'
+  const repo = repoView(app, view, factory)
   return {
+    ...(repo ? { repo } : {}),
     folder: app.folder,
     runner,
     plan: { path: app.plan.path, sha256: app.plan.sha256, bytes: app.plan.bytes },

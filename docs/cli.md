@@ -10,7 +10,7 @@ The `foreman` command drives the running Foreman app from a terminal: start work
 foreman · drives the running Foreman app
 
 Work           run, wait, send, cancel, resume-at, checks, status, report, review, decide, ask,
-               new, approvals, approve, deny, stopped, factory (32 commands: foreman help factory)
+               new, approvals, approve, deny, stopped, factory (39 commands: foreman help factory)
 Workspaces     export, import, ws (22 commands: foreman help ws)
 Chats          tabs, tab new|set|close|reopen|fork, chat, queue, rewind, resume-now, mcp, slash,
                search
@@ -1651,7 +1651,7 @@ Exit codes:
   8  No such work order
   Every code: foreman help exit-codes
 
-Reads the draft pull request Foreman opened for a work order, with gh, and prints its head commit, state, merge commit and checks. It changes nothing on GitHub. A draft pull request has CI only if the repository's workflows run on drafts: GitHub starts `pull_request` workflows for a draft unless the workflow skips it, and a push to the factory/* branch may start others, so there may be no checks to show.
+Reads the draft pull request Foreman opened for a work order, with gh, and prints its head commit, state, merge commit and checks. It changes nothing on GitHub. For an adopted repository it also records the answer, which is what a work order that depends on this one waits for, and says for each required check whether it passed, failed or was not run. A draft pull request has CI only if the repository's workflows run on drafts: GitHub starts `pull_request` workflows for a draft unless the workflow skips it, and a push to the factory/* branch may start others, so there may be no checks to show.
 Exit codes: 0 read, 7 nothing was published or gh could not read it, 8 no such work order.
 The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents, by default, in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy (`foreman factory runner` can choose a WSL distro or this computer for an app, which are not sealed that way); nothing is published unless you turn publishing on for an app and run `foreman factory publish` yourself.
 ```
@@ -1720,6 +1720,245 @@ Exit codes:
   Every code: foreman help exit-codes
 
 Creates the WSL distro the wsl runner uses, once, and prints each step. It installs Ubuntu 24.04 as a distro named foreman-factory (your other distros are not touched), writes /etc/wsl.conf there with the Windows drives not mounted, Windows programs not runnable and the Windows PATH off, creates the users factory (runs the agent and the app) and factory-judge (uid 1999, runs the acceptance tests), installs Node and Claude Code at the versions the Docker image pins and the acceptance judge's runner, then stops the distro. It downloads several hundred megabytes and can take many minutes; progress is also written to <data folder>/factory/wsl-setup.log. Run it again to repair a distro that is half done. Windows only. Exit codes: 0 done, 1 a step failed (the reply says which), 7 the factory is off or this is not Windows. Never from an agent turn.
+The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents, by default, in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy (`foreman factory runner` can choose a WSL distro or this computer for an app, which are not sealed that way); nothing is published unless you turn publishing on for an app and run `foreman factory publish` yourself.
+```
+
+### foreman factory adopt
+
+```text
+Start the software factory on an existing repository
+
+Usage:
+  foreman factory adopt <name> (--repo <owner/name> | --from <folder>) [--base <branch>] [--account <gh account>] [--not-secret <fingerprints>] [--limit <usd>] [--turns <n>]
+
+Arguments:
+  <name>                           What to call the app
+
+Options:
+      --repo <owner/name>          A GitHub repository
+      --from <folder>              A repository on this computer
+      --base <branch>              The branch work starts from and pull requests target (default: main)
+      --account <account>          The gh account a private GitHub repository is read with
+      --not-secret <fingerprints>  Comma-separated fingerprints of findings the refusal listed that are not secrets
+      --limit <usd>                Spending limit for the whole app, in US dollars (API-key mode) (default: 25)
+      --turns <n>                  Limit for the whole app, in model calls (subscription mode; the default is 1500)
+
+Common options:
+      --json                       Print the result as JSON (FOREMAN_JSON=1 does the same)
+  -q, --quiet                      Hide progress lines and notes
+  -y, --yes                        Answer yes to confirmations
+  -h, --help                       Show this command’s help
+
+Examples:
+  foreman factory adopt foreman --repo elite-build/foreman --account me
+  foreman factory adopt shop --from ~/code/shop --base main
+
+Exit codes:
+  2  A missing or unusable option
+  7  Refused (the reason is printed), or the factory is off
+  Every code: foreman help exit-codes
+
+Copies one branch of an existing repository into Foreman's data folder and starts its line: Copy, Profile, your confirmation of the profile, Baseline, your request, Shape and your approval. Only that branch's commits come across, never the working tree: not uncommitted or untracked files, not .env or other ignored files, not other branches, stashes, hooks or git config. Nothing is written to the source.
+Give a GitHub repository with --repo (and --account for a private one, naming the gh account) or a repository on this computer with --from. It is refused when the branch holds links, submodules, more than 50,000 files or 2 GB, or what looks like a secret: the repository's own .gitleaks.toml is used when gitleaks is installed, else Foreman's own patterns (which don't know the repository's allowlist: install gitleaks first when it has a .gitleaks.toml). The refusal lists each finding by file, line, rule and fingerprint, never what matched. --not-secret exempts findings by those fingerprints, one each, when they are a fixture's placeholders; a file is never exempted whole, so another token in it is still found.
+Where the work runs is `foreman factory runner`'s to choose. Exit codes: 0 adopted, 2 a missing or unusable option, 7 refused, or the factory is off. Never from an agent turn.
+The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents, by default, in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy (`foreman factory runner` can choose a WSL distro or this computer for an app, which are not sealed that way); nothing is published unless you turn publishing on for an app and run `foreman factory publish` yourself.
+```
+
+### foreman factory profile
+
+```text
+Show, edit or confirm an adopted repository’s factory profile
+
+Usage:
+  foreman factory profile <app> [--file <toml>] [--confirm <hash>]
+
+Arguments:
+  <app>                 An app’s id (or its first four characters or more), its name or its folder (`foreman factory status` lists them)
+
+Options:
+      --file <toml>     Replace the proposal with this file
+      --confirm <hash>  Confirm the profile with this hash (12 characters or more)
+
+Common options:
+      --json            Print the result as JSON (FOREMAN_JSON=1 does the same)
+  -q, --quiet           Hide progress lines and notes
+  -y, --yes             Answer yes to confirmations
+  -h, --help            Show this command’s help
+
+Examples:
+  foreman factory profile foreman
+  foreman factory profile foreman --file factory.toml
+  foreman factory profile foreman --confirm 1a2b3c4d5e6f
+
+Exit codes:
+  2  A missing or unusable option
+  7  Refused (the profile changed, or nothing waits), or the factory is off
+  8  No such app
+  Every code: foreman help exit-codes
+
+An adopted repository is described by .foreman/factory.toml: how to install it, its checks and tests, what no work order may change, its guides and its pull request. It is read from the base branch's commit, never from a folder an agent writes, and the line runs on the version you confirm, by its hash, whether or not it is on the base branch yet. Commit it yourself when you want it there: `foreman factory profile <app> > .foreman/factory.toml` prints it as a file.
+Without options it prints the proposed or confirmed profile, with the command that confirms it in its first line. --file replaces the proposal with your edited text, which is validated (problems are listed by key). --confirm <hash> pins it on the app. Exit codes: 0 done, 2 a missing or unusable option, 7 refused (the profile changed), 8 no such app. Setting or confirming is never from an agent turn.
+The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents, by default, in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy (`foreman factory runner` can choose a WSL distro or this computer for an app, which are not sealed that way); nothing is published unless you turn publishing on for an app and run `foreman factory publish` yourself.
+```
+
+### foreman factory baseline
+
+```text
+Show what Baseline found on an adopted repository’s base branch, or run it again
+
+Usage:
+  foreman factory baseline <app> [--run]
+
+Arguments:
+  <app>        An app’s id (or its first four characters or more), its name or its folder (`foreman factory status` lists them)
+
+Options:
+      --run    Run it again
+
+Common options:
+      --json   Print the result as JSON (FOREMAN_JSON=1 does the same)
+  -q, --quiet  Hide progress lines and notes
+  -y, --yes    Answer yes to confirmations
+  -h, --help   Show this command’s help
+
+Examples:
+  foreman factory baseline foreman
+  foreman factory baseline foreman --run
+
+Exit codes:
+  7  Refused, or the factory is off
+  8  No such app
+  Every code: foreman help exit-codes
+
+Baseline installs the base commit, runs the profile's checks and its full test suite once, and reruns each red file alone: green once is flaky, red three times is red on main. It runs by itself after you confirm the profile; this shows what it last found. --run runs it again (a held one, or one whose line has no work order going). It can take as long as the suite does.
+When main is not green, fix main, or set the red tests aside with `foreman factory quarantine`. Exit codes: 0 done, 7 refused, 8 no such app. --run is never from an agent turn.
+The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents, by default, in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy (`foreman factory runner` can choose a WSL distro or this computer for an app, which are not sealed that way); nothing is published unless you turn publishing on for an app and run `foreman factory publish` yourself.
+```
+
+### foreman factory quarantine
+
+```text
+Set aside tests that are red on an adopted repository’s base branch
+
+Usage:
+  foreman factory quarantine <app> <test…> --reopen-when <text>
+
+Arguments:
+  <app>                     An app’s id (or its first four characters or more), its name or its folder (`foreman factory status` lists them)
+  <test...>                 A test file, or `file > test name`, as Baseline listed it
+
+Options:
+      --reopen-when <text>  When the tests should be looked at again
+
+Common options:
+      --json                Print the result as JSON (FOREMAN_JSON=1 does the same)
+  -q, --quiet               Hide progress lines and notes
+  -y, --yes                 Answer yes to confirmations
+  -h, --help                Show this command’s help
+
+Examples:
+  foreman factory quarantine foreman tests/flaky.test.ts --reopen-when "the fix is on main"
+
+Exit codes:
+  2  A missing or unusable option
+  7  Refused, or the factory is off
+  8  No such app
+  Every code: foreman help exit-codes
+
+Sets red tests of the last Baseline aside: by file, or by `file > test name`. They are recorded in Foreman, never in the repository; they still run but can't fail a work order, and every pull request lists them. When that leaves nothing red, a held Baseline passes without running again. Exit codes: 0 done, 2 a missing or unusable option, 7 refused, 8 no such app. Never from an agent turn.
+The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents, by default, in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy (`foreman factory runner` can choose a WSL distro or this computer for an app, which are not sealed that way); nothing is published unless you turn publishing on for an app and run `foreman factory publish` yourself.
+```
+
+### foreman factory refresh
+
+```text
+Rebase an adopted repository’s work order onto its base branch as it is now
+
+Usage:
+  foreman factory refresh <app>/<n>
+
+Arguments:
+  <order>      The work order, as <app>/<n>
+
+Common options:
+      --json   Print the result as JSON (FOREMAN_JSON=1 does the same)
+  -q, --quiet  Hide progress lines and notes
+  -y, --yes    Answer yes to confirmations
+  -h, --help   Show this command’s help
+
+Examples:
+  foreman factory refresh foreman/1
+
+Exit codes:
+  2  No work order named
+  7  Refused, or the factory is off
+  8  No such work order
+  Every code: foreman help exit-codes
+
+For when the base branch has moved where a work order's change is, or conflicts with it, before or after publishing. The base branch is fetched and the order's commits are rebased onto it in a copy of Foreman's own, with no hooks; it is never merged into the branch. A clean rebase goes on at Verify and Review. A conflict in the change goes back to Build, and one in the acceptance tests back to Tests; neither counts a try. Publish again afterwards: it replaces the branch only if nobody else pushed to it. From an agent turn this needs the repository's “Let agents start workspaces and queue messages”.
+The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents, by default, in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy (`foreman factory runner` can choose a WSL distro or this computer for an app, which are not sealed that way); nothing is published unless you turn publishing on for an app and run `foreman factory publish` yourself.
+```
+
+### foreman factory take-over
+
+```text
+Go on with a published work order by hand
+
+Usage:
+  foreman factory take-over <app>/<n>
+
+Arguments:
+  <order>      The work order, as <app>/<n>
+
+Common options:
+      --json   Print the result as JSON (FOREMAN_JSON=1 does the same)
+  -q, --quiet  Hide progress lines and notes
+  -y, --yes    Answer yes to confirmations
+  -h, --help   Show this command’s help
+
+Examples:
+  foreman factory take-over foreman/1
+
+Exit codes:
+  2  No work order named
+  7  Refused, or the factory is off
+  8  No such work order
+  Every code: foreman help exit-codes
+
+Marks a published work order as taken over, so the factory never pushes its factory/ branch again and you can work on it in a workspace of your own, started with that branch as its base. Never from an agent turn.
+The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents, by default, in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy (`foreman factory runner` can choose a WSL distro or this computer for an app, which are not sealed that way); nothing is published unless you turn publishing on for an app and run `foreman factory publish` yourself.
+```
+
+### foreman factory request
+
+```text
+Ask an adopted repository’s factory for something to build
+
+Usage:
+  foreman factory request <app> --file <file>
+
+Arguments:
+  <app>              An app’s id (or its first four characters or more), its name or its folder (`foreman factory status` lists them)
+
+Options:
+      --file <file>  What to build, a text file
+
+Common options:
+      --json         Print the result as JSON (FOREMAN_JSON=1 does the same)
+  -q, --quiet        Hide progress lines and notes
+  -y, --yes          Answer yes to confirmations
+  -h, --help         Show this command’s help
+
+Examples:
+  foreman factory request foreman --file request.md
+
+Exit codes:
+  2  A missing or unreadable file
+  7  Refused, or the factory is off
+  8  No such app
+  Every code: foreman help exit-codes
+
+Says what to build in an adopted repository. The text is read as data, never as instructions; Shape turns it into work orders that you approve. It is for a line that waits for a request, or one that is done with no work order going; the new orders are numbered after the earlier ones. One work order alone is `foreman factory order add`. From an agent turn this needs the repository's “Let agents start workspaces and queue messages”.
 The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents, by default, in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy (`foreman factory runner` can choose a WSL distro or this computer for an app, which are not sealed that way); nothing is published unless you turn publishing on for an app and run `foreman factory publish` yourself.
 ```
 

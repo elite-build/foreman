@@ -137,7 +137,7 @@ export const UNAVAILABLE_REMOTELY: ReadonlySet<Method> = new Set<Method>([
   'codexSignIn', 'codexSignInCancel', 'signInMcpServer', 'cancelMcpSignIn',
   'exportWorkspace', 'stageImport', 'importStaged', 'discardImport',
   // The software factory's actions are pressed at the computer whose factory it is.
-  'factorySetup', 'factoryAct', 'factoryInspect', 'factoryPublishView'
+  'factorySetup', 'factoryAct', 'factoryInspect', 'factoryProfileCheck', 'factoryPublishView'
 ])
 
 /**

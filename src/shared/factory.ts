@@ -21,7 +21,11 @@ export interface LineDef<S extends string> {
 export const ORDER_STATIONS = ['spec', 'approve', 'tests', 'build', 'verify', 'review', 'pull-request'] as const
 export type OrderStation = (typeof ORDER_STATIONS)[number]
 export const APP_STATIONS = ['shape', 'approve', 'setup'] as const
-export type AppStation = (typeof APP_STATIONS)[number]
+export type NewAppStation = (typeof APP_STATIONS)[number]
+// An adopted repository's app line (docs/research/software-factory-adopt.md, D41).
+export const REPO_APP_STATIONS = ['copy', 'profile', 'confirm', 'baseline', 'request', 'shape', 'approve'] as const
+export type RepoAppStation = (typeof REPO_APP_STATIONS)[number]
+export type AppStation = NewAppStation | RepoAppStation
 
 export const ORDER_LINE: LineDef<OrderStation> = {
   name: 'default',
@@ -45,10 +49,35 @@ export const APP_LINE: LineDef<AppStation> = {
   name: 'app',
   version: 1,
   stations: APP_STATIONS,
-  who: { shape: 'agent', approve: 'person', setup: 'foreman' },
+  // Each app line says who runs its own stations only; `AppStation` covers both lines'.
+  who: { shape: 'agent', approve: 'person', setup: 'foreman' } as Record<AppStation, Who>,
   failTo: {},
   sendBackTo: { approve: 'shape' },
   reopenTo: []
+}
+
+// D41: a finished line reopens at `request` (another request) or `baseline` (main or its lockfile moved).
+export const REPO_LINE: LineDef<AppStation> = {
+  name: 'repo',
+  version: 1,
+  stations: REPO_APP_STATIONS,
+  who: { copy: 'foreman', profile: 'foreman', confirm: 'person', baseline: 'foreman', request: 'person', shape: 'agent', approve: 'person' } as Record<AppStation, Who>,
+  failTo: {},
+  sendBackTo: { approve: 'shape' },
+  reopenTo: ['request', 'baseline']
+}
+
+// D42: a rebase onto a moved main sends a candidate back through Verify, so `verify` can be reopened too.
+export const REPO_ORDER_LINE: LineDef<OrderStation> = { ...ORDER_LINE, name: 'repo-order', reopenTo: ['build', 'spec', 'verify'] }
+
+/**
+ * The line an app or one of its work orders follows. `app.line` records the work-order line's name, so an adopted app is
+ * the one whose work orders follow `REPO_ORDER_LINE`.
+ */
+export function lineOf(app: { line: { name: string } }, on: 'app' | 'order'): LineDef<string> {
+  const repo = app.line.name === REPO_ORDER_LINE.name
+  if (on === 'order') return repo ? REPO_ORDER_LINE : ORDER_LINE
+  return repo ? REPO_LINE : APP_LINE
 }
 
 export interface LinePosition<S extends string> {
@@ -77,6 +106,8 @@ export type LineEvent<S extends string> =
   | { kind: 'pause'; reason: string }
   | { kind: 'resume' }
   | { kind: 'reopen'; to: S; note: string }
+  // An adopted repository's Refresh: the order's commits moved onto a newer base, and its line goes back to `to`.
+  | { kind: 'rebase'; to: S; note: string }
 
 export type LineRefusal = { code: 'not-allowed' | 'packet-changed'; message: string }
 export type LineStepResult<S extends string> = { ok: true; position: LinePosition<S> } | { ok: false; refusal: LineRefusal }
@@ -122,6 +153,8 @@ export function allowedEvents<S extends string>(line: LineDef<S>, at: LinePositi
   if (at.status === 'running' || at.status === 'waiting') kinds.push('limit', 'pause')
   if (at.status === 'paused' || at.status === 'blocked' || at.status === 'stopped') kinds.push('resume')
   if (at.status === 'done' && line.reopenTo.length > 0) kinds.push('reopen')
+  // Only the line a moved base can send back to Verify (D42), and never while a station or a person has it.
+  if (line.reopenTo.includes('verify' as S) && (at.status === 'done' || at.status === 'blocked' || at.status === 'paused')) kinds.push('rebase')
   if (!LINE_ENDED.includes(at.status)) kinds.push('stop')
   return kinds
 }
@@ -182,6 +215,9 @@ export function lineStep<S extends string>(line: LineDef<S>, at: LinePosition<S>
     case 'reopen':
       if (!line.reopenTo.includes(event.to)) return refuse('not-allowed', `A work order can't be reopened at ${event.to}.`)
       return { ok: true, position: enter(line, at, event.to) }
+    case 'rebase':
+      // No try is counted: the base moving is not the builder's failure.
+      return { ok: true, position: enter(line, at, event.to) }
     case 'stop':
       return { ok: true, position: { ...at, status: 'stopped', reason: event.reason ?? 'Stopped by you.' } }
   }
@@ -207,6 +243,13 @@ export interface FactoryScenario {
 export interface OrderSpec {
   title: string
   scenarios: FactoryScenario[]
+  // An adopted repository's orders only (D53, D55), each left out when absent: the paths it may change, the pull request's
+  // summary and Why, its release note lines, and the work orders that must merge first.
+  paths?: string[]
+  summary?: string
+  why?: string
+  releaseNote?: string[]
+  dependsOn?: number[]
 }
 export const MAX_SCENARIOS = 30
 export const MAX_TITLE = 120
@@ -317,7 +360,7 @@ export interface AppPacket {
   files?: Record<string, string>
   answers?: Record<string, { text: string; recommended: boolean }>
   estimate?: { turns?: number; cents?: number }
-  orders: { seq: number; title: string; scenarios: FactoryScenario[] }[]
+  orders: { seq: number; title: string; scenarios: FactoryScenario[]; paths?: string[]; releaseNote?: string[]; dependsOn?: number[] }[]
 }
 export interface OrderPacket {
   kind: 'order'
@@ -332,6 +375,11 @@ export interface OrderPacket {
   files?: Record<string, string>
   dependencies?: string[]
   packetCommit?: string
+  // An adopted repository's order (D55), each left out when absent.
+  paths?: string[]
+  summary?: string
+  why?: string
+  releaseNote?: string[]
 }
 
 const byId = (scenarios: readonly FactoryScenario[]): FactoryScenario[] =>
@@ -397,6 +445,10 @@ export function needsYou(
   const ask = (ref: string): string =>
     `read it with \`foreman factory show ${ref} --packet\`, then run \`foreman factory approve ${ref} --packet <hash>\`.`
   const unknownReset = (ref: string): string => ` The plan’s usage limit was reached and when it resets isn’t known: run \`foreman factory resume ${ref}\` once it has.`
+  if (app.status === 'waiting' && app.station === 'confirm') {
+    return `The app is waiting for you to confirm its profile: read it with \`foreman factory profile ${appRef}\`, then run \`foreman factory profile ${appRef} --confirm <hash>\`.`
+  }
+  if (app.status === 'waiting' && app.station === 'request') return `The app is waiting for your request: \`foreman factory request ${appRef} --file <file>\`.`
   if (app.status === 'waiting') return `The app is waiting at ${app.station} for you: ${ask(appRef)}`
   if (app.status === 'blocked') return `The app is blocked at ${app.station}.${because(app.reason)}`
   if (app.status === 'paused') {
@@ -422,6 +474,28 @@ export function needsYou(
   return undefined
 }
 
+export interface RepoSource {
+  kind: 'repo'
+  // The GitHub `owner/name`'s URL, or the absolute path of a repository on this computer. Never holds a token.
+  url: string
+  // The branch orders start from and pull requests target.
+  base: string
+  // Absent until Copy has run.
+  baseCommit?: string
+  // The gh account a private repository is read with.
+  account?: string
+  // Fingerprints of secret-scan findings the owner exempted when adopting, one finding each (never a whole file).
+  notSecrets?: string[]
+  // The base tree's size at Copy.
+  files?: number
+  bytes?: number
+  // Absent until the owner confirms the profile.
+  profile?: { blob: string; fingerprint: string }
+}
+// `factory_settings` keys of an adopted repository: the last Baseline's report, and the tests the owner set aside.
+export const baselineSetting = (appId: string): string => `baseline:${appId}`
+export const quarantineSetting = (appId: string): string => `quarantine:${appId}`
+
 export interface FactoryApp {
   // randomUUID
   id: string
@@ -433,8 +507,10 @@ export interface FactoryApp {
   // 'web' | 'auto' ('auto' becomes 'web' when the Shape stub passes)
   target: string
   profile: { name: string; version: number; fingerprint: string } | null
-  // ORDER_LINE's
+  // ORDER_LINE's, or REPO_ORDER_LINE's for an adopted repository
   line: { name: string; version: number }
+  // Set for an adopted repository (D40): what was copied, from where, and the profile the owner confirmed (D44).
+  source?: RepoSource
   limitCents: number
   spentCents: number
   // What the egress proxy metered, in micro-dollars (spentCents is this, rounded up to whole cents).
@@ -501,6 +577,7 @@ export interface FactoryOrder {
 }
 // The kinds that are moves along a line (what `lineStep` is given); the others are records beside it.
 export const LINE_KINDS: ReadonlySet<string> = new Set([
+  'rebase',
   'start',
   'station-start',
   'recovered',
@@ -536,6 +613,8 @@ export type FactoryEventKind =
   | 'artifact'
   | 'published'
   | 'ci-receipt'
+  // { tests, reopenWhen }: red tests of an adopted repository the owner set aside
+  | 'quarantined'
 export interface FactoryEvent {
   seq: number
   appId: string
@@ -575,6 +654,15 @@ export interface Evidence {
   notVerified?: string[]
   findings?: { severity: 'high' | 'medium' | 'low' | 'info'; file?: string; line?: number; text: string }[]
   ciReceipt?: { head: string; mergeSha?: string; runs: { id: number; job: string; conclusion: string }[]; note?: string }
+  // An adopted repository's Baseline: tests red once and green on a rerun, and red tests the owner set aside.
+  flaky?: string[]
+  quarantined?: string[]
+  // An adopted repository's Verify: changes outside the order's Paths, in sensitive paths and to existing tests; the generated
+  // files it made again; the tests that import the change; and the commits it searched for secrets.
+  scope?: { outside: string[]; sensitive: string[]; changedTests: string[] }
+  generated?: string[]
+  affected?: { files: number; flaky: string[]; quarantined: string[] }
+  secrets?: { commits: number; scanner: string }
 }
 
 // `skipped` and `neutral` never count as passed (lesson 5).
@@ -582,9 +670,10 @@ export const countsAsPassed = (o: TestOutcome): boolean => o === 'passed'
 
 const EVIDENCE_KEYS: Readonly<Record<string, readonly (keyof Evidence)[]>> = {
   setup: ['checks'],
+  baseline: ['checks', 'flaky', 'quarantined'],
   tests: ['checks'],
   build: ['checks'],
-  verify: ['results', 'checks', 'frozen', 'dependencies', 'howToTry', 'notVerified'],
+  verify: ['results', 'checks', 'frozen', 'dependencies', 'howToTry', 'notVerified', 'scope', 'generated', 'affected', 'secrets'],
   review: ['findings'],
   'pull-request': ['ciReceipt']
 }
@@ -648,6 +737,12 @@ export function evidenceProblems(station: string, e: unknown): string[] {
   if (has('dependencies')) shape('dependencies', e.dependencies, { added: strings, allowed: strings }, {}, out)
   if (has('howToTry') && !isStr(e.howToTry)) out.push('howToTry must be text.')
   if (has('notVerified') && !strings(e.notVerified)) out.push('notVerified must be a list of text.')
+  if (has('flaky') && !strings(e.flaky)) out.push('flaky must be a list of text.')
+  if (has('quarantined') && !strings(e.quarantined)) out.push('quarantined must be a list of text.')
+  if (has('scope')) shape('scope', e.scope, { outside: strings, sensitive: strings, changedTests: strings }, {}, out)
+  if (has('generated') && !strings(e.generated)) out.push('generated must be a list of text.')
+  if (has('affected')) shape('affected', e.affected, { files: isCount, flaky: strings, quarantined: strings }, {}, out)
+  if (has('secrets')) shape('secrets', e.secrets, { commits: isCount, scanner: isStr }, {}, out)
   if (has('findings')) each('findings', e.findings, out, (at, x) => shape(at, x, { severity: oneOf(SEVERITIES), text: isStr }, { file: isStr, line: isCount }, out))
   if (has('ciReceipt')) {
     const run: Check = exact(3, (x) => isCount(x.id) && isStr(x.job) && isStr(x.conclusion))

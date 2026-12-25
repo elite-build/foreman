@@ -136,6 +136,7 @@ function tokensOf(v: unknown): TokenCounts {
   return { input: num(v.input), output: num(v.output), write5m: num(v.write5m), write1h: num(v.write1h), read: num(v.read) }
 }
 
+// REPO_ORDER_LINE has these stations, in this order, with the same `who`, so an adopted app's orders are read the same way.
 const whoOf = (station: string): StationRecord['who'] => (ORDER_LINE.who as Record<string, StationRecord['who']>)[station] ?? 'foreman'
 const nextStation = (station: string): string | undefined => {
   const i = (ORDER_LINE.stations as readonly string[]).indexOf(station)

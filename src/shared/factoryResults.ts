@@ -283,6 +283,15 @@ export function parseResults(text: string, format: ResultsFormat | 'auto' = 'aut
   }
 }
 
+/** A failure named by one of a profile's assertion errors (Testing Library's, say) counts as an assertion. */
+export function withAssertionErrors(results: ParsedResults, names: readonly string[]): ParsedResults {
+  if (!names.length) return results
+  return {
+    ...results,
+    tests: results.tests.map((t) => (t.failure === 'error' && !t.suiteError && names.some((n) => t.message?.includes(n)) ? { ...t, failure: 'assertion' as const } : t))
+  }
+}
+
 // ---- per scenario ----
 
 export interface ScenarioResult {

@@ -15,7 +15,7 @@ ${FACTORY_OFF_NOTE}`
 const STATUS_DETAILS = `Says, for one app or for every app, the repository and gh account publishing is set up for and whether it can publish now. It is off when the factory is halted, or was halted after publishing was turned on.
 ${FACTORY_OFF_NOTE}`
 
-const RECEIPT_DETAILS = `Reads the draft pull request Foreman opened for a work order, with gh, and prints its head commit, state, merge commit and checks. It changes nothing on GitHub. A draft pull request has CI only if the repository's workflows run on drafts: GitHub starts \`pull_request\` workflows for a draft unless the workflow skips it, and a push to the factory/* branch may start others, so there may be no checks to show.
+const RECEIPT_DETAILS = `Reads the draft pull request Foreman opened for a work order, with gh, and prints its head commit, state, merge commit and checks. It changes nothing on GitHub. For an adopted repository it also records the answer, which is what a work order that depends on this one waits for, and says for each required check whether it passed, failed or was not run. A draft pull request has CI only if the repository's workflows run on drafts: GitHub starts \`pull_request\` workflows for a draft unless the workflow skips it, and a push to the factory/* branch may start others, so there may be no checks to show.
 Exit codes: 0 read, 7 nothing was published or gh could not read it, 8 no such work order.
 ${FACTORY_OFF_NOTE}`
 

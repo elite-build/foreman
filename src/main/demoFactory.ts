@@ -10,8 +10,12 @@
 //
 // The demo itself never moves them: the line is frozen there (FactoryHost.frozen), the doctor answers with a recording
 // (FactorySandbox's `demo`) and no Docker command or egress proxy starts (core.demoMode, set by index.ts).
+import type { RepoProfile } from '../shared/factoryRepoProfile'
+import { REPO_GUARDS_ARTIFACT, REPO_PROFILE_PATH, detectedGuards, repoProfileToml } from '../shared/factoryRepoProfile'
+import { redId, type BaselineReport } from '../shared/factoryBaseline'
+import { profileFingerprint } from './factoryStations/profile'
 import path from 'node:path'
-import { appPhase, type FactoryApp, type FactoryOrder, type FactoryQuestion, type LineEvent, type OrderSpec } from '../shared/factory'
+import { appPhase, baselineSetting, type FactoryApp, type FactoryOrder, type FactoryQuestion, type LineEvent, type OrderSpec } from '../shared/factory'
 import type { ForemanDb } from './db'
 import { FactoryService, sha256Hex, usageLimitReason, type StationEvidence, type StationResult, type StationRunners } from './factory'
 import { publishingKey } from './factoryPublishing'
@@ -30,6 +34,12 @@ export const LEDGER_NAME = 'ledger-desk'
 export const SHELF_NAME = 'shelf-api'
 /** The app's budget, in turns (model calls) on the owner's Claude subscription: a little under what five work orders take, so work order 4 meets it. */
 export const ACME_TURN_LIMIT = 400
+// An adopted repository (docs/research/software-factory-adopt.md): Foreman itself, never fetched or run in the demo.
+export const FOREMAN_NAME = 'foreman'
+// Two more adopted repositories, stopped where the owner is needed: one at its profile, with two guards left open, and one
+// held by its Baseline.
+export const PROMPT_KIT_NAME = 'prompt-kit'
+export const FIELD_NOTES_NAME = 'field-notes'
 
 const n = (id: string, text: string) => ({ id, kind: 'new' as const, text })
 const k = (id: string, text: string) => ({ id, kind: 'keep' as const, text })
@@ -375,6 +385,62 @@ const ACME_FILES = (spec: string): Record<string, string> => ({
   ])
 })
 
+const FOREMAN_PROFILE: RepoProfile = {
+  version: 1,
+  repo: { base: 'main' },
+  runner: { default: 'host' },
+  env: { CI: '1', FOREMAN_DATA_DIR: '{scratch}/foreman-data' },
+  install: { commands: ['npm ci --ignore-scripts', 'npm rebuild node-pty'], cache: ['package-lock.json'], timeout_minutes: 15 },
+  checks: [
+    { name: 'typecheck', command: 'npm run typecheck', timeout_minutes: 10 },
+    { name: 'check:ui', command: 'npm run check:ui', timeout_minutes: 10 },
+    { name: 'build', command: 'npm run build', timeout_minutes: 10 }
+  ],
+  tests: { runner: 'vitest', all: 'npx vitest run --reporter=json', all_timeout_minutes: 45, affected: 'npx vitest related --run --reporter=json {files}', timeout_minutes: 15, files: 'npx vitest run --reporter=json {files}' },
+  acceptance: { mode: 'in-repo', dir: 'tests/factory', withheld_dir: 'tests/factory-withheld', command: 'npx vitest run --reporter=json {files}', timeout_minutes: 10, style: ['Assert by role and accessible name.'], examples: ['tests/promptTemplates.test.ts'] },
+  protected: { never: ['.github/**', 'AGENTS.md', 'package-lock.json', 'src/renderer/src/ui/**', 'src/shared/phoneContract.ts'], with_approval: ['src/main/db.ts', 'tests/**'], package_json: ['scripts'] },
+  review: { checklist: ['Every new string is in all eight locales.'], sensitive: ['src/main/cli/policy.ts'] },
+  guides: { files: ['AGENTS.md'] }
+}
+
+const GUARDED_FILES = ['.github/workflows/ci.yml', 'AGENTS.md', 'package-lock.json', 'src/main/db.ts', 'src/renderer/src/ui/index.ts', 'src/shared/phoneContract.ts']
+const FOREMAN_FLAKY = { file: 'tests/terminalResize.test.ts', name: 'keeps the cursor' }
+const FIELD_NOTES_RED = { file: 'tests/sync.test.ts', name: 'keeps a note written offline' }
+const baselineReport = (at: string, red: BaselineReport['red'], flaky: BaselineReport['flaky']): BaselineReport => ({
+  commit: '8d4a2c91f0b73e5a6c14d9027bfe85a1c3406e72',
+  lock: '',
+  profile: profileFingerprint(FOREMAN_PROFILE),
+  at,
+  checks: FOREMAN_CHECKS,
+  red,
+  flaky,
+  installMs: 221_000,
+  suiteMs: 840_000,
+  environment: 'Windows 11, Node 24.4, 16 cores'
+})
+
+const FOREMAN_ORDERS: OrderSpec[] = [
+  { title: 'Save a prompt with a title and tags', scenarios: [n('S1', 'Saving a prompt with the tags “review, docs” shows both as tags in the picker'), n('S2', 'Searching the picker for a tag finds the prompts that have it'), k('S3', 'A prompt saved before tags existed still inserts its text')], paths: ['src/shared/types.ts', 'src/renderer/src/components/TemplatePicker.tsx', 'src/shared/i18n/en.ts'], releaseNote: ['Added: Tags on saved prompts.'] },
+  { title: 'Filter the prompt picker by tag', scenarios: [n('S1', 'Choosing a tag shows only the prompts that have it')], paths: ['src/renderer/src/components/TemplatePicker.tsx'], dependsOn: [1] },
+  { title: 'Count how often each prompt is used', scenarios: [n('S1', 'A prompt inserted twice shows “Used 2 times”')], paths: ['src/shared/types.ts'] },
+  { title: 'Export saved prompts as a file', scenarios: [n('S1', 'Export writes every saved prompt to a JSON file')], paths: ['src/main/**'] }
+]
+
+const FOREMAN_REQUEST = 'Save a prompt with a title and tags. Filter the prompt picker by tag. Count how often each prompt is used. Export saved prompts as a file.\n'
+const FOREMAN_CHECKS = [['typecheck', 74_000], ['check:ui', 141_000], ['build', 66_000]].map(([name, ms]) => ({ name: name as string, outcome: 'passed' as const, ms: ms as number }))
+const FOREMAN_COMMITS = ['3f9c1a7e0b2d48c6915a7e3d0c4b8f12a6d5e901', 'b71e04d2c9a85f3360d1e8a4f7c2905b13ae6d48']
+
+/** Verify's record for an adopted order: the hidden tests, the checks, the tests that import the change and the scope flags. */
+const repoEvidence = (commit: string, ids: readonly string[]): StationEvidence => ({
+  results: ids.map((id) => ({ id, outcome: 'passed' as const, commit, variations: { total: 2, passed: 2 } })),
+  checks: FOREMAN_CHECKS,
+  affected: { files: 212, flaky: ['tests/terminalResize.test.ts > keeps the cursor'], quarantined: [] },
+  scope: { outside: ['src/main/gitBackup.ts'], sensitive: [], changedTests: [] },
+  secrets: { commits: 2, scanner: 'gitleaks' },
+  howToTry: `Check out ${commit.slice(0, 12)}, run \`npm ci --ignore-scripts\`, then try it as the repository’s guides say.`,
+  notVerified: ['The app itself and its screens were not run.', 'The full test suite: the repository’s CI runs it on the pull request.']
+})
+
 type ApplyFn = (appId: string, orderId: string | undefined, event: LineEvent<string>, options?: { data?: Record<string, unknown>; patch?: Partial<FactoryOrder> }) => void
 
 /**
@@ -400,7 +466,27 @@ export async function seedFactory(seed: OrganizationSeed): Promise<void> {
   let verified = ''
   const stations: StationRunners = {
     app: {
+      copy: async () => ({ outcome: 'pass', note: 'Fetched main and checked the tree: no links, submodules or secrets.' }),
+      profile: async ({ app }) => ({
+        outcome: 'pass',
+        note: 'Read .foreman/factory.toml from the base commit.',
+        artifacts:
+          app.name === PROMPT_KIT_NAME
+            ? [
+                { name: REPO_GUARDS_ARTIFACT, text: JSON.stringify(detectedGuards(FOREMAN_PROFILE, GUARDED_FILES)) },
+                { name: REPO_PROFILE_PATH, text: repoProfileToml({ ...FOREMAN_PROFILE, protected: { ...FOREMAN_PROFILE.protected, never: FOREMAN_PROFILE.protected.never.filter((g) => !g.startsWith('src/')) } }) }
+              ]
+            : [{ name: REPO_PROFILE_PATH, text: repoProfileToml(FOREMAN_PROFILE) }]
+      }),
+      baseline: async ({ app }) =>
+        app.name === FIELD_NOTES_NAME
+          ? { outcome: 'hold', reason: `Main is not green: 1 red on main: ${redId(FIELD_NOTES_RED)}.`, reopenWhen: 'main passes, or you set the red tests aside' }
+          : { outcome: 'pass', note: 'Baseline of 8d4a2c91f0b7: Main is green. flaky: 1; set aside: 0.', evidence: { checks: FOREMAN_CHECKS, flaky: [redId(FOREMAN_FLAKY)], quarantined: [] } },
       shape: async ({ app }) => {
+        if (app.name === FOREMAN_NAME) {
+          const made = shapeOf(app, FOREMAN_ORDERS, '', [], 'Extends the saved prompt templates that are already there.')
+          return made.result.outcome === 'pass' ? { outcome: 'pass', orders: FOREMAN_ORDERS, app: made.result.app } : made.result
+        }
         if (app.name === LEDGER_NAME || app.name === SHELF_NAME) {
           const ledgerApp = app.name === LEDGER_NAME
           jump(ledgerApp ? 28 : 9)
@@ -442,23 +528,27 @@ export async function seedFactory(seed: OrganizationSeed): Promise<void> {
       }
     },
     order: {
-      spec: async ({ order }) => {
+      spec: async ({ app, order }) => {
+        if (app.name === FOREMAN_NAME) return { outcome: 'pass' }
         jump(order?.seq === 1 ? 4300 : 2000)
         return { outcome: 'pass' }
       },
       tests: async () => ({ outcome: 'pass', note: 'Wrote five acceptance tests: the four new scenarios fail as they should, the keep scenario passes.' }),
-      build: async () => {
+      build: async ({ app }) => {
+        if (app.name === FOREMAN_NAME) return { outcome: 'pass' }
         jump(3900)
         await writeFiles(acme, { 'src/csv.js': CSV_JS, 'test/csv.test.js': CSV_TEST, 'src/server.js': SERVER_WITH_CSV })
         await commitAll(acme, 'Export a report as CSV', 3800)
         return { outcome: 'pass' }
       },
-      verify: async () => {
+      verify: async ({ app, order }) => {
+        if (app.name === FOREMAN_NAME) return { outcome: 'pass', commit: FOREMAN_COMMITS[0], evidence: repoEvidence(FOREMAN_COMMITS[0], order!.spec.scenarios.map((s) => s.id)) }
         jump(3780)
         verified = await git('rev-parse', 'HEAD')
         return { outcome: 'pass', commit: verified, evidence: verifyEvidence(verified) }
       },
-      review: async () => {
+      review: async ({ app }) => {
+        if (app.name === FOREMAN_NAME) return { outcome: 'pass', commit: FOREMAN_COMMITS[0], evidence: { findings: [{ severity: 'low', text: 'The tag field accepts the same tag twice; it is shown once.' }] } }
         jump(3700)
         return { outcome: 'pass', commit: verified, evidence: reviewEvidence }
       },
@@ -591,6 +681,68 @@ export async function seedFactory(seed: OrganizationSeed): Promise<void> {
   jump(12)
   const shelf = await service.create({ folder: shelfFolder, plan: path.join(shelfFolder, 'plan.md'), target: 'api', turnLimit: 1500 })
   await settle(shelf)
+
+  // ---- Foreman, adopted: profile confirmed, Baseline green, a request shaped. Work order 1 is ready to publish, 2 waits at
+  // Approve, 3 is held because main moved where it changes things, 4 is queued. ----
+  const adoptedId = 'd3m0f0e0-0000-4000-8000-000000000001'
+  jump(5)
+  const adopted = await service.addAdopted({
+    id: adoptedId,
+    name: FOREMAN_NAME,
+    folder: path.join(root, FOREMAN_NAME),
+    turnLimit: 1500,
+    source: { kind: 'repo', url: 'https://github.com/example/foreman.git', base: 'main', baseCommit: '8d4a2c91f0b73e5a6c14d9027bfe85a1c3406e72', files: 3322, bytes: 38_000_000 }
+  })
+  await settle(adopted)
+  await service.confirmProfile(adoptedId, profileFingerprint(FOREMAN_PROFILE).slice(0, 12))
+  await settle(adopted)
+  await service.setRunner(adoptedId, 'host')
+  await service.submitRequest(adoptedId, FOREMAN_REQUEST)
+  await settle(adopted)
+  await approve(adopted)
+  await settle(adopted)
+  const own = (seq: number): FactoryOrder => service.orders(adoptedId).find((o) => o.seq === seq)!
+  const ago = (seq: number, event: LineEvent<string>, options?: Parameters<ApplyFn>[3]) => apply(adoptedId, own(seq).id, event, options)
+  await approve(adopted, own(1))
+  await settle(adopted)
+  ago(3, { kind: 'start' })
+  ago(3, { kind: 'station-start', station: 'spec' })
+  ago(3, { kind: 'pass', station: 'spec', packet: service.orderPacket(own(3).id).hash })
+  await approve(adopted, own(3))
+  await settle(adopted)
+  for (const station of ['tests', 'build'] as const) {
+    ago(3, { kind: 'station-start', station })
+    ago(3, { kind: 'pass', station })
+  }
+  const held = FOREMAN_COMMITS[1]
+  ago(3, { kind: 'station-start', station: 'verify' })
+  ago(3, { kind: 'pass', station: 'verify' }, { data: { ...repoEvidence(held, ['S1']), commit: held }, patch: { verifiedCommit: held } })
+  ago(3, { kind: 'station-start', station: 'review' })
+  ago(3, { kind: 'pass', station: 'review' }, { data: { findings: [], commit: held }, patch: { reviewedCommit: held } })
+  ago(3, { kind: 'station-start', station: 'pull-request' })
+  ago(3, { kind: 'hold', station: 'pull-request', reason: 'main moved where the change is (src/shared/types.ts), so what was verified isn’t what a merge would give. Run `foreman factory refresh foreman/3`.' })
+
+  db.putFactorySetting(baselineSetting(adoptedId), baselineReport(new Date(t).toISOString(), [], [FOREMAN_FLAKY]))
+
+  const stopped = async (id: string, name: string, minutes: number): Promise<FactoryApp> => {
+    jump(minutes)
+    const app = await service.addAdopted({
+      id,
+      name,
+      folder: path.join(root, name),
+      turnLimit: 1500,
+      runner: 'host',
+      source: { kind: 'repo', url: `https://github.com/example/${name}.git`, base: 'main', baseCommit: '8d4a2c91f0b73e5a6c14d9027bfe85a1c3406e72', files: 412, bytes: 6_200_000 }
+    })
+    await settle(app)
+    return app
+  }
+  await stopped('d3m0f0e0-0000-4000-8000-000000000002', PROMPT_KIT_NAME, 3)
+  const notes = await stopped('d3m0f0e0-0000-4000-8000-000000000003', FIELD_NOTES_NAME, 2)
+  await service.confirmProfile(notes.id, profileFingerprint(FOREMAN_PROFILE).slice(0, 12))
+  await settle(notes)
+  db.putFactorySetting(baselineSetting(notes.id), baselineReport(new Date(t).toISOString(), [FIELD_NOTES_RED], []))
+
   // Acme publishes to a made-up repository, so its Pull request page shows the dry run. Nothing is pushed: the demo has no publisher.
   db.putFactorySetting(publishingKey(first.id), { repo: 'ada-example/acme-reports', account: 'ada-example', armed: true, armedAt: new Date(t).toISOString() })
   // Its history moves where the app keeps it, out of the app folder, as every station's does.

@@ -2,7 +2,7 @@
 // Settings → Advanced → Experimental → Flows. An app is named by its id (or the start of it), its name or its folder; a
 // work order as <app>/<n>. Approving needs the exact packet `show --packet` printed, so it is admin: never from an agent turn.
 import path from 'node:path'
-import { APP_LINE, DEFAULT_APP_TURNS, DEFAULT_ORDER_TURNS, MAX_LIMIT_CENTS, ORDER_LINE, appPhase, currentOrder, needsYou, usdText, type AppStation, type LinePosition } from '../../shared/factory'
+import { lineOf, APP_LINE, DEFAULT_APP_TURNS, DEFAULT_ORDER_TURNS, MAX_LIMIT_CENTS, ORDER_LINE, appPhase, currentOrder, needsYou, usdText, type AppStation, type LinePosition } from '../../shared/factory'
 import type { FactoryApp, FactoryEvent, FactoryOrder } from '../../shared/factory'
 import type {
   FactoryAppRow,
@@ -25,6 +25,9 @@ import { FACTORY_RUNNERS, type FactoryRunner } from '../../shared/factoryRunner'
 import { FactoryError, holdAsk, type FactoryHold, type FactoryService } from '../factory'
 import { factoryKeyProblem } from '../factoryEgress'
 import { HardenedGit, publishDryRun } from '../factoryPublish'
+import { adoptedPublishInputs } from '../factoryRepoPublish'
+import { createAppGit } from '../factoryStations/appGit'
+import { githubEnvAsync } from '../github'
 import { checkedRunner } from './factoryRunnerCheck'
 import type { CliHost } from './host'
 import { CliCodedError } from './host'
@@ -42,7 +45,7 @@ export const CAPPED_FACTORY_REFUSAL =
   'A factory app can’t be started from this turn: it was started through an outside agent’s access, and starting an app is the user’s to approve. Ask the user to start it.'
 
 /** Every factory method refuses while the switch is off, and where this Foreman has no factory. */
-async function factoryOn(host: CliHost): Promise<FactoryService> {
+export async function factoryOn(host: CliHost): Promise<FactoryService> {
   if (!host.state().settings.flows) throw refused(FACTORY_OFF, '`foreman settings set experimental.flows on` does the same.')
   if (!host.factory) throw new CliCodedError('not-supported', 'This Foreman has no software factory.')
   await host.factory.start()
@@ -359,8 +362,9 @@ const approve: MethodDef = {
     const prefix = textParam(p, 'packet')
     await wrap(() => factory.approve({ appId: app.id, ...(order ? { orderId: order.id } : {}) }, prefix, ctx.window ? 'window' : 'cli'))
     const rows = rowsOf(factory, app.id)
-    const stations = (order ? ORDER_LINE : APP_LINE).stations as readonly string[]
-    const next = stations[stations.indexOf('approve') + 1]
+    const stations = lineOf(app, order ? 'order' : 'app').stations
+    // An adopted app's line ends at its approval: what goes on from there is its work orders.
+    const next = stations[stations.indexOf('approve') + 1] ?? 'its work orders'
     const ref = order ? `${rows.row.name}/${order.seq}` : rows.row.name
     const orderOut = order ? rows.orderRows.find((o) => o.id === order.id) : undefined
     return { app: rows.row, ...(orderOut ? { order: orderOut } : {}), text: `Approved ${ref}: it goes on to ${next}.` }
@@ -412,6 +416,14 @@ const doctor: MethodDef = {
   }
 }
 
+async function adoptedInputs(factory: FactoryService, app: FactoryApp, order: FactoryOrder, gitDir: string) {
+  const account = app.source?.account
+  const env = account ? await githubEnvAsync(account) : undefined
+  return adoptedPublishInputs({ git: createAppGit(app.folder, gitDir), ...factory.repoFacts(app), events: factory.events(app.id), ...(env ? { env } : {}) }, app, order).catch((e) => {
+    throw refused(`The base branch couldn’t be checked, so no plan was made: ${e instanceof Error ? e.message : String(e)}`)
+  })
+}
+
 const publish: MethodDef = {
   tier: 'admin',
   async handle(host, params, ctx): Promise<FactoryPublishResult> {
@@ -421,9 +433,9 @@ const publish: MethodDef = {
     const given = textParam(p, 'plan', { optional: true })
     // A real publish names the plan it was shown, so what is pushed is what was read.
     if (!dryRun && !given) throw refused(PUBLISH_NEEDS_PLAN)
-    const base = textParam(p, 'base', { optional: true }) ?? 'main'
     const { app, order } = findTarget(factory, textParam(p, 'order'))
     if (!order) throw invalid('Name a work order as <app>/<n>, for example acme/1.')
+    const base = textParam(p, 'base', { optional: true }) ?? app.source?.base ?? 'main'
     const publishing = host.factoryPublishing
     const record = publishing?.record(app.id)
     if (!dryRun && !publishing) throw new CliCodedError('not-supported', 'This Foreman cannot publish.')
@@ -433,7 +445,8 @@ const publish: MethodDef = {
     if (!dryRun && factory.stationRunning(app.id)) throw refused(`A station is running for ${app.name}; publish when it finishes.`)
     // Reads rows and one commit object from the app's git directory (never the app folder), outside the service's queue; nothing is written.
     const gitDir = host.factoryGitDir?.(app.id)
-    const run = await publishDryRun(app, order, factory.events(app.id), { ...(record ? { optIn: { repo: record.repo, account: record.account } } : {}), base }, gitDir ? new HardenedGit(app.folder, undefined, gitDir) : undefined)
+    const adopted = app.source && gitDir ? await adoptedInputs(factory, app, order, gitDir) : undefined
+    const run = await publishDryRun(app, order, factory.events(app.id), { ...(record ? { optIn: { repo: record.repo, account: record.account } } : {}), base, ...(adopted ? { adopted } : {}) }, gitDir ? new HardenedGit(app.folder, undefined, gitDir) : undefined)
     const result = { dryRun, ...(ctx.window && run.files ? { files: run.files } : {}), ...(run.plan ? { plan: run.plan } : {}), ...(run.hash ? { hash: run.hash } : {}), blockers: run.blockers, text: run.text }
     if (dryRun || !run.plan || !run.hash || !publishing) return result
     if (given !== run.hash) throw refused('The plan has changed since the one you named.', 'Run the command with --dry-run again and read the new plan.')

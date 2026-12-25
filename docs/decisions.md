@@ -34,6 +34,14 @@ A heading with the date and the decision as a statement, then four short paragra
 
 Don't delete or rewrite an entry that no longer holds. Add a new entry, and put `**Superseded** by <new entry's heading>.` as the old entry's first line.
 
+## 2026-12-25: The factory works on existing repositories, cloned into its data folder, described by a committed `.foreman/factory.toml`
+
+**Decision.** An adopted repository is a factory app with a `source`, on lines of its own (`repo`, `repo-order`). Foreman fetches git objects into its data folder; the profile is read from the base branch's objects and confirmed by hash. New apps from a plan are unchanged.
+
+**Why.** Every station assumed an empty folder and a built-in starter. A profile read from the working folder could be rewritten by the agent it constrains.
+
+**Turned down.** Working in the owner's checkout (untracked secrets and hooks would come along); a separate kind of object (every view and record would fork); adding stations to the existing lines (their events would fold differently). See [the plan](research/software-factory-adopt.md).
+
 ## 2026-12-25: The Factory screen acts; the CLI is an alternative
 
 **Decision.** Every factory action is a button in the desktop window, run by the same handler `foreman factory` runs, with the command still beside it. This supersedes the read-only rule (D38 in research/software-factory-impl-2.md). Only the desktop window of the computer running the factory may act: the methods are window scope, so the phone, a browser and a window viewing another computer are refused. It asks first for Approve (with the packet hash), Publish (repo, branch, commit), turning publishing on, running on this computer (a ticked list of what agents can reach), saving or removing the token, Halt, Unhalt, Discard and creating a repository.

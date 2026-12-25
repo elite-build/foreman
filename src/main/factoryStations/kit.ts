@@ -2,7 +2,7 @@
 // git, the blob store, the target's profile and starter, scratch folders, the app's publishing opt-in, the
 // kill switch and the clock. Frozen by G0: a station slice replaces its own file and never edits this one; the pieces
 // behind it (box.ts, agent.ts, appGit.ts, ../factoryStarters.ts) are replaced whole by their slices.
-import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, rm, stat } from 'node:fs/promises'
 import path from 'node:path'
 import type { FactoryApp, FactoryEvent, FactoryOrder } from '../../shared/factory'
 import type { TargetProfile } from '../../shared/factoryProfiles'
@@ -17,6 +17,8 @@ import { createAgent } from './agent'
 import { appGitDir, createAppGit, type AppGit } from './appGit'
 import { createBox } from './box'
 import { resolveProfile } from './profile'
+import type { GitleaksScan } from './secretScan'
+import { githubEnvAsync } from '../github'
 
 export type { AppGit } from './appGit'
 
@@ -96,6 +98,18 @@ export interface StationKit {
   halted(): string | null
   planText(appId: string): string
   now(): number
+  // The runner this station's runs go to. Only the stations of an adopted repository ask.
+  runner?(appId: string): FactoryRunner
+  // Foreman's own records about an app (`factory_settings`), and where an app's installed `node_modules` are cached.
+  records?: { get<T>(key: string): T | undefined; put(key: string, value: unknown): void }
+  cacheDir?(appId: string, key: string): string
+  // The last text of a named artifact of an app's line (the request, say).
+  artifact?(appId: string, name: string): string | undefined
+  // The app's work orders (to wait for one another, D43), and the environment a private source repository is read with.
+  orders?(appId: string): FactoryOrder[]
+  sourceEnv?(account: string): Promise<Record<string, string>>
+  // The secret scan's gitleaks; the installed one when not given.
+  gitleaks?: GitleaksScan
 }
 
 export interface StationDeps {
@@ -123,8 +137,26 @@ export const FACTORY_MODELS: Record<'shape' | 'spec' | 'tests' | 'build' | 'revi
 export const HALTED_SETTING = 'halted'
 export const publishingSetting = (appId: string): string => `publishing:${appId}`
 
+// A scratch folder older than this was left by a run that never ended (Foreman quit or crashed mid-station): no station runs
+// that long, and an adopted repository's copies hold its installed node_modules, a gigabyte or more each.
+export const STALE_SCRATCH_MS = 24 * 60 * 60_000
+
+/** Removes the scratch folders a run left behind, by age; what is younger may belong to a run going on now. */
+export async function sweepScratch(root: string, now = Date.now()): Promise<string[]> {
+  const removed: string[] = []
+  for (const name of await readdir(root).catch(() => [] as string[])) {
+    const dir = path.join(root, name)
+    const at = await stat(dir).catch(() => undefined)
+    if (!at || now - at.mtimeMs < STALE_SCRATCH_MS) continue
+    await rm(dir, { recursive: true, force: true }).catch(() => undefined)
+    removed.push(name)
+  }
+  return removed
+}
+
 export function createStationKit(deps: StationDeps): StationKit {
   const box = createBox(deps)
+  let swept: Promise<unknown> | undefined
   return {
     box,
     agent: createAgent(deps, box),
@@ -137,6 +169,7 @@ export function createStationKit(deps: StationDeps): StationKit {
     // Foreman's own scratch folders, under its data folder and never inside an app's (D30).
     async scratch(appId, label) {
       const root = path.join(deps.dataDir, 'factory-scratch')
+      await (swept ??= sweepScratch(root))
       await mkdir(root, { recursive: true })
       const dir = await mkdtemp(path.join(root, `${appId.replace(/[^a-z0-9]/gi, '').slice(0, 8) || 'app'}-${label.replace(/[^a-z0-9-]/gi, '-').slice(0, 24)}-`))
       return { dir, dispose: () => rm(dir, { recursive: true, force: true }) }
@@ -152,6 +185,15 @@ export function createStationKit(deps: StationDeps): StationKit {
       return typeof s === 'object' && typeof s.reason === 'string' ? s.reason : ''
     },
     planText: (appId) => deps.db().factoryPlanText(appId) ?? '',
-    now: () => Date.now()
+    now: () => Date.now(),
+    runner: (appId) => deps.runners?.stationRunner(appId) ?? 'docker',
+    orders: (appId) => deps.db().factoryOrders(appId),
+    sourceEnv: (account) => githubEnvAsync(account),
+    artifact: (appId, name) => {
+      const last = deps.db().factoryEvents(appId, { orderId: null }).filter((e) => e.kind === 'artifact' && e.data.name === name).at(-1)
+      return typeof last?.data.sha256 === 'string' ? deps.db().factoryBlob(last.data.sha256) : undefined
+    },
+    records: { get: (key) => deps.db().factorySetting(key), put: (key, value) => deps.db().putFactorySetting(key, value) },
+    cacheDir: (appId, key) => path.join(deps.dataDir, 'factory', 'cache', appId.replace(/[^a-z0-9]/gi, '').slice(0, 8), key.replace(/[^a-z0-9]/gi, ''))
   }
 }

@@ -3,7 +3,7 @@
 // tables work and the pinned models are priced.
 import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { mkdir, readdir, stat, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, stat, utimes, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -12,7 +12,7 @@ import { FactoryService, STATION_WRITES, type StationContext } from '../src/main
 import { PRICES } from '../src/main/factoryProxy/proxy'
 import { makeStations } from '../src/main/factoryStations'
 import { appGitDir } from '../src/main/factoryStations/appGit'
-import { FACTORY_MODELS, HALTED_SETTING, createStationKit, publishingSetting, type StationKit } from '../src/main/factoryStations/kit'
+import { FACTORY_MODELS, HALTED_SETTING, STALE_SCRATCH_MS, createStationKit, publishingSetting, type StationKit } from '../src/main/factoryStations/kit'
 import { ORDER_LINE, type FactoryApp, type FactoryOrder, type OrderStation } from '../src/shared/factory'
 import { WEB_PROFILE, type TargetProfile } from '../src/shared/factoryProfiles'
 import { judgeResidual } from '../src/main/factoryJudge'
@@ -46,7 +46,7 @@ describe('makeStations', () => {
   it('gives every station of both lines a runner, and nothing else', async () => {
     const { kit } = await kitRig()
     const stations = makeStations(kit)
-    expect(Object.keys(stations.app).sort()).toEqual(['setup', 'shape'])
+    expect(Object.keys(stations.app).sort()).toEqual(['baseline', 'copy', 'profile', 'setup', 'shape'])
     expect(Object.keys(stations.order).sort()).toEqual(['build', 'pull-request', 'review', 'spec', 'tests', 'verify'])
     // They are exactly the order's stations that are not a person's.
     expect(ORDER_LINE.stations.filter((s) => ORDER_LINE.who[s] !== 'person').sort()).toEqual(Object.keys(stations.order).sort())
@@ -61,7 +61,7 @@ describe('makeStations', () => {
     for (const [name, run] of Object.entries(stations.order)) results.push([`order.${name}`, (await run(bare)).outcome])
     // Not one of them is the month-1 stub: with no plan, no shape, no pin, no baseline, no candidate and no verified commit, each holds or fails.
     for (const [name, outcome] of results) expect(['hold', 'fail'], name).toContain(outcome)
-    expect(results).toHaveLength(8)
+    expect(results).toHaveLength(11)
     // And without an order the order stations fail, as the stubs never did.
     for (const [name, run] of Object.entries(stations.order)) expect((await run(ctxOf())).outcome, name).toBe('fail')
   })
@@ -196,10 +196,11 @@ describe('the writes each station may make', () => {
   it('is one table: Shape its shape and Setup its setup; Spec’s files, Tests’ baseline, Build’s candidate, Pull request’s publish', () => {
     expect(STATION_WRITES).toEqual({
       app: { shape: ['shape'], setup: ['setup'] },
-      order: { spec: ['files', 'dependencies', 'packetCommit'], tests: ['baseline'], build: ['candidateCommit'], 'pull-request': ['publish'] }
+      order: { spec: ['files', 'dependencies', 'packetCommit'], tests: ['baseline'], build: ['candidateCommit'], 'pull-request': ['publish'], rebase: ['packetCommit', 'baseline', 'candidateCommit'] }
     })
     const stations: readonly string[] = ORDER_LINE.stations
-    for (const station of Object.keys(STATION_WRITES.order)) expect(stations).toContain(station as OrderStation)
+    // `rebase` is Refresh's event, not a station.
+    for (const station of Object.keys(STATION_WRITES.order).filter((s) => s !== 'rebase')) expect(stations).toContain(station as OrderStation)
   })
 })
 
@@ -276,6 +277,17 @@ describe('createStationKit', () => {
     expect(kit.planText('nope')).toBe('')
     expect(Math.abs(kit.now() - Date.now())).toBeLessThan(5000)
     expect(db.factoryBlob(sha)).toBe('a spec')
+  })
+
+  it('removes the scratch folders a run that never ended left behind, by age, the first time it makes one', async () => {
+    const { kit, dir } = await kitRig()
+    const root = path.join(dir, 'factory-scratch')
+    for (const name of ['old-verify-1', 'new-verify-2']) await mkdir(path.join(root, name, 'tree', 'node_modules'), { recursive: true })
+    const old = new Date(Date.now() - STALE_SCRATCH_MS - 60_000)
+    await utimes(path.join(root, 'old-verify-1'), old, old)
+    const made = await kit.scratch('a1', 'verify-3')
+    expect((await readdir(root)).sort()).toEqual(['new-verify-2', path.basename(made.dir)].sort())
+    await made.dispose()
   })
 
   it('says whether the factory is halted, and why, from its settings', async () => {

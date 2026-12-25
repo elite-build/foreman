@@ -43,7 +43,7 @@ export async function checkInside(root: string, rel: string): Promise<void> {
 }
 
 /** Writes `text` at `rel` below `root`, making folders as needed. Throws when any part of the path is a link or not a folder. */
-export async function writeInside(root: string, rel: string, text: string): Promise<void> {
+export async function writeInside(root: string, rel: string, text: string | Uint8Array): Promise<void> {
   const { file, exists } = await walk(root, rel, true)
   // A variation replacing a visible test of the same name is the point, so an existing plain file is replaced: removed first,
   // then made new (`wx`), so a hard link put there by something that ran in the folder is never written through.

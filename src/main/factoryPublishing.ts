@@ -6,16 +6,17 @@
 // with an empty hooks folder and no fsmonitor. (git still parses the folder's config while it reads those objects; the
 // hardened options outrank what it could set, and no hook runs for a read.)
 // Only a few commands can run, and `run` refuses anything else: `git push` to a `factory/*` branch, `gh pr create` and
-// `gh pr view`, and, for a repository the Factory screen creates, `gh repo view`, `gh repo create --private` and the one
+// `gh pr view`, `gh pr edit --body-file` (to bring a republished pull request's body up to date), and, for a repository the Factory screen creates, `gh repo view`, `gh repo create --private` and the one
 // `git push` that creates its `main`. Each in exactly the shape publishing builds.
 import { execFile } from 'node:child_process'
 import path from 'node:path'
 import type { FactoryApp } from '../shared/factory'
-import { isGithubLogin, isRefSafe, parseUpstream, publishPlanText, type PublishPlan } from '../shared/factoryPublish'
+import { factoryBranch, isGithubLogin, isRefSafe, parseUpstream, publishPlanText, type PublishPlan } from '../shared/factoryPublish'
 import { linksIn } from '../shared/factoryVerify'
 import type { ForemanDb } from './db'
 import { sha256Hex } from './factory'
 import { hardenedGitEnv, hardenedGitOptions } from './factoryPublish'
+import { tokenRule } from '../shared/factorySecrets'
 import { appGitDir, createAppGit } from './factoryStations/appGit'
 import { ghActiveAccountAsync, githubEnvAsync } from './github'
 
@@ -124,8 +125,8 @@ export const repoViewArgs = (repo: string): string[] => ['repo', 'view', repo, '
 export const repoCreateArgs = (repo: string): string[] => ['repo', 'create', repo, '--private']
 
 /**
- * `gh pr create --draft` with the body on standard input, or `gh pr view --json` of one pull request: no other gh command,
- * and only in the shape publishing builds. The repository, base and factory branch are checked, and the title can't start
+ * `gh pr create --draft` with the body on standard input, `gh pr view --json` of one pull request, or `gh pr edit` of its
+ * body alone: no other gh command, and only in the shape publishing builds. The repository, base and factory branch are checked, and the title can't start
  * with a dash, so no value can be read as an option.
  */
 export function allowedGh(args: readonly string[]): boolean {
@@ -141,6 +142,7 @@ export function allowedGh(args: readonly string[]): boolean {
     if (args.length !== shape.length || args.some((a, i) => a !== shape[i])) return false
     return !!parseUpstream(repo) && isRefSafe(base) && BRANCH.test(head) && isRefSafe(head) && base !== head && title.trim() !== '' && !title.startsWith('-')
   }
+  if (args[1] === 'edit') return args.length === 7 && PR_URL_ONLY.test(args[2]) && args[3] === '--repo' && !!parseUpstream(args[4]) && args[5] === '--body-file' && args[6] === '-'
   if (args[1] === 'view') return args.length === 7 && PR_URL_ONLY.test(args[2]) && args[3] === '--repo' && !!parseUpstream(args[4]) && args[5] === '--json' && args[6] === VIEW_FIELDS
   return false
 }
@@ -263,6 +265,16 @@ export class FactoryPublishing {
     }
   }
 
+  /**
+   * Refuses a plan whose work order was taken over or discarded: the factory never pushes its branch again (§4.6). And, for an
+   * adopted repository, one whose commit is no longer the order's verified one: a refresh while this ran made it stale.
+   */
+  private notTakenOver(app: FactoryApp, plan: PublishPlan): void {
+    const order = this.db.factoryOrders(plan.appId).find((o) => factoryBranch(app.name, o.seq) === plan.branch)
+    if (order?.discarded) throw new Error(`Work order ${order.seq} was taken over or discarded, so the factory doesn’t push ${plan.branch}; nothing was published.`)
+    if (plan.verifiedBase && order && order.verifiedCommit !== plan.commit) throw new Error(`Work order ${order.seq} was refreshed or built again since this plan was made, so ${plan.commit.slice(0, 12)} is no longer what was verified; nothing was published.`)
+  }
+
   private mirrorOf(appId: string): string {
     return path.join(this.deps.dataDir, 'factory', 'mirrors', `${appId.replace(/[^a-z0-9]/gi, '').slice(0, 8) || 'app'}.git`)
   }
@@ -292,10 +304,13 @@ export class FactoryPublishing {
     if (plan.pr.repo !== plan.repo || !allowedGh(plan.pr.args) || plan.pr.args.join('\n') !== prCreateArgs(plan.pr).join('\n')) {
       throw new Error('The plan’s pull request is not one publishing opens (a draft in the opted-in repository, from its factory branch, with a title that is not an option), so nothing was published.')
     }
+    // A pull request never carries a secret: the commits were scanned at Verify, and its words are scanned here.
+    if (tokenRule(plan.pr.title) || tokenRule(plan.pr.body)) throw new Error('The pull request’s title or body holds what looks like a secret (a token of a real shape), so nothing was published. Send the work order back with what to take out.')
     const prior = this.published(plan.appId, plan.branch)
-    if (prior?.url && prior.head === plan.commit) return { url: prior.url, head: prior.head }
+    if (prior?.url && prior.head === plan.commit && (!plan.verifiedBase || prior.planHash === hash)) return { url: prior.url, head: prior.head }
     const app = this.db.factoryApps().find((a) => a.id === plan.appId)
     if (!app) throw new Error('That factory app is gone.')
+    this.notTakenOver(app, plan)
 
     const ghEnv = await this.accountEnv(plan.account)
     const secrets = [ghEnv.GH_TOKEN, ghEnv.GITHUB_TOKEN].filter((t): t is string => !!t)
@@ -321,18 +336,29 @@ export class FactoryPublishing {
     const mirror = this.mirrorOf(plan.appId)
     await appGit.mirrorCommit(plan.commit, mirror)
 
-    // The kill switch, once more, right before anything leaves this computer.
+    // The kill switch, once more, right before anything leaves this computer, and the order still the factory's: a take-over
+    // while this ran (the service's queue isn't this one) stops the push.
     this.recheck(plan.appId)
+    this.notTakenOver(app, plan)
     if (signal?.aborted) throw new Error('Publishing was stopped before the push.')
     const remote = this.deps.remoteUrl ? this.deps.remoteUrl(plan) : plan.remoteUrl
     const lease = prior?.head ?? ''
     const push = [...hardenedGitOptions(), `--git-dir=${mirror}`, 'push', '--no-verify', '--porcelain', `--force-with-lease=refs/heads/${plan.branch}:${lease}`, remote, plan.refspec]
     const pushed = await this.run('git', push, { cwd: mirror, env, ...(signal ? { signal } : {}) })
     if (pushed.code !== 0) throw new Error(`The push to ${plan.repo} failed: ${clean(pushed.stderr || pushed.stdout) || `exit ${pushed.code}`}`)
-    const record: PublishedRecord = { head: plan.commit, planHash: hash, at: this.iso(), ...(prior?.url ? { url: prior.url } : {}) }
+    // Until an adopted repository's body is brought up to date, the record keeps the old plan's hash, so publishing again retries.
+    const record: PublishedRecord = { head: plan.commit, planHash: prior?.url && plan.verifiedBase ? prior.planHash : hash, at: this.iso(), ...(prior?.url ? { url: prior.url } : {}) }
     this.db.putFactorySetting(publishedKey(plan.appId, plan.branch), record)
 
-    if (prior?.url) return { url: prior.url, head: plan.commit }
+    if (prior?.url && !plan.verifiedBase) return { url: prior.url, head: plan.commit }
+    if (prior?.url) {
+      // An adopted repository's body says which commit was verified and on what, so a new push brings it up to date.
+      this.recheck(plan.appId)
+      const edited = await this.run('gh', ['pr', 'edit', prior.url, '--repo', plan.repo, '--body-file', '-'], { cwd: mirror, env, stdin: plan.pr.body, ...(signal ? { signal } : {}) })
+      if (edited.code !== 0) throw new Error(`The branch ${plan.branch} was pushed, but the pull request's body could not be updated: ${clean(edited.stderr || edited.stdout) || `exit ${edited.code}`}. Publish again to retry.`)
+      this.db.putFactorySetting(publishedKey(plan.appId, plan.branch), { ...record, planHash: hash })
+      return { url: prior.url, head: plan.commit }
+    }
     // And again before the pull request: a halt during the push stops the rest.
     this.recheck(plan.appId)
     if (signal?.aborted) throw new Error(`The branch ${plan.branch} was pushed, but publishing was stopped before the draft pull request was opened. Publish again to open it.`)

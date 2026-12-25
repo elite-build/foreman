@@ -6,7 +6,10 @@ import type { StationRunner } from '../factory'
 import type { Evidence, FactoryEvent } from '../../shared/factory'
 import type { AppGit, StationKit } from './kit'
 import { FACTORY_MODELS } from './kit'
-import { PERSONAS, STATION_LIMITS, buildPrompt, type DataBlock } from './prompts'
+import { PERSONAS, REPO_PERSONA, STATION_LIMITS, buildPrompt, type DataBlock } from './prompts'
+import { repoChecklist, checklistFindings, CHECKLIST_FORMAT } from './reviewRepo'
+import { repoProfileOf } from './profile'
+import { repoRules } from './shapeRepo'
 
 type Finding = NonNullable<Evidence['findings']>[number]
 const SEVERITIES: readonly Finding['severity'][] = ['high', 'medium', 'low', 'info']
@@ -148,14 +151,26 @@ export const reviewStation =
       text: JSON.stringify(evidence, null, 2)
     })
 
+    // An adopted repository adds its own rules and a checklist that has to be answered line by line.
+    let rules: DataBlock[] = []
+    let checklist: string[] = []
+    if (app.source) {
+      const profile = repoProfileOf(app, kit.blobs.get)
+      rules = await repoRules(git, profile, order.packetCommit ?? base)
+      checklist = repoChecklist(profile, await git.diffNames(base, candidate), evidence.scope)
+      const moved = kit.records?.get<{ head: string; text: string } | null>(`rangeDiff:${order.id}`)
+      if (moved?.head === candidate) data.push({ label: 'what-the-rebase-changed (git range-diff)', text: moved.text })
+      data.push({ label: 'checklist', text: checklist.map((line, i) => `${i + 1}. ${line}`).join('\n') })
+    }
+
     const scratch = await kit.scratch(app.id, `review-${order.seq}`)
     let res
     try {
       await git.exportTo(candidate, scratch.dir)
       res = await kit.agent.run({
         station: 'review',
-        persona: PERSONAS.review,
-        prompt: buildPrompt({ task: TASK, data }),
+        persona: app.source ? PERSONAS.review + REPO_PERSONA : PERSONAS.review,
+        prompt: buildPrompt({ task: checklist.length ? `${TASK}\n${CHECKLIST_FORMAT}` : TASK, ...(rules.length ? { rules } : {}), data }),
         tools: 'read',
         model: FACTORY_MODELS.review,
         maxTurns: STATION_LIMITS.review.turns,
@@ -173,7 +188,9 @@ export const reviewStation =
     const parsed = parseFindings(res.finalText)
     if ('problem' in parsed) return HOLD(parsed.problem, 'The review runs again.')
 
-    const findings = parsed.findings
+    const answered = checklistFindings(res.finalText, checklist)
+    if ('problem' in answered) return HOLD(answered.problem, 'The review runs again.')
+    const findings = [...parsed.findings, ...answered.findings]
     const blocking = findings.filter((f) => BLOCKING.includes(f.severity))
     if (blocking.length) {
       const lines = blocking.map((f) => `${f.severity}${f.file ? ` ${f.file}${f.line ? `:${f.line}` : ''}` : ''}: ${f.text}`)

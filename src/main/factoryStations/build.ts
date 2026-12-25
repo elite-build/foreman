@@ -11,6 +11,7 @@ import { FACTORY_MODELS, type StationKit } from './kit'
 import { linksIn } from '../../shared/factoryVerify'
 import { scriptsHash } from './pins'
 import { PERSONAS, STATION_LIMITS, buildPrompt } from './prompts'
+import { buildRepo } from './buildRepo'
 import { changedSince } from './scope'
 
 type Baseline = NonNullable<FactoryOrder['baseline']>
@@ -80,6 +81,7 @@ export const buildStation =
     // With no baseline there are no frozen tests to hold the builder to, and nothing to build against: hold, never pass.
     if (!baseline) return { outcome: 'hold', reason: 'Build needs the baseline Tests committed, and this order has none.', reopenWhen: 'Tests has passed for this order.' }
 
+    if (app.source) return buildRepo(kit, ctx, order, baseline)
     const git = kit.git(app)
     const profile = kit.profile(app as FactoryApp)
     const frozen = frozenSet(profile)

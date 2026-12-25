@@ -15,12 +15,13 @@
 // quits. NOT_SEALED says so in every order that ran here.
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { mkdir, rm, symlink } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
+import os from 'node:os'
 import net from 'node:net'
 import path from 'node:path'
 import { bundledClaudeExecutable, agentBaseEnv, findOnPath, isWindows, killProcessTree, treeSpawnOptions } from '../platform'
 import { realProbe, findGitSh, gitUnixBin } from '../shells'
-import { realAppFolder } from '../factorySandbox'
+import { longPath, realAppFolder } from '../factorySandbox'
 import { JUDGE_BIN } from '../factoryJudge'
 import { appGitDir, createAppGit } from './appGit'
 import { DEFAULT_OUTPUT_BYTES, attach, supervise, type RunChild, type Started } from './boxIo'
@@ -43,6 +44,55 @@ export function hostEnv(base: Record<string, string>, platform: string = process
   // cmd.exe (npm's script shell on Windows) looks in the current folder, the app's, before PATH unless this is set.
   if (platform === 'win32') env.NoDefaultCurrentDirectoryInExePath = '1'
   return env
+}
+
+/**
+ * For an adopted repository's runs, so a slip doesn't act as the owner: gh reads an empty config folder, git an empty global
+ * config with the factory's identity and no credential helper. It is accident prevention, not a boundary (NOT_SEALED).
+ */
+export async function guardedLogins(dir: string): Promise<Record<string, string>> {
+  const config = path.join(dir, 'gitconfig')
+  await writeFile(config, '[user]\n\tname = Foreman Factory\n\temail = factory@foreman.invalid\n[init]\n\tdefaultBranch = main\n')
+  await mkdir(path.join(dir, 'gh'), { recursive: true })
+  return {
+    FOREMAN_DATA_DIR: path.join(dir, 'foreman-data'),
+    GH_CONFIG_DIR: path.join(dir, 'gh'),
+    GIT_CONFIG_GLOBAL: config,
+    GIT_CONFIG_COUNT: '1',
+    GIT_CONFIG_KEY_0: 'credential.helper',
+    GIT_CONFIG_VALUE_0: '',
+    GIT_TERMINAL_PROMPT: '0'
+  }
+}
+
+// Compared as the OS resolves them, so a Windows 8.3 alias (`C:\\Users\\RUNNER~1`) or a link to the folder can't read as outside it.
+const insideOf = (outer: string, inner: string): boolean => {
+  const rel = path.relative(longPath(path.resolve(outer)).toLowerCase(), longPath(path.resolve(inner)).toLowerCase())
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel))
+}
+
+/**
+ * The environment of an adopted repository's run: the profile's (D57), then the guards, which it can't undo. The login
+ * guards always win. Its `FOREMAN_DATA_DIR` stands only when it is an absolute folder outside the folders the run sees, not
+ * Foreman's own data folder, one holding it or one inside it (but its scratch); else the run's scratch one is used, so no
+ * test reaches real data.
+ */
+export function adoptedEnv(env: Record<string, string>, guards: Record<string, string>, at: { folders: readonly string[]; dataDir: string }): Record<string, string> {
+  const out = { ...env }
+  for (const [k, v] of Object.entries(guards)) if (k !== 'FOREMAN_DATA_DIR') out[k] = v
+  const data = out.FOREMAN_DATA_DIR
+  const scratch = path.join(at.dataDir, 'factory-scratch')
+  const safe = !!data && path.isAbsolute(data) && !at.folders.some((f) => insideOf(f, data)) && !insideOf(data, at.dataDir) && (!insideOf(at.dataDir, data) || insideOf(scratch, data))
+  if (!safe && guards.FOREMAN_DATA_DIR) out.FOREMAN_DATA_DIR = guards.FOREMAN_DATA_DIR
+  return out
+}
+
+// One run of an adopted repository at a time, machine-wide (D58): its suite has failed for load alone.
+let adoptedQueue: Promise<unknown> = Promise.resolve()
+function oneAtATime<T>(task: () => Promise<T>): Promise<T> {
+  const next = adoptedQueue.then(task, task)
+  adoptedQueue = next.catch(() => undefined)
+  return next
 }
 
 /** PATH without empty or relative entries: sh reads an empty entry as the current folder, which is the app's. */
@@ -216,15 +266,30 @@ export function createHostRunner(deps: StationDeps, io: HostIo = realHostIo(deps
   }
 
   async function run(r: BoxRun): Promise<BoxResult> {
+    if (!r.app.source) return runNow(r)
+    return oneAtATime(async () => {
+      const logins = await mkdtemp(path.join(os.tmpdir(), 'foreman-factory-logins-'))
+      try {
+        // Under the profile's own environment (D57), with the guards it can't undo.
+        return await runNow(r, await guardedLogins(logins))
+      } finally {
+        await rm(logins, { recursive: true, force: true })
+      }
+    })
+  }
+
+  async function runNow(r: BoxRun, guards: Record<string, string> = {}): Promise<BoxResult> {
     if (r.signal.aborted) return { code: null, stdout: '', stderr: '', timedOut: false, aborted: true }
-    const profile = resolveProfile(r.app)
+    // An adopted repository has no starter profile: its station gives the environment of its factory.toml with each run.
+    const profile = r.app.source ? {} : resolveProfile(r.app)
     // The same host-side look at the folder the container runner has: no `.git`, no link, before anything runs in it.
     if (r.folder === undefined || path.resolve(r.folder).toLowerCase() === path.resolve(r.app.folder).toLowerCase()) {
       await createAppGit(r.app.folder, appGitDir(deps.dataDir, r.app.id), deps.dataDir).checkTree()
     }
     const folder = await realAppFolder(r.folder ?? r.app.folder)
     const profileEnv = (profile as { env?: Record<string, string> }).env ?? {}
-    const env = { ...hostEnv(io.baseEnv(), io.platform), ...profileEnv, ...(r.env ?? {}) }
+    const merged = { ...hostEnv(io.baseEnv(), io.platform), ...profileEnv, ...(r.env ?? {}) }
+    const env = r.app.source ? adoptedEnv(merged, guards, { folders: [folder, r.app.folder], dataDir: deps.dataDir }) : merged
     if (r.judge) {
       if (r.proxy !== 'none') throw new Error('A judged run reaches nothing outside: its proxy must be none.')
       return runJudged(r, r.judge, folder, env)

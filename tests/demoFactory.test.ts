@@ -1,5 +1,6 @@
 // The demo's factory part (src/main/demoFactory.ts): apps and work orders in every state, seeded through the service's
 // own events, frozen in the demo, and answered by a recorded doctor without Docker.
+import { parseRepoProfile, unprotectedGuards } from '../src/shared/factoryRepoProfile'
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
@@ -16,7 +17,7 @@ import { git } from '../src/main/git'
 import { seedScreens } from '../src/main/screenshots'
 import { defaultSettings, Store } from '../src/main/store'
 import type { FactoryDoctorResult, FactoryPublishResult, FactoryStatusResult } from '../src/shared/cli/factory'
-import { APP_LINE, LINE_KINDS, ORDER_LINE, foldLine, type FactoryApp, type FactoryOrder, type LineEvent } from '../src/shared/factory'
+import { LINE_KINDS, ORDER_LINE, foldLine, lineOf, type FactoryApp, type FactoryOrder, type LineEvent } from '../src/shared/factory'
 import { scenarioFromEnv } from '../src/shared/scenarios'
 import type { FactoryPublishing } from '../src/main/factoryPublishing'
 import { stubHost } from './cliHost'
@@ -71,7 +72,7 @@ describe('the demo factory part', () => {
     const { store, service } = await seeded(path.join(await tempDir('foreman-demo-factory-'), 'demo'), {})
     try {
       expect(store.state.settings.flows).toBe(false)
-      expect(service.apps()).toHaveLength(4)
+      expect(service.apps()).toHaveLength(7)
     } finally {
       store.close()
     }
@@ -82,7 +83,7 @@ describe('the demo factory part', () => {
     const { store, service, stations } = await seeded(root)
     try {
       const apps = service.apps()
-      expect(apps.map((a) => a.name).sort()).toEqual(['acme-reports', 'ledger-desk', 'shelf-api', 'tiny-habits'])
+      expect(apps.map((a) => a.name).sort()).toEqual(['acme-reports', 'field-notes', 'foreman', 'ledger-desk', 'prompt-kit', 'shelf-api', 'tiny-habits'])
       const acme = apps.find((a) => a.name === 'acme-reports') as FactoryApp
       const tiny = apps.find((a) => a.name === 'tiny-habits') as FactoryApp
       expect(acme).toMatchObject({ target: 'web', turnLimit: 400, turnsUsed: 400, position: { station: 'setup', status: 'done' } })
@@ -113,7 +114,7 @@ describe('the demo factory part', () => {
         expect(a.spentCents, a.name).toBe(0)
         expect(a.turnLimit, a.name).toBeGreaterThan(0)
         for (const o of service.orders(a.id)) expect(o.spentCents, `${a.name} ${o.seq}`).toBe(0)
-        expect(service.runnerOf(a.id), a.name).toBe(a.name === 'tiny-habits' ? 'host' : 'docker')
+        expect(service.runnerOf(a.id), a.name).toBe(['tiny-habits', 'foreman', 'prompt-kit', 'field-notes'].includes(a.name) ? 'host' : 'docker')
       }
       expect(JSON.stringify(service.events(acme.id))).not.toMatch(/spentCents|\$\d/)
 
@@ -132,7 +133,19 @@ describe('the demo factory part', () => {
       expect(shelf).toMatchObject({ target: 'api', position: { station: 'approve', status: 'waiting' } })
       expect((shelf.shape?.questions ?? []).filter((q) => !shelf.answers?.[q.id])).toHaveLength(3)
 
-      // The folders: shaped files for all, and a real local repository for Acme, kept outside its folder.
+      // The two adopted repositories that wait for the owner: a profile with guards open, and a Baseline with a red test.
+      const at = (name: string) => apps.find((a) => a.name === name) as FactoryApp
+      expect(at('prompt-kit').position).toMatchObject({ station: 'confirm', status: 'waiting' })
+      expect(unprotectedGuards(parseRepoProfile(service.profileDraft(at('prompt-kit').id) as string).profile!, service.guardsOf(at('prompt-kit').id)!, service.guardsOf(at('prompt-kit').id)!.files)).toEqual(['src/renderer/src/ui/**', 'src/shared/phoneContract.ts'])
+      expect(at('field-notes').position).toMatchObject({ station: 'baseline', status: 'blocked' })
+      expect(service.baselineOf(at('field-notes').id).report?.red).toHaveLength(1)
+
+      // Foreman, adopted: one order ready to publish, one waiting, one held because main moved, one queued.
+      const own = apps.find((a) => a.name === 'foreman') as FactoryApp
+      expect(own).toMatchObject({ source: { kind: 'repo', base: 'main', profile: { fingerprint: expect.any(String) } }, position: { station: 'approve', status: 'done' } })
+      expect(service.orders(own.id).map((o) => [o.position.station, o.position.status])).toEqual([['pull-request', 'done'], ['approve', 'waiting'], ['pull-request', 'blocked'], ['spec', 'queued']])
+
+      // The folders: shaped files for all, and a real local repository for Acme.
       for (const app of [acme, tiny, ledger, shelf]) {
         expect(readFileSync(path.join(app.folder, 'plan.md'), 'utf8')).toMatch(/^# /)
         for (const f of ['spec.md', 'features.md', 'target.md', 'changes.md']) expect(existsSync(path.join(app.folder, 'factory', f)), `${app.name} ${f}`).toBe(true)
@@ -164,9 +177,9 @@ describe('the demo factory part', () => {
     try {
       for (const app of service.apps()) {
         const events = (orderId: string | null) => service.events(app.id, orderId).filter((e) => LINE_KINDS.has(e.kind)).map((e) => ({ kind: e.kind, ...e.data }) as unknown as LineEvent<string>)
-        expect(position(foldLine(APP_LINE, events(null) as LineEvent<'shape'>[])), app.name).toEqual(position(app.position))
+        expect(position(foldLine(lineOf(app, 'app'), events(null) as LineEvent<'shape'>[])), app.name).toEqual(position(app.position))
         for (const o of service.orders(app.id)) {
-          expect(position(foldLine(ORDER_LINE, events(o.id) as LineEvent<(typeof ORDER_LINE.stations)[number]>[])), `${app.name}/${o.seq}`).toEqual(position(o.position))
+          expect(position(foldLine(lineOf(app, 'order'), events(o.id) as LineEvent<(typeof ORDER_LINE.stations)[number]>[])), `${app.name}/${o.seq}`).toEqual(position(o.position))
         }
       }
     } finally {
