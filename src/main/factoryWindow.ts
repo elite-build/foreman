@@ -115,11 +115,15 @@ export class FactoryWindow {
       if (now !== action.hash) return { refusal: 'packet-changed', hash: now }
     }
     if (action.kind === 'publish') {
+      // First, whatever else is true by now: the push is recorded before the pull request is opened, so a record of this plan
+      // without a link is a branch that went out.
+      const app = this.factory().app(action.appId)
+      const order = this.factory().orders(action.appId).find((o) => o.id === action.orderId)
+      const pushed = app && order ? this.deps.records.published(app.id, factoryBranch(app.name, order.seq)) : undefined
+      if (pushed && !pushed.url && pushed.planHash === action.planHash) return { refusal: 'pushed' }
       if (this.factory().stationRunning(action.appId)) return { refusal: 'station-running' }
       const view = await this.publishView({ appId: action.appId, orderId: action.orderId })
       if (view.plan && view.plan.hash !== action.planHash) return { refusal: 'plan-changed', hash: view.plan.hash }
-      // The push is recorded before the pull request is opened: a record of this commit without a link is a branch that went out.
-      if (view.plan && view.published && !view.published.url && view.published.head === view.plan.commit) return { refusal: 'pushed' }
       const account = view.publishing.account
       if (account && !view.accounts.some((a) => a.active && a.login.toLowerCase() === account.toLowerCase())) return { refusal: 'gh-account' }
     }

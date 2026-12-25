@@ -288,7 +288,7 @@ describe('publishing from the window', () => {
     const first = factory.orders(acme.id).find((o) => o.seq === 1)!
     const view = await win.publishView({ appId: acme.id, orderId: first.id })
     expect(view.blockers).toEqual([])
-    return { win, publishing, calls, acme, first, plan: view.plan!, switchTo: (login: string) => void (active = login) }
+    return { win, factory, publishing, calls, acme, first, plan: view.plan!, switchTo: (login: string) => void (active = login) }
   }
   const pushes = (calls: string[][]) => calls.filter((c) => c[0] === 'git')
 
@@ -309,6 +309,14 @@ describe('publishing from the window', () => {
     const p = await publishable(() => ({ code: 1, stdout: '', stderr: 'HTTP 502' }))
     const result = await p.win.act({ kind: 'publish', appId: p.acme.id, orderId: p.first.id, planHash: p.plan.hash })
     expect(result).toEqual({ ok: false, refusal: 'pushed', message: expect.stringContaining('was pushed, but the draft pull request could not be opened') })
+    expect(pushes(p.calls)).toHaveLength(1)
+  })
+
+  it('says the branch went out even when a station started while it was pushed', async () => {
+    const p = await publishable(() => ({ code: 1, stdout: '', stderr: 'HTTP 502' }))
+    // Not running when Push was pressed, running by the time the refusal is worded.
+    vi.spyOn(p.factory, 'stationRunning').mockReturnValueOnce(false).mockReturnValue(true)
+    expect(await p.win.act({ kind: 'publish', appId: p.acme.id, orderId: p.first.id, planHash: p.plan.hash })).toMatchObject({ ok: false, refusal: 'pushed' })
     expect(pushes(p.calls)).toHaveLength(1)
   })
 })
