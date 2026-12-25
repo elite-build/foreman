@@ -81,8 +81,10 @@ function AppPages({ apps, selectedId, page }: { apps: readonly FactoryAppView[];
         <Spinner label={t('factory.loading')} />
       ) : page === 'app' && ready.app && ready.page ? (
         <>
+          {/* The approval first once nothing is left to answer; Shape's questions and files first until then. */}
+          {ready.page.shape && ready.app.app.station !== 'shape' && ready.app.app.station === 'approve' && ready.page.open === 0 && <AppPacket view={ready.app} page={ready.page} />}
           {ready.page.shape && <ShapeOutput view={ready.app} page={ready.page} />}
-          {ready.page.shape && ready.app.app.station !== 'shape' && <AppPacket view={ready.app} page={ready.page} />}
+          {ready.page.shape && ready.app.app.station !== 'shape' && !(ready.app.app.station === 'approve' && ready.page.open === 0) && <AppPacket view={ready.app} page={ready.page} />}
           {ready.app.app.station === 'setup' && <SetupView view={ready.app} page={ready.page} />}
           {!ready.page.shape && <p className="faint">{t('factory.shape.none')}</p>}
         </>
