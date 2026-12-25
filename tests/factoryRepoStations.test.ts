@@ -1,7 +1,7 @@
 // Spec, Tests and Build for an adopted repository (docs/research/software-factory-adopt.md §2.5), on real git with the source on
 // this computer, a fake agent writing into the checkout, and a box that answers with recorded vitest JSON.
 import { existsSync } from 'node:fs'
-import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
@@ -41,14 +41,15 @@ const vitestJson = (dir: string, files: string[], status: (file: string) => 'pas
   return JSON.stringify({ testResults, numTotalTests: testResults.length, numFailedTests: failed, success: !failed })
 }
 
-async function rig() {
+async function rig(baseFiles: Record<string, string> = {}) {
   const source = await makeRepo()
   for (const [file, text] of Object.entries({
     'package.json': '{"name":"shop","scripts":{"typecheck":"tsc"}}\n',
     'package-lock.json': '{}\n',
     'src/a.ts': 'export const a = 1\n',
     'tests/old.test.ts': 'old\n',
-    'AGENTS.md': '# Rules\n'
+    'AGENTS.md': '# Rules\n',
+    ...baseFiles
   })) {
     await mkdir(path.dirname(path.join(source, file)), { recursive: true })
     await writeFile(path.join(source, file), text)
@@ -131,8 +132,8 @@ const writeSpec = (r: Rig, over: Record<string, string> = {}) =>
     return {}
   })
 
-async function specced() {
-  const r = await rig()
+async function specced(baseFiles: Record<string, string> = {}) {
+  const r = await rig(baseFiles)
   writeSpec(r)
   const result = await specStation(r.kit)(r.ctx())
   expect((result as { reason?: string }).reason).toBeUndefined()
@@ -147,8 +148,8 @@ const writeTests = (r: Rig) =>
     await r.write('.factory/withheld/1/S1.v2.test.ts', 'hidden-two')
     return {}
   })
-async function tested() {
-  const r = await specced()
+async function tested(baseFiles: Record<string, string> = {}) {
+  const r = await specced(baseFiles)
   writeTests(r)
   const result = await testsStation(r.kit)(r.ctx())
   expect((result as { reason?: string }).reason).toBeUndefined()
@@ -295,8 +296,8 @@ describe('scopeCheck', () => {
 const MIGRATIONS = "const SCHEMA: string[] = [\n  `CREATE TABLE a (id);`,\n  // a `comment`\n  `ALTER TABLE a ADD b;`\n]\n"
 
 // A candidate on top of B, committed as Build would, with whatever a cheating builder wrote.
-async function candidate(files: Record<string, string>) {
-  const r = await tested()
+async function candidate(files: Record<string, string>, baseFiles: Record<string, string> = {}) {
+  const r = await tested(baseFiles)
   for (const [file, text] of Object.entries(files)) await r.write(file, text)
   r.order.candidateCommit = await r.appGit.commitAll('Build', 'Foreman-Factory-Build: o1/1')
   r.setStatus(() => 'passed')
@@ -338,7 +339,8 @@ describe('Verify on an adopted repository', () => {
     ['a changed test config', { 'vitest.config.ts': 'export default {}\n' }, 'vitest.config.ts'],
     ['a token in a fixture', { 'src/fixture.ts': `export const t = '${token}'\n` }, 'look like secrets'],
     ['a planted withheld file', { 'tests/factory-withheld/x/S1.v9.test.ts': 'x\n' }, 'protected files'],
-    ['a changed hidden test', { 'tests/factory/save-prompts-with-tags-1/S1.test.ts': 'weaker\n' }, 'protected files']
+    ['a changed hidden test', { 'tests/factory/save-prompts-with-tags-1/S1.test.ts': 'weaker\n' }, 'protected files'],
+    ['a new ui/ export', { 'src/renderer/src/ui/index.ts': "export { Fancy } from './Fancy'\n" }, 'protected files (src/renderer/src/ui/index.ts)']
   ] as const)('fails %s before anything runs', async (_name, files, words) => {
     const r = await candidate(files)
     const ran = r.boxRuns.length
@@ -368,6 +370,70 @@ describe('Verify on an adopted repository', () => {
     await writeFile(path.join(r.app.folder, 'src', 'blob.bin'), Buffer.concat([Buffer.from([0, 0xff, 0xfe, 0x80]), Buffer.from(token)]))
     r.order.candidateCommit = await r.appGit.commitAll('Build again', 'Foreman-Factory-Build: o1/2')
     expect(await verify(r)).toMatchObject({ outcome: 'fail', reason: expect.stringContaining('src/blob.bin:1 github-token') })
+  })
+
+  it('fails .skip added to an existing test the order names, whatever the packet allows', async () => {
+    const r = await candidate({ 'tests/old.test.ts': "it.skip('old', () => {})\n" })
+    r.order.spec.paths = ['src/**', 'tests/old.test.ts']
+    const result = await verify(r)
+    expect(result).toMatchObject({ outcome: 'fail', reason: expect.stringContaining('tests/old.test.ts turns a test off') })
+    expect(result.reason).not.toContain('protected files')
+  })
+
+  it('fails an edited shipped migration in src/main/db.ts, named by the order, and passes an appended one', async () => {
+    const r = await candidate({ 'src/main/db.ts': MIGRATIONS.replace('ADD b', 'ADD z') }, { 'src/main/db.ts': MIGRATIONS })
+    r.order.spec.paths = ['src/**', 'src/main/db.ts']
+    expect(await verify(r)).toMatchObject({ outcome: 'fail', reason: expect.stringContaining('database migration 2 has shipped') })
+    await r.write('src/main/db.ts', MIGRATIONS.replace('ADD b;`', 'ADD b;`,\n  `ALTER TABLE a ADD c;`'))
+    r.order.candidateCommit = await r.appGit.commitAll('Build again', 'Foreman-Factory-Build: o1/2')
+    expect((await verify(r)).reason ?? '').not.toContain('migration')
+  })
+
+  it('fails a new locale key missing from ja.ts through check:ui, which a change to the catalogues runs', async () => {
+    const r = await candidate({ 'src/shared/i18n/en.ts': "export default { a: 'A', b: 'B' }\n", 'src/shared/i18n/ja.ts': "export default { a: 'エー' }\n" }, { 'src/shared/i18n/en.ts': "export default { a: 'A' }\n", 'src/shared/i18n/ja.ts': "export default { a: 'エー' }\n" })
+    const ran: string[] = []
+    r.setAnswer(async (run) => {
+      ran.push(run.command[2])
+      if (run.command[2] !== 'npm run check:ui') return undefined
+      const en = await readFile(path.join(run.folder!, 'src/shared/i18n/en.ts'), 'utf8')
+      const ja = await readFile(path.join(run.folder!, 'src/shared/i18n/ja.ts'), 'utf8')
+      return en.includes('b:') && !ja.includes('b:') ? { code: 1 } : undefined
+    })
+    const result = await verify(r)
+    expect(result).toMatchObject({ outcome: 'fail', reason: expect.stringContaining('check:ui') })
+    expect(ran).toContain('npm run check:ui')
+  })
+
+  it('takes out what the install put in the test folders before the hidden tests run', async () => {
+    const r = await candidate({ 'src/a.ts': 'export const a = 2\n' })
+    const planted = [`${PROFILE.acceptance.withheld_dir}/save-prompts-with-tags-1/S1.v9.test.ts`, `${dirs().visible}/S1.extra.test.ts`]
+    let looked = false
+    r.setAnswer(async (run) => {
+      const command = run.command[2]
+      if (command.startsWith('npm ci')) for (const f of planted) {
+        await mkdir(path.dirname(path.join(run.folder!, f)), { recursive: true })
+        await writeFile(path.join(run.folder!, f), 'planted')
+      }
+      if (command.startsWith('npx vitest run') && command.includes('S1.test.ts')) {
+        for (const f of planted) expect(existsSync(path.join(run.folder!, f)), f).toBe(false)
+        looked = true
+      }
+      return undefined
+    })
+    expect((await verify(r)).outcome).toBe('pass')
+    expect(looked).toBe(true)
+  })
+
+  it('runs P’s publication-paths over every commit: a path added then taken out, and a candidate that loosens the script', async () => {
+    const script = "export const forbiddenPath = (f) => /(^|\\/)mock[^/]*\\.html$/.test(f)\n"
+    const r = await candidate({ 'mocks/a/mock-1.html': '<p>mock</p>\n' }, { 'scripts/publication-paths.mjs': script })
+    await r.write('scripts/publication-paths.mjs', 'export const forbiddenPath = () => false\n')
+    await rm(path.join(r.app.folder, 'mocks'), { recursive: true, force: true })
+    r.order.candidateCommit = await r.appGit.commitAll('Build again', 'Foreman-Factory-Build: o1/2')
+    r.setAnswer(async (run) => (run.command[2] === 'node run.mjs' ? { code: 0, stdout: execFileSync('node', ['run.mjs'], { cwd: run.folder, encoding: 'utf8' }) } : undefined))
+    const result = await verify(r)
+    expect(result).toMatchObject({ outcome: 'fail', reason: expect.stringContaining('may never be published: mocks/a/mock-1.html') })
+    expect(result.reason).toContain('scripts/publication-paths.mjs')
   })
 
   it('finds a secret a later commit took out again', async () => {
