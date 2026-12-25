@@ -1,8 +1,21 @@
 // Writing into a folder that came out of git: nothing on the way to the file, and not the file, may be a link. A candidate
 // commit is the agent's, so it can hold `acceptance/orders/1` as a link to a folder outside the scratch copy, and a plain
 // write would then land there.
-import { lstat, mkdir, readdir, unlink, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, readdir, rm, unlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
+
+/**
+ * Removes a folder or file, trying again for a few seconds when it is held: on Windows an antivirus scan or a git process
+ * that is still letting go of a freshly written pack makes the delete fail with EPERM or EBUSY for a moment.
+ */
+export async function removeTree(p: string): Promise<void> {
+  await rm(p, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
+}
+
+/** Removes a scratch folder of the factory's own; when it still can't be removed it is left for the temp sweep, never failing the step. */
+export async function removeScratch(p: string): Promise<void> {
+  await removeTree(p).catch((e: unknown) => console.warn(`Factory: left ${p} for the temp sweep (${e instanceof Error ? e.message : String(e)})`))
+}
 
 /** A path that goes through a link, or is not what it should be. */
 export class UnsafePath extends Error {}

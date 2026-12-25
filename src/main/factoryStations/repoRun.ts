@@ -2,12 +2,13 @@
 // commit, the profile's environment, and the installed `node_modules` kept per lockfile and copied into later copies.
 import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { cp, mkdir, rename, rm } from 'node:fs/promises'
+import { cp, mkdir, rename } from 'node:fs/promises'
 import path from 'node:path'
 import type { FactoryApp, FactoryOrder } from '../../shared/factory'
 import type { RepoProfile } from '../../shared/factoryRepoProfile'
 import type { AppGit } from './appGit'
 import type { BoxResult, StationKit } from './kit'
+import { removeTree } from './fsSafe'
 
 export const RESULT_BYTES = 64 * 1024 * 1024
 
@@ -68,10 +69,10 @@ export async function installInto(c: RepoCommand, profile: RepoProfile, key: str
   if (cache && existsSync(modules)) {
     // Built beside its place and renamed into it, so the cache is whole or absent.
     const staged = `${cache}.new`
-    await rm(staged, { recursive: true, force: true })
+    await removeTree(staged)
     await mkdir(staged, { recursive: true })
     await cp(modules, path.join(staged, 'node_modules'), { recursive: true, verbatimSymlinks: true })
-    await rm(cache, { recursive: true, force: true })
+    await removeTree(cache)
     await rename(staged, cache)
   }
   return { cached: false }

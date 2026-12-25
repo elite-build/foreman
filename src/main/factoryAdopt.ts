@@ -13,6 +13,7 @@ import { appGitDir, createAppGit, type AppGit, type RepoTreeEntry } from './fact
 import { FINGERPRINT, builtinScan, findingLine, nameFindings, runGitleaks, unexempted, type GitleaksScan } from './factoryStations/secretScan'
 import { gitRepoProblem } from './factoryPublish'
 import { githubEnvAsync } from './github'
+import { removeScratch, removeTree } from './factoryStations/fsSafe'
 
 export const MAX_REPO_FILES = 50_000
 export const MAX_REPO_BYTES = 2 * 1024 ** 3
@@ -144,9 +145,9 @@ export class FactoryAdopt {
       adopted = true
       return app
     } finally {
-      await rm(work, { recursive: true, force: true })
+      await removeScratch(work)
       if (!adopted) {
-        await rm(gitDir, { recursive: true, force: true })
+        await removeTree(gitDir)
         // Only the folder made here, and only while it is empty.
         if ((await readdir(folder).catch(() => ['']))?.length === 0) await rm(folder, { recursive: true, force: true })
       }
