@@ -5,15 +5,15 @@ import { execFile } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
-import type { FactoryApp } from '../src/shared/factory'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { FactoryApp, FactoryOrder } from '../src/shared/factory'
 import { publishPlan, publishPlanText, type PublishInputs, type PublishPlan } from '../src/shared/factoryPublish'
 import { ForemanDb } from '../src/main/db'
 import { sha256Hex } from '../src/main/factory'
 import { hardenedGitEnv } from '../src/main/factoryPublish'
 import { FactoryPublishing, allowedGh, allowedPush, publishedKey, publishingKey, type Exec, type ExecResult } from '../src/main/factoryPublishing'
 import { credentialHelperEnv } from '../src/main/github'
-import { appGitDir } from '../src/main/factoryStations/appGit'
+import { appGitDir, createAppGit } from '../src/main/factoryStations/appGit'
 import { git } from '../src/main/git'
 import { tempDir } from './helpers'
 
@@ -266,6 +266,25 @@ describe('publish', () => {
     for (const [p, why] of bad) await expect(r.publishing.publish(...rehash(p))).rejects.toThrow(why)
     expect(r.calls).toEqual([])
     expect(await r.remoteRef()).toBe('')
+  })
+
+  it('never pushes the branch of a work order that was taken over, even one taken over while publishing ran', async () => {
+    const r = await rig()
+    r.on()
+    const { plan, hash } = r.planFor(r.sha)
+    const at = '2026-01-01T00:00:00.000Z'
+    const order = { id: 'o1', appId: APP_ID, seq: 1, spec: { title: 'Add a counter', scenarios: [] }, position: { station: 'pull-request', status: 'done', tries: {} }, spentCents: 0, createdAt: at, updatedAt: at } as unknown as FactoryOrder
+    r.db.putFactoryOrder({ ...order, discarded: true, reopenWhen: 'Taken over by hand.' })
+    await expect(r.publishing.publish(plan, hash)).rejects.toThrow(/taken over or discarded/)
+    expect(await r.remoteRef()).toBe('')
+    // Taken over after publishing started: the check right before the push stops it.
+    r.db.putFactoryOrder(order)
+    const mirror = vi.spyOn(Object.getPrototypeOf(createAppGit(r.folder, r.gd)), 'mirrorCommit')
+    mirror.mockImplementation(async () => void r.db.putFactoryOrder({ ...order, discarded: true }))
+    await expect(r.publishing.publish(plan, hash)).rejects.toThrow(/taken over or discarded/)
+    expect(r.calls.filter((c) => c.args.includes('push'))).toEqual([])
+    expect(await r.remoteRef()).toBe('')
+    mirror.mockRestore()
   })
 
   it('refuses a pull request whose title or body holds what looks like a secret, before anything runs', async () => {

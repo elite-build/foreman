@@ -11,7 +11,7 @@
 import { execFile } from 'node:child_process'
 import path from 'node:path'
 import type { FactoryApp } from '../shared/factory'
-import { isGithubLogin, isRefSafe, parseUpstream, publishPlanText, type PublishPlan } from '../shared/factoryPublish'
+import { factoryBranch, isGithubLogin, isRefSafe, parseUpstream, publishPlanText, type PublishPlan } from '../shared/factoryPublish'
 import { linksIn } from '../shared/factoryVerify'
 import type { ForemanDb } from './db'
 import { sha256Hex } from './factory'
@@ -233,6 +233,12 @@ export class FactoryPublishing {
     }
   }
 
+  /** Refuses a plan whose work order was taken over or discarded: the factory never pushes its branch again (§4.6). */
+  private notTakenOver(app: FactoryApp, plan: PublishPlan): void {
+    const order = this.db.factoryOrders(plan.appId).find((o) => factoryBranch(app.name, o.seq) === plan.branch)
+    if (order?.discarded) throw new Error(`Work order ${order.seq} was taken over or discarded, so the factory doesn’t push ${plan.branch}; nothing was published.`)
+  }
+
   private recheck(appId: string): PublishingRecord {
     const a = this.armedNow(appId)
     if (!a.armed) throw new Error(a.why)
@@ -264,6 +270,7 @@ export class FactoryPublishing {
     if (prior?.url && prior.head === plan.commit && (!plan.verifiedBase || prior.planHash === hash)) return { url: prior.url, head: prior.head }
     const app = this.db.factoryApps().find((a) => a.id === plan.appId)
     if (!app) throw new Error('That factory app is gone.')
+    this.notTakenOver(app, plan)
 
     const ghEnv = await this.accountEnv(plan.account)
     const secrets = [ghEnv.GH_TOKEN, ghEnv.GITHUB_TOKEN].filter((t): t is string => !!t)
@@ -289,8 +296,10 @@ export class FactoryPublishing {
     const mirror = path.join(this.deps.dataDir, 'factory', 'mirrors', `${plan.appId.replace(/[^a-z0-9]/gi, '').slice(0, 8) || 'app'}.git`)
     await appGit.mirrorCommit(plan.commit, mirror)
 
-    // The kill switch, once more, right before anything leaves this computer.
+    // The kill switch, once more, right before anything leaves this computer, and the order still the factory's: a take-over
+    // while this ran (the service's queue isn't this one) stops the push.
     this.recheck(plan.appId)
+    this.notTakenOver(app, plan)
     if (signal?.aborted) throw new Error('Publishing was stopped before the push.')
     const remote = this.deps.remoteUrl ? this.deps.remoteUrl(plan) : plan.remoteUrl
     const lease = prior?.head ?? ''
