@@ -430,6 +430,7 @@ never = [
   ".npmrc", ".yarnrc*", ".nvmrc", ".gitleaks.toml", ".gitleaksignore",
   "scripts/check-*", "scripts/test-changed.mjs", "scripts/publication-paths.mjs", "scripts/postinstall.mjs", "scripts/release.mjs",
   "src/renderer/src/ui/**", "src/shared/phoneContract.ts", "src/shared/protocol.ts",
+  "src/shared/cliCommandsFactory*.ts", "src/main/cli/factory*.ts",
   "CHANGELOG.md", "LICENSE", "build/**",
   "mocks/**", "mockups/**", "**/mock*.html"
 ]
@@ -437,7 +438,6 @@ with_approval = [
   "src/main/db.ts", "docs/decisions.md",
   "src/main/factory*", "src/main/factoryStations/**", "src/main/factoryProxy/**", "src/shared/factory*", "resources/factory/**",
   "src/main/cli/policy.ts", "src/main/cli/token.ts", "src/main/secrets.ts", "src/main/mobile.ts",
-  "src/shared/cliCommandsFactory*.ts", "src/main/cli/factory*.ts",
   "tests/**"
 ]
 package_json = ["scripts", "engines", "overrides", "build", "version", "type", "main"]
@@ -517,7 +517,11 @@ network = ["registry.npmjs.org", "nodejs.org"]
 | `package-lock.json` | A dependency is approved in the packet (D33). When one is, the lockfile moves to "with approval" for that order. |
 | `AGENTS.md`, `CLAUDE.md`, `.claude/**` | The rules the factory itself reads as the repo's guides (D48). An order that rewrote them would change its own instructions. |
 | `.foreman/factory.toml` | The profile the line runs on (D44). |
-| `.npmrc`, `.yarnrc*`, `.nvmrc` | They change where an install comes from and which Node runs it. |
+| `.npmrc`, `.yarnrc*`, `.nvmrc`, in any folder | They change where an install comes from and which Node runs it. Built in (`REPO_ALWAYS_PROTECTED`), whatever the profile lists. |
+| `.gitattributes` in any folder, `.gitmodules` | Attributes can hide a file's diff from Review (`-diff`, `linguist-generated`) or change how it is checked out. Built in. |
+| The test folder's helpers, fixtures, snapshots and baselines (every file on P under the test root that isn't a `*.test.*` or `*.spec.*` file), and `__snapshots__`/`*.snap` anywhere | What the tests are judged with. A snapshot written ahead would answer a test. Built in (`scopeCheck`). |
+| A new script file that an import of a protected one would reach first (`protocol.js` beside `protocol.ts`, `ui.js` beside `ui/index.ts`) | Vite tries `.mjs` and `.js` before `.ts`, and a file before a folder's index. Built in (`scopeCheck`). |
+| `src/shared/cliCommandsFactory*.ts`, `src/main/cli/factory*.ts` | The factory's own CLI guards: who may call what, and the help that says so. An order can't change what judges it. |
 | `.gitleaks.toml`, `.gitleaksignore` | The secret scan's own allowlists (§4.5). |
 | `src/renderer/src/ui/**` | A new component or variant is its own PR with the `new-component` label, and "a branch that adds a ui/ export may not also change feature code". An order that needs one stops and asks (D49). An order whose task *is* a component gets it in `with_approval` and touches nothing else. |
 | `src/shared/phoneContract.ts`, `src/shared/protocol.ts` | Installed phone apps lag the desktop. The typecheck fails on purpose when a contract changes, and the answer is the owner's (keep the old shape or bump `API_PROTOCOL`), never an edit to the pin. |
@@ -530,8 +534,8 @@ network = ["registry.npmjs.org", "nodejs.org"]
 |---|---|---|
 | `src/main/db.ts` | A feature may append a migration. | "Never edit a shipped migration." Verify also checks that the candidate's migration list starts with P's, entry for entry (a pure `migrationsPrefix` over the `SCHEMA` array in `db.ts`). A better home for that rule is a Foreman test that pins each shipped migration's hash, as its own PR (§10, Q7). |
 | `docs/decisions.md` | A direction change needs an entry. | The bar is "deliberately high", and a decision is the owner's. Spec may propose text in the PR body instead. |
-| The factory's own code (`src/shared/cliCommandsFactory*.ts`, `src/main/cli/factory*.ts`, `src/main/factory*`, `factoryStations/**`, `factoryProxy/**`, `src/shared/factory*`, `resources/factory/**`) and `src/main/cli/policy.ts`, `cli/token.ts`, `secrets.ts`, `mobile.ts` | The factory will be asked to improve Foreman, the factory included. | That code is the boundary that holds the factory's own agents. §5 says why an order may touch it only when the owner named it, and why Review then uses its security checklist. |
-| Every existing file under `tests/**` (tests, `helpers.ts`, `rendererStore.ts`, `domShims.ts`, `__snapshots__`, `agentBranches.baseline.json`, fixtures) | A wording change legitimately updates a test that expects the old words ("a test that expects the old wording fails in CI"). | Changing an existing test is how a candidate hides a regression. Each changed existing test is listed in the packet ("may change: tests/promptTemplates.test.ts"). Deleting a test, or adding `.skip`, `.todo` or `.only`, fails Verify whatever the packet says (a static check on the diff). |
+| The factory's own code (`src/main/factory*`, `factoryStations/**`, `factoryProxy/**`, `src/shared/factory*`, `resources/factory/**`) and `src/main/cli/policy.ts`, `cli/token.ts`, `secrets.ts`, `mobile.ts` | The factory will be asked to improve Foreman, the factory included. | That code is the boundary that holds the factory's own agents. §5 says why an order may touch it only when the owner named it, and why Review then uses its security checklist. |
+| Every existing test file under `tests/**` (helpers, fixtures and snapshots are never, above) | A wording change legitimately updates a test that expects the old words ("a test that expects the old wording fails in CI"). | Changing an existing test is how a candidate hides a regression. Each changed existing test is listed in the packet ("may change: tests/promptTemplates.test.ts"). Deleting a test, or adding `.skip`, `.todo` or `.only`, fails Verify whatever the packet says (a static check on the diff). |
 
 Verify also runs `scripts/publication-paths.mjs`'s own `forbiddenPath`, taken from P, over every path in C's tree (not only the
 mock globs), because the factory pushes with `--no-verify`.

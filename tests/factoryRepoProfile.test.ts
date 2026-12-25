@@ -104,7 +104,7 @@ describe('detectRepoProfile on Foreman’s files', () => {
   })
 
   it('protects the rules, the lockfile, the harness and the profile', () => {
-    expect(profile.protected.never).toEqual(expect.arrayContaining(['.foreman/factory.toml', 'AGENTS.md', 'package-lock.json', 'tests/setup.ts', 'vitest.config.ts', '.npmrc']))
+    expect(profile.protected.never).toEqual(expect.arrayContaining(['.foreman/factory.toml', 'AGENTS.md', 'package-lock.json', 'tests/setup.ts', 'vitest.config.ts', '**/.npmrc', '**/.gitattributes']))
     expect(profile.protected.with_approval).toEqual(['tests/**'])
   })
 

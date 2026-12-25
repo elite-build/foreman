@@ -1,6 +1,7 @@
 // What a work order of an adopted repository may change (docs/research/software-factory-adopt.md §3.3, D53): `never` paths
-// fail, `with_approval` files that exist on the base fail unless the approved packet names them one by one, listed
-// `package.json` keys must not change, and a change outside the order's Paths only flags. Pure.
+// fail, `with_approval` files that exist on the base fail unless the approved packet names them one by one, the test folder's
+// helpers, fixtures and snapshots never change, listed `package.json` keys must not change, and a change outside the order's
+// Paths only flags. Pure.
 import { matchGlob } from './factoryPaths'
 import { REPO_ALWAYS_PROTECTED, type RepoProfile } from './factoryRepoProfile'
 
@@ -49,15 +50,38 @@ function changedKeys(keys: readonly string[], base?: string, candidate?: string)
   return keys.filter((k) => JSON.stringify(before[k]) !== JSON.stringify(after[k])).map((k) => `package.json#${k}`)
 }
 
+// What a module path resolves to: Vite tries `.mjs` and `.js` before `.ts`, and a file before a folder's index, so a new
+// `protocol.js` beside a protected `protocol.ts` (or `ui.js` beside a protected `ui/index.ts`) would be what runs.
+const SCRIPT = /\.(?:[cm]?[jt]sx?|json)$/i
+const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/i
+const stem = (file: string): string | undefined => (SCRIPT.test(file) ? file.replace(SCRIPT, '').toLowerCase() : undefined)
+
 export function scopeCheck(input: ScopeInput): ScopeResult {
   const { profile, paths, changed, baseFiles } = input
   const never = [...REPO_ALWAYS_PROTECTED, ...profile.protected.never]
   const lockfiles = input.dependencies.length ? profile.install.cache : []
+  // Folders on macOS and Windows ignore case: `SRC/Main/DB.ts` is the file `src/main/db.ts` there.
+  const base = new Map([...baseFiles].map((f) => [f.toLowerCase(), f]))
+  const onBase = (file: string): boolean => base.has(file.toLowerCase())
+  // The repository's test helpers, fixtures, snapshots and baselines: what isn't a test file in its test folder.
+  const testRoot = `${profile.acceptance.dir.split('/')[0]}/`.toLowerCase()
+  const helper = (file: string): boolean => file.toLowerCase().startsWith(testRoot) && !TEST_FILE.test(file)
+  /** Why a file of the base may not change, or undefined. */
+  const guarded = (file: string): boolean =>
+    (matches(never, file) && !lockfiles.includes(file)) || (onBase(file) && (helper(file) || (matches(profile.protected.with_approval, file) && !paths.includes(file))))
+  // The base's guarded script files by what an import names: `a/b` for `a/b.ts` and `a/b/index.ts`.
+  const shadowed = new Set<string>()
+  for (const file of base.values()) {
+    const s = stem(file)
+    if (s === undefined || !guarded(file)) continue
+    shadowed.add(s)
+    if (s.endsWith('/index')) shadowed.add(s.slice(0, -'/index'.length))
+  }
   const violations: string[] = []
   for (const file of changed) {
-    if (matches(never, file) && !lockfiles.includes(file)) violations.push(file)
-    // A new file under a glob is free; an existing one must be named itself, not only covered by a glob.
-    else if (baseFiles.has(file) && matches(profile.protected.with_approval, file) && !paths.includes(file)) violations.push(file)
+    if (guarded(file)) violations.push(file)
+    // A new script that an import of a guarded one would reach first.
+    else if (!onBase(file) && shadowed.has(stem(file) ?? '\0')) violations.push(file)
   }
   if (changed.includes('package.json')) violations.push(...changedKeys(profile.protected.package_json, input.basePackage, input.candidatePackage))
   const scope = widenedPaths(profile, paths, changed)

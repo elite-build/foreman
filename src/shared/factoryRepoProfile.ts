@@ -9,8 +9,26 @@ import { tokenRule } from './factorySecrets'
 export const REPO_PROFILE_PATH = '.foreman/factory.toml'
 export const MAX_REPO_PROFILE_BYTES = 64 * 1024
 
-/** Never changed by any order, whatever the profile lists (§3.3). */
-export const REPO_ALWAYS_PROTECTED: readonly string[] = [REPO_PROFILE_PATH, '.github/**', '.githooks/**', '.factory/**', '.gitleaks.toml', '.gitleaksignore', '.npmrc', '.yarnrc*', '.nvmrc']
+/**
+ * Never changed by any order, whatever the profile lists (§3.3). Package-manager and git settings in any folder: npm reads an
+ * `.npmrc` where it runs, and `.gitattributes` can hide a file's diff from Review or change how it is checked out. Snapshots
+ * anywhere, since a snapshot written ahead would answer a test.
+ */
+export const REPO_ALWAYS_PROTECTED: readonly string[] = [
+  REPO_PROFILE_PATH,
+  '.github/**',
+  '.githooks/**',
+  '.factory/**',
+  '.gitleaks.toml',
+  '.gitleaksignore',
+  '**/.npmrc',
+  '**/.yarnrc*',
+  '**/.nvmrc',
+  '**/.gitattributes',
+  '.gitmodules',
+  '**/__snapshots__/**',
+  '**/*.snap'
+]
 
 const text = z.string().trim().min(1, 'must not be empty')
 const RELATIVE = /^(?![/\\])(?![A-Za-z]:)(?!(.*[/\\])?\.\.([/\\]|$)).+$/

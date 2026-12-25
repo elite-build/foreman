@@ -122,7 +122,7 @@ export async function verifyRepo(kit: StationKit, ctx: StationContext): Promise<
   const problems: string[] = []
   const changedTests: string[] = []
   for (const file of changed) {
-    if (file.startsWith(`${profile.acceptance.withheld_dir}/`)) violations.push(file)
+    if (file.toLowerCase().startsWith(`${profile.acceptance.withheld_dir}/`.toLowerCase())) violations.push(file)
     if (!isTestPath(file)) continue
     const before = baseFiles.has(file) ? await git.readAt(p, file) : undefined
     if (before !== undefined) changedTests.push(file)

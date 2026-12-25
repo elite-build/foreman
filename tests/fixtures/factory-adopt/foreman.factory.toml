@@ -91,6 +91,7 @@ never = [
   ".npmrc", ".yarnrc*", ".nvmrc", ".gitleaks.toml", ".gitleaksignore",
   "scripts/check-*", "scripts/test-changed.mjs", "scripts/publication-paths.mjs", "scripts/postinstall.mjs", "scripts/release.mjs",
   "src/renderer/src/ui/**", "src/shared/phoneContract.ts", "src/shared/protocol.ts",
+  "src/shared/cliCommandsFactory*.ts", "src/main/cli/factory*.ts",
   "CHANGELOG.md", "LICENSE", "build/**",
   "mocks/**", "mockups/**", "**/mock*.html"
 ]
@@ -98,7 +99,6 @@ with_approval = [
   "src/main/db.ts", "docs/decisions.md",
   "src/main/factory*", "src/main/factoryStations/**", "src/main/factoryProxy/**", "src/shared/factory*", "resources/factory/**",
   "src/main/cli/policy.ts", "src/main/cli/token.ts", "src/main/secrets.ts", "src/main/mobile.ts",
-  "src/shared/cliCommandsFactory*.ts", "src/main/cli/factory*.ts",
   "tests/**"
 ]
 package_json = ["scripts", "engines", "overrides", "build", "version", "type", "main"]

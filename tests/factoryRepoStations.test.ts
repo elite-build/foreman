@@ -277,6 +277,18 @@ describe('scopeCheck', () => {
     const r = scopeCheck({ ...base, dependencies: ['zod'], changed: ['package-lock.json', 'package.json'], basePackage: '{"scripts":{"a":"1"}}', candidatePackage: '{"scripts":{"a":"2"}}' })
     expect(r.violations).toEqual(['package.json#scripts'])
   })
+  it('closes the ways around a protected path: case, a shadowing script, config in a folder, attributes and test helpers', () => {
+    const baseFiles = new Set([...base.baseFiles, 'tests/helpers.ts', 'tests/fixtures/a.json', 'tests/__snapshots__/x.test.ts.snap', 'src/shared/protocol.ts', 'src/renderer/src/ui/index.ts', 'src/main/a.ts'])
+    const changed = ['SRC/MAIN/DB.ts', 'src/shared/protocol.js', 'src/renderer/src/ui.mjs', 'packages/x/.npmrc', 'src/.gitattributes', '.gitmodules', 'tests/helpers.ts', 'tests/fixtures/a.json', 'tests/__snapshots__/new.test.ts.snap', 'src/main/a.js', 'tests/newHelper.ts']
+    const r = scopeCheck({ ...base, baseFiles, changed })
+    expect(r.violations).toEqual(['.gitmodules', 'SRC/MAIN/DB.ts', 'packages/x/.npmrc', 'src/.gitattributes', 'src/renderer/src/ui.mjs', 'src/shared/protocol.js', 'tests/__snapshots__/new.test.ts.snap', 'tests/fixtures/a.json', 'tests/helpers.ts'])
+    // Beside a file nothing protects, or new in the test folder, a script is the change's own.
+    expect(r.outside).toEqual([])
+  })
+  it('never lets an order change the factory’s own CLI guards, named or not', () => {
+    const r = scopeCheck({ ...base, paths: ['src/shared/cliCommandsFactory.ts', 'src/main/cli/factoryAdopt.ts'], baseFiles: new Set(['src/shared/cliCommandsFactory.ts', 'src/main/cli/factoryAdopt.ts']), changed: ['src/shared/cliCommandsFactory.ts', 'src/main/cli/factoryAdopt.ts'] })
+    expect(r.violations).toEqual(['src/main/cli/factoryAdopt.ts', 'src/shared/cliCommandsFactory.ts'])
+  })
 })
 
 const MIGRATIONS = "const SCHEMA: string[] = [\n  `CREATE TABLE a (id);`,\n  // a `comment`\n  `ALTER TABLE a ADD b;`\n]\n"
