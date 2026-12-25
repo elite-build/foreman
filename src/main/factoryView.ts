@@ -192,7 +192,7 @@ function appView(app: FactoryApp, apps: FactoryApp[], factory: Source): FactoryA
   const ref = appRefOf(app, apps)
   const row = appRow(app, orders, ref, factory)
   const command = nextCommand(ref, row)
-  const questions = app.shape?.questions.map((q) => ({ id: q.id, text: q.text, recommended: q.recommended, ...(app.answers?.[q.id] ? { answer: app.answers[q.id].text } : {}) }))
+  const questions = app.shape?.questions.map((q) => ({ id: q.id, text: q.text, recommended: q.recommended, ...(q.why ? { why: q.why } : {}), ...(app.answers?.[q.id] ? { answer: app.answers[q.id].text } : {}) }))
   return {
     app: row,
     orders: orders.map((o) => orderView(o, ref, factory)),

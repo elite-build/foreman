@@ -23,6 +23,8 @@ import '../../styles/factory.css'
 
 interface Ask {
   key: string
+  appId: string
+  orderId?: string
   ref: string
   title?: string
   status: Parameters<typeof shownStatus>[0]
@@ -34,8 +36,8 @@ interface Ask {
 function asks(apps: readonly FactoryAppView[]): Ask[] {
   const out: Ask[] = []
   for (const { app, orders, command } of apps) {
-    if (app.needsYou) out.push({ key: app.id, ref: app.name, status: app, station: app.station, detail: app.needsYou, command })
-    for (const o of orders) if (o.needsYou && !o.discarded) out.push({ key: o.id, ref: o.ref, title: o.title, status: o, station: o.station, detail: o.needsYou, command: o.command })
+    if (app.needsYou) out.push({ key: app.id, appId: app.id, ref: app.name, status: app, station: app.station, detail: app.needsYou, command })
+    for (const o of orders) if (o.needsYou && !o.discarded) out.push({ key: o.id, appId: app.id, orderId: o.id, ref: o.ref, title: o.title, status: o, station: o.station, detail: o.needsYou, command: o.command })
   }
   return out
 }
@@ -153,7 +155,25 @@ export function FactoryView() {
                     const status = shownStatus(a.status)
                     return (
                       <li key={a.key}>
-                        <ActionRow card className="factory-ask" actions={a.command ? <CopyCommand command={a.command} forRef={a.ref} /> : undefined}>
+                        <ActionRow
+                          card
+                          className="factory-ask"
+                          actions={
+                            <>
+                              {a.command && <CopyCommand command={a.command} forRef={a.ref} />}
+                              <Button
+                                size="sm"
+                                aria-label={t('factory.needs.openFor', { ref: a.ref })}
+                                onClick={() => {
+                                  openFactory({ appId: a.appId, ...(a.orderId ? { orderId: a.orderId } : {}) })
+                                  if (!a.orderId) setPage('app')
+                                }}
+                              >
+                                {t('factory.needs.open')}
+                              </Button>
+                            </>
+                          }
+                        >
                           <span className="factory-ask-text">
                             <span className="factory-ask-name">
                               <Status tone={STATUS_TONE[status]} label={t(STATUS_WORD[status])} />
@@ -186,7 +206,7 @@ export function FactoryView() {
                   <FactoryBoard apps={apps} selectedId={route?.appId} onPage={setPage} onNewApp={canAct ? () => setStarting(true) : undefined} />
                 </TabPanel>
                 <TabPanel value="app" className="factory-packet-panel">
-                  <AppPages apps={apps} selectedId={route?.appId} page="app" />
+                  <AppPages key={route?.appId ?? ''} apps={apps} selectedId={route?.appId} page="app" />
                 </TabPanel>
                 <TabPanel value="records" className="factory-packet-panel">
                   <AppPages apps={apps} selectedId={route?.appId} page="records" />

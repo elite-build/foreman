@@ -11,7 +11,6 @@ import { openFactory } from '../../store'
 import { Button, Card, LinkButton, Meter, Select, Status, Tag } from '../../ui'
 import { CopyCommand } from './CopyCommand'
 import { NewOrderDialog } from './NewOrderDialog'
-import { OrderQuestions } from './OrderQuestions'
 import { STATION_WORD, STATUS_TONE, STATUS_WORD, shownStatus } from './words'
 import '../../styles/factory.css'
 
@@ -82,7 +81,6 @@ export function FactoryBoard({ apps, selectedId, onPage, onNewApp }: { apps: rea
           {t('factory.board.new')}
         </Button>
       </div>
-      <OrderQuestions view={view} />
       <div className="factory-board">
         {ORDER_STATIONS.map((station) => {
           const id = `factory-col-${station}`

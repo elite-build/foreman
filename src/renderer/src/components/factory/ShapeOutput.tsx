@@ -1,6 +1,6 @@
-// Shape's output and questions on one page (docs/research/software-factory-impl-2.md §5.2, mock 10 A): its questions on
-// top, then what it wrote: spec.md, target.md, features.md (the work orders with their scenarios) and changes.md, and where
-// each heading of the plan went. Read only (D38): the questions only compose `foreman factory answer …`. A file's text is
+// Shape's output and questions on one page (docs/research/software-factory-impl-2.md §5.2, mocks 10 A and 16 B): its open
+// questions beside what it wrote: spec.md, target.md, features.md (the work orders with their scenarios) and changes.md, and where
+// each heading of the plan went. A file's text is
 // shown only while the file in the folder is still the one Shape wrote; features.md is the work orders themselves.
 import { shownPath, type FactoryAppPageView, type FactoryAppView } from '../../../../shared/factoryView'
 import { useT } from '../../i18n'
@@ -41,8 +41,10 @@ export function ShapeOutput({ view, page }: { view: FactoryAppView; page: Factor
       ) : (
         <>
           <p className="faint small">{t('factory.shape.intro', { plan: shownPath(page.plan.path, { folder: page.folder, home }), folder: shownPath(page.folder, { home }) })}</p>
-          <OrderQuestions view={view} />
           {page.open === 0 && <p className="faint small">{t('factory.shape.answered')}</p>}
+          <div className={page.open > 0 ? 'factory-shape-beside' : 'factory-section'}>
+          {page.open > 0 && <OrderQuestions view={view} />}
+          <div className="factory-section">
           <h3 className="factory-subheading">{t('factory.shape.files')}</h3>
           <ul className="factory-files">
             {shape.files.map((f) => (
@@ -88,6 +90,8 @@ export function ShapeOutput({ view, page }: { view: FactoryAppView; page: Factor
               </ul>
             </>
           )}
+          </div>
+          </div>
         </>
       )}
     </section>

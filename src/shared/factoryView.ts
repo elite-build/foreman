@@ -35,6 +35,7 @@ export interface FactoryQuestionView {
   id: string
   text: string
   recommended: string
+  why?: string
   answer?: string
 }
 
