@@ -11,10 +11,11 @@
 // The demo itself never moves them: the line is frozen there (FactoryHost.frozen), the doctor answers with a recording
 // (FactorySandbox's `demo`) and no Docker command or egress proxy starts (core.demoMode, set by index.ts).
 import type { RepoProfile } from '../shared/factoryRepoProfile'
-import { REPO_PROFILE_PATH, repoProfileToml } from '../shared/factoryRepoProfile'
+import { REPO_GUARDS_ARTIFACT, REPO_PROFILE_PATH, detectedGuards, repoProfileToml } from '../shared/factoryRepoProfile'
+import { redId, type BaselineReport } from '../shared/factoryBaseline'
 import { profileFingerprint } from './factoryStations/profile'
 import path from 'node:path'
-import { appPhase, type FactoryApp, type FactoryOrder, type FactoryQuestion, type LineEvent, type OrderSpec } from '../shared/factory'
+import { appPhase, baselineSetting, type FactoryApp, type FactoryOrder, type FactoryQuestion, type LineEvent, type OrderSpec } from '../shared/factory'
 import type { ForemanDb } from './db'
 import { FactoryService, sha256Hex, usageLimitReason, type StationEvidence, type StationResult, type StationRunners } from './factory'
 import { publishingKey } from './factoryPublishing'
@@ -35,6 +36,10 @@ export const SHELF_NAME = 'shelf-api'
 export const ACME_TURN_LIMIT = 400
 // An adopted repository (docs/research/software-factory-adopt.md): Foreman itself, never fetched or run in the demo.
 export const FOREMAN_NAME = 'foreman'
+// Two more adopted repositories, stopped where the owner is needed: one at its profile, with two guards left open, and one
+// held by its Baseline.
+export const PROMPT_KIT_NAME = 'prompt-kit'
+export const FIELD_NOTES_NAME = 'field-notes'
 
 const n = (id: string, text: string) => ({ id, kind: 'new' as const, text })
 const k = (id: string, text: string) => ({ id, kind: 'keep' as const, text })
@@ -393,10 +398,26 @@ const FOREMAN_PROFILE: RepoProfile = {
   ],
   tests: { runner: 'vitest', all: 'npx vitest run --reporter=json', all_timeout_minutes: 45, affected: 'npx vitest related --run --reporter=json {files}', timeout_minutes: 15, files: 'npx vitest run --reporter=json {files}' },
   acceptance: { mode: 'in-repo', dir: 'tests/factory', withheld_dir: 'tests/factory-withheld', command: 'npx vitest run --reporter=json {files}', timeout_minutes: 10, style: ['Assert by role and accessible name.'], examples: ['tests/promptTemplates.test.ts'] },
-  protected: { never: ['.github/**', 'AGENTS.md', 'package-lock.json', 'src/renderer/src/ui/**'], with_approval: ['src/main/db.ts', 'tests/**'], package_json: ['scripts'] },
+  protected: { never: ['.github/**', 'AGENTS.md', 'package-lock.json', 'src/renderer/src/ui/**', 'src/shared/phoneContract.ts'], with_approval: ['src/main/db.ts', 'tests/**'], package_json: ['scripts'] },
   review: { checklist: ['Every new string is in all eight locales.'], sensitive: ['src/main/cli/policy.ts'] },
   guides: { files: ['AGENTS.md'] }
 }
+
+const GUARDED_FILES = ['.github/workflows/ci.yml', 'AGENTS.md', 'package-lock.json', 'src/main/db.ts', 'src/renderer/src/ui/index.ts', 'src/shared/phoneContract.ts']
+const FOREMAN_FLAKY = { file: 'tests/terminalResize.test.ts', name: 'keeps the cursor' }
+const FIELD_NOTES_RED = { file: 'tests/sync.test.ts', name: 'keeps a note written offline' }
+const baselineReport = (at: string, red: BaselineReport['red'], flaky: BaselineReport['flaky']): BaselineReport => ({
+  commit: '8d4a2c91f0b73e5a6c14d9027bfe85a1c3406e72',
+  lock: '',
+  profile: profileFingerprint(FOREMAN_PROFILE),
+  at,
+  checks: FOREMAN_CHECKS,
+  red,
+  flaky,
+  installMs: 221_000,
+  suiteMs: 840_000,
+  environment: 'Windows 11, Node 24.4, 16 cores'
+})
 
 const FOREMAN_ORDERS: OrderSpec[] = [
   { title: 'Save a prompt with a title and tags', scenarios: [n('S1', 'Saving a prompt with the tags “review, docs” shows both as tags in the picker'), n('S2', 'Searching the picker for a tag finds the prompts that have it'), k('S3', 'A prompt saved before tags existed still inserts its text')], paths: ['src/shared/types.ts', 'src/renderer/src/components/TemplatePicker.tsx', 'src/shared/i18n/en.ts'], releaseNote: ['Added: Tags on saved prompts.'] },
@@ -446,8 +467,21 @@ export async function seedFactory(seed: OrganizationSeed): Promise<void> {
   const stations: StationRunners = {
     app: {
       copy: async () => ({ outcome: 'pass', note: 'Fetched main and checked the tree: no links, submodules or secrets.' }),
-      profile: async () => ({ outcome: 'pass', note: 'Read .foreman/factory.toml from the base commit.', artifacts: [{ name: REPO_PROFILE_PATH, text: repoProfileToml(FOREMAN_PROFILE) }] }),
-      baseline: async () => ({ outcome: 'pass', note: 'Baseline of 8d4a2c91f0b7: Main is green. flaky: 1; set aside: 0.', evidence: { checks: FOREMAN_CHECKS, flaky: ['tests/terminalResize.test.ts > keeps the cursor'], quarantined: [] } }),
+      profile: async ({ app }) => ({
+        outcome: 'pass',
+        note: 'Read .foreman/factory.toml from the base commit.',
+        artifacts:
+          app.name === PROMPT_KIT_NAME
+            ? [
+                { name: REPO_GUARDS_ARTIFACT, text: JSON.stringify(detectedGuards(FOREMAN_PROFILE, GUARDED_FILES)) },
+                { name: REPO_PROFILE_PATH, text: repoProfileToml({ ...FOREMAN_PROFILE, protected: { ...FOREMAN_PROFILE.protected, never: FOREMAN_PROFILE.protected.never.filter((g) => !g.startsWith('src/')) } }) }
+              ]
+            : [{ name: REPO_PROFILE_PATH, text: repoProfileToml(FOREMAN_PROFILE) }]
+      }),
+      baseline: async ({ app }) =>
+        app.name === FIELD_NOTES_NAME
+          ? { outcome: 'hold', reason: `Main is not green: 1 red on main: ${redId(FIELD_NOTES_RED)}.`, reopenWhen: 'main passes, or you set the red tests aside' }
+          : { outcome: 'pass', note: 'Baseline of 8d4a2c91f0b7: Main is green. flaky: 1; set aside: 0.', evidence: { checks: FOREMAN_CHECKS, flaky: [redId(FOREMAN_FLAKY)], quarantined: [] } },
       shape: async ({ app }) => {
         if (app.name === FOREMAN_NAME) {
           const made = shapeOf(app, FOREMAN_ORDERS, '', [], 'Extends the saved prompt templates that are already there.')
@@ -687,6 +721,27 @@ export async function seedFactory(seed: OrganizationSeed): Promise<void> {
   ago(3, { kind: 'pass', station: 'review' }, { data: { findings: [], commit: held }, patch: { reviewedCommit: held } })
   ago(3, { kind: 'station-start', station: 'pull-request' })
   ago(3, { kind: 'hold', station: 'pull-request', reason: 'main moved where the change is (src/shared/types.ts), so what was verified isn’t what a merge would give. Run `foreman factory refresh foreman/3`.' })
+
+  db.putFactorySetting(baselineSetting(adoptedId), baselineReport(new Date(t).toISOString(), [], [FOREMAN_FLAKY]))
+
+  const stopped = async (id: string, name: string, minutes: number): Promise<FactoryApp> => {
+    jump(minutes)
+    const app = await service.addAdopted({
+      id,
+      name,
+      folder: path.join(root, name),
+      turnLimit: 1500,
+      runner: 'host',
+      source: { kind: 'repo', url: `https://github.com/example/${name}.git`, base: 'main', baseCommit: '8d4a2c91f0b73e5a6c14d9027bfe85a1c3406e72', files: 412, bytes: 6_200_000 }
+    })
+    await settle(app)
+    return app
+  }
+  await stopped('d3m0f0e0-0000-4000-8000-000000000002', PROMPT_KIT_NAME, 3)
+  const notes = await stopped('d3m0f0e0-0000-4000-8000-000000000003', FIELD_NOTES_NAME, 2)
+  await service.confirmProfile(notes.id, profileFingerprint(FOREMAN_PROFILE).slice(0, 12))
+  await settle(notes)
+  db.putFactorySetting(baselineSetting(notes.id), baselineReport(new Date(t).toISOString(), [FIELD_NOTES_RED], []))
 
   // Acme publishes to a made-up repository, so its Pull request page shows the dry run. Nothing is pushed: the demo has no publisher.
   db.putFactorySetting(publishingKey(first.id), { repo: 'ada-example/acme-reports', account: 'ada-example', armed: true, armedAt: new Date(t).toISOString() })

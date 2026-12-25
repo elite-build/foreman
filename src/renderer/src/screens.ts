@@ -146,7 +146,7 @@ function openPaused(f: Fixture): void {
 }
 
 // The screens taken with Settings → Advanced → Experimental → Flows on; every other screen turns it off, so they look as they did.
-const FLOW_SCREENS: readonly string[] = ['automations-flows', 'automations-flow-runs', 'automations-flow-run', 'automations-flow-run-models', 'automations-flow-studio', 'automations-flow-studio-step', 'automations-flow-new', 'automations-flow-rename', 'new-workspace-flow', 'workspace-flow', 'workspace-flow-full', 'workspace-lineage', 'factory-floor', 'factory-new-app', 'factory-shape', 'factory-app-approve', 'factory-runner', 'factory-setup', 'factory-usage-limit', 'factory-order-approve', 'factory-order-paused', 'factory-pull-request', 'factory-line', 'factory-records', 'factory-setup-page', 'factory-setup-check', 'factory-approve-confirm', 'factory-publish-confirm', 'factory-card-menu', 'factory-halt']
+const FLOW_SCREENS: readonly string[] = ['automations-flows', 'automations-flow-runs', 'automations-flow-run', 'automations-flow-run-models', 'automations-flow-studio', 'automations-flow-studio-step', 'automations-flow-new', 'automations-flow-rename', 'new-workspace-flow', 'workspace-flow', 'workspace-flow-full', 'workspace-lineage', 'factory-floor', 'factory-new-app', 'factory-shape', 'factory-app-approve', 'factory-runner', 'factory-setup', 'factory-usage-limit', 'factory-order-approve', 'factory-order-paused', 'factory-pull-request', 'factory-line', 'factory-records', 'factory-setup-page', 'factory-setup-check', 'factory-approve-confirm', 'factory-publish-confirm', 'factory-card-menu', 'factory-halt', 'factory-new-adopt', 'factory-profile', 'factory-baseline']
 
 /** Flows on or off. A setting, so it outlives the page, like the window layout. */
 async function flowsSetting(on: boolean): Promise<void> {
@@ -216,6 +216,18 @@ async function factoryStart(app: string): Promise<string | null> {
   if (!button) return null
   button.click()
   return (await waitFor(element('.ui-dialog'))) ? '.ui-dialog' : null
+}
+
+/** The Start dialog with Existing repository chosen and a repository typed. */
+async function factoryAdoptStart(app: string): Promise<string | null> {
+  if (!(await factoryStart(app))) return null
+  const choice = await waitFor(() => document.querySelector<HTMLInputElement>('.ui-dialog input[type="radio"][value="repo"]'))
+  if (!choice) return null
+  choice.click()
+  const repo = await waitFor(() => document.querySelector<HTMLInputElement>('.ui-dialog input[placeholder="owner/name"]'))
+  if (!repo) return null
+  typeInto(repo, 'example/prompt-kit')
+  return '.ui-dialog'
 }
 
 /** The setup page, with the box checked so its results show. */
@@ -870,6 +882,14 @@ const SCREENS: Record<string, (f: Fixture) => Promise<string | null> | string | 
   'factory-approve-confirm': async () => ((await factoryAt('acme-reports', '', '#factory-packet', 2)) ? factoryAsk('.factory-bar .ui-btn--primary', '.ui-dialog') : null),
   'factory-publish-confirm': async () => ((await factoryAt('acme-reports', '', '#factory-pr', 1)) ? factoryAsk('.factory-pr-decide .ui-btn--primary', '.ui-dialog') : null),
   'factory-card-menu': async () => ((await factoryAt('acme-reports', 'Floor', '.factory-board')) ? factoryAsk('.factory-card-head [aria-haspopup="menu"]', '.ui-menu') : null),
+  'factory-new-adopt': () => factoryAdoptStart('acme-reports'),
+  // Once main has checked the profile's text: the warning about the guards it leaves open.
+  'factory-profile': async () => {
+    if (!(await factoryAt('prompt-kit', 'App', '[aria-labelledby="factory-profile"] .ui-callout--warn'))) return null
+    document.querySelector<HTMLElement>('[aria-labelledby="factory-profile"]')?.scrollIntoView({ block: 'end' })
+    return '#factory-profile'
+  },
+  'factory-baseline': () => factoryAt('field-notes', 'App', '#factory-baseline'),
   'factory-halt': async () => ((await factoryAt('acme-reports', 'Floor', '.factory-board')) ? factoryAsk('.factory-head-end .ui-btn--sm:not(.ui-btn--ghost)', '.ui-dialog') : null),
   // The demo's channels, each played to where it rests (main/demoEmployees.ts): only with the `channels` part.
   'channel-questions': (f) => channelAt(f, 'questions', '.channel-waiting'),

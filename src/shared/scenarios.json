@@ -3,7 +3,7 @@
     "team": "Acme’s billing, docs and mobile repositories, and Priya, Ravi, Uma, Quinn, Kai and Iris",
     "lumen": "Lumen, a second and smaller organization, with a chat paused where its account ran out of credits",
     "usage": "What the accounts last said about their usage, for Settings → Data & usage",
-    "factory": "The software factory: Acme Reports with five work orders in every state (done, waiting for you, blocked, paused at its spend limit, waiting its turn), Tiny Habits waiting for its approval, Ledger Desk (Electron, set up, a work order paused at the usage limit) and Shelf API (Shape’s questions open), in folders under the demo’s own, with a git repository for the first. The line is frozen and the doctor answers with a recording, so `foreman factory` shows the same states every launch",
+    "factory": "The software factory: Acme Reports with five work orders in every state (done, waiting for you, blocked, paused at its spend limit, waiting its turn), Tiny Habits waiting for its approval, Ledger Desk (Electron, set up, a work order paused at the usage limit) Shelf API (Shape’s questions open), and three adopted repositories (Foreman with work orders, Prompt Kit waiting for its profile to be confirmed, Field Notes held by a red test on main), in folders under the demo’s own, with a git repository for the first. The line is frozen and the doctor answers with a recording, so `foreman factory` shows the same states every launch",
     "flows": "Two flow runs that start each time the demo opens. The demo only: a screenshot run starts none",
     "channels": "Channels at every stage: questions, a plan to approve, a check, a part that didn’t finish, a pause, a usage limit, a final check. The demo plays them over a few minutes; a screenshot run plays them to a standstill first"
   },
@@ -24,7 +24,7 @@
       "about": "The software factory’s apps and work orders in every state, to run `foreman factory` against, and the factory’s screens: the floor, a new app, Shape’s output, the app approval, Setup, the usage limit, a work order at each approval, the line and records, and what the screen asks before it acts.",
       "parts": ["factory"],
       "open": "factory-floor",
-      "screens": ["factory-floor", "factory-new-app", "factory-shape", "factory-app-approve", "factory-runner", "factory-setup", "factory-usage-limit", "factory-order-approve", "factory-order-paused", "factory-pull-request", "factory-line", "factory-records", "factory-setup-page", "factory-setup-check", "factory-approve-confirm", "factory-publish-confirm", "factory-card-menu", "factory-halt"]
+      "screens": ["factory-floor", "factory-new-app", "factory-shape", "factory-app-approve", "factory-runner", "factory-setup", "factory-usage-limit", "factory-order-approve", "factory-order-paused", "factory-pull-request", "factory-line", "factory-records", "factory-setup-page", "factory-setup-check", "factory-approve-confirm", "factory-publish-confirm", "factory-card-menu", "factory-halt", "factory-new-adopt", "factory-profile", "factory-baseline"]
     },
     "hire-employee": {
       "about": "Adding an AI employee to Acme: the jobs to pick from, one picked, the comparison, writing your own, and a draft to approve.",
