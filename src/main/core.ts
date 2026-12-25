@@ -426,7 +426,7 @@ export class Core {
   readonly employeeWork: EmployeeWorkService
   // Projects (docs/ai-employees.md §15): planned by the organization's program manager, its parts run as employee tasks.
   readonly projects: ProjectService
-  // The experimental software factory, CLI only (docs/research/software-factory-impl.md), behind the Flows switch.
+  // The experimental software factory, driven by the CLI and the Factory screen (docs/research/software-factory-impl.md), behind the Flows switch.
   readonly factory: FactoryService
   // Where its work orders run, and the doctor that proves it sealed (orders don't start until it has passed).
   readonly factorySandbox: FactorySandbox

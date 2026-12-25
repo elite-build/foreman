@@ -1,20 +1,22 @@
 # Using the software factory
 
-The software factory is experimental. It builds an app from a plan, one work order at a time, in a sealed container, and you approve at two points. The design is in [research/software-factory.md](research/software-factory.md); files and code are in [map.md](map.md). Every command below is `foreman factory <command>`; `foreman factory <command> --help` has the options.
+The software factory is experimental. It builds an app from a plan, one work order at a time, in a sealed container, and you approve at two points. You work it from the **Factory** screen in the desktop window; each step also has a command, copied from beside its button. The design is in [research/software-factory.md](research/software-factory.md); files and code are in [map.md](map.md). Every command below is `foreman factory <command>`; `foreman factory <command> --help` has the options. A browser, the phone, and a window showing another computer can't act: they only read.
 
 The targets are `web`, `electron` and `api`. Electron is built and tested on Linux, so what only Windows or macOS can show (the installer, signing, auto-update, native modules, Windows paths, tray and GPU behaviour) is listed as not verified in each Verify.
 
 ## Turn it on
 
-Turn on **Settings → Advanced → Experimental → Flows**, or run `foreman settings set experimental.flows on`. Until then every factory command says "The factory is off". The **Factory** mode then appears in the rail.
+Press **Set up the software factory** in **Settings → Advanced → Experimental**. It turns Flows on and opens the setup page, which has the four steps below: turn it on, where agents run, the Claude token and the check. The page stays until the check has passed once; after that it opens from **Setup** at the top of the Factory screen. The **Factory** mode is in the rail while Flows is on.
+
+From a terminal: `foreman settings set experimental.flows on`. Until Flows is on every factory command says "The factory is off".
 
 ## Check the sealed box
 
-Start Docker, then run `foreman factory doctor`. It starts a container as a work order would and checks from inside that it is sealed. The first run builds the factory image, which takes minutes. Orders do not start until it has passed, so run it once after each start of Foreman. The app's git history is not in the box at all (see below), and the doctor proves it: nothing of it is mounted, and a `.GIT/config` and a `GIT~1/config` written into the app folder leave it unchanged.
+Start Docker, then press **Check now** on the setup page, or run `foreman factory doctor`. It starts a container as a work order would and checks from inside that it is sealed. The first run builds the factory image, which takes minutes. Each result shows as Passed or Failed, with what to do about a failure. Orders do not start until it has passed, so check once after each start of Foreman; the top of the Factory screen says whether it has. The app's git history is not in the box at all (see below), and the doctor proves it: nothing of it is mounted, and a `.GIT/config` and a `GIT~1/config` written into the app folder leave it unchanged.
 
 ## Where agents run
 
-Each app has a **runner**: where its agent and its commands run. `docker` is the default and the only sealed one. Choose one app at a time, or set a default for apps that have no choice of their own. See [the decision](decisions.md) for why the other two exist.
+Each app has a **runner**: where its agent and its commands run. `docker` is the default and the only sealed one. Set the default for apps with no choice of their own on the setup page, choose one app's beside its name on the **Floor**, or pick it in the **New app** dialog. Leaving Docker asks first, and This computer needs a ticked box listing what agents can reach. See [the decision](decisions.md) for why the other two exist.
 
 | | **docker** (default) | **wsl** | **host** |
 |---|---|---|---|
@@ -60,7 +62,9 @@ Foreman keeps each app's git history in its own data folder (`factory/git/<app i
 
 ## Set the subscription token
 
-The factory uses your Claude subscription. Make a token and give it to the proxy; it is never shown again:
+The factory uses your Claude subscription. On the setup page, press **Run setup-token**, copy the token it prints, paste it into the field and press **Save token**. It goes to the proxy and is never shown again. **Use an API key instead** takes a key with a monthly cap, and **Remove** clears either.
+
+Or from a terminal:
 
 ```
 claude setup-token | foreman factory key set --stdin
@@ -70,7 +74,9 @@ claude setup-token | foreman factory key set --stdin
 
 ## Start an app from a plan
 
-Put your plan in a text file and give the factory a missing or empty folder:
+Put your plan in a text file. Press **New app** on the Floor, choose a missing or empty folder and the plan, check the plan's first lines, pick the kind of app and the model-call budget, and press **Start Shape**.
+
+Or from a terminal:
 
 ```
 foreman factory new ./acme --plan acme-plan.md --target web
@@ -80,7 +86,7 @@ foreman factory new ./acme --plan acme-plan.md --target web
 
 ## Answer Shape
 
-Shape turns the plan into four files and asks questions, each with a recommended answer. In the Factory screen the open questions are on the **Floor** tab, above the board, and on the **App** tab under Shape's result, with its files. The recommended answer is picked for each; choose **Another answer** to type your own, and the screen composes the `answer` command for you to copy. Or answer in the terminal:
+Shape turns the plan into four files and asks questions, each with a recommended answer. The open questions are on the **App** tab, beside Shape's four files, each with why it is asked. The recommended answer is picked for each; choose **Another answer** to type your own, then press **Send answers** at the bottom. Or answer in a terminal:
 
 ```
 foreman factory answer acme --accept-recommended
@@ -92,7 +98,11 @@ foreman factory answer acme --file answers.json
 
 ## Approve
 
-Approval 1 is a packet: the app's, once (its work orders and their order, the target, your answers and the budget), and then each work order's (its scenarios), before any test or code is written for it. Print what you approve, then approve exactly that:
+Approval 1 is a packet: the app's, once (its work orders and their order, the target, your answers and the budget), and then each work order's (its scenarios), before any test or code is written for it.
+
+On the app's page (the **App** tab) or the work order's page, read the packet, then press **Approve** in the bar at the bottom. It shows the packet's hash and asks once more. If the packet changed since you read it, nothing is approved and you are shown the new one. **Send back** takes a note saying what should change.
+
+Or print what you approve in a terminal, then approve exactly that:
 
 ```
 foreman factory show acme --packet
@@ -101,23 +111,27 @@ foreman factory approve acme --packet <hash>
 
 The hash is 12 characters or more. If the packet changed since you read it, nothing is approved. For a work order use `<app>/<n>`, for example `acme/2`. `foreman factory send-back acme/2 --note "<what should change>"` returns a packet instead. Agents cannot approve.
 
-Approval 2 is each work order's pull request, once it has passed Verify and Review: read it on the work order's page (open the work order from the Floor), then publish it (below), send it back with `send-back`, or take it off the line with `discard <app>/<n> --reopen-when "<when to look again>"`.
+Approval 2 is each work order's pull request, once it has passed Verify and Review: read it on the work order's page (open the work order from the Floor), then publish it (below), **Send back**, or **Take it off the line** (which asks when to look again). The commands are `send-back` and `discard <app>/<n> --reopen-when "<when to look again>"`.
 
 ## Watch it
 
-Open **Factory** in the rail. The screen only reads: each thing you can do is a command to copy and run in a terminal.
+Open **Factory** in the rail.
 
 - **Needs you**, at the top, lists what waits on you in every app, and **Usage limit** under it lists what waits for the Claude plan's limit to reset.
-- **Floor** shows one app's work orders by station; pick the app at the top. Open a work order for its page: the station it is at, its pull request once it has one, and its packet.
+- **Floor** shows one app's work orders by station; pick the app at the top. **New work order** adds one. Each card's menu has **Pause**, **Resume** (both at once, with Undo), **Raise budget** and **Take it off the line**. Open a work order for its page: the station it is at, its pull request once it has one, and its packet.
 - **App** shows Shape's result, the app's approval and Setup's checks.
 - **Records** shows what each work order cost and the app's scorecard, and **Line and crew** the stations, their models and limits.
-- **New app** composes the `factory new` command.
+- **New app** on the Floor starts another from a plan.
 
 The same is available in the terminal with `status`, `show <app>/<n> --record`, `records <target>` and `scorecard <app…>`. The demo (`npm run dev demo factory`) shows apps in every state.
 
 ## Opt in to publishing
 
-Nothing leaves your computer until you turn publishing on for an app, and even then the factory never publishes by itself: every push is a command you run. Publishing pushes `factory/*` branches to the app's own repository with your `gh` login and opens draft pull requests; you merge. The `--account` login must be gh's active account when it publishes (`gh auth switch --user <login>`); Foreman refuses rather than use another one.
+Nothing leaves your computer until you turn publishing on for an app, and even then the factory never publishes by itself: you press each push, or run it. Publishing pushes `factory/*` branches to the app's own repository with your `gh` login and opens draft pull requests; you merge. The `--account` login must be gh's active account when it publishes (`gh auth switch --user <login>`); Foreman refuses rather than use another one.
+
+On the work order's page, **Turn on publishing** asks for the repository and account. It can create a new private repository and push Setup's first commit to it as `main`, so the pull request has something to target, and it offers to switch gh's active account. Both ask first. The page then shows the dry run: repository, branch, commit, title, body and files. **Push and open draft PR** asks once more and pushes exactly that plan. Afterwards, **Check GitHub checks** reads them.
+
+Or from a terminal:
 
 ```
 foreman factory publishing on acme --repo acme-owner/acme --account acme-owner
@@ -125,10 +139,10 @@ foreman factory publish acme/1 --dry-run
 foreman factory publish acme/1 --plan <hash>
 ```
 
-The dry run prints the plan and its hash and pushes nothing. `publish --plan` is refused while a station of that app is running ("A station is running for <app>; publish when it finishes."), because the next work order may be writing the folder; it reads only Foreman's copy of the history, by the exact commit, never the folder. `--plan <hash>` publishes exactly that plan, and refuses if the plan has changed since. `--base <branch>` names the branch the pull request targets (`main` by default). The Pull request station never pushes and never opens a pull request, whether publishing is on or off. It builds the plan and its hash, stores them with the evidence, and finishes the work order at "ready to publish": the order shows under Needs you (and as `Needs you:` in `status`) with the dry run to read first, and its page shows both commands to copy. Only `publish --plan <hash>`, which you run (it is admin and refused to the assistant), pushes. It still needs publishing turned on for the app, and the plan's exact hash. A work order whose push you have run stops waiting, and a halt turns publishing off, so run `publishing on` again before publishing afterwards. `publishing off <app>` and `publishing status [<app>]` do the rest, and `ci-receipt <app>/<n>` reads the pull request's checks.
+The dry run prints the plan and its hash and pushes nothing. `publish --plan` is refused while a station of that app is running ("A station is running for <app>; publish when it finishes."), because the next work order may be writing the folder; it reads only Foreman's copy of the history, by the exact commit, never the folder. `--plan <hash>` publishes exactly that plan, and refuses if the plan has changed since. `--base <branch>` names the branch the pull request targets (`main` by default). The Pull request station never pushes and never opens a pull request, whether publishing is on or off. It builds the plan and its hash, stores them with the evidence, and finishes the work order at "ready to publish": the order shows under Needs you (and as `Needs you:` in `status`) with the dry run to read first, and its page shows the dry run and the Push button. Only your push pushes: the button, or `publish --plan <hash>` (admin tier, refused to the assistant). It still needs publishing turned on for the app, and the plan's exact hash. A work order whose push you have run stops waiting, and a halt turns publishing off, so run `publishing on` again before publishing afterwards. `publishing off <app>` and `publishing status [<app>]` do the rest, and `ci-receipt <app>/<n>` reads the pull request's checks.
 
 ## Halt and resume
 
-`foreman factory halt --reason "Checking the bill"` is the kill switch: every running station stops, nothing new starts, and publishing is switched off for every app. Records and branches are kept. Only you can undo it with `foreman factory unhalt`; what was running runs its station again, and publishing stays off until you turn it on per app.
+**Halt** at the top of the Factory screen, or `foreman factory halt --reason "Checking the bill"`, is the kill switch. It asks for a reason: every running station stops, nothing new starts, and publishing is switched off for every app. Records and branches are kept. Only you can undo it, with **Unhalt** there or `foreman factory unhalt`; what was running runs its station again, and publishing stays off until you turn it on per app.
 
-`foreman factory pause <target>` pauses one app or work order, and `foreman factory resume <target>` starts what is paused, blocked or stopped. A line the Claude plan's usage limit paused resumes when the limit resets.
+**Pause** and **Resume** are in each card's menu and the app's. `foreman factory pause <target>` pauses one app or work order, and `foreman factory resume <target>` starts what is paused, blocked or stopped. A line the Claude plan's usage limit paused resumes when the limit resets.

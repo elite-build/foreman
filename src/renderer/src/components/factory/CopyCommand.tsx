@@ -1,5 +1,5 @@
-// The factory screens only read (docs/research/software-factory-impl-2.md D38): what a person could do is shown as the
-// command to run, and this button writes it to the clipboard. Nothing here calls an Api that changes state.
+// The command line's way to do what a Factory screen's button does (decision 2026-12-25): this writes the command to the
+// clipboard and changes nothing.
 import { Check, Copy } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useT } from '../../i18n'

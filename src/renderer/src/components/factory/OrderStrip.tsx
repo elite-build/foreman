@@ -1,7 +1,7 @@
 // A work order's page (docs/research/software-factory-impl-2.md §5.2, mock 05 A): the stations of the line as a strip,
 // each one's state as a shape and a word, the current one the one shown, and under it what is going on there: its tries,
 // a hold and when it could be reopened, or a pause for the plan's usage limit and when it resumes. Then its packet.
-// Read only (D38): the strip is a row of buttons that only choose which station's detail is shown.
+// The strip is a row of buttons that only choose which station's detail is shown.
 import { ArrowLeft } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { MAX_TRIES, ORDER_STATIONS, type OrderStation } from '../../../../shared/factory'
