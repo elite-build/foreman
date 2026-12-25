@@ -135,18 +135,13 @@ describe('recording a refresh', () => {
     expect(r.db.factoryOrders('a1')[0].packetCommit).toBe('a'.repeat(40))
   })
 
-  it('drops the approval when the order goes back to Spec, and keeps it otherwise', async () => {
+  it('keeps the approval: what was approved is the same packet after the rebase', async () => {
     const r = await service({ station: 'pull-request', status: 'done', tries: {} })
-    await r.svc.rebaseOrder({ appId: 'a1', orderId: 'o1' }, r.rebased('spec'), async () => undefined)
+    const before = r.svc.orderPacket('o1').hash
+    await r.svc.rebaseOrder({ appId: 'a1', orderId: 'o1' }, { ...r.rebased('verify'), order: { packetCommit: 'd'.repeat(40), candidateCommit: 'f'.repeat(40), baseline: { commit: 'b'.repeat(40), frozen: [], scripts: '', withheld: [] } } }, async () => undefined)
     const o = r.db.factoryOrders('a1')[0]
-    expect(o).toMatchObject({ packetCommit: 'd'.repeat(40), position: { station: 'spec' } })
-    expect(o.approvedPacket).toBeUndefined()
-    expect(o.baseline).toBeUndefined()
-    expect(o.candidateCommit).toBeUndefined()
-
-    const kept = await service({ station: 'pull-request', status: 'done', tries: {} })
-    await kept.svc.rebaseOrder({ appId: 'a1', orderId: 'o1' }, { ...kept.rebased('verify'), order: { packetCommit: 'd'.repeat(40), candidateCommit: 'f'.repeat(40), baseline: { commit: 'b'.repeat(40), frozen: [], scripts: '', withheld: [] } } }, async () => undefined)
-    expect(kept.db.factoryOrders('a1')[0].approvedPacket).toBe('e'.repeat(40).slice(0, 64))
+    expect(o).toMatchObject({ packetCommit: 'd'.repeat(40), candidateCommit: 'f'.repeat(40), position: { station: 'verify' }, approvedPacket: 'e'.repeat(40) })
+    expect(r.svc.orderPacket('o1').hash).toBe(before)
   })
 })
 

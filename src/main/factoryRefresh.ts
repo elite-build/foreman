@@ -1,8 +1,8 @@
 // Refresh (docs/research/software-factory-adopt.md §4.1): an adopted repository's work order is rebased onto the base branch
 // as it is now, in a scratch copy of Foreman's own with hooks off. Main is never merged in. A clean rebase reopens the order
 // at Verify with the new pins; a conflict in the change sends it back to Build on a rebased B, and a conflict in the tests
-// (or tests the rebase changed) back to Tests. The approval holds only while what was approved is unchanged: when main has
-// changed a file the order names one by one, Spec writes the order again and the owner approves it. None counts a try.
+// (or tests the rebase changed) back to Tests. None counts a try. The approval holds because what was approved, the order's
+// packet, has no pin in it; recording the rebase checks that (FactoryService.rebaseOrder).
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import path from 'node:path'
 import type { FactoryApp, FactoryOrder } from '../shared/factory'
@@ -12,8 +12,8 @@ import type { AppGit } from './factoryStations/appGit'
 import { changedProfile } from './factoryStations/profile'
 
 export interface Rebased {
-  // Where the order goes on from: `spec` when the approval no longer holds.
-  to: 'spec' | 'tests' | 'build' | 'verify'
+  // Where the order goes on from.
+  to: 'tests' | 'build' | 'verify'
   note: string
   // Its head there.
   head: string
@@ -58,13 +58,6 @@ export async function rebaseOntoMain(deps: RefreshDeps, app: FactoryApp, order: 
 
   const from = { packetCommit: p, candidateCommit: c }
   const moved = `${source.base} moved to ${m.slice(0, 12)}`
-  // What the owner approved by name (the Paths a with_approval file has to be named in): main changing one of them is new
-  // code under the approval, so it doesn't carry over.
-  const named = new Set((order.spec.paths ?? []).filter((x) => !/[*?[\]{}]/.test(x)).map((x) => x.toLowerCase()))
-  const underApproval = (await git.diffNames(p, m)).filter((f) => named.has(f.toLowerCase()))
-  if (underApproval.length) {
-    return { from, to: 'spec', note: `${moved} and changes ${underApproval.join(', ')}, which the approved order names, so the approval doesn't hold on the new code: Spec writes the order again and you approve it.`, head: m, order: { packetCommit: m } }
-  }
   await mkdir(deps.scratch, { recursive: true })
   const dir = await mkdtemp(path.join(deps.scratch, 'refresh-'))
   try {

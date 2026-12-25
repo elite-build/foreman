@@ -86,7 +86,9 @@ export async function verifyRepo(kit: StationKit, ctx: StationContext): Promise<
   const notVerified = [
     'Not run: the app itself, its screens, and any test that needs a live service or a credential.',
     'The full test suite: the repository’s CI runs it on the pull request.',
-    'Main as it is when the pull request is merged: CI checks the merge.'
+    'Main as it is when the pull request is merged: CI checks the merge.',
+    // D46: in-repo acceptance.
+    'The hidden tests run in the same process as the change, so code written to detect them could pass them; Review reads the diff for that.'
   ]
   if (!order) return { outcome: 'fail', reason: 'Verify needs a work order.', evidence: { notVerified } }
   const { packetCommit: p, baseline, candidateCommit: candidate } = order
@@ -235,7 +237,7 @@ export async function verifyRepo(kit: StationKit, ctx: StationContext): Promise<
     const hidden = [...visible, ...withheld]
     const paths = hidden.map((t) => t.path)
 
-    const cand = await fresh(candidate, true)
+    const cand = await fresh(candidate)
     if (cand.failed) return { outcome: 'fail', reason: `The install failed on the candidate (${cand.failed})`, evidence: { ...extra, notVerified, frozen } }
 
     const results = (r: BoxResult, dir: string): ParsedResults => withAssertionErrors(parseResults(r.stdout, 'vitest-json'), profile.tests.assertion_errors ?? [])
@@ -275,8 +277,10 @@ export async function verifyRepo(kit: StationKit, ctx: StationContext): Promise<
         }
       }
     }
-    // The variations leave before anything else runs, so no check can read them.
-    for (const t of withheld) await removeInside(cand.c.dir, t.path)
+    // The hidden tests ran the candidate's code in that copy, which could have rewritten a guard test or node_modules there, and
+    // read the variations: the checks and the tests that import the change run in a new copy of the candidate, which never had them.
+    const judged = await fresh(candidate, true)
+    if (judged.failed) return { outcome: 'fail', reason: `The install failed on the candidate (${judged.failed})`, evidence: { ...extra, notVerified, frozen } }
 
     let reference: Promise<Copy> | undefined
     const onP = (): Promise<Copy> => (reference ??= fresh(p, true))
@@ -290,13 +294,13 @@ export async function verifyRepo(kit: StationKit, ctx: StationContext): Promise<
     for (const k of listed) {
       const line = k.command.replaceAll('{base}', p)
       const started = kit.now()
-      const r = await runIn(cand.c, line, k.minutes)
+      const r = await runIn(judged.c, line, k.minutes)
       const fact: CheckFacts = { name: k.name, outcome: outcomeOf(r), ms: Math.max(0, kit.now() - started), log: tail(r) }
       checks.push(fact)
       if (signal.aborted) return stopped
       if (passed(r)) continue
       const reruns: NonNullable<CheckFacts['reruns']> = { candidate: [], base: [] }
-      for (let i = 0; i < RERUNS; i++) reruns.candidate.push(outcomeOf(await runIn(cand.c, line, k.minutes)))
+      for (let i = 0; i < RERUNS; i++) reruns.candidate.push(outcomeOf(await runIn(judged.c, line, k.minutes)))
       if (reruns.candidate.every((o) => o !== 'passed')) {
         // A check that compares two commits has nothing to say about P alone.
         if (k.needsGit) reruns.base.push(...Array<TestOutcome>(RERUNS).fill('passed'))
@@ -318,11 +322,11 @@ export async function verifyRepo(kit: StationKit, ctx: StationContext): Promise<
     const affected = { files: 0, flaky: [] as string[], quarantined: [] as string[] }
     const redFiles = new Map<string, RedTest[]>()
     for (const line of fillFiles(profile.tests.affected, present)) {
-      const r = await runIn(cand.c, line, profile.tests.timeout_minutes)
+      const r = await runIn(judged.c, line, profile.tests.timeout_minutes)
       if (signal.aborted) return stopped
-      const got = results(r, cand.c.dir)
+      const got = results(r, judged.c.dir)
       affected.files += new Set(got.tests.map((t) => t.file)).size
-      const failed = redOf(got, cand.c.dir)
+      const failed = redOf(got, judged.c.dir)
       for (const t of failed) {
         if (setAside(t, quarantine)) affected.quarantined.push(redId(t))
         else redFiles.set(t.file, [...(redFiles.get(t.file) ?? []), t])
@@ -330,7 +334,7 @@ export async function verifyRepo(kit: StationKit, ctx: StationContext): Promise<
       if (!passed(r) && !failed.length) {
         // Red with nothing that says which test: the command itself is what is rerun.
         const reruns: NonNullable<CheckFacts['reruns']> = { candidate: [], base: [] }
-        for (let i = 0; i < RERUNS; i++) reruns.candidate.push(outcomeOf(await runIn(cand.c, line, profile.tests.timeout_minutes)))
+        for (let i = 0; i < RERUNS; i++) reruns.candidate.push(outcomeOf(await runIn(judged.c, line, profile.tests.timeout_minutes)))
         if (reruns.candidate.every((o) => o !== 'passed')) {
           const b = await onP()
           for (let i = 0; i < RERUNS; i++) reruns.base.push(b.failed ? 'failed' : outcomeOf(await runIn(b.c, line, profile.tests.timeout_minutes)))
@@ -350,7 +354,7 @@ export async function verifyRepo(kit: StationKit, ctx: StationContext): Promise<
         return got.tests.length && !ids.some((id) => now.has(id)) ? 'passed' : 'failed'
       }
       const reruns: NonNullable<CheckFacts['reruns']> = { candidate: [], base: [] }
-      for (let i = 0; i < RERUNS; i++) reruns.candidate.push(await alone(cand))
+      for (let i = 0; i < RERUNS; i++) reruns.candidate.push(await alone(judged))
       if (signal.aborted) return stopped
       if (ids.every((id) => knownFlaky.has(id)) && reruns.candidate.includes('passed')) {
         affected.flaky.push(...ids)

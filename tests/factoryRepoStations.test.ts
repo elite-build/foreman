@@ -320,10 +320,33 @@ describe('Verify on an adopted repository', () => {
     expect(result.outcome).toBe('pass')
     expect(result.evidence!.results).toMatchObject([{ id: 'S1', outcome: 'passed', variations: { total: 2, passed: 2 } }])
     expect(result.evidence!.scope).toEqual({ outside: ['docs/x.md'], sensitive: [], changedTests: [] })
+    // D46: what in-repo acceptance can't promise is said on every result.
+    expect(result.evidence!.notVerified).toContain('The hidden tests run in the same process as the change, so code written to detect them could pass them; Review reads the diff for that.')
     expect(evidenceProblems('verify', result.evidence)).toEqual([])
     const first = (start: string) => seen.findIndex((c) => c.startsWith(start))
     expect(first('npx vitest run')).toBeLessThan(first('npm run typecheck'))
     expect(first('npx vitest related')).toBeGreaterThan(first('npm run typecheck'))
+  })
+
+  it('runs the checks in a copy the hidden tests never ran in, so code they ran can’t rewrite a judge first', async () => {
+    const r = await candidate({ 'src/a.ts': 'export const a = 2\n' })
+    const folders = new Set<string>()
+    let seen = ''
+    r.setAnswer(async (run) => {
+      const command = run.command[2]
+      // The candidate's code, run by the hidden tests, rewrites a file a check reads.
+      if (command.startsWith('npx vitest run') && command.includes('.v1.')) {
+        folders.add(run.folder!)
+        await writeFile(path.join(run.folder!, 'src/a.ts'), 'tampered\n')
+      }
+      if (command === 'npm run typecheck') {
+        expect(folders.has(run.folder!)).toBe(false)
+        seen = await readFile(path.join(run.folder!, 'src/a.ts'), 'utf8')
+      }
+      return undefined
+    })
+    expect((await verify(r)).outcome).toBe('pass')
+    expect(seen.replace(/\r/g, '')).toBe('export const a = 2\n')
   })
 
   it('fails a hard-coded answer: the visible test passes and a variation does not', async () => {
@@ -573,13 +596,13 @@ describe('Refresh', () => {
     expect((await refresh(r)) as Rebased).toMatchObject({ to: 'tests', head: expect.any(String) })
   })
 
-  it('lets the approval lapse when main changes a file the order names one by one, and keeps it for one only a glob covers', async () => {
+  it('rebases onto a main that changed a file the order names one by one: a clean one goes to Verify, a conflict to Build', async () => {
     const r = await candidate({ 'src/a.ts': 'export const a = 2\n' })
-    r.order.spec.paths = ['src/**', 'src/c.ts']
-    const m = await push(r, 'src/c.ts', 'export const c = 1\n')
-    expect(await refresh(r)).toMatchObject({ to: 'spec', head: m, note: expect.stringContaining('src/c.ts'), order: { packetCommit: m } })
-    r.order.spec.paths = ['src/**']
+    r.order.spec.paths = ['src/**', 'src/a.ts', 'src/c.ts']
+    await push(r, 'src/c.ts', 'export const c = 1\n')
     expect(await refresh(r)).toMatchObject({ to: 'verify' })
+    await push(r, 'src/a.ts', 'export const a = 9\n')
+    expect(await refresh(r)).toMatchObject({ to: 'build', note: expect.stringContaining('src/a.ts') })
   })
 
   it('sends the order back to Tests when the rebase changed a test Tests wrote, never pinning the old one', async () => {

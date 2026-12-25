@@ -686,15 +686,15 @@ export class FactoryService {
       const stepped = lineStep<string>(lineOf(app, 'order'), order.position, event)
       if (!stepped.ok) throw new FactoryError('refused', `Work order ${order.seq} can’t be refreshed now: ${stepped.refusal.message}`)
       const writes = this.writesOf('order', 'rebase', rebased.order)
+      const patch = { ...writes, ...(rebased.to === 'tests' ? { baseline: undefined } : {}), ...(rebased.to === 'verify' ? {} : { candidateCommit: undefined }), verifiedCommit: undefined, reviewedCommit: undefined, publish: undefined }
+      // The approval is kept only while what was approved is the same: the packet before and after the rebase (§4.1).
+      if (this.orderPacketOf(app, { ...order, ...patch }).hash !== this.orderPacketOf(app, order).hash) {
+        throw new FactoryError('refused', `Refreshing work order ${order.seq} would change what you approved, so it wasn’t recorded. Send it back to Spec.`)
+      }
       // The order's head moves before anything can be scheduled from it: Build starts from it.
       await moveRef()
-      // Back at Spec, the approval doesn't hold: the order is approved again once Spec has written it on the new code.
-      const again = rebased.to === 'spec'
       this.tx(() => {
-        this.apply(app.id, order.id, event, {
-          data: { from: order.packetCommit, packetCommit: rebased.order.packetCommit },
-          patch: { ...writes, ...(rebased.to === 'tests' || again ? { baseline: undefined } : {}), ...(again ? { approvedPacket: undefined } : {}), ...(rebased.to === 'verify' ? {} : { candidateCommit: undefined }), verifiedCommit: undefined, reviewedCommit: undefined, publish: undefined }
-        })
+        this.apply(app.id, order.id, event, { data: { from: order.packetCommit, packetCommit: rebased.order.packetCommit }, patch })
         this.db.putFactorySetting(`checkout:${app.id}`, null)
         // The withheld variations' names follow the tests to their new commit.
         const marker = this.db.factorySetting<{ commit: string } | null>(`tests:${order.id}`)

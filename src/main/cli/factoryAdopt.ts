@@ -160,8 +160,7 @@ const refresh: MethodDef = {
     })
     if ('current' in done) return { text: done.current }
     await wrap(() => factory.rebaseOrder({ appId: app.id, orderId: order.id }, done, () => git().setOrderRef(order.seq, done.head)))
-    const next = done.to === 'spec' ? 'approve it again once Spec has written it, then publish it once it has been verified and reviewed' : 'publish it again once it has been verified and reviewed'
-    return { text: `${done.note} ${ref} goes on at ${done.to}; ${next}.` }
+    return { text: `${done.note} ${ref} goes on at ${done.to}; publish it again once it has been verified and reviewed.` }
   }
 }
 

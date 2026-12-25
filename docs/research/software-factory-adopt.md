@@ -562,7 +562,10 @@ Foreman's main moves several times a day, and nothing checks a branch against it
    | Conflict | Back to **Build**, without counting a try, on P′ = M with B′ (the tests rebase cleanly or Tests runs again). The feedback names the conflicting files. | Everything after Build runs again. |
 
    - **The approval survives a rebase.** The order's approval hash is taken over the order without P (today's hash includes
-     `packetCommit`), and P′ is recorded in the evidence, so a rebase doesn't ask for the same approval again.
+     `packetCommit`), and P′ is recorded in the evidence, so a rebase doesn't ask for the same approval again. Recording the
+     rebase compares the order's packet before and after it and refuses when they differ, so the approval is kept only while
+     what was approved is unchanged. The line is asked before the order's ref moves, so a refused step leaves both as they
+     were, and a rebase that changes a visible acceptance test sends the order back to Tests rather than pinning the old blob.
    - Every git command here runs with `factoryPublish.ts`'s hardened env. `appGit.ts`'s command allowlist gains `rebase` and
      `merge-tree` (R10 owns it).
    - The overlap test counts main changing a module that C imports, not only one that imports C's.
@@ -640,8 +643,10 @@ profile's `affected` plus `also_when`.
      link anywhere on the path.
   4. Run `[acceptance] command` with exactly those files. The results come from `vitest-json` and are parsed with
      `ownResults` changed to take the profile's folders, not the hard-coded `acceptance/orders/<n>/`.
-  5. Then the checks and `affected` run in **the same copy, with the variations removed first**, so a later check can't read
-     them and none can change the verdict already taken.
+  5. Then the checks and `affected` run in **a new copy of C** (a throwaway repository, for `needs_git` checks), which never
+     held the variations and in which nothing of the hidden-test run happened: code of C that those tests ran could otherwise
+     rewrite a guard test, a baseline or `node_modules` before `check:ui` reads them. The checks still share their copy with
+     one another, so one check's run can change what a later one reads (§5: the host is not sealed).
   6. Reruns use a fresh copy each time. The copies are disposed whatever happens.
 - **The red-baseline rule** runs Tests' files on P (and P has no tags yet): `new` tests must fail as assertions and `keep` tests
   pass. Testing Library's "Unable to find an accessible element" throws `TestingLibraryElementError`, which
