@@ -507,6 +507,23 @@ describe('Refresh', () => {
     expect((await refresh(r)) as Rebased).toMatchObject({ to: 'tests', head: expect.any(String) })
   })
 
+  it('lets the approval lapse when main changes a file the order names one by one, and keeps it for one only a glob covers', async () => {
+    const r = await candidate({ 'src/a.ts': 'export const a = 2\n' })
+    r.order.spec.paths = ['src/**', 'src/c.ts']
+    const m = await push(r, 'src/c.ts', 'export const c = 1\n')
+    expect(await refresh(r)).toMatchObject({ to: 'spec', head: m, note: expect.stringContaining('src/c.ts'), order: { packetCommit: m } })
+    r.order.spec.paths = ['src/**']
+    expect(await refresh(r)).toMatchObject({ to: 'verify' })
+  })
+
+  it('sends the order back to Tests when the rebase changed a test Tests wrote, never pinning the old one', async () => {
+    const r = await candidate({ 'src/a.ts': 'export const a = 2\n' })
+    // Main has a file at the visible test's path that merges with it cleanly: the rebased test is not the one Tests wrote.
+    r.order.baseline!.frozen = r.order.baseline!.frozen.map((f) => ({ ...f, blob: 'f'.repeat(40) }))
+    await push(r, 'docs/y.md', 'y\n')
+    expect(await refresh(r)).toMatchObject({ to: 'tests', note: expect.stringContaining('changed the acceptance tests') })
+  })
+
   it('refuses when the profile changed on main', async () => {
     const r = await candidate({ 'src/a.ts': 'export const a = 2\n' })
     await push(r, '.foreman/factory.toml', repoProfileToml({ ...PROFILE, env: { CI: '2' } }))

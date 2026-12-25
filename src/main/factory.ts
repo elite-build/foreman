@@ -681,13 +681,19 @@ export class FactoryService {
       if (order.packetCommit !== rebased.from.packetCommit || order.candidateCommit !== rebased.from.candidateCommit) {
         throw new FactoryError('refused', `Work order ${order.seq} moved on while it was being rebased. Run the refresh again.`)
       }
+      const event = { kind: 'rebase' as const, to: rebased.to, note: rebased.note }
+      // Asked before the ref moves, so a refused step leaves the order's head and its records as they were.
+      const stepped = lineStep<string>(lineOf(app, 'order'), order.position, event)
+      if (!stepped.ok) throw new FactoryError('refused', `Work order ${order.seq} can’t be refreshed now: ${stepped.refusal.message}`)
+      const writes = this.writesOf('order', 'rebase', rebased.order)
       // The order's head moves before anything can be scheduled from it: Build starts from it.
       await moveRef()
-      const writes = this.writesOf('order', 'rebase', rebased.order)
+      // Back at Spec, the approval doesn't hold: the order is approved again once Spec has written it on the new code.
+      const again = rebased.to === 'spec'
       this.tx(() => {
-        this.apply(app.id, order.id, { kind: 'rebase', to: rebased.to, note: rebased.note }, {
+        this.apply(app.id, order.id, event, {
           data: { from: order.packetCommit, packetCommit: rebased.order.packetCommit },
-          patch: { ...writes, ...(rebased.to === 'tests' ? { baseline: undefined } : {}), ...(rebased.to === 'verify' ? {} : { candidateCommit: undefined }), verifiedCommit: undefined, reviewedCommit: undefined, publish: undefined }
+          patch: { ...writes, ...(rebased.to === 'tests' || again ? { baseline: undefined } : {}), ...(again ? { approvedPacket: undefined } : {}), ...(rebased.to === 'verify' ? {} : { candidateCommit: undefined }), verifiedCommit: undefined, reviewedCommit: undefined, publish: undefined }
         })
         this.db.putFactorySetting(`checkout:${app.id}`, null)
         // The withheld variations' names follow the tests to their new commit.

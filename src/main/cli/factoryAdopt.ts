@@ -150,14 +150,18 @@ const refresh: MethodDef = {
     ctx.progress('Fetching the base branch and rebasing…')
     const account = app.source?.account
     const env = account ? await githubEnvAsync(account) : undefined
-    const done = await rebaseOntoMain({ git: createAppGit(app.folder, gitDir), scratch: path.join(path.dirname(path.dirname(gitDir)), 'scratch'), ...(env ? { env } : {}) }, app, order).catch(async (e) => {
+    // Confined to the data folder the git directory is in, as every other factory git is (`<data>/factory/git/<id>.git`).
+    const dataDir = path.dirname(path.dirname(path.dirname(gitDir)))
+    const git = () => createAppGit(app.folder, gitDir, dataDir)
+    const done = await rebaseOntoMain({ git: git(), scratch: path.join(dataDir, 'factory-scratch'), ...(env ? { env } : {}) }, app, order).catch(async (e) => {
       // Kept as the next profile to confirm, so `factory profile` shows it.
       if (e instanceof ProfileChanged) await factory.setProfileDraft(app.id, e.text).catch(() => undefined)
       throw refused(`${ref} wasn’t refreshed: ${e instanceof Error ? e.message : String(e)}`)
     })
     if ('current' in done) return { text: done.current }
-    await wrap(() => factory.rebaseOrder({ appId: app.id, orderId: order.id }, done, () => createAppGit(app.folder, gitDir).setOrderRef(order.seq, done.head)))
-    return { text: `${done.note} ${ref} goes on at ${done.to}; publish it again once it has been verified and reviewed.` }
+    await wrap(() => factory.rebaseOrder({ appId: app.id, orderId: order.id }, done, () => git().setOrderRef(order.seq, done.head)))
+    const next = done.to === 'spec' ? 'approve it again once Spec has written it, then publish it once it has been verified and reviewed' : 'publish it again once it has been verified and reviewed'
+    return { text: `${done.note} ${ref} goes on at ${done.to}; ${next}.` }
   }
 }
 
@@ -166,10 +170,12 @@ const takeOver: MethodDef = {
   async handle(host, params): Promise<{ text: string }> {
     const factory = await factoryOn(host)
     const { app, order, ref } = adoptedOrder(factory, textParam(paramsObject(params), 'order'))
-    if (!order.publish?.url || order.publish.dryRun) throw refused(`${ref} has no published pull request to take over.`)
-    await wrap(() => factory.takeOver({ appId: app.id, orderId: order.id }))
     const branch = factoryBranch(app.name, order.seq)
-    return { text: `${ref} is yours: the factory won’t push ${branch} again. Start a workspace of ${app.name}’s repository with ${branch} as its base to go on with ${order.publish.url}.` }
+    // A refresh clears the order's own record until it is published again; publishing's record of the branch stays.
+    const url = (order.publish && !order.publish.dryRun ? order.publish.url : undefined) ?? host.factoryPublishing?.published(app.id, branch)?.url
+    if (!url) throw refused(`${ref} has no published pull request to take over.`)
+    await wrap(() => factory.takeOver({ appId: app.id, orderId: order.id }))
+    return { text: `${ref} is yours: the factory won’t push ${branch} again. Start a workspace of ${app.name}’s repository with ${branch} as its base to go on with ${url}.` }
   }
 }
 
