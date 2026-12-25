@@ -601,6 +601,14 @@ describe('an adopted repository', () => {
     expect(sent).toEqual([{ kind: 'quarantine', appId: 'a1', tests: ['tests/a.test.ts > adds'], reopenWhen: 'the clock is fixed' }])
   })
 
+  it('does not call a newer profile text confirmed, and asks to confirm it', async () => {
+    fakeApi.factoryProfileCheck = vi.fn(async () => ({ hash: NEXT, problems: [], unprotected: [] }))
+    await openApp(app({ station: 'approve', status: 'done' }, []), repo({ confirmed: HASH, pending: true }))
+    expect(await screen.findByText('New text, not confirmed')).toBeTruthy()
+    expect(screen.queryByText('Confirmed')).toBeNull()
+    await waitFor(() => expect(button('Confirm this profile').disabled).toBe(false))
+  })
+
   it('only reads in a window on another computer', async () => {
     fakeState.computers = { viewing: 'desk' }
     await openApp(app({ station: 'confirm', status: 'waiting' }, []), repo({ canRequest: true }))
@@ -609,17 +617,18 @@ describe('an adopted repository', () => {
     expect(screen.queryByRole('button', { name: 'Start Shape' })).toBeNull()
   })
 
-  it('adopts from the Start dialog, on this computer once accepted', async () => {
-    fakeApi.githubAccounts = vi.fn(async () => [])
+  it('adopts from the Start dialog with gh’s active account, on this computer once accepted', async () => {
+    fakeApi.githubAccounts = vi.fn(async () => [{ login: 'other', active: false }, { login: 'ada', active: true }])
     const user = start()
     await user.click(await screen.findByRole('button', { name: 'New app' }))
     const asked = await dialog('Start')
     await user.click(within(asked).getByRole('radio', { name: 'Existing repository' }))
     await user.type(within(asked).getByRole('textbox', { name: 'Owner and name' }), 'example/shop')
+    await waitFor(() => expect((within(asked).getByRole('combobox', { name: 'GitHub account' }) as HTMLSelectElement).value).toBe('ada'))
     await user.click(button('Copy and read it', asked))
     const host = await dialog('Run agents on this computer, not sealed?')
     await user.click(within(host).getByRole('checkbox'))
     await user.click(button('Copy and read it', host))
-    expect(sent).toEqual([{ kind: 'adopt', name: 'shop', repo: 'example/shop', base: 'main', runner: 'host', acceptNoSandbox: true }])
+    expect(sent).toEqual([{ kind: 'adopt', name: 'shop', repo: 'example/shop', account: 'ada', base: 'main', runner: 'host', acceptNoSandbox: true }])
   })
 })

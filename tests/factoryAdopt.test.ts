@@ -9,6 +9,7 @@ import { ForemanDb } from '../src/main/db'
 import { FactoryError, FactoryService, STUB_STATIONS, type StationRunners } from '../src/main/factory'
 import { baselineSetting, type FactoryApp } from '../src/shared/factory'
 import { FactoryAdopt, builtinScan, treeRefusal, type GitleaksScan } from '../src/main/factoryAdopt'
+import { factoryDetail } from '../src/main/factoryView'
 import { FactoryWindow, type FactoryHostParts } from '../src/main/factoryWindow'
 import { appGitDir, createAppGit } from '../src/main/factoryStations/appGit'
 import { copyStation } from '../src/main/factoryStations/copy'
@@ -335,6 +336,12 @@ describe('the Factory screen on an adopted repository', () => {
 
     await waitFor(() => expect(r.factory.app(id)?.position).toMatchObject({ station: 'request', status: 'waiting' }))
     r.db.putFactorySetting(baselineSetting(id), { commit: 'a'.repeat(40), lock: '', profile: '', at: '2026-12-25T10:00:00.000Z', checks: [], flaky: [], red: [{ file: 'tests/a.test.ts', name: 'adds' }], installMs: 1, suiteMs: 1, environment: 'Windows' })
+    const repoView = () => factoryDetail(r.factory, true, { appId: id }).page?.repo
+    expect(repoView()).toMatchObject({ confirmed: own.hash })
+    expect(repoView()?.pending).toBeUndefined()
+    await r.factory.setProfileDraft(id, open)
+    expect(repoView()).toMatchObject({ confirmed: own.hash, pending: true })
+
     expect(await win.act({ kind: 'quarantine', appId: id, tests: ['tests/a.test.ts > adds'], reopenWhen: 'the clock is fixed' })).toMatchObject({ ok: true })
     expect(r.factory.baselineOf(id).quarantine.map((q) => q.test)).toEqual(['tests/a.test.ts > adds'])
     expect(await win.act({ kind: 'request', appId: id, request: 'Add tags to saved prompts' })).toMatchObject({ ok: true })

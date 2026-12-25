@@ -24,7 +24,7 @@ export function StartApp({ setup, onClose }: { setup: FactorySetupStatus | null;
   const t = useT()
   const [kind, setKind] = useState<'new' | 'repo'>('new')
   const adopting = kind === 'repo'
-  const adopt = useAdopt(adopting, onClose)
+  const adopt = useAdopt(adopting, setup?.demo, onClose)
   const [folder, setFolder] = useState('')
   const [plan, setPlan] = useState('')
   const [target, setTarget] = useState<Choice>('web')

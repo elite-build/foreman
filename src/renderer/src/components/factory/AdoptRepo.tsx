@@ -15,12 +15,14 @@ type Source = 'github' | 'folder'
 
 const lastName = (path: string): string => path.replace(/[\\/]+$/, '').split(/[\\/]/).pop()?.replace(/\.git$/, '') ?? ''
 
-export function useAdopt(shown: boolean, onClose: () => void) {
+// `demo`: undefined until known. The demo and screenshot runs never ask gh, so no login of this computer is shown there.
+export function useAdopt(shown: boolean, demo: boolean | undefined, onClose: () => void) {
   const t = useT()
   const [source, setSource] = useState<Source>('github')
   const [repo, setRepo] = useState('')
   const [folder, setFolder] = useState('')
-  const [account, setAccount] = useState('')
+  // Null until chosen: gh's active account, whose credentials the fetch then uses. '' fetches with none.
+  const [chosen, setAccount] = useState<string | null>(null)
   const [base, setBase] = useState('main')
   const [name, setName] = useState('')
   const [notSecret, setNotSecret] = useState('')
@@ -31,7 +33,7 @@ export function useAdopt(shown: boolean, onClose: () => void) {
   const [exempting, setExempting] = useState(false)
 
   useEffect(() => {
-    if (!shown) return
+    if (!shown || demo !== false) return
     let live = true
     api
       .githubAccounts()
@@ -42,10 +44,13 @@ export function useAdopt(shown: boolean, onClose: () => void) {
     return () => {
       live = false
     }
-  }, [shown])
+  }, [shown, demo])
+
+  const account = chosen ?? accounts.find((a) => a.active)?.login ?? ''
 
   const where = (source === 'github' ? repo : folder).trim()
   const called = name.trim() || lastName(where)
+  const exempt = notSecret.trim()
   const input = {
     name: called,
     ...(source === 'github' ? { repo: where, ...(account ? { account } : {}) } : { from: where }),
@@ -56,7 +61,7 @@ export function useAdopt(shown: boolean, onClose: () => void) {
   const start = async (acceptNoSandbox: boolean) => {
     setBusy(true)
     setRefused(null)
-    const result = await act({ kind: 'adopt', ...input, ...(notSecret.trim() ? { notSecret: notSecret.trim() } : {}), runner: 'host', acceptNoSandbox }, { quiet: true })
+    const result = await act({ kind: 'adopt', ...input, ...(exempt ? { notSecret: exempt } : {}), runner: 'host', acceptNoSandbox }, { quiet: true })
     setBusy(false)
     if (result?.ok) {
       openFactory({ appId: result.appId ?? null })
@@ -68,8 +73,8 @@ export function useAdopt(shown: boolean, onClose: () => void) {
   }
 
   const choose = async () => {
-    const chosen = await attempt(() => api.pickPath({ kind: 'directory', title: t('factory.adopt.folder') }))
-    if (chosen) setFolder(chosen)
+    const picked = await attempt(() => api.pickPath({ kind: 'directory', title: t('factory.adopt.folder') }))
+    if (picked) setFolder(picked)
   }
 
   const body = (
@@ -92,7 +97,7 @@ export function useAdopt(shown: boolean, onClose: () => void) {
               <Select
                 {...c}
                 value={account}
-                options={[{ value: '', label: t('factory.adopt.accountActive') }, ...accounts.map((a) => ({ value: a.login, label: a.login }))]}
+                options={[{ value: '', label: t('factory.adopt.noAccount') }, ...accounts.map((a) => ({ value: a.login, label: a.login }))]}
                 onChange={setAccount}
               />
             )}
@@ -133,5 +138,5 @@ export function useAdopt(shown: boolean, onClose: () => void) {
     </>
   )
 
-  return { body, ready, start, command: where && called ? adoptCommand(input) : '' }
+  return { body, ready, start, command: where && called ? adoptCommand({ ...input, ...(exempt ? { notSecret: exempt } : {}) }) : '' }
 }

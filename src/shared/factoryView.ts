@@ -176,6 +176,8 @@ export interface FactoryRepoView {
   profile?: string
   // The confirmed profile's hash.
   confirmed?: string
+  // The text in `profile` is newer than the confirmed one (main's file changed, or one was given to `factory profile`).
+  pending?: boolean
   baseline?: FactoryBaselineView
   // Whether Baseline can be run again, and whether a request can be made, as the app line stands.
   canRunBaseline: boolean
@@ -272,9 +274,9 @@ export function newAppCommand(input: { folder: string; plan: string; target: str
 }
 
 /** The commands of an adopted repository's screens (main/cli/factoryAdopt.ts). */
-export function adoptCommand(input: { name: string; repo?: string; from?: string; base?: string; account?: string }): string {
+export function adoptCommand(input: { name: string; repo?: string; from?: string; base?: string; account?: string; notSecret?: string }): string {
   const source = input.repo !== undefined ? `--repo ${shellWord(input.repo)}` : `--from ${pathWord(input.from ?? '')}`
-  return `foreman factory adopt ${shellWord(input.name)} ${source}${input.base ? ` --base ${shellWord(input.base)}` : ''}${input.account ? ` --account ${shellWord(input.account)}` : ''}`
+  return `foreman factory adopt ${shellWord(input.name)} ${source}${input.base ? ` --base ${shellWord(input.base)}` : ''}${input.account ? ` --account ${shellWord(input.account)}` : ''}${input.notSecret ? ` --not-secret ${shellWord(input.notSecret)}` : ''}`
 }
 /** Confirms the saved proposal, or with `edited` the text first saved as factory.toml. */
 export function profileCommand(ref: string, hash: string, edited: boolean): string {

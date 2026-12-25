@@ -30,7 +30,9 @@ function Profile({ view, repo }: { view: FactoryAppView; repo: FactoryRepoView }
   // Null until edited, so a refetch updates the text shown but never overwrites what is being typed.
   const [typed, setTyped] = useState<string | null>(null)
   const text = typed ?? repo.profile ?? ''
-  const open = canAct && (waiting || editing)
+  const pending = repo.pending === true && !waiting
+  // A newer text waits to be confirmed: a finished line takes it as it stands.
+  const open = canAct && (waiting || editing || (pending && app.status === 'done'))
   const [checked, setChecked] = useState<{ text: string; result: FactoryProfileCheck } | null>(null)
   const [refused, setRefused] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -74,9 +76,11 @@ function Profile({ view, repo }: { view: FactoryAppView; repo: FactoryRepoView }
         <h3 id="factory-profile" className="factory-subheading">
           {t('factory.profile.heading')}
         </h3>
-        {repo.confirmed && !waiting && <Status tone="ok" label={t('factory.profile.confirmed')} />}
+        {repo.confirmed && !waiting && !pending && <Status tone="ok" label={t('factory.profile.confirmed')} />}
+        {pending && <Status tone="warn" label={t('factory.profile.pending')} />}
+        {/* The hash the line runs on, which a newer text doesn't change until it is confirmed. */}
         {repo.confirmed && !waiting && <Tag mono>{repo.confirmed.slice(0, 12)}</Tag>}
-        {canAct && !waiting && !editing && app.status === 'done' && (
+        {canAct && !open && !waiting && app.status === 'done' && (
           <Button size="sm" onClick={() => setEditing(true)}>
             {t('factory.profile.edit')}
           </Button>
@@ -201,7 +205,8 @@ function Baseline({ view, repo }: { view: FactoryAppView; repo: FactoryRepoView 
       {running ? (
         <Spinner label={t('factory.baseline.running', { base: repo.base })} />
       ) : !report ? (
-        <p className="faint">{t('factory.baseline.none')}</p>
+        // Held before it could report (a failed install): the recorded reason, in English like the CLI's output.
+        <p className="faint">{app.status === 'blocked' && app.needsYou ? app.needsYou : t('factory.baseline.none')}</p>
       ) : (
         <>
           <p className="faint small">{report.environment}</p>

@@ -24,12 +24,14 @@ import {
 import { LINE_ENDED, MAX_TRIES, ORDER_STATIONS, lineOf, type FactoryApp, type FactoryEvent, type FactoryOrder, type TestOutcome } from '../shared/factory'
 import { baselineVerdict, redId } from '../shared/factoryBaseline'
 import { FACTORY_FROZEN } from '../shared/factoryPaths'
+import { parseRepoProfile } from '../shared/factoryRepoProfile'
 import { runnerResidual, runnersIn, withRunnerResidual } from '../shared/factoryRunner'
 import { BUILT_IN_PROFILES } from '../shared/factoryProfiles'
 import { appRecords, appScorecard, orderRecord } from '../shared/factoryRecords'
 import { appRefOf, appRow, orderRow } from './cli/factory'
 import { BOX_STATIONS, sha256Hex, type FactoryService } from './factory'
 import { FACTORY_MODELS } from './factoryStations/kit'
+import { profileFingerprint } from './factoryStations/profile'
 import { STATION_LIMITS, type AgentStation } from './factoryStations/prompts'
 
 type Source = Pick<FactoryService, 'apps' | 'orders' | 'events' | 'holdOfApp' | 'holdOfOrder' | 'orderPacket' | 'appPacket'> & Partial<Pick<FactoryService, 'runnerOf' | 'haltedInfo' | 'profileDraft' | 'baselineOf'>>
@@ -89,6 +91,11 @@ function shapeFiles(app: FactoryApp): FactoryShapeFileView[] {
   })
 }
 
+function fingerprintOf(text: string): string | undefined {
+  const parsed = parseRepoProfile(text).profile
+  return parsed && profileFingerprint(parsed)
+}
+
 /** An adopted repository's profile and Baseline, and what can be done with them as the app line stands. */
 function repoView(app: FactoryApp, view: FactoryAppView, factory: Source): FactoryRepoView | undefined {
   const source = app.source
@@ -106,6 +113,7 @@ function repoView(app: FactoryApp, view: FactoryAppView, factory: Source): Facto
     bytes: source.bytes ?? 0,
     ...(profile !== undefined ? { profile } : {}),
     ...(source.profile ? { confirmed: source.profile.fingerprint } : {}),
+    ...(source.profile && profile !== undefined && fingerprintOf(profile) !== source.profile.fingerprint ? { pending: true } : {}),
     ...(report
       ? {
           baseline: {
