@@ -11,6 +11,8 @@ import { appGitDir, createAppGit } from '../src/main/factoryStations/appGit'
 import type { AgentResult, AgentRun, BoxRun, StationKit } from '../src/main/factoryStations/kit'
 import { profileFingerprint } from '../src/main/factoryStations/profile'
 import { buildStation } from '../src/main/factoryStations/build'
+import { FACTORY_MODELS } from '../src/main/factoryStations/kit'
+import { reviewStation } from '../src/main/factoryStations/review'
 import { specStation } from '../src/main/factoryStations/spec'
 import { verifyStation } from '../src/main/factoryStations/verify'
 import { testsStation } from '../src/main/factoryStations/tests'
@@ -370,5 +372,35 @@ describe('Verify on an adopted repository', () => {
     expect(weakenedTest('tests/a.test.ts', "it('a')\n", "it('a')\nit('b')\n")).toBeUndefined()
     expect(editedMigrations(MIGRATIONS, MIGRATIONS.replace('ADD b;`', 'ADD b;`,\n  `ALTER TABLE a ADD c;`'))).toBeUndefined()
     expect(editedMigrations(MIGRATIONS, MIGRATIONS.replace('ADD b', 'ADD z'))).toContain('migration 2')
+  })
+})
+
+describe('Review on an adopted repository', () => {
+  const answer = (lines: number, bad = 0, skip = 0) =>
+    `\`\`\`json\n${JSON.stringify({ findings: [], checklist: Array.from({ length: lines }, (_, i) => ({ item: i + 1, ok: i + 1 !== bad, note: 'seen' })).filter((e) => e.item !== skip) })}\n\`\`\``
+
+  it('answers every checklist line, holds a skipped one, fails an unmet one, and adds security lines for sensitive paths', async () => {
+    const r = await candidate({ 'src/main/factoryThing.ts': 'export {}\n' })
+    const verified = await verify(r)
+    Object.assign(r.order, { verifiedCommit: r.order.candidateCommit })
+    ;(r.kit as { events: unknown }).events = () => [{ orderId: 'o1', kind: 'pass', data: { station: 'verify', commit: r.order.candidateCommit, ...verified.evidence } }]
+    const lines = PROFILE.review!.checklist.length + 4
+    let prompt = ''
+    let model = ''
+    let text = answer(lines)
+    r.setAgent(async (a) => {
+      prompt = a.prompt
+      model = a.model
+      return { finalText: text }
+    })
+    const run = async () => (await reviewStation(r.kit)(r.ctx())) as { outcome: string; reason?: string }
+    expect(await run()).toMatchObject({ outcome: 'pass' })
+    expect(model).toBe(FACTORY_MODELS.review)
+    expect(prompt).toContain('(Security, for src/main/factoryThing.ts)')
+    expect(prompt).toContain('Repository rules "AGENTS.md"')
+    text = answer(lines, 0, 2)
+    expect(await run()).toMatchObject({ outcome: 'hold', reason: expect.stringContaining('checklist line 2') })
+    text = answer(lines, 3)
+    expect(await run()).toMatchObject({ outcome: 'fail', reason: expect.stringContaining('Checklist 3 not met') })
   })
 })
