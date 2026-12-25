@@ -14,6 +14,7 @@ import path from 'node:path'
 import { appPhase, type FactoryApp, type FactoryOrder, type FactoryQuestion, type LineEvent, type OrderSpec } from '../shared/factory'
 import type { ForemanDb } from './db'
 import { FactoryService, sha256Hex, usageLimitReason, type StationEvidence, type StationResult, type StationRunners } from './factory'
+import { publishingKey } from './factoryPublishing'
 import { gitOut } from './git'
 import type { OrganizationSeed } from './screensOrganization'
 
@@ -586,6 +587,8 @@ export async function seedFactory(seed: OrganizationSeed): Promise<void> {
   jump(12)
   const shelf = await service.create({ folder: shelfFolder, plan: path.join(shelfFolder, 'plan.md'), target: 'api', turnLimit: 1500 })
   await settle(shelf)
+  // Acme publishes to a made-up repository, so its Pull request page shows the dry run. Nothing is pushed: the demo has no publisher.
+  db.putFactorySetting(publishingKey(first.id), { repo: 'ada-example/acme-reports', account: 'ada-example', armed: true, armedAt: new Date(t).toISOString() })
   // No setting is written here: the demo turns Flows on itself (index.ts), and a screenshot run must keep the fixture's
   // switch, or the factory would start and sweep Docker there (it is frozen only in the demo).
 }

@@ -21,10 +21,10 @@
       "screens": ["channels", "channels-sidebar", "channel-questions", "channel-plan", "channel-check", "channel-stuck", "channel-paused", "channel-limit", "channel-final"]
     },
     "factory": {
-      "about": "The software factory’s apps and work orders in every state, to run `foreman factory` against, and the factory’s screens: the floor, a new app, Shape’s output, the app approval, Setup, the usage limit, a work order at each approval, the line and records.",
+      "about": "The software factory’s apps and work orders in every state, to run `foreman factory` against, and the factory’s screens: the floor, a new app, Shape’s output, the app approval, Setup, the usage limit, a work order at each approval, the line and records, and what the screen asks before it acts.",
       "parts": ["factory"],
       "open": "factory-floor",
-      "screens": ["factory-floor", "factory-new-app", "factory-shape", "factory-app-approve", "factory-runner", "factory-setup", "factory-usage-limit", "factory-order-approve", "factory-order-paused", "factory-pull-request", "factory-line", "factory-records"]
+      "screens": ["factory-floor", "factory-new-app", "factory-shape", "factory-app-approve", "factory-runner", "factory-setup", "factory-usage-limit", "factory-order-approve", "factory-order-paused", "factory-pull-request", "factory-line", "factory-records", "factory-setup-page", "factory-approve-confirm", "factory-publish-confirm", "factory-card-menu", "factory-halt"]
     },
     "hire-employee": {
       "about": "Adding an AI employee to Acme: the jobs to pick from, one picked, the comparison, writing your own, and a draft to approve.",

@@ -146,7 +146,7 @@ function openPaused(f: Fixture): void {
 }
 
 // The screens taken with Settings → Advanced → Experimental → Flows on; every other screen turns it off, so they look as they did.
-const FLOW_SCREENS: readonly string[] = ['automations-flows', 'automations-flow-runs', 'automations-flow-run', 'automations-flow-run-models', 'automations-flow-studio', 'automations-flow-studio-step', 'automations-flow-new', 'automations-flow-rename', 'new-workspace-flow', 'workspace-flow', 'workspace-flow-full', 'workspace-lineage', 'factory-floor', 'factory-new-app', 'factory-shape', 'factory-app-approve', 'factory-runner', 'factory-setup', 'factory-usage-limit', 'factory-order-approve', 'factory-order-paused', 'factory-pull-request', 'factory-line', 'factory-records']
+const FLOW_SCREENS: readonly string[] = ['automations-flows', 'automations-flow-runs', 'automations-flow-run', 'automations-flow-run-models', 'automations-flow-studio', 'automations-flow-studio-step', 'automations-flow-new', 'automations-flow-rename', 'new-workspace-flow', 'workspace-flow', 'workspace-flow-full', 'workspace-lineage', 'factory-floor', 'factory-new-app', 'factory-shape', 'factory-app-approve', 'factory-runner', 'factory-setup', 'factory-usage-limit', 'factory-order-approve', 'factory-order-paused', 'factory-pull-request', 'factory-line', 'factory-records', 'factory-setup-page', 'factory-approve-confirm', 'factory-publish-confirm', 'factory-card-menu', 'factory-halt']
 
 /** Flows on or off. A setting, so it outlives the page, like the window layout. */
 async function flowsSetting(on: boolean): Promise<void> {
@@ -197,6 +197,34 @@ async function factoryAt(app: string, tab: string, shows: string, order?: number
   if (!(await waitFor(element(shows)))) return null
   document.querySelector<HTMLElement>(shows)?.scrollIntoView({ block: 'start' })
   return shows
+}
+
+/** Presses what `button` names once it can be pressed, and waits for what opens. */
+async function factoryAsk(button: string, opens: string): Promise<string | null> {
+  const found = await waitFor(() => document.querySelector<HTMLButtonElement>(`${button}:not(:disabled)`))
+  if (!found) return null
+  found.click()
+  return (await waitFor(element(opens))) ? opens : null
+}
+
+/** The dialog that starts an app, opened from the floor. */
+async function factoryStart(app: string): Promise<string | null> {
+  if (!(await factoryAt(app, 'Floor', '.factory-board'))) return null
+  const button = await waitFor(() => Array.from(document.querySelectorAll<HTMLButtonElement>('.factory-floor-head button')).find((b) => b.textContent === 'New app'))
+  if (!button) return null
+  button.click()
+  return (await waitFor(element('.ui-dialog'))) ? '.ui-dialog' : null
+}
+
+/** The setup page, with the box checked so its results show. */
+async function factorySetupPage(app: string): Promise<string | null> {
+  const found = await waitFor(() => getState().factory?.apps.find((a) => a.app.name === app))
+  if (!found) return null
+  openFactory({ appId: found.app.id, setup: true })
+  const check = await waitFor(() => Array.from(document.querySelectorAll<HTMLButtonElement>('.factory-setup button:not(:disabled)')).find((b) => b.textContent === 'Check now' || b.textContent === 'Check again'))
+  if (!check) return null
+  check.click()
+  return (await waitFor(element('.factory-checks'))) ? '.factory-setup' : null
 }
 
 /**
@@ -820,9 +848,9 @@ const SCREENS: Record<string, (f: Fixture) => Promise<string | null> | string | 
   // The software factory, with Flows on (the `factory` part): the floor, a new app, Shape's output, the app approval, Setup,
   // the usage limit, a work order at approval 1 / paused / at approval 2, the line and crew, and the records.
   'factory-floor': () => factoryAt('acme-reports', 'Floor', '.factory-board'),
-  'factory-new-app': () => factoryAt('acme-reports', 'New app', '.factory-newapp'),
+  'factory-new-app': () => factoryStart('acme-reports'),
   'factory-shape': () => factoryAt('shelf-api', 'App', '#factory-shape'),
-  'factory-app-approve': () => factoryAt('ledger-desk', 'App', '#factory-app-packet'),
+  'factory-app-approve': () => factoryAt('tiny-habits', 'App', '#factory-app-packet'),
   // Tiny Habits runs on the host (demoFactory.ts): its work orders' cards on the floor say so.
   'factory-runner': () => factoryAt('tiny-habits', 'Floor', '.factory-board'),
   'factory-setup': () => factoryAt('ledger-desk', 'App', '#factory-setup'),
@@ -832,6 +860,12 @@ const SCREENS: Record<string, (f: Fixture) => Promise<string | null> | string | 
   'factory-pull-request': () => factoryAt('acme-reports', '', '#factory-pr', 1),
   'factory-line': () => factoryAt('acme-reports', 'Line and crew', '#factory-line'),
   'factory-records': () => factoryAt('acme-reports', 'Records', '.factory-table'),
+  // What the screen asks before it acts, and the setup page with the demo's recorded doctor run.
+  'factory-setup-page': () => factorySetupPage('acme-reports'),
+  'factory-approve-confirm': async () => ((await factoryAt('acme-reports', '', '#factory-packet', 2)) ? factoryAsk('.factory-bar .ui-btn--primary', '.ui-dialog') : null),
+  'factory-publish-confirm': async () => ((await factoryAt('acme-reports', '', '#factory-pr', 1)) ? factoryAsk('.factory-pr-decide .ui-btn--primary', '.ui-dialog') : null),
+  'factory-card-menu': async () => ((await factoryAt('acme-reports', 'Floor', '.factory-board')) ? factoryAsk('.factory-card-head [aria-haspopup="menu"]', '.ui-menu') : null),
+  'factory-halt': async () => ((await factoryAt('acme-reports', 'Floor', '.factory-board')) ? factoryAsk('.factory-head-end .ui-btn--sm:not(.ui-btn--ghost)', '.ui-dialog') : null),
   // The demo's channels, each played to where it rests (main/demoEmployees.ts): only with the `channels` part.
   'channel-questions': (f) => channelAt(f, 'questions', '.channel-waiting'),
   'channel-plan': (f) => channelAt(f, 'plan', '.channel-waiting'),
