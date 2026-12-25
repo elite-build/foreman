@@ -31,9 +31,31 @@ never merges.
 | What it means that the agent runs as you and the repo is Foreman | §5 |
 | The first work order, as a walkthrough | §6 |
 | The screens (mocks 20–23) | §7 |
+| What the owner decided (overrides the text below) | Owner decisions |
 | What to build first | §8 |
 | What the owner must decide | §10 |
 | Which files each change touches | §11 |
+
+## Owner decisions
+
+Made 2026-12-25, after the plan and its review. Where they differ from a section below, these win.
+
+- **Mocks:** 20 A (the choice at the top of the Start dialog), 21 B (confirm by editing the TOML itself, with validation),
+  22 A (Baseline on the App tab), 23 A (the PR body shown rendered).
+- **The profile into main:** for Foreman, the owner commits `.foreman/factory.toml` himself (option B of §2.2). The line may run
+  on the confirmed profile before it is on main. Option A, a draft PR from the factory ("order 0"), is deferred: `publish`
+  refuses an order with no scenarios, and that gate stays as it is.
+- **Marking a PR ready** is the owner's, on GitHub. No new button.
+- **Merging:** the owner uses the admin bypass; no second reviewer is required.
+- **Red tests at Baseline** may be set aside: recorded in Foreman and listed on every PR.
+- **Tags field:** a comma-separated `TextInput` showing `Tag` chips. No new `ui/` component.
+- **Runner:** host, on the owner's Windows machine, for four months. Docker for adopted repos is a later slice.
+- **First work order:** "Save a prompt with a title and tags", extending the existing prompt templates.
+- **No station ever publishes.** Only `foreman factory publish <order> --plan <hash>`, and the owner's own action, push.
+
+Not decided by the owner; the plan's recommendation is used until he says otherwise: Verify runs the affected tests and the full
+suite runs only at Baseline and in CI (Q6); the pinned-migration-hash test is left to Foreman, not this work (Q7); AI employees are
+left out (Q8); commits keep the factory's author (Q9); the factory's own code is `with_approval` plus sensitive review (Q10).
 
 ## 0. The problem
 
@@ -204,9 +226,9 @@ With no file, `detectRepoProfile(files)` (pure, same module) proposes one from t
 | the always-protected defaults (§3.3) | `protected.never` |
 
 `confirm` is a person station. Its packet is the profile text, and its hash is the fingerprint. The screen (mock 21) edits the
-proposal and shows it as a diff against the base. Then the owner chooses one of two ways to get it into main:
+proposal and shows it as a diff against the base. There are two ways to get it into main. For Foreman the owner chose B; A is deferred (Owner decisions):
 
-- **A (recommended): Foreman opens a draft PR that adds it.** This is "order 0", with no agent: a commit adding
+- **A (deferred): Foreman opens a draft PR that adds it.** This is "order 0", with no agent: a commit adding
   `.foreman/factory.toml` on P, pushed by the owner's publish to `factory/<name>-profile`. Until it merges, the line runs on the
   **confirmed fingerprint** from Foreman's records. Once it has merged, the base's file must hash the same, or the next order
   asks again (D44).
@@ -287,7 +309,7 @@ Shape takes the request (typed in the screen, or `--request <file>`) and adapts 
 | `[tests] runner` | `vitest` \| `playwright` \| `node-test` | Picks the results parser (`vitest-json` for vitest). |
 | `[tests] all` | string | The full suite, for Baseline only. |
 | `[tests] all_timeout_minutes` | int | The full suite's own timeout (Foreman: 45). |
-| `[tests] affected` | string | `{files}` gets the changed files (D50). |
+| `[tests] affected` | string | `{files}` gets the changed files (D50), each quoted for the host's shell. It must pass with no related test (`--passWithNoTests`), and Verify skips it when the list is empty. |
 | `[tests] affected_ignore` | globs | Changed files left out of `{files}`, because nearly every test imports them (Foreman's eight catalogues, as `test-changed.mjs` does); `also_when` covers them instead. |
 | `[tests] affected_limit` | int | Above this many related test files, Verify runs them in parts of 100 and says so. |
 | `[tests] timeout_minutes` | int | Each `affected` part's and each rerun's timeout. |
@@ -364,9 +386,12 @@ timeout_minutes = 2
 runner = "vitest"
 all = "npx vitest run --reporter=json --maxWorkers=4"
 all_timeout_minutes = 45
-affected = "npx vitest related --run --reporter=json --maxWorkers=4 {files}"
+affected = "npx vitest related --run --passWithNoTests --reporter=json --maxWorkers=4 {files}"
 # test-changed.mjs's rule: 417 test files import the catalogues; check:ui checks them instead (also_when below).
-affected_ignore = ["src/shared/i18n/*.ts"]
+affected_ignore = [
+  "src/shared/i18n/de.ts", "src/shared/i18n/en.ts", "src/shared/i18n/es.ts", "src/shared/i18n/fr.ts",
+  "src/shared/i18n/ja.ts", "src/shared/i18n/ko.ts", "src/shared/i18n/pt-BR.ts", "src/shared/i18n/zh-CN.ts"
+]
 affected_limit = 200
 timeout_minutes = 15
 files = "npx vitest run --reporter=json --maxWorkers=1 {files}"
@@ -402,6 +427,7 @@ never = [
   "tests/designSystem*", "tests/contrast*", "tests/ui/coralBrandOnly*", "tests/newComponents*",
   "tests/i18nCatalogue*", "tests/i18n.test.ts", "tests/contentA11y*", "tests/ui/componentKit*",
   "tests/repositoryPolicy*", "tests/dependencyLicenses*", "tests/thirdPartyNotices*",
+  ".npmrc", ".yarnrc*", ".nvmrc", ".gitleaks.toml", ".gitleaksignore",
   "scripts/check-*", "scripts/test-changed.mjs", "scripts/publication-paths.mjs", "scripts/postinstall.mjs", "scripts/release.mjs",
   "src/renderer/src/ui/**", "src/shared/phoneContract.ts", "src/shared/protocol.ts",
   "CHANGELOG.md", "LICENSE", "build/**",
@@ -411,7 +437,8 @@ with_approval = [
   "src/main/db.ts", "docs/decisions.md",
   "src/main/factory*", "src/main/factoryStations/**", "src/main/factoryProxy/**", "src/shared/factory*", "resources/factory/**",
   "src/main/cli/policy.ts", "src/main/cli/token.ts", "src/main/secrets.ts", "src/main/mobile.ts",
-  "tests/**/*.test.ts", "tests/**/*.test.tsx"
+  "src/shared/cliCommandsFactory*.ts", "src/main/cli/factory*.ts",
+  "tests/**"
 ]
 package_json = ["scripts", "engines", "overrides", "build", "version", "type", "main"]
 
@@ -444,7 +471,7 @@ checklist = [
 ]
 sensitive = [
   "src/main/factory*", "src/main/factoryStations/**", "src/main/factoryProxy/**", "src/main/cli/policy.ts", "src/main/cli/token.ts",
-  "src/main/secrets.ts", "src/main/mobile.ts", "src/main/connect*.ts", "src/preload/**", "src/main/index.ts"
+  "src/main/secrets.ts", "src/main/mobile.ts", "src/main/connect*.ts", "src/shared/cliCommandsFactory*.ts", "src/main/cli/factory*.ts", "src/preload/**", "src/main/index.ts"
 ]
 
 [guides]
@@ -490,6 +517,8 @@ network = ["registry.npmjs.org", "nodejs.org"]
 | `package-lock.json` | A dependency is approved in the packet (D33). When one is, the lockfile moves to "with approval" for that order. |
 | `AGENTS.md`, `CLAUDE.md`, `.claude/**` | The rules the factory itself reads as the repo's guides (D48). An order that rewrote them would change its own instructions. |
 | `.foreman/factory.toml` | The profile the line runs on (D44). |
+| `.npmrc`, `.yarnrc*`, `.nvmrc` | They change where an install comes from and which Node runs it. |
+| `.gitleaks.toml`, `.gitleaksignore` | The secret scan's own allowlists (§4.5). |
 | `src/renderer/src/ui/**` | A new component or variant is its own PR with the `new-component` label, and "a branch that adds a ui/ export may not also change feature code". An order that needs one stops and asks (D49). An order whose task *is* a component gets it in `with_approval` and touches nothing else. |
 | `src/shared/phoneContract.ts`, `src/shared/protocol.ts` | Installed phone apps lag the desktop. The typecheck fails on purpose when a contract changes, and the answer is the owner's (keep the old shape or bump `API_PROTOCOL`), never an edit to the pin. |
 | `CHANGELOG.md`, `package.json#version`, `build/**`, `LICENSE` | The release skill's and packaging's, never a feature's. |
@@ -499,10 +528,13 @@ network = ["registry.npmjs.org", "nodejs.org"]
 
 | Paths | Why not "never" | Why not free |
 |---|---|---|
-| `src/main/db.ts` | A feature may append a migration. | "Never edit a shipped migration." Verify also checks that the candidate's migration list starts with P's, entry for entry (a pure `migrationsPrefix` over the file's `MIGRATIONS` array). A better home for that rule is a Foreman test that pins each shipped migration's hash, as its own PR (§10, Q7). |
+| `src/main/db.ts` | A feature may append a migration. | "Never edit a shipped migration." Verify also checks that the candidate's migration list starts with P's, entry for entry (a pure `migrationsPrefix` over the `SCHEMA` array in `db.ts`). A better home for that rule is a Foreman test that pins each shipped migration's hash, as its own PR (§10, Q7). |
 | `docs/decisions.md` | A direction change needs an entry. | The bar is "deliberately high", and a decision is the owner's. Spec may propose text in the PR body instead. |
-| The factory's own code (`src/main/factory*`, `factoryStations/**`, `factoryProxy/**`, `src/shared/factory*`, `resources/factory/**`) and `src/main/cli/policy.ts`, `cli/token.ts`, `secrets.ts`, `mobile.ts` | The factory will be asked to improve Foreman, the factory included. | That code is the boundary that holds the factory's own agents. §5 says why an order may touch it only when the owner named it, and why Review then uses its security checklist. |
-| Existing test files | A wording change legitimately updates a test that expects the old words ("a test that expects the old wording fails in CI"). | Changing an existing test is how a candidate hides a regression. Each changed existing test is listed in the packet ("may change: tests/promptTemplates.test.ts"). Deleting a test, or adding `.skip`, `.todo` or `.only`, fails Verify whatever the packet says (a static check on the diff). |
+| The factory's own code (`src/shared/cliCommandsFactory*.ts`, `src/main/cli/factory*.ts`, `src/main/factory*`, `factoryStations/**`, `factoryProxy/**`, `src/shared/factory*`, `resources/factory/**`) and `src/main/cli/policy.ts`, `cli/token.ts`, `secrets.ts`, `mobile.ts` | The factory will be asked to improve Foreman, the factory included. | That code is the boundary that holds the factory's own agents. §5 says why an order may touch it only when the owner named it, and why Review then uses its security checklist. |
+| Every existing file under `tests/**` (tests, `helpers.ts`, `rendererStore.ts`, `domShims.ts`, `__snapshots__`, `agentBranches.baseline.json`, fixtures) | A wording change legitimately updates a test that expects the old words ("a test that expects the old wording fails in CI"). | Changing an existing test is how a candidate hides a regression. Each changed existing test is listed in the packet ("may change: tests/promptTemplates.test.ts"). Deleting a test, or adding `.skip`, `.todo` or `.only`, fails Verify whatever the packet says (a static check on the diff). |
+
+Verify also runs `scripts/publication-paths.mjs`'s own `forbiddenPath`, taken from P, over every path in C's tree (not only the
+mock globs), because the factory pushes with `--no-verify`.
 
 **Not protected, and why:**
 
@@ -524,11 +556,20 @@ Foreman's main moves several times a day, and nothing checks a branch against it
    |---|---|---|
    | Unmoved | Publish C. | Unchanged. |
    | Moved, merges cleanly, and no file main changed is in C's diff or in `vitest related` of C's diff | Publish C. The PR body says "Verified on `<P>`; main is N commits ahead; CI checks the merge." | Unchanged: CI's run on the PR's merge ref is the receipt. |
-   | Moved and overlapping (touches C's files or what imports them), or main's `factory.toml` or lockfile changed | **Refresh**: rebase B and C onto M, in a scratch worktree Foreman owns (`git rebase --onto M P C` with hooks off). That gives P′ = M, B′ and C′. A `rebase` event reopens the order at Verify (D42). It is Foreman's own event and the only writer besides Tests and Build of `packetCommit`, `baseline` (its commit, frozen blobs re-read from B′ and scripts hash) and `candidateCommit`. Stale frozen blobs would otherwise fail Verify on main's own changes. `STATION_WRITES` gains a `rebase` entry for exactly those keys. | Verify and Review run again on C′, and the plan hash changes. Review's prompt gets the range-diff of C against C′, so it reads only what moved. |
+   | Moved and overlapping (touches C's files or what imports them), or main's `factory.toml` or lockfile changed | **Refresh**: rebase B and C onto M, in a scratch worktree Foreman owns (`git rebase --onto M P C` with hooks off). That gives P′ = M, B′ and C′. A `rebase` event reopens the order at Verify (D42). It is Foreman's own event and the only writer of these keys besides Spec (`packetCommit`), Tests (`baseline`) and Build (`candidateCommit`): `baseline` (its commit, frozen blobs re-read from B′ and scripts hash) and `candidateCommit`. Stale frozen blobs would otherwise fail Verify on main's own changes. `STATION_WRITES` gains a `rebase` entry for exactly those keys. | Verify and Review run again on C′, and the plan hash changes. Review's prompt gets the range-diff of C against C′, so it reads only what moved. |
    | Conflict | Back to **Build**, without counting a try, on P′ = M with B′ (the tests rebase cleanly or Tests runs again). The feedback names the conflicting files. | Everything after Build runs again. |
+
+   - **The approval survives a rebase.** The order's approval hash is taken over the order without P (today's hash includes
+     `packetCommit`), and P′ is recorded in the evidence, so a rebase doesn't ask for the same approval again.
+   - Every git command here runs with `factoryPublish.ts`'s hardened env. `appGit.ts`'s command allowlist gains `rebase` and
+     `merge-tree` (R10 owns it).
+   - The overlap test counts main changing a module that C imports, not only one that imports C's.
+   - The merge-tree decision, with a hold on overlap or conflict, is built before the first end-to-end trial (R9): order 1 touches
+     `types.ts` and the locales, so it needs it. The automatic rebase is R10.
 
 3. **After publish**, when the PR conflicts or the owner asks, **Refresh** does the same and the owner publishes again. The push
    already uses `--force-with-lease` against the last pushed sha, so it replaces the branch only if nobody else pushed to it.
+   Publishing again also updates the PR's body (`gh pr edit --body-file`, added to the publishing allowlist).
 4. **Never merge** main into the factory branch (D52). A merge commit would put main's changes inside `B..C`, the range that
    frozen, dependencies, scope and Review read.
 
@@ -626,6 +667,8 @@ profile's `affected` plus `also_when`.
 - **Never copied:** the working tree (D40). Only committed objects come across, so `.env`, `.env.local`, credentials in ignored
   files and anything uncommitted stay where they are.
 - **Scanned at copy, with the repository's own rules first.** Foreman's repo already has a `.gitleaks.toml` (gitleaks v8.30, `useDefault` plus allowlists for its synthetic test fixtures) that `npm run check:security` runs. When the base has a `.gitleaks.toml` and `gitleaks` is on PATH, Copy runs `gitleaks dir <export> --config <base's .gitleaks.toml> --redact=100` (the flags `check-security.mjs` uses) and refuses on any leak. A naive scan would refuse Foreman: the patterns below, even with lengths, match 20 tracked files at `1681bf5f` (the i18n catalogues' placeholder examples, the factory's proxy and publishing tests' fake tokens, `installers.yml`'s PEM check). Without gitleaks, Foreman's built-in scan runs, and each hit is shown in the Adopt dialog by file name for the owner to mark "not a secret"; the marks are kept in Foreman's records (the profile isn't on main yet) and written into the proposed profile's `[secrets] allow`.
+- **The scan's config is read from P, never C**, and gitleaks runs with `check-security.mjs`'s own flags:
+  `--ignore-gitleaks-allow`, `--gitleaks-ignore-path` pointing at an empty file, `--max-decode-depth=5`, `--redact=100`.
 - **Refused at copy** when tracked at the base and not allowed (by the repo's gitleaks allowlist, or the owner's marks):
   - files named `.env`, `.env.*` (except `.env.example` and `.env.sample`), `*.pem`, `*.key`, `*.p12`, `*.pfx`, `id_rsa*`,
     `id_ed25519*`, `credentials.json`, `service-account*.json`, `.npmrc` or `.yarnrc.yml` holding `_authToken`/`npmAuthToken`,
@@ -634,7 +677,7 @@ profile's `affected` plus `also_when`.
     `-----BEGIN [A-Z ]*PRIVATE KEY-----`, `glpat-`, each with a word boundary and its real length (`ghp_` plus 36, `sk-ant-` plus 20 or more), never a bare `sk-`.
   - The refusal names the files and never prints the match. Foreman at `1681bf5f` has no secret-named file, and its gitleaks allowlist covers its fixtures. Its `secrets.ts` and the Codex
     protocol's `*Credential*.ts` are code, not secrets, and match no content pattern.
-- **Refused in a candidate:** the same scan runs on C's diff in Verify. A new secret-like file or token is a `fail`, and the
+- **Refused in a candidate:** the same scan runs in Verify on **every commit in P..C**, not only the final diff, because publish pushes every commit. A new secret-like file or token is a `fail`, and the
   file name goes to Build, not the match.
 - **Never put into runs:** the host runner already strips `FOREMAN_*`, `GH_TOKEN`, `GITHUB_TOKEN` and `GITLAB_TOKEN`. The
   profile's `[env]` may not hold anything that looks like a token. The repo's own secrets (Foreman's live Vercel smoke test, for
@@ -686,7 +729,7 @@ profile's `affected` plus `also_when`.
   - while a draft: "No checks yet: this repository's CI skips drafts. Mark the PR ready on GitHub when you want CI to run."
   - once ready: each required check, with "Check again".
   - `acceptedWithoutEdits` still comes from the merged head.
-- **Never merging**: unchanged. The publishing allowlist (`git push`, `gh pr create`, `gh pr view`) and the test that no source
+- **Never merging**: unchanged. The publishing allowlist (`git push`, `gh pr create`, `gh pr view`, and `gh pr edit --body-file` for a republish) and the test that no source
   in `factoryPublishing.ts` holds `merge` as a command both stay. Marking ready (`gh pr ready`) is not added unless the owner
   answers Q3 yes; then it is a separate owner-only action with its own confirmation, never automatic.
 - **The owner's account is the last pusher.** Foreman's `main` takes one approval. When the owner pushes, GitHub may not count
@@ -771,6 +814,11 @@ as the records. Adopting Foreman sharpens five points:
    secrets and `persist-credentials: false`. So an agent-written test can't reach a secret there today. `.github/**` is
    protected, so an order can't change that.
 
+**What Not sealed must say on host:** the agent could push, open or merge PRs as you. The host runner's environment keeps gh's
+keyring login and git's credential helper, and dropping `FOREMAN_*` makes the agent look like the owner to the CLI. As accident
+prevention only, each run gets a scratch `GH_CONFIG_DIR` and `GIT_CONFIG_GLOBAL`. Build's scratch `FOREMAN_DATA_DIR` is outside
+the checkout, or `commitAll` would commit it.
+
 **What this plan adds against these:**
 
 - the scratch `FOREMAN_DATA_DIR`;
@@ -813,14 +861,18 @@ checks it.
 | S1 | new | In a template's editor, typing "review, release" in **Tags** and leaving the field shows two tags, "review" and "release", under it. |
 | S2 | new | The Templates list shows a template's tags beside its name. |
 | S3 | new | In the composer's template picker, typing "release" finds a template tagged "release" whose name and prompt don't contain the word. |
-| S4 | new | Tags are kept: after the settings are saved and read again, the template has the same tags in the same order, without duplicates, ignoring case. |
+| S4 | new | Tags are kept: after the settings are saved and a new store loads them, the template has the same tags in the same order, without duplicates, ignoring case. |
 | S5 | keep | A template with no tags looks and works as before, and inserting a template puts its prompt in the composer unchanged. |
-| S6 | keep | In the picker, templates whose name matches still come before those that match only in the prompt. |
+| S6 | keep | `filterTemplates` still returns the templates whose name matches before those that match only in the prompt. |
+
+S6 is stated against `filterTemplates` itself (`promptTemplates.ts`): `TemplatePicker.tsx` keeps its own list order, so the
+picker does not show name matches first today.
 
 - **Paths**:
   - `src/shared/types.ts` (`PromptTemplate.tags?: string[]`);
   - `src/shared/promptTemplates.ts` (`parseTags`, `filterTemplates` matching tags after names);
   - `src/shared/settingsSchema.ts` and `src/main/store.ts` (validating and normalising `tags`);
+  - `src/main/gitBackup.ts` (its `validTemplate` must validate `tags`);
   - `src/renderer/src/components/automations/{TemplateEditor,AutomationsView}.tsx`;
   - `src/renderer/src/components/composer/TemplatePicker.tsx`;
   - `src/shared/i18n/*.ts` (all eight, `[[together]]`);
@@ -839,7 +891,8 @@ checks it.
   - `tests/factory/prompt-tags-1/S1.test.tsx` (jsdom, renders `TemplateEditor` with a template, types in the field found by
     `getByRole('textbox', { name: 'Tags' })` through `queryByRole` plus `expect`, then blurs and expects two items by text);
   - `S3.test.tsx` (renders `TemplatePicker` open with a store snapshot);
-  - `S4.test.ts` (pure: the settings schema's normaliser keeps and dedupes tags);
+  - `S4.test.ts` (saves templates through an existing `Store` save path and reads them with a new `Store`; P has no template
+    normaliser to import);
   - and so on, with two or three withheld variations each (other tag words, other cases, a tag with spaces, Unicode).
 - **Release note** (approved in the packet): "Added: Personal templates can have tags; add them in **Automations → Templates**
   and type one in the composer's template picker to find it."
@@ -854,14 +907,14 @@ own methods (`factoryWindow.ts`). They use only existing `ui/` controls, as mock
 | Mock | What | Options |
 |---|---|---|
 | 20 · Adopt a repository | The Start dialog (15 A) gets a choice at the top: **New app from a plan** or **Adopt a repository**. Adopt asks for a GitHub repo (owner/name and gh account) or a repo on this computer (folder, with its `origin` and branches read), the base branch and the runner. It shows what will be copied and what never is, the secret scan, and where the copy goes. | **A**: two `RadioCards` at the top of one dialog. **B**: a first step that picks the kind with large cards, then a three-step `Stepper` (Repository → Profile → Baseline). |
-| 21 · Confirm the profile | Detected commands, protected files (each tagged with where it was found), generated files, guides, PR and CI, all editable. The result is a diff of `.foreman/factory.toml` against main. Save asks how it goes into main. | **A**: a form beside the live diff. **B**: the TOML in an editable `CodeEditor`, with problems and "detected from" notes beside it. Both: a confirmation with "Open a draft PR that adds it" (recommended) or "I'll commit it myself". |
+| 21 · Confirm the profile | Detected commands, protected files (each tagged with where it was found), generated files, guides, PR and CI, all editable. The result is a diff of `.foreman/factory.toml` against main. Save asks how it goes into main. | **A**: a form beside the live diff. **B**: the TOML in an editable `CodeEditor`, with problems and "detected from" notes beside it. Both: a confirmation that says to commit it yourself (the draft-PR choice is deferred). |
 | 22 · Baseline | Install, the checks and the full suite on main with live progress, then reruns, flaky tests, and "main is green" (with the request field to start Shape) or "main is not green" (with Set aside…). | **A**: a checks list in the App tab. **B**: a stations strip on the Floor, with the Baseline card's own page. |
 | 23 · A Foreman work order's pull request | `foreman/1`'s Pull request page: Not sealed first, the template filled (Why, What changed, Verification, Release note), the scope and sensitive flags, the CI receipt ("No checks yet: this repository's CI skips drafts"), main having moved, and Push and open draft PR (18 A style). | **A**: the body as rendered sections. **B**: the body as the Markdown that will be sent, beside the plan. |
 
 New `FactoryAction`s (`src/shared/factoryActions.ts`) and Api methods, all window scope like the rest:
 
 - `{ kind: 'adopt'; repo?: string; account?: string; from?: string; base: string; runner?: FactoryRunner; acceptNoSandbox?: boolean; notSecrets?: string[] }` (`notSecrets`: the files the owner marked when the built-in scan ran)
-- `{ kind: 'profile-confirm'; appId: string; hash: string; text: string; via: 'pr' | 'self' }`
+- `{ kind: 'profile-confirm'; appId: string; hash: string; text: string }`
 - `{ kind: 'baseline'; appId: string }`
 - `{ kind: 'quarantine'; appId: string; tests: string[]; reopenWhen: string }`
 - `{ kind: 'request'; appId: string; text: string }`
@@ -889,36 +942,26 @@ Each slice is one PR. "Owns" lists what it may change, as in impl-2 §7. Every s
 
 | # | Slice | Owns | Done when |
 |---|---|---|---|
-| R0 | **Line by app, and new-app regressions.** `lineOf(app)` and `REPO_LINE`/`REPO_ORDER_LINE` (D41, D42), replacing the hard-coded sites. | `src/shared/factory.ts`, `src/main/factory.ts` (the line sites only), `src/main/cli/factory.ts:352`, `cli/factoryRecords.ts:184`, `factoryView.ts`, `tests/factoryLine*.test.ts` | Every existing factory test passes unchanged. A fake app with `line.name = 'repo'` folds through its own stations. The R0 list in §4.9 is asserted. |
+| R0 | **Line by app, and new-app regressions.** `lineOf(app)` and `REPO_LINE`/`REPO_ORDER_LINE` (D41, D42), replacing the hard-coded sites (also `factory.ts:548`, which stores the order line's name in `app.line`, and `factoryRecords.ts:141-142,368`). `resolveProfile` refuses an app with `source` instead of falling back to the web profile. | `src/shared/factory.ts`, `src/main/factory.ts` (the line sites only), `src/main/cli/factory.ts:352`, `cli/factoryRecords.ts:184`, `factoryView.ts`, `tests/factoryLine*.test.ts` | Every existing factory test passes unchanged. A fake app with `line.name = 'repo'` folds through its own stations. The R0 list in §4.9 is asserted. |
 | R1 | **The profile schema and detector** (pure). | new `src/shared/factoryRepoProfile.ts`, `tests/factoryRepoProfile.test.ts`, `tests/fixtures/factory-adopt/foreman/` (package.json, ci.yml, PR template, AGENTS.md copied as fixtures) | The detector proposes §3.2's commands, CI names, template and guides from the fixtures. Round trip TOML → profile → TOML. Every bad key gives a `<key>: <message>`. |
 | R2 | **Copy and the tree scan.** `adopt` (CLI and service), fetch of one ref, links, submodules, the size cap, the secret scan (the repo's gitleaks config when present, else the built-in patterns with the owner's marks), the export. | `src/main/factoryAdopt.ts` (new), `src/main/factoryStations/appGit.ts` (`fetchRef`), `src/shared/factorySecrets.ts` (new, pure), `cliCommandsFactoryAdopt.ts`, `src/main/cli/factoryAdopt.ts`, `src/cli/commands/factoryAdopt.ts`, tests | Against a local bare repo: a tracked `.env`, a link, a submodule and a `ghp_` token in a file are each refused, by name only; Foreman's own tree at `1681bf5f` passes with its `.gitleaks.toml`. An untracked file in the source's working tree never arrives. `checkTree()` passes on the export. |
-| R3 | **Profile and confirm stations**, reading at the base (D44), and the "order 0" profile PR via the existing publish path. | `factoryStations/profile.ts` (adopt part), `factoryStations/confirm.ts` (new), `src/main/factory.ts` (STATION_WRITES), tests | A planted `.foreman/factory.toml` in the checkout changes nothing; a changed one on main re-asks; the profile PR's plan holds exactly one file. |
-| R4 | **Baseline** (and its keys in `evidenceProblems`). Install cache, checks with per-check timeouts, the full suite with reruns, flaky and quarantine, the semaphore (D58), `FOREMAN_DATA_DIR` (D57). | `factoryStations/baseline.ts` (new), `src/main/factoryRunners.ts` (semaphore), `hostRunner.ts` (nothing, a test only), tests with a fake box | Recorded vitest JSON with one flaky file and one red file gives "flaky: 1" and a hold naming the red one. Quarantine lets it pass and shows in the evidence. |
-| R5 | **Shape for repos.** Guides at the base (D48), the stop-and-ask block (D49), `Paths`, `Release note` and `Depends on` in `features.md`. | `factoryStations/shape.ts` (repo branch), `prompts.ts` (persona line), `src/shared/factoryShape.ts` (three new lines), tests with recorded stream-json | A recorded Shape run on the Foreman fixture yields the prompt-tags order with its paths. A guide's "open a PR" line doesn't change the tools. A stop block becomes a hold. |
-| R6 | **Spec, Tests and Build for repos.** `.factory/` excluded (D45); visible tests in `[acceptance] dir` and variations placed for `withheld_dir` (D47); `assertion_errors`; Build on host with the cache and env. | `spec.ts`, `tests.ts`, `build.ts`, `src/shared/factoryVerify.ts` (paths from the profile), `factoryResults.ts` (assertion names), tests | B holds the visible tests and no `.factory/` file. The marker is a blob. A `TestingLibraryElementError` counts as an assertion only with the profile's list. |
+| R3 | **Profile and confirm stations**, reading at the base (D44), and `factory profile <app> [--confirm <hash>]`. Order 0 is deferred. Each station is registered in `index.ts` in the slice that adds it. | `factoryStations/profile.ts` (adopt part), `factoryStations/confirm.ts` (new), `src/main/factory.ts` (STATION_WRITES), tests | A planted `.foreman/factory.toml` in the checkout changes nothing; a changed one on main re-asks. |
+| R4 | **Baseline** (and its keys in `evidenceProblems`). Install cache, checks with per-check timeouts, the full suite with reruns, flaky and quarantine, the semaphore (D58), `FOREMAN_DATA_DIR` (D57), `factory baseline` and `factory quarantine`, the box's profile (`kit.ts`), and the known environment exclusions. | `factoryStations/baseline.ts` (new), `src/main/factoryRunners.ts` (semaphore), `hostRunner.ts` (nothing, a test only), tests with a fake box | Recorded vitest JSON with one flaky file and one red file gives "flaky: 1" and a hold naming the red one. Quarantine lets it pass and shows in the evidence. |
+| R5 | **Shape for repos.** Guides at the base (D48), the stop-and-ask block (D49), `Paths`, `Release note` and `Depends on` in `features.md`, the `request` station and `factory request` (opt-in for agents, `cli/policy.ts`). | `factoryStations/shape.ts` (repo branch), `prompts.ts` (persona line), `src/shared/factoryShape.ts` (three new lines), tests with recorded stream-json | A recorded Shape run on the Foreman fixture yields the prompt-tags order with its paths. A guide's "open a PR" line doesn't change the tools. A stop block becomes a hold. |
+| R6 | **Spec, Tests and Build for repos.** `.factory/` excluded (D45); visible tests in `[acceptance] dir` and variations placed for `withheld_dir` (D47); `assertion_errors`; Build on host with the cache and env, the fresh base per order and waiting for a dependency to merge (D43), per-order refs and checkout restore (D43a). | `spec.ts`, `tests.ts`, `build.ts`, `src/shared/factoryVerify.ts` (paths from the profile), `factoryResults.ts` (assertion names), tests | B holds the visible tests and no `.factory/` file. The marker is a blob. A `TestingLibraryElementError` counts as an assertion only with the profile's list. |
 | R7 | **Verify for repos** (and its keys in `evidenceProblems`). The in-repo order of §4.3, `affected` (D50), `needs_git` copies, P-vs-B comparisons (D51), generated (D54), scope flags (D53), tiers, the migrations prefix, the secret scan on the diff. | `verify.ts`, `src/shared/factoryVerify.ts`, new `src/shared/factoryScope.ts`, tests and planted-cheating fixtures under `tests/fixtures/factory-verifier-repo/` | Every planted patch ends as listed in §9. |
 | R8 | **Review for repos**: guides, checklist, sensitive paths. | `review.ts`, `prompts.ts`, tests | A recorded review that misses a checklist line is held. A sensitive path uses the strong model. |
-| R9 | **The PR from the template and the CI receipt** (D55, D56). The packet's prose, the sanitiser, `mainAt` in the plan. | `src/shared/factoryPublish.ts`, `src/main/factoryPublish.ts`, `factoryPublishing.ts` (receipt), tests | Foreman's template gives a body with no `<!--`, no empty heading, the Release note as plain lines, and every agent string inert. A skipped required check is "not run". |
-| R10 | **Refresh** (§4.1): merge-tree decision, rebase to B′/C′, the `rebase` reopen, Review's range-diff. | `src/main/factoryRefresh.ts` (new), `src/main/factory.ts` (event), tests on real git | All four rows of the table, on real repos. Conflict returns to Build without a try. |
+| R9 | **The PR from the template and the CI receipt** (D55, D56). The packet's prose, the sanitiser, `mainAt` in the plan. | `src/shared/factoryPublish.ts`, `src/main/factoryPublish.ts`, `factoryPublishing.ts` (receipt), tests | Foreman's template gives a body with no `<!--`, no empty heading, the Release note as plain lines, and every agent string inert. A skipped required check is "not run". Also §4.1's merge-tree check with a hold on overlap or conflict, and `gh pr edit` on republish. |
+| R10 | **Refresh** (§4.1): merge-tree decision, rebase to B′/C′, the `rebase` reopen, Review's range-diff, `factory refresh` (opt-in for agents) and `factory take-over`. | `src/main/factoryRefresh.ts` (new), `src/main/factory.ts` (event), tests on real git | All four rows of the table, on real repos. Conflict returns to Build without a try. |
 | U1 | **Screens 20–21** (after `factory-ui-actions` merges): the Adopt choice in Start, Profile confirm. | `components/factory/` (new files only), `factoryActions.ts`, `factoryWindow.ts`, locales | check:ui. The screens show every state from the demo. |
 | U2 | **Screens 22–23**: Baseline, the repo PR page, Refresh, Continue by hand. | `components/factory/`, locales | as U1 |
-| R11 | **Demo**: an adopted `foreman` app in every state, `DEMO_VERSION` bumped. | `demoFactory.ts`, `demo.ts` | `npm run dev demo factory` shows 20–23's states. |
+| R11 | **Demo**: an adopted `foreman` app in every state, `DEMO_VERSION` bumped. | `demoFactory.ts`, `demo.ts` | `npm run dev demo factory` holds an adopted app in every state. |
 | D7 | **Docker for adopted repos** (later, §4.8). | `resources/factory/node-native.Dockerfile`, `factoryImage.ts`, `dockerRunner.ts` | The doctor passes. Baseline on Linux records its environment failures. |
 
-**Order:**
+**Order:** R0 to R11 one after another (they share `factory.ts` and `evidenceProblems`), then U1 and U2, which wait for
+`factory-ui-actions` to be on main. R11 therefore seeds the data the existing screens render; mocks 20 to 23 arrive with U1 and U2.
 
-1. R0.
-2. R1 ‖ R2.
-3. R3 ‖ R4.
-4. R5 ‖ R6.
-5. R7.
-6. R8 ‖ R9.
-7. R10.
-8. U1 → U2 (the locales are shared, so serial).
-9. R11.
-
-The first real order can run from the CLI after R9. R10 is needed before a second order on a busy main. Each slice is small:
-R7 is the largest, about one station file plus a pure module.
+The first real order can run from the CLI after R9. R10's automatic rebase is needed before a second order on a busy main.
 
 ## 9. What's verified, and how
 
@@ -939,6 +982,8 @@ R7 is the largest, about one station file plus a pure module.
 anything a host agent does outside the line (§5).
 
 ## 10. Open questions for the owner
+
+Q1 to Q5 are answered and Q6 to Q10 have working defaults: see **Owner decisions**. The questions stay as they were asked.
 
 1. **The profile into main: a draft PR from Foreman (recommended) or your own commit?** And until it merges, may the line run
    on the confirmed fingerprint from Foreman's records?
