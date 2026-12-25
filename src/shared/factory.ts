@@ -21,7 +21,11 @@ export interface LineDef<S extends string> {
 export const ORDER_STATIONS = ['spec', 'approve', 'tests', 'build', 'verify', 'review', 'pull-request'] as const
 export type OrderStation = (typeof ORDER_STATIONS)[number]
 export const APP_STATIONS = ['shape', 'approve', 'setup'] as const
-export type AppStation = (typeof APP_STATIONS)[number]
+export type NewAppStation = (typeof APP_STATIONS)[number]
+// An adopted repository's app line (docs/research/software-factory-adopt.md, D41).
+export const REPO_APP_STATIONS = ['copy', 'profile', 'confirm', 'baseline', 'request', 'shape', 'approve'] as const
+export type RepoAppStation = (typeof REPO_APP_STATIONS)[number]
+export type AppStation = NewAppStation | RepoAppStation
 
 export const ORDER_LINE: LineDef<OrderStation> = {
   name: 'default',
@@ -45,10 +49,35 @@ export const APP_LINE: LineDef<AppStation> = {
   name: 'app',
   version: 1,
   stations: APP_STATIONS,
-  who: { shape: 'agent', approve: 'person', setup: 'foreman' },
+  // Each app line says who runs its own stations only; `AppStation` covers both lines'.
+  who: { shape: 'agent', approve: 'person', setup: 'foreman' } as Record<AppStation, Who>,
   failTo: {},
   sendBackTo: { approve: 'shape' },
   reopenTo: []
+}
+
+// D41: a finished line reopens at `request` (another request) or `baseline` (main or its lockfile moved).
+export const REPO_LINE: LineDef<AppStation> = {
+  name: 'repo',
+  version: 1,
+  stations: REPO_APP_STATIONS,
+  who: { copy: 'foreman', profile: 'foreman', confirm: 'person', baseline: 'foreman', request: 'person', shape: 'agent', approve: 'person' } as Record<AppStation, Who>,
+  failTo: {},
+  sendBackTo: { approve: 'shape' },
+  reopenTo: ['request', 'baseline']
+}
+
+// D42: a rebase onto a moved main sends a candidate back through Verify, so `verify` can be reopened too.
+export const REPO_ORDER_LINE: LineDef<OrderStation> = { ...ORDER_LINE, name: 'repo-order', reopenTo: ['build', 'spec', 'verify'] }
+
+/**
+ * The line an app or one of its work orders follows. `app.line` records the work-order line's name, so an adopted app is
+ * the one whose work orders follow `REPO_ORDER_LINE`.
+ */
+export function lineOf(app: { line: { name: string } }, on: 'app' | 'order'): LineDef<string> {
+  const repo = app.line.name === REPO_ORDER_LINE.name
+  if (on === 'order') return repo ? REPO_ORDER_LINE : ORDER_LINE
+  return repo ? REPO_LINE : APP_LINE
 }
 
 export interface LinePosition<S extends string> {
@@ -422,6 +451,19 @@ export function needsYou(
   return undefined
 }
 
+export interface RepoSource {
+  kind: 'repo'
+  // The GitHub `owner/name`'s URL, or the absolute path of a repository on this computer. Never holds a token.
+  url: string
+  // The branch orders start from and pull requests target.
+  base: string
+  // Absent until Copy has run.
+  baseCommit?: string
+  // The gh account a private repository is read with.
+  account?: string
+  // Absent until the owner confirms the profile.
+  profile?: { blob: string; fingerprint: string }
+}
 export interface FactoryApp {
   // randomUUID
   id: string
@@ -433,8 +475,10 @@ export interface FactoryApp {
   // 'web' | 'auto' ('auto' becomes 'web' when the Shape stub passes)
   target: string
   profile: { name: string; version: number; fingerprint: string } | null
-  // ORDER_LINE's
+  // ORDER_LINE's, or REPO_ORDER_LINE's for an adopted repository
   line: { name: string; version: number }
+  // Set for an adopted repository (D40): what was copied, from where, and the profile the owner confirmed (D44).
+  source?: RepoSource
   limitCents: number
   spentCents: number
   // What the egress proxy metered, in micro-dollars (spentCents is this, rounded up to whole cents).

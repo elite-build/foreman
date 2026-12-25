@@ -7,6 +7,7 @@ import { mkdir, readdir, readFile, stat } from 'node:fs/promises'
 import path from 'node:path'
 import {
   APP_LINE,
+  lineOf,
   DEFAULT_APP_LIMIT_CENTS,
   DEFAULT_APP_TURNS,
   DEFAULT_ORDER_TURNS,
@@ -140,7 +141,8 @@ function evidenceOf(station: string, raw: unknown): { evidence?: Evidence; probl
 }
 export type StationRunner = (ctx: StationContext) => Promise<StationResult>
 export interface StationRunners {
-  app: Record<'shape' | 'setup', StationRunner>
+  // An adopted repository's own stations are registered by the slice that adds each.
+  app: Record<'shape' | 'setup', StationRunner> & Partial<Record<AppStation, StationRunner>>
   order: Record<Exclude<OrderStation, 'approve'>, StationRunner>
 }
 
@@ -439,8 +441,8 @@ export class FactoryService {
     const order = orderId === undefined ? undefined : orders.find((o) => o.id === orderId)
     if (orderId !== undefined && !order) throw new FactoryError('not-found', 'No such work order.')
     const stepped = order
-      ? lineStep(ORDER_LINE, order.position, event as LineEvent<OrderStation>)
-      : lineStep(APP_LINE, app.position, event as LineEvent<AppStation>)
+      ? lineStep<string>(lineOf(app, 'order'), order.position, event)
+      : lineStep<string>(lineOf(app, 'app'), app.position, event)
     if (!stepped.ok) throw new FactoryError('refused', stepped.refusal.message)
     const at = this.iso()
     const spent = options.spentCents ?? 0
@@ -855,9 +857,10 @@ export class FactoryService {
       const order = target.orderId === undefined ? undefined : this.mustOrder(app.id, target.orderId)
       const ref = order ? `${app.name}/${order.seq}` : app.name
       const position = order ? order.position : app.position
-      if (position.status === 'waiting' && position.station === 'approve') {
-        const to = (order ? ORDER_LINE : APP_LINE).sendBackTo.approve as string
-        this.apply(app.id, order?.id, { kind: 'send-back', station: 'approve', note: text }, { data: { via: 'cli' } })
+      const back = lineOf(app, order ? 'order' : 'app').sendBackTo[position.station]
+      if (position.status === 'waiting' && back !== undefined) {
+        const to = back
+        this.apply(app.id, order?.id, { kind: 'send-back', station: position.station, note: text }, { data: { via: 'cli' } })
         this.schedule(app.id)
         return { to, reopened: false }
       }
@@ -896,7 +899,7 @@ export class FactoryService {
         appId: app.id,
         seq,
         spec: { title, scenarios: [{ id: 'S1', kind: 'new', text }] },
-        position: initialPosition(ORDER_LINE),
+        position: initialPosition(lineOf(app, 'order')) as FactoryOrder['position'],
         spentCents: 0,
         ...turns,
         createdAt: at,
@@ -1198,9 +1201,9 @@ export class FactoryService {
       this.apply(appId, orderId, { kind: 'resume' }, { data: { via, ...data }, patch: { pausedFor: undefined, ...patch } })
       const order = orderId === undefined ? undefined : this.db.factoryOrders(appId).find((o) => o.id === orderId)
       const position = order ? order.position : this.mustApp(appId).position
-      const line = order ? ORDER_LINE : APP_LINE
-      if (position.status === 'waiting' && (line.who as Record<string, string>)[position.station] === 'person') {
-        const app = this.mustApp(appId)
+      const app = this.mustApp(appId)
+      const line = lineOf(app, order ? 'order' : 'app')
+      if (position.status === 'waiting' && line.who[position.station] === 'person') {
         const hash = order ? this.orderPacketOf(app, order).hash : this.appPacketOf(app, this.db.factoryOrders(appId)).hash
         this.apply(appId, orderId, { kind: 'repacket', station: position.station, packet: hash })
       }
@@ -1367,7 +1370,7 @@ export class FactoryService {
     if (app.position.status === 'done' && !order) return 'end'
     const position = order ? order.position : app.position
     const key = order ? order.id : `app:${appId}`
-    const line = order ? ORDER_LINE : APP_LINE
+    const line = lineOf(app, order ? 'order' : 'app')
     if (position.status === 'queued') {
       // A precondition of the service, not a rule of the line: a line is admitted only once nothing holds it back. It stays
       // queued until then.
@@ -1406,7 +1409,7 @@ export class FactoryService {
     this.apply(appId, order?.id, { kind: 'station-start', station }, runner && runner !== 'docker' ? { data: { runner } } : {})
     const controller = new AbortController()
     this.active.set(appId, controller)
-    const target = (line.failTo as Record<string, string | undefined>)[station] ?? station
+    const target = line.failTo[station] ?? station
     const attempt = ((position.tries as Record<string, number | undefined>)[target] ?? 0) + 1
     return { appId, orderId: order?.id, station, controller, recovered, attempt, ...(feedback ? { feedback } : {}), ...(runner && runner !== 'docker' ? { runner } : {}) }
   }
@@ -1417,7 +1420,8 @@ export class FactoryService {
     const order = plan.orderId === undefined ? undefined : this.db.factoryOrders(app.id).find((o) => o.id === plan.orderId)
     const runner = order
       ? this.stations.order[plan.station as Exclude<OrderStation, 'approve'>]
-      : this.stations.app[plan.station as 'shape' | 'setup']
+      : this.stations.app[plan.station as AppStation]
+    if (!runner) return { outcome: 'fail', reason: `This version of Foreman has no ${plan.station} station.` }
     try {
       return await runner({ app, order, signal: plan.controller.signal, attempt: plan.attempt, recovered: plan.recovered, ...(plan.feedback ? { feedback: plan.feedback } : {}) })
     } catch (err) {
@@ -1532,10 +1536,12 @@ export class FactoryService {
         seqs.push(seq)
         // A work order gets its own turn limit wherever the app counts turns (D20).
         const turns = app.turnLimit !== undefined || this.mode() === 'subscription' ? { turnLimit: DEFAULT_ORDER_TURNS, turnsUsed: 0 } : {}
-        this.db.putFactoryOrder({ id: randomUUID(), appId: app.id, seq, spec, position: initialPosition(ORDER_LINE), spentCents: 0, ...turns, createdAt: at, updatedAt: at })
+        this.db.putFactoryOrder({ id: randomUUID(), appId: app.id, seq, spec, position: initialPosition(lineOf(app, 'order')) as FactoryOrder['position'], spentCents: 0, ...turns, createdAt: at, updatedAt: at })
       }
       this.db.appendFactoryEvent({ appId: app.id, orderId: null, kind: 'orders-created', data: { seqs }, at })
     }
+    // An adopted repository has its own profile (its factory.toml), so no starter profile is pinned on it.
+    if (app.source) return
     const chosen = app.target === 'auto' ? result.target ?? 'web' : app.target
     const profile = BUILT_IN_PROFILES.find((p) => p.name === chosen) ?? (chosen === 'web' ? WEB_PROFILE : undefined)
     const target = app.target === 'auto' ? (profile ? profile.name : 'web') : app.target
@@ -1548,10 +1554,9 @@ export class FactoryService {
   private packetForNext(appId: string, orderId: string | undefined, station: string): string | undefined {
     const app = this.mustApp(appId)
     const orders = this.db.factoryOrders(appId)
-    const line = orderId === undefined ? APP_LINE : ORDER_LINE
-    const stations = line.stations as readonly string[]
-    const next = stations[stations.indexOf(station) + 1]
-    if (next === undefined || (line.who as Record<string, string>)[next] !== 'person') return undefined
+    const line = lineOf(app, orderId === undefined ? 'app' : 'order')
+    const next = line.stations[line.stations.indexOf(station) + 1]
+    if (next === undefined || line.who[next] !== 'person') return undefined
     if (orderId === undefined) return this.appPacketOf(app, orders).hash
     return this.orderPacketOf(app, orders.find((o) => o.id === orderId) as FactoryOrder).hash
   }

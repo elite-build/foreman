@@ -20,7 +20,7 @@ import {
   type FactoryShapeFileView,
   type FactoryTargetView
 } from '../shared/factoryView'
-import { MAX_TRIES, ORDER_LINE, ORDER_STATIONS, type FactoryApp, type FactoryEvent, type FactoryOrder, type TestOutcome } from '../shared/factory'
+import { MAX_TRIES, ORDER_STATIONS, lineOf, type FactoryApp, type FactoryEvent, type FactoryOrder, type TestOutcome } from '../shared/factory'
 import { FACTORY_FROZEN } from '../shared/factoryPaths'
 import { runnerResidual, runnersIn, withRunnerResidual } from '../shared/factoryRunner'
 import { BUILT_IN_PROFILES } from '../shared/factoryProfiles'
@@ -42,7 +42,7 @@ export function factoryLine(app: Pick<FactoryApp, 'line'>): FactoryLineView {
     name: app.line.name,
     version: app.line.version,
     stations: ORDER_STATIONS.map((station) => {
-      const who = ORDER_LINE.who[station]
+      const who = lineOf(app, 'order').who[station]
       const agent = who === 'agent' ? (station as AgentStation) : undefined
       return {
         station,

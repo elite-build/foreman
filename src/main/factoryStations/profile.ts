@@ -11,7 +11,9 @@ export class ProfileUnavailable extends Error {
 }
 
 /** The pinned profile; an app with none pinned yet (Shape has not run) gets its target's current one, else the web one. */
-export function resolveProfile(app: Pick<FactoryApp, 'profile' | 'target'>): TargetProfile {
+export function resolveProfile(app: Pick<FactoryApp, 'profile' | 'target' | 'source'>): TargetProfile {
+  // An adopted repository runs on its own factory.toml, never on a starter's rules.
+  if (app.source) throw new ProfileUnavailable('This app is an adopted repository: its own factory.toml says how to run it, and this station doesn’t read it.')
   const pin = app.profile
   if (!pin) return BUILT_IN_PROFILES.find((p) => p.name === app.target) ?? WEB_PROFILE
   const exact = BUILT_IN_PROFILES.find((p) => p.name === pin.name && p.version === pin.version)

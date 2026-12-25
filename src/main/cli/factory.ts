@@ -2,7 +2,7 @@
 // Settings → Advanced → Experimental → Flows. An app is named by its id (or the start of it), its name or its folder; a
 // work order as <app>/<n>. Approving needs the exact packet `show --packet` printed, so it is admin: never from an agent turn.
 import path from 'node:path'
-import { APP_LINE, DEFAULT_APP_TURNS, DEFAULT_ORDER_TURNS, MAX_LIMIT_CENTS, ORDER_LINE, appPhase, currentOrder, needsYou, usdText, type AppStation, type LinePosition } from '../../shared/factory'
+import { lineOf, APP_LINE, DEFAULT_APP_TURNS, DEFAULT_ORDER_TURNS, MAX_LIMIT_CENTS, ORDER_LINE, appPhase, currentOrder, needsYou, usdText, type AppStation, type LinePosition } from '../../shared/factory'
 import type { FactoryApp, FactoryEvent, FactoryOrder } from '../../shared/factory'
 import type {
   FactoryAppRow,
@@ -349,8 +349,9 @@ const approve: MethodDef = {
     const prefix = textParam(p, 'packet')
     await wrap(() => factory.approve({ appId: app.id, ...(order ? { orderId: order.id } : {}) }, prefix))
     const rows = rowsOf(factory, app.id)
-    const stations = (order ? ORDER_LINE : APP_LINE).stations as readonly string[]
-    const next = stations[stations.indexOf('approve') + 1]
+    const stations = lineOf(app, order ? 'order' : 'app').stations
+    // An adopted app's line ends at its approval: what goes on from there is its work orders.
+    const next = stations[stations.indexOf('approve') + 1] ?? 'its work orders'
     const ref = order ? `${rows.row.name}/${order.seq}` : rows.row.name
     const orderOut = order ? rows.orderRows.find((o) => o.id === order.id) : undefined
     return { app: rows.row, ...(orderOut ? { order: orderOut } : {}), text: `Approved ${ref}: it goes on to ${next}.` }
