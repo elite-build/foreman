@@ -537,20 +537,21 @@ const WO_HEADING = /^ {0,3}#{1,6}\s*(?:\*\*|__)?\s*(?:WO|work[\s-]*orders?)[\s\-
 const DEPENDENCIES = /^\s*(?:[-*+]\s*)?(?:\*\*|__)?\s*dependenc(?:y|ies)\s*(?:\*\*|__)?\s*:\s*(?:\*\*|__)?\s*(.*)$/i
 const PACKAGE_SPEC = /^(?:@[a-z0-9][\w.-]*\/)?[a-z0-9][\w.-]*(?:@[^\s,]+)?$/i
 
-const REPO_LINE = /^\s*(?:[-*+]\s*)?(?:\*\*|__)?\s*(paths|release note|depends on)\s*(?:\*\*|__)?\s*:\s*(?:\*\*|__)?\s*(.*)$/i
+const EXTRA_LINE = /^\s*(?:[-*+]\s*)?(?:\*\*|__)?\s*(paths|release note|depends on)\s*(?:\*\*|__)?\s*:(?:\*\*|__)?\s*(.*)$/i
 const PATH_GLOB = /^(?![/\\])(?![A-Za-z]:)(?!(.*\/)?\.\.(\/|$))[^\s,]+$/
 
 function repoLines(lines: readonly string[], label: string, problems: string[]): Pick<ParsedOrder, 'paths' | 'releaseNote' | 'dependsOn'> {
   const out: Pick<ParsedOrder, 'paths' | 'releaseNote' | 'dependsOn'> = {}
   for (const line of lines) {
-    const m = REPO_LINE.exec(line)
+    const m = EXTRA_LINE.exec(line)
     if (!m) continue
     const key = m[1].toLowerCase()
-    const value = cleanInline(m[2])
+    // Markdown isn't stripped from paths: `**` is part of a glob.
+    const value = key === 'paths' ? m[2].trim() : cleanInline(m[2])
     if (!value || /^(none|n\/a|-|—|–)\.?$/i.test(value)) continue
     if (key === 'paths') {
       for (const raw of value.split(',')) {
-        const glob = raw.trim().replace(/^`|`$/g, '')
+        const glob = raw.trim().replace(/^`+|`+$/g, '')
         if (!glob) continue
         if (PATH_GLOB.test(glob)) out.paths = [...(out.paths ?? []), glob]
         else problems.push(`${label}: "${quote(glob)}" is not a path or glob inside the repository.`)
@@ -605,7 +606,7 @@ export function parseFeatures(text: string): ParsedFeatures {
     }
     const extra = repoLines(b.lines, label, op)
     // Not scenarios' wrapped lines: the three lines are read on their own.
-    const parsed = parseScenarios(b.lines.filter((l) => !REPO_LINE.test(l)).join('\n'))
+    const parsed = parseScenarios(b.lines.filter((l) => !EXTRA_LINE.test(l)).join('\n'))
     for (const p of parsed.problems) op.push(`${label}: ${p}`)
     const order: ParsedOrder = { seq: b.seq, title: b.title, dependencies: [...new Set(dependencies)], scenarios: parsed.scenarios, problems: op, ...extra }
     if (b.title) {

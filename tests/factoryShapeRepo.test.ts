@@ -142,3 +142,8 @@ describe('repository text helpers', () => {
     expect(parseFeatures('## WO-1: T\nPaths: ../x\n- S1 [new] x').problems.join()).toContain('not a path')
   })
 })
+
+it('keeps a glob’s stars in a Paths line', () => {
+  const order = parseFeatures('## WO-1: T\n**Paths:** **/mock.html, `src/**`, tests/**\n- S1 [new] x').orders[0]
+  expect(order.paths).toEqual(['**/mock.html', 'src/**', 'tests/**'])
+})
