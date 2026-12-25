@@ -185,6 +185,8 @@ export function RunnerChip({ view, defaultRunner, wslUnavailable }: { view: Fact
     <>
       <MenuButton
         label={t('factory.runner.where', { app: name })}
+        // The name starts with what is written on it, then says what it chooses.
+        aria-label={`${t(`factory.runner.${runner}`)}. ${t('factory.runner.where', { app: name })}`}
         look="chip"
         small
         tone={runner === 'docker' ? 'neutral' : 'warn'}
