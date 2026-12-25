@@ -107,7 +107,7 @@ export async function specRepo(kit: StationKit, ctx: StationContext, order: Fact
   const { app } = ctx
   const source = app.source!
   const waits = waitingFor(kit, app.id, order)
-  if (waits !== undefined) return { outcome: 'hold', reason: `Waits for: #${waits} to merge.`, reopenWhen: `Work order ${waits} is merged; then \`foreman factory resume ${app.name}/${order.seq}\`.` }
+  if (waits !== undefined) return { outcome: 'hold', reason: `Waits for: #${waits} to merge.`, reopenWhen: `Work order ${waits} is merged; then \`foreman factory ci-receipt ${app.name}/${waits}\` and \`foreman factory resume ${app.name}/${order.seq}\`.` }
   const r: RepoOrder = await repoOrder(kit, ctx, order, 'spec')
   try {
     const { git, profile } = r

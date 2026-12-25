@@ -575,6 +575,7 @@ export interface FactoryOrder {
 }
 // The kinds that are moves along a line (what `lineStep` is given); the others are records beside it.
 export const LINE_KINDS: ReadonlySet<string> = new Set([
+  'rebase',
   'start',
   'station-start',
   'recovered',

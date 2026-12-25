@@ -7,19 +7,20 @@ import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import type { StationContext } from '../src/main/factory'
+import { SCHEMA_VERSION } from '../src/main/db'
 import { appGitDir, createAppGit } from '../src/main/factoryStations/appGit'
 import type { AgentResult, AgentRun, BoxRun, StationKit } from '../src/main/factoryStations/kit'
 import { profileFingerprint } from '../src/main/factoryStations/profile'
 import { buildStation } from '../src/main/factoryStations/build'
 import { FACTORY_MODELS } from '../src/main/factoryStations/kit'
-import { rebaseOntoMain, type Rebased } from '../src/main/factoryRefresh'
+import { ProfileChanged, rebaseOntoMain, type Rebased } from '../src/main/factoryRefresh'
 import { ORDER_LINE, REPO_ORDER_LINE, lineStep } from '../src/shared/factory'
 import { reviewStation } from '../src/main/factoryStations/review'
 import { specStation } from '../src/main/factoryStations/spec'
 import { verifyStation } from '../src/main/factoryStations/verify'
 import { testsStation } from '../src/main/factoryStations/tests'
 import { evidenceProblems, type FactoryApp, type FactoryOrder } from '../src/shared/factory'
-import { editedMigrations, weakenedTest } from '../src/shared/factoryCandidate'
+import { editedMigrations, migrationList, weakenedTest } from '../src/shared/factoryCandidate'
 import { parseRepoProfile, repoProfileToml } from '../src/shared/factoryRepoProfile'
 import { orderTestDirs, scopeCheck } from '../src/shared/factoryScope'
 import { parseResults, withAssertionErrors } from '../src/shared/factoryResults'
@@ -416,6 +417,32 @@ describe('Refresh', () => {
     return git(r.source, 'rev-parse', 'HEAD').trim()
   }
   const refresh = async (r: Rig) => rebaseOntoMain({ git: r.appGit, scratch: path.join(path.dirname(path.dirname(r.app.folder)), 'scratch') }, r.app, r.order)
+  // Records the result as `rebaseOrder` does: the order's pins and head, and nothing of the old candidate.
+  const record = async (r: Rig, done: Rebased) => {
+    Object.assign(r.order, { candidateCommit: undefined }, done.order)
+    await r.appGit.setOrderRef(r.order.seq, done.head)
+    r.records.set(`checkout:${r.app.id}`, null)
+  }
+  const builds = async (r: Rig) => {
+    r.setAgent(async () => {
+      await r.write('src/b.ts', 'export const b = 1\n')
+      return {}
+    })
+    return (await buildStation(r.kit)(r.ctx())) as { outcome: string; reason?: string; commit: string }
+  }
+
+  it('builds on from the rebased head, after a conflict and after a clean rebase', async () => {
+    for (const [file, text] of [['src/a.ts', 'export const a = 9\n'], ['docs/y.md', 'y\n']]) {
+      const r = await candidate({ 'src/a.ts': 'export const a = 2\n' })
+      const m = await push(r, file, text)
+      const done = (await refresh(r)) as Rebased
+      await record(r, done)
+      const built = await builds(r)
+      expect(built.reason).toBeUndefined()
+      expect(await r.appGit.isAncestor(m, built.commit)).toBe(true)
+      expect(await r.appGit.isAncestor(done.order.baseline!.commit, built.commit)).toBe(true)
+    }
+  })
 
   it('says so when main has not moved, and rebases B and C onto a main that did', async () => {
     const r = await candidate({ 'src/a.ts': 'export const a = 2\n' })
@@ -449,12 +476,18 @@ describe('Refresh', () => {
   it('refuses when the profile changed on main', async () => {
     const r = await candidate({ 'src/a.ts': 'export const a = 2\n' })
     await push(r, '.foreman/factory.toml', repoProfileToml({ ...PROFILE, env: { CI: '2' } }))
-    await expect(refresh(r)).rejects.toThrow('Confirm it first')
+    await expect(refresh(r)).rejects.toThrow(ProfileChanged)
   })
 
   it('goes back on its own line only, without counting a try', () => {
     const at = { station: 'pull-request' as const, status: 'done' as const, tries: { build: 2 } }
     expect(lineStep(REPO_ORDER_LINE, at, { kind: 'rebase', to: 'verify', note: 'n' })).toEqual({ ok: true, position: expect.objectContaining({ station: 'verify', tries: { build: 2 } }) })
     expect(lineStep(ORDER_LINE, at, { kind: 'rebase', to: 'verify', note: 'n' })).toMatchObject({ ok: false })
+  })
+})
+
+describe('the migration guard', () => {
+  it('reads every migration of this repository’s own list', () => {
+    expect(migrationList(readFileSync(path.join(__dirname, '..', 'src', 'main', 'db.ts'), 'utf8'))).toHaveLength(SCHEMA_VERSION)
   })
 })

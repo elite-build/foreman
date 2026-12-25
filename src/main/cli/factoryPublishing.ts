@@ -1,6 +1,7 @@
 // `foreman factory …`, the publishing group's methods (docs/research/software-factory-impl-2.md §6): the per-app opt-in and the CI
 // receipt. The rules are FactoryPublishing's (main/factoryPublishing.ts); these find the target, check the words and say what
 // happened. `publish` itself is in './factory'.
+import { requiredChecks } from '../../shared/factoryRepoPr'
 import type { FactoryApp } from '../../shared/factory'
 import type { FactoryCiReceiptResult, FactoryPublishingResult } from '../../shared/cli/factory'
 import { factoryBranch, isGithubLogin, parseUpstream } from '../../shared/factoryPublish'
@@ -79,6 +80,11 @@ const ciReceipt: MethodDef = {
       const lines = [`${app.name}/${order.seq}: pull request ${r.url ?? ''} is ${r.state ?? 'unknown'}, head ${r.head.slice(0, 12) || 'unknown'}${r.mergeSha ? `, merged as ${r.mergeSha.slice(0, 12)}` : ''}.`]
       if (r.runs.length) for (const run of r.runs) lines.push(`  ${run.conclusion}  ${run.job}`)
       else lines.push('No checks have run on this head. Whether CI runs on a draft depends on the repository’s workflows.')
+      if (app.source) {
+        await factory.recordCiReceipt({ appId: app.id, orderId: order.id }, r)
+        const required = factory.repoFacts(app).profile.ci?.required ?? []
+        if (required.length) lines.push('Required checks:', ...requiredChecks(r.runs, required).map((c) => `  ${c.result}  ${c.name}`))
+      }
       return { ...r, text: lines.join('\n') }
     } catch (err) {
       throw refused(err instanceof Error ? err.message : String(err))

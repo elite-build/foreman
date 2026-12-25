@@ -2,7 +2,7 @@
 import path from 'node:path'
 import { factoryBranch } from '../../shared/factoryPublish'
 import { createAppGit } from '../factoryStations/appGit'
-import { rebaseOntoMain } from '../factoryRefresh'
+import { ProfileChanged, rebaseOntoMain } from '../factoryRefresh'
 import { githubEnvAsync } from '../github'
 import { baselineVerdict, redId, setAside } from '../../shared/factoryBaseline'
 import type { FactoryNewResult } from '../../shared/cli/factory'
@@ -150,11 +150,13 @@ const refresh: MethodDef = {
     ctx.progress('Fetching the base branch and rebasing…')
     const account = app.source?.account
     const env = account ? await githubEnvAsync(account) : undefined
-    const done = await rebaseOntoMain({ git: createAppGit(app.folder, gitDir), scratch: path.join(path.dirname(path.dirname(gitDir)), 'scratch'), ...(env ? { env } : {}) }, app, order).catch((e) => {
+    const done = await rebaseOntoMain({ git: createAppGit(app.folder, gitDir), scratch: path.join(path.dirname(path.dirname(gitDir)), 'scratch'), ...(env ? { env } : {}) }, app, order).catch(async (e) => {
+      // Kept as the next profile to confirm, so `factory profile` shows it.
+      if (e instanceof ProfileChanged) await factory.setProfileDraft(app.id, e.text).catch(() => undefined)
       throw refused(`${ref} wasn’t refreshed: ${e instanceof Error ? e.message : String(e)}`)
     })
     if ('current' in done) return { text: done.current }
-    await wrap(() => factory.rebaseOrder({ appId: app.id, orderId: order.id }, done))
+    await wrap(() => factory.rebaseOrder({ appId: app.id, orderId: order.id }, done, () => createAppGit(app.folder, gitDir).setOrderRef(order.seq, done.head)))
     return { text: `${done.note} ${ref} goes on at ${done.to}; publish it again once it has been verified and reviewed.` }
   }
 }

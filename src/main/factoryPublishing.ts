@@ -294,7 +294,8 @@ export class FactoryPublishing {
     const push = [...hardenedGitOptions(), `--git-dir=${mirror}`, 'push', '--no-verify', '--porcelain', `--force-with-lease=refs/heads/${plan.branch}:${lease}`, remote, plan.refspec]
     const pushed = await this.run('git', push, { cwd: mirror, env, ...(signal ? { signal } : {}) })
     if (pushed.code !== 0) throw new Error(`The push to ${plan.repo} failed: ${clean(pushed.stderr || pushed.stdout) || `exit ${pushed.code}`}`)
-    const record: PublishedRecord = { head: plan.commit, planHash: hash, at: this.iso(), ...(prior?.url ? { url: prior.url } : {}) }
+    // Until an adopted repository's body is brought up to date, the record keeps the old plan's hash, so publishing again retries.
+    const record: PublishedRecord = { head: plan.commit, planHash: prior?.url && plan.verifiedBase ? prior.planHash : hash, at: this.iso(), ...(prior?.url ? { url: prior.url } : {}) }
     this.db.putFactorySetting(publishedKey(plan.appId, plan.branch), record)
 
     if (prior?.url && !plan.verifiedBase) return { url: prior.url, head: plan.commit }
@@ -303,6 +304,7 @@ export class FactoryPublishing {
       this.recheck(plan.appId)
       const edited = await this.run('gh', ['pr', 'edit', prior.url, '--repo', plan.repo, '--body-file', '-'], { cwd: mirror, env, stdin: plan.pr.body, ...(signal ? { signal } : {}) })
       if (edited.code !== 0) throw new Error(`The branch ${plan.branch} was pushed, but the pull request's body could not be updated: ${clean(edited.stderr || edited.stdout) || `exit ${edited.code}`}. Publish again to retry.`)
+      this.db.putFactorySetting(publishedKey(plan.appId, plan.branch), { ...record, planHash: hash })
       return { url: prior.url, head: plan.commit }
     }
     // And again before the pull request: a halt during the push stops the rest.

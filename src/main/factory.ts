@@ -671,13 +671,18 @@ export class FactoryService {
    * Records a Refresh (factoryRefresh.ts did the git): the new pins, the verdicts on the old commit dropped, and the line back
    * at `to`. It is Foreman's own event, and with Spec, Tests and Build the only writer of these keys.
    */
-  async rebaseOrder(target: { appId: string; orderId: string }, rebased: Rebased): Promise<void> {
+  async rebaseOrder(target: { appId: string; orderId: string }, rebased: Rebased, moveRef: () => Promise<void>): Promise<void> {
     return this.serial(async () => {
       this.requireOn()
       const app = this.mustApp(target.appId)
       const order = this.mustOrder(app.id, target.orderId)
       if (this.stationRunning(app.id)) throw new FactoryError('refused', `A station is running for ${app.name}; refresh when it finishes.`)
       if (order.discarded) throw new FactoryError('refused', `Work order ${order.seq} was discarded or taken over.`)
+      if (order.packetCommit !== rebased.from.packetCommit || order.candidateCommit !== rebased.from.candidateCommit) {
+        throw new FactoryError('refused', `Work order ${order.seq} moved on while it was being rebased. Run the refresh again.`)
+      }
+      // The order's head moves before anything can be scheduled from it: Build starts from it.
+      await moveRef()
       const writes = this.writesOf('order', 'rebase', rebased.order)
       this.tx(() => {
         this.apply(app.id, order.id, { kind: 'rebase', to: rebased.to, note: rebased.note }, {
@@ -1216,6 +1221,25 @@ export class FactoryService {
     })
   }
 
+  /**
+   * What GitHub said about a published order's pull request (`factory ci-receipt`). A merge recorded here is what an order
+   * that depends on this one waits for. Recorded only when it differs from the last one.
+   */
+  async recordCiReceipt(target: { appId: string; orderId: string }, receipt: { head: string; mergeSha?: string; runs: { id: number; job: string; conclusion: string }[] }): Promise<void> {
+    return this.serial(async () => {
+      this.requireOn()
+      const app = this.mustApp(target.appId)
+      const order = this.mustOrder(app.id, target.orderId)
+      const data = { head: receipt.head, ...(receipt.mergeSha ? { mergeSha: receipt.mergeSha } : {}), runs: receipt.runs }
+      const last = this.db.factoryEvents(app.id, { orderId: order.id }).filter((e) => e.kind === 'ci-receipt').at(-1)
+      if (last && JSON.stringify(last.data) === JSON.stringify(data)) return
+      this.tx(() => {
+        this.db.appendFactoryEvent({ appId: app.id, orderId: order.id, kind: 'ci-receipt', data, at: this.iso() })
+        this.pending.add(app.id)
+      })
+    })
+  }
+
   /** "Continue by hand": the order is marked taken over, so the factory never pushes its branch again (§4.6). */
   async takeOver(target: { appId: string; orderId: string }): Promise<void> {
     return this.serial(async () => {
@@ -1641,7 +1665,7 @@ export class FactoryService {
       const e = events[i]
       if (e.kind === 'pass' && e.data.station === station) return undefined
       if (e.kind === 'fail' && !hears(e.data.station)) continue
-      const text = e.kind === 'fail' ? e.data.reason : e.kind === 'send-back' || e.kind === 'reopen' ? e.data.note : undefined
+      const text = e.kind === 'fail' ? e.data.reason : e.kind === 'send-back' || e.kind === 'reopen' || e.kind === 'rebase' ? e.data.note : undefined
       if (typeof text === 'string' && text) return text
     }
     return undefined

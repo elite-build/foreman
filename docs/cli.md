@@ -1651,7 +1651,7 @@ Exit codes:
   8  No such work order
   Every code: foreman help exit-codes
 
-Reads the draft pull request Foreman opened for a work order, with gh, and prints its head commit, state, merge commit and checks. It changes nothing on GitHub. A draft pull request has CI only if the repository's workflows run on drafts: GitHub starts `pull_request` workflows for a draft unless the workflow skips it, and a push to the factory/* branch may start others, so there may be no checks to show.
+Reads the draft pull request Foreman opened for a work order, with gh, and prints its head commit, state, merge commit and checks. It changes nothing on GitHub. For an adopted repository it also records the answer, which is what a work order that depends on this one waits for, and says for each required check whether it passed, failed or was not run. A draft pull request has CI only if the repository's workflows run on drafts: GitHub starts `pull_request` workflows for a draft unless the workflow skips it, and a push to the factory/* branch may start others, so there may be no checks to show.
 Exit codes: 0 read, 7 nothing was published or gh could not read it, 8 no such work order.
 The software factory is experimental: every factory command answers “The factory is off” until Settings → Advanced → Experimental → Flows is on (`foreman settings set experimental.flows on`). Its stations run agents, by default, in a sealed Docker box (`foreman factory doctor` checks it first), with your Claude subscription token held by a proxy (`foreman factory runner` can choose a WSL distro or this computer for an app, which are not sealed that way); nothing is published unless you turn publishing on for an app and run `foreman factory publish` yourself.
 ```

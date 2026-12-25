@@ -375,6 +375,27 @@ describe('publish', () => {
     expect(existsSync(path.join(r.base, 'fsmonitor-ran'))).toBe(false)
   })
 
+  it('edits an adopted repository’s pull request body again when the edit failed', async () => {
+    const r = await rig()
+    r.on()
+    // A plan of an adopted repository names the base it was verified on.
+    const adopted = (commit: string) => {
+      const plan = { ...r.planFor(commit).plan, verifiedBase: r.sha }
+      return { plan, hash: sha256Hex(publishPlanText(plan)) }
+    }
+    const first = adopted(r.sha)
+    await r.publishing.publish(first.plan, first.hash)
+    const next = adopted(await r.commitMore('two.txt'))
+    r.setPrFails(true)
+    await expect(r.publishing.publish(next.plan, next.hash)).rejects.toThrow('could not be updated')
+    r.setPrFails(false)
+    await r.publishing.publish(next.plan, next.hash)
+    expect(r.calls.filter((c) => c.command === 'gh' && c.args[1] === 'edit')).toHaveLength(2)
+    // Once it is edited, the same plan runs nothing more.
+    await r.publishing.publish(next.plan, next.hash)
+    expect(r.calls.filter((c) => c.command === 'gh' && c.args[1] === 'edit')).toHaveLength(2)
+  })
+
   it('leases the push to the last sha it pushed: a branch that moved on the remote is not overwritten', async () => {
     const r = await rig()
     r.on()

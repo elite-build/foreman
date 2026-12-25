@@ -395,7 +395,8 @@ describe('line v2 events', () => {
     const all: LineEvent<OrderStation>['kind'][] = [
       'start', 'station-start', 'recovered', 'pass', 'fail', 'approve', 'send-back', 'limit', 'stop', 'repacket', 'hold', 'pause', 'resume', 'reopen'
     ]
-    expect([...LINE_KINDS].sort()).toEqual([...all].sort())
+    // `rebase` is Refresh's, on an adopted repository's order line only.
+    expect([...LINE_KINDS].sort()).toEqual([...all, 'rebase'].sort())
     const seen = new Set<string>()
     for (const station of ORDER_STATIONS) for (const status of STATUSES) for (const k of allowedEvents(ORDER_LINE, at(station, status))) seen.add(k)
     expect([...seen].sort()).toEqual([...all].sort())

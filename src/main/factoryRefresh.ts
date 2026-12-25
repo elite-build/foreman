@@ -19,6 +19,18 @@ export interface Rebased {
   order: Pick<FactoryOrder, 'packetCommit' | 'baseline' | 'candidateCommit'>
   // What moved in the change itself, for Review.
   rangeDiff?: string
+  // The pins that were rebased: the order must still have them when the result is recorded.
+  from: Pick<FactoryOrder, 'packetCommit' | 'candidateCommit'>
+}
+
+/** The base branch holds another profile than the confirmed one: its text, to be confirmed. */
+export class ProfileChanged extends Error {
+  constructor(
+    message: string,
+    readonly text: string
+  ) {
+    super(message)
+  }
 }
 
 export interface RefreshDeps {
@@ -38,10 +50,12 @@ export async function rebaseOntoMain(deps: RefreshDeps, app: FactoryApp, order: 
   if (!p || !baseline || !c) throw new Error('There is nothing to refresh until the work order has a candidate.')
   const m = await git.fetchRef(source.url, source.base, deps.env)
   if (m === p) return { current: `${source.base} has not moved since work order ${order.seq} was built.` }
-  if (await changedProfile(git, m, source.profile?.fingerprint ?? '')) throw new Error(`The profile changed on ${source.base}. Confirm it first: \`foreman factory profile ${app.name}\`.`)
+  const changed = await changedProfile(git, m, source.profile?.fingerprint ?? '')
+  if (changed !== undefined) throw new ProfileChanged(`The profile changed on ${source.base}. Confirm it first: \`foreman factory profile ${app.name}\`.`, changed)
   const bad = treeRefusal(await git.treeEntries(m))
   if (bad) throw new Error(bad)
 
+  const from = { packetCommit: p, candidateCommit: c }
   await mkdir(deps.scratch, { recursive: true })
   const dir = await mkdtemp(path.join(deps.scratch, 'refresh-'))
   try {
@@ -58,14 +72,14 @@ export async function rebaseOntoMain(deps: RefreshDeps, app: FactoryApp, order: 
     if ('head' in whole) {
       const b = (await git.commitsBetween(m, whole.head))[index]
       const rangeDiff = (await git.rangeDiff(p, c, m, whole.head)).slice(0, RANGE_DIFF_CAP)
-      return { to: 'verify', note: `${moved}; the change was rebased onto it.`, head: whole.head, order: { packetCommit: m, baseline: await pinned(b), candidateCommit: whole.head }, rangeDiff }
+      return { from, to: 'verify', note: `${moved}; the change was rebased onto it.`, head: whole.head, order: { packetCommit: m, baseline: await pinned(b), candidateCommit: whole.head }, rangeDiff }
     }
     const tests = await git.rebase(m, p, baseline.commit, path.join(dir, 'tests'))
     const files = whole.conflicts.join(', ')
     if ('head' in tests) {
-      return { to: 'build', note: `${moved} and conflicts with the change in ${files}. Make the change again on the new code.`, head: tests.head, order: { packetCommit: m, baseline: await pinned(tests.head) } }
+      return { from, to: 'build', note: `${moved} and conflicts with the change in ${files}. Make the change again on the new code.`, head: tests.head, order: { packetCommit: m, baseline: await pinned(tests.head) } }
     }
-    return { to: 'tests', note: `${moved} and conflicts with the acceptance tests in ${tests.conflicts.join(', ')}. Write them again.`, head: m, order: { packetCommit: m } }
+    return { from, to: 'tests', note: `${moved} and conflicts with the acceptance tests in ${tests.conflicts.join(', ')}. Write them again.`, head: m, order: { packetCommit: m } }
   } finally {
     await rm(dir, { recursive: true, force: true })
   }
