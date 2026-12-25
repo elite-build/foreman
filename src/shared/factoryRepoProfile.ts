@@ -4,6 +4,7 @@
 import { parse, stringify } from 'smol-toml'
 import { z } from 'zod'
 import { stable } from './flows'
+import { matchGlob } from './factoryPaths'
 import { tokenRule } from './factorySecrets'
 
 export const REPO_PROFILE_PATH = '.foreman/factory.toml'
@@ -29,6 +30,53 @@ export const REPO_ALWAYS_PROTECTED: readonly string[] = [
   '**/__snapshots__/**',
   '**/*.snap'
 ]
+
+/**
+ * Files that hold a repository's own rules: its design system and guard tests, the contracts other programs depend on, its
+ * policy scripts and the factory itself. A profile proposes each for every repository that tracks a file it matches, so a
+ * detected profile is never weaker than the repository's guards. `never` is changed by no order; `with_approval` only by an
+ * order whose packet names the file; `sensitive` is read with the strong model.
+ */
+const GUARDS: { never: readonly string[]; with_approval: readonly string[]; sensitive: readonly string[] } = {
+  never: [
+    'tests/designSystem*', 'tests/contrast*', 'tests/ui/coralBrandOnly*', 'tests/ui/componentKit*', 'tests/newComponents*',
+    'tests/i18nCatalogue*', 'tests/i18n.test.ts', 'tests/contentA11y*', 'tests/repositoryPolicy*', 'tests/dependencyLicenses*',
+    'tests/thirdPartyNotices*', 'scripts/test-changed.mjs', 'scripts/publication-paths.mjs', 'scripts/postinstall.mjs',
+    'scripts/release.mjs', 'electron.vite.config.ts', 'src/renderer/src/ui/**', 'src/shared/phoneContract.ts',
+    'src/shared/protocol.ts', 'src/shared/cliCommandsFactory*.ts', 'src/main/cli/factory*.ts'
+  ],
+  with_approval: [
+    'src/main/db.ts', 'docs/decisions.md', 'src/main/factory*', 'src/main/factoryStations/**', 'src/main/factoryProxy/**',
+    'src/shared/factory*', 'resources/factory/**', 'src/main/cli/policy.ts', 'src/main/cli/token.ts', 'src/main/secrets.ts',
+    'src/main/mobile.ts'
+  ],
+  sensitive: [
+    'src/main/factory*', 'src/main/factoryStations/**', 'src/main/factoryProxy/**', 'src/main/cli/policy.ts',
+    'src/main/cli/token.ts', 'src/main/secrets.ts', 'src/main/mobile.ts', 'src/main/connect*.ts',
+    'src/shared/cliCommandsFactory*.ts', 'src/main/cli/factory*.ts', 'src/preload/**', 'src/main/index.ts'
+  ]
+}
+
+const covers = (globs: readonly string[], file: string): boolean => globs.some((g) => matchGlob(g, file, { ignoreCase: true }))
+
+/** 2: no order may change it; 1: only one that names it; 0: any order may. Matched as the scope check matches. */
+export function protectionOf(profile: Pick<RepoProfile, 'protected'>, file: string): 0 | 1 | 2 {
+  if (covers(REPO_ALWAYS_PROTECTED, file) || covers(profile.protected.never, file)) return 2
+  return covers(profile.protected.with_approval, file) ? 1 : 0
+}
+
+/**
+ * The guards `profile` leaves weaker than the one detected from the same tree: each of the detected protected patterns that
+ * matches a file `profile` protects less.
+ */
+export function unprotectedGuards(profile: Pick<RepoProfile, 'protected'>, detected: Pick<RepoProfile, 'protected'>, paths: readonly string[]): string[] {
+  const weaker = paths.filter((f) => protectionOf(profile, f) < protectionOf(detected, f))
+  const out = [...REPO_ALWAYS_PROTECTED, ...detected.protected.never, ...detected.protected.with_approval].filter((g) => {
+    const tier = REPO_ALWAYS_PROTECTED.includes(g) || detected.protected.never.includes(g) ? 2 : 1
+    return weaker.some((f) => protectionOf(detected, f) === tier && covers([g], f))
+  })
+  return [...new Set(out)]
+}
 
 const text = z.string().trim().min(1, 'must not be empty')
 const RELATIVE = /^(?![/\\])(?![A-Za-z]:)(?!(.*[/\\])?\.\.([/\\]|$)).+$/
@@ -320,6 +368,12 @@ export function detectRepoProfile(paths: readonly string[], files: Readonly<Reco
   const tracked = (p: string): string[] => (has.has(p) ? [p] : [])
   const prefixed = (prefix: string, pattern: string): string[] => (paths.some((p) => p.startsWith(prefix)) ? [pattern] : [])
   const setupFiles = [...config.matchAll(/(?:setupFiles|globalSetup):\s*\[([^\]]*)\]/g)].flatMap((m) => [...m[1].matchAll(/['"]([^'"]+)['"]/g)].map((x) => x[1].replace(/^\.\//, '')))
+  const guarded = (globs: readonly string[]): string[] => globs.filter((g) => paths.some((p) => covers([g], p)))
+  // The test files and scripts a proposed check runs by name are what judges a change, so no order edits them.
+  const judges = checks.flatMap((c) => {
+    const script = /^(?:npm run|pnpm run|pnpm|yarn) ([\w:.-]+)$/.exec(c.command)?.[1]
+    return (scripts[script ?? '']?.split(/\s+/) ?? []).map((w) => w.replace(/^\.\//, '')).filter((w) => has.has(w) && /^(tests?|scripts)\//.test(w))
+  })
   const never = [
     ...new Set([
       ...REPO_ALWAYS_PROTECTED.filter((p) => p !== '.factory/**'),
@@ -336,9 +390,11 @@ export function detectRepoProfile(paths: readonly string[], files: Readonly<Reco
       ...prefixed('build/', 'build/**'),
       'mocks/**',
       'mockups/**',
-      '**/mock*.html'
+      '**/mock*.html',
+      ...guarded(GUARDS.never)
     ])
   ]
+  never.push(...judges.filter((f) => !covers(never, f)))
 
   const guides = GUIDES.filter((g) => has.has(g) && !(g === 'CLAUDE.md' && /^\s*@AGENTS\.md\s*$/.test(files[g] ?? '')))
   for (const g of guides) note('guides', g)
@@ -394,12 +450,12 @@ export function detectRepoProfile(paths: readonly string[], files: Readonly<Reco
       },
       protected: {
         never,
-        with_approval: [`${testRoot}/**`],
+        with_approval: [...guarded(GUARDS.with_approval), `${testRoot}/**`],
         package_json: ['scripts', 'engines', 'overrides', 'build', 'version', 'type', 'main']
       },
       ...(generated.length ? { generated } : {}),
       ...(en ? { together: [{ when: en, paths: catalogues, why: 'A key added to en.ts goes into every locale with its parameters and plural forms.' }] } : {}),
-      review: { checklist: [], sensitive: [] },
+      review: { checklist: [], sensitive: guarded(GUARDS.sensitive) },
       guides: { files: guides },
       secrets: { ...(has.has('.gitleaks.toml') ? { gitleaks: '.gitleaks.toml' } : {}), allow: [] },
       ...(pr ? { pr } : {}),

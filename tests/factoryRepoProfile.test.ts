@@ -1,5 +1,6 @@
 // `.foreman/factory.toml` (docs/research/software-factory-adopt.md §3): the schema, the fingerprint and the detector, on a
 // copy of Foreman's own files (tests/fixtures/factory-adopt/).
+import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -7,10 +8,13 @@ import {
   detectRepoProfile,
   detectorReads,
   parseRepoProfile,
+  protectionOf,
   repoProfileFingerprintText,
   repoProfileToml,
+  unprotectedGuards,
   type RepoProfile
 } from '../src/shared/factoryRepoProfile'
+import { matchGlob } from '../src/shared/factoryPaths'
 import { isSecretFileName, secretRule, tokenRule } from '../src/shared/factorySecrets'
 
 const fixtures = path.join(__dirname, 'fixtures', 'factory-adopt')
@@ -113,6 +117,36 @@ describe('detectRepoProfile on Foreman’s files', () => {
   it('protects the rules, the lockfile, the harness and the profile', () => {
     expect(profile.protected.never).toEqual(expect.arrayContaining(['.foreman/factory.toml', 'AGENTS.md', 'package-lock.json', 'tests/setup.ts', 'vitest.config.ts', '**/.npmrc', '**/.gitattributes']))
     expect(profile.protected.with_approval).toEqual(['tests/**'])
+  })
+
+  // On this repository's own tracked files, not the short list above: every guard the reviewed profile has, at its tier.
+  it('protects each of Foreman’s files as much as the reviewed profile does', () => {
+    const root = path.join(__dirname, '..')
+    const tracked = execFileSync('git', ['ls-files', '-z'], { cwd: root, encoding: 'utf8' }).split('\0').filter(Boolean)
+    const files = Object.fromEntries(tracked.filter(detectorReads).map((f) => [f, readFileSync(path.join(root, f), 'utf8')]))
+    const detected = detectRepoProfile(tracked, files).profile
+    const weaker = tracked.filter((f) => protectionOf(detected, f) < protectionOf(want, f))
+    expect(weaker).toEqual([])
+    const stronger = tracked.filter((f) => protectionOf(detected, f) > protectionOf(want, f))
+    expect(stronger).toEqual([])
+    expect(detected.review?.sensitive).toEqual(expect.arrayContaining((want.review?.sensitive ?? []).filter((g) => tracked.some((f) => matchGlob(g, f)))))
+    expect(unprotectedGuards(want, detected, tracked)).toEqual([])
+    expect(parseRepoProfile(repoProfileToml(detected)).problems).toEqual([])
+  })
+
+  it('names each guard a profile leaves open, and one that is only protected with approval', () => {
+    const tree = [...PATHS, 'src/renderer/src/ui/Button.tsx', 'src/shared/phoneContract.ts', 'src/main/cli/factory.ts', 'tests/designSystem.test.ts', 'tests/other.test.ts']
+    const detected = detectRepoProfile(tree, FILES).profile
+    expect(unprotectedGuards(detected, detected, tree)).toEqual([])
+    const open = {
+      protected: {
+        ...detected.protected,
+        never: detected.protected.never.filter((g) => !['src/renderer/src/ui/**', 'src/shared/phoneContract.ts', 'src/main/cli/factory*.ts', 'tests/designSystem*', 'tests/designSystem.test.ts'].includes(g))
+      }
+    }
+    // `tests/**` with approval still covers the guard test, which is weaker than never.
+    expect(protectionOf(open, 'tests/designSystem.test.ts')).toBe(1)
+    expect(unprotectedGuards(open, detected, tree)).toEqual(['tests/designSystem*', 'src/renderer/src/ui/**', 'src/shared/phoneContract.ts', 'src/main/cli/factory*.ts'])
   })
 
   it('reads only the files it needs', () => {
