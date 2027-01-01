@@ -89,6 +89,10 @@ In **Settings → Data & usage → Git configuration backup**, connect an existi
 
 The Git backup includes personal settings and templates, per-repository local overrides, repository registrations and active workspace registrations. It excludes chats, repository files, uncommitted work and credential values. Variable names are listed to help you set their values again after restoring. Shared `.foreman/` files remain in their source repositories. Anyone with access to the destination can read the backed-up settings and prompts.
 
+## Database backups
+
+**Settings → Data & usage** lists the backups Foreman made of its database (chats, workspace records and comments), by hand or daily. **Restore…** first backs up what is there now, so it can be undone the same way, then restarts Foreman on the chosen backup; running turns stop with the restart, and files in your repositories don’t change. Settings kept outside the database are in the Git backup above.
+
 ## Command line
 
 The `foreman` command drives the running app from a terminal or a script: start workspaces from templates, send and wait for turns, change any setting, manage repositories, pull requests, schedules and remote workspaces. `foreman help` lists the commands by group, `foreman help <command>` shows one with its options and examples, and [docs/cli.md](cli.md) has every command, the exit codes and every settings key. Every command takes `--json`.

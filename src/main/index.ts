@@ -713,6 +713,13 @@ async function main(): Promise<void> {
       installUpdate = true
       app.quit()
     },
+    trashPath: (target) => shell.trashItem(target),
+    // Restore from a backup: the usual shutdown, then Foreman starts again and puts the backup in place first.
+    relaunch: () => {
+      quitApproved = true
+      app.relaunch()
+      app.quit()
+    },
     // O10: start Foreman again as the background agent host (detached, so it outlives this process). Not in the demo:
     // its turns stay here, with the scripted agents. Nor in a screenshot run that plays the demo's channels.
     agentHost: demoRoot || screensPlay ? undefined : {
@@ -1031,6 +1038,8 @@ async function main(): Promise<void> {
   }
   // The assistant's Run button runs commands against the same host, in process.
   started.assistant.attachCli(cliHost)
+  // Settings → Advanced shows and changes the same background service `foreman service` does.
+  started.serviceControl = cliHost.service
   started.foremanMcp.cli = new ForemanCli(cliHost)
   const delegation = new ForemanDelegation(cliHost)
   started.assistant.delegation = delegation

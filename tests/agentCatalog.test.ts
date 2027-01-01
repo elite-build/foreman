@@ -132,10 +132,10 @@ describe('capability-based controls', () => {
   })
 
   it('names what a Chat agent lacks in the picker’s hover note', () => {
-    const qwen = pickerGroups({ qwen: { enabled: true } }, { cursor: true, opencode: true }).find((g) => g.level === 'chat')!.agents[0]
+    const qwen = pickerGroups({ qwen: { enabled: true } }, { cursor: true, installed: { opencode: true } }).find((g) => g.level === 'chat')!.agents[0]
     expect(noteCapabilities(qwen)).toEqual(['plan', 'steer'])
     // Full agents carry no note.
-    const claude = pickerGroups(undefined, { cursor: true, opencode: true })[0].agents[0]
+    const claude = pickerGroups(undefined, { cursor: true, installed: { opencode: true } })[0].agents[0]
     expect(noteCapabilities(claude)).toEqual([])
   })
 })
@@ -143,7 +143,7 @@ describe('capability-based controls', () => {
 describe('the picker', () => {
   it('offers only enabled agents, grouped Full / Chat / Terminal', () => {
     const prefs = { qwen: { enabled: true }, aider: { enabled: true }, cursor: { enabled: false } }
-    const groups = pickerGroups(prefs, { cursor: true, opencode: false })
+    const groups = pickerGroups(prefs, { cursor: true, installed: {} })
     expect(groups.map((g) => [g.level, g.agents.map((a) => a.id)])).toEqual([
       ['full', ['claude', 'codex', 'opencode', 'antigravity']],
       ['chat', ['qwen']],
@@ -155,10 +155,10 @@ describe('the picker', () => {
   })
 
   it('makes a chat agent available only while enabled; Terminal agents never take chats', () => {
-    const off = pickerAgents(undefined, { cursor: false, opencode: false })
+    const off = pickerAgents(undefined, { cursor: false, installed: {} })
     expect(off).toMatchObject({ claude: true, codex: true, cursor: false, opencode: false, qwen: false })
     expect('aider' in off).toBe(false)
-    expect(pickerAgents({ qwen: { enabled: true } }, { cursor: true, opencode: true }).qwen).toBe(true)
+    expect(pickerAgents({ qwen: { enabled: true } }, { cursor: true, installed: { opencode: true } }).qwen).toBe(true)
   })
 })
 

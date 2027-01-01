@@ -72,7 +72,16 @@ export function TemplatePage({ template }: { template: PromptTemplate }) {
     void saveSettings({ promptTemplates: [...templates, copy] }).then((ok) => ok && selectAutomation(`t:${id}`))
   }
   const remove = () => {
-    void saveSettings({ promptTemplates: templates.filter((x) => x.id !== template.id) })
+    void saveSettings({ promptTemplates: templates.filter((x) => x.id !== template.id) }).then((ok) => {
+      if (!ok) return
+      // A template deleted by one click comes back by one.
+      showToast(t('automations.page.templateDeleted', { name }), 'info', {
+        action: {
+          label: t('common.undo'),
+          run: () => void saveSettings({ promptTemplates: [...getState().snapshot!.settings.promptTemplates, template] }).then((back) => back && selectAutomation(`t:${template.id}`))
+        }
+      })
+    })
     selectAutomation(null)
   }
 
@@ -155,7 +164,13 @@ export function ScheduleOverview() {
   const triggers = useEmployeeTriggerRows()
   return (
     <div className="auto-detail">
-      <h2 className="auto-h2">{t('automations.template.schedules')}</h2>
+      <div className="auto-detail-actions">
+        <h2 className="auto-h2">{t('automations.template.schedules')}</h2>
+        {/* A schedule made from here, choosing what runs first, not only from a template's page. */}
+        <Button size="sm" icon={<CalendarClock size={12} />} onClick={() => openScheduleDialog({ templateId: '' })}>
+          {t('automations.schedule.new')}
+        </Button>
+      </div>
       {sorted.length || triggers.length ? (
         <Card className="auto-list" role="list" aria-label={t('automations.template.schedules')}>
           {sorted.map((s) => (
@@ -231,7 +246,7 @@ function ScheduleRow({ schedule: s, occurrences, named }: { schedule: Schedule; 
       divided
       onPress={() => selectAutomation(`s:${s.id}`)}
       primaryProps={{ className: 'auto-row' }}
-      actions={proposal ? <Button size="sm" onClick={() => openScheduleDialog({ scheduleId: s.id })}>{t('automations.schedule.reviewProposal')}</Button> : undefined}
+      actions={proposal ? <Button size="sm" onClick={() => openScheduleDialog({ scheduleId: s.id })}>{t('automations.schedule.reviewProposal')}</Button> : <ScheduleActions schedule={s} />}
     >
       <span className="auto-row-main">
         <span className="auto-row-title">{named ? scheduleName(s) : cadence}</span>
@@ -239,6 +254,42 @@ function ScheduleRow({ schedule: s, occurrences, named }: { schedule: Schedule; 
       </span>
       {last && <Status compact tone={runStatusTone(last)} label={t('automations.schedule.lastRun', { state: t(RUN_LABEL[last.state]) })} title={t('automations.schedule.lastRun', { state: t(RUN_LABEL[last.state]) })} />}
     </ActionRow>
+  )
+}
+
+/**
+ * Run now, and Pause or Resume, on a schedule's row and its page. Resume is for a pause of the person's own; a pause for
+ * changes or failures goes through Review… (approving again), as before.
+ */
+function ScheduleActions({ schedule: s, withPause = true }: { schedule: Schedule; withPause?: boolean }) {
+  const t = useT()
+  const running = useStore((st) => st.snapshot!.occurrences.some((o) => o.scheduleId === s.id && (o.state === 'running' || o.state === 'starting')))
+  if (isProposedSchedule(s)) return null
+  const reviewFirst = s.state === 'paused' && s.pausedKind !== undefined && s.pausedKind !== 'user'
+  return (
+    <>
+      {!running && (
+        <Button
+          size="sm"
+          icon={<Play size={12} />}
+          disabled={reviewFirst}
+          title={reviewFirst ? t('automations.schedule.reviewHint') : undefined}
+          onClick={() => void attempt(async () => (await api.runScheduleNow(s.id), showToast(t('automations.schedule.runStarted', { name: scheduleName(s) })), true))}
+        >
+          {t('automations.schedule.runNow')}
+        </Button>
+      )}
+      {withPause && s.state === 'active' && (
+        <Button size="sm" icon={<Pause size={12} />} onClick={() => void attempt(() => api.pauseSchedule(s.id))}>
+          {t('automations.schedule.pause')}
+        </Button>
+      )}
+      {s.state === 'paused' && !reviewFirst && (
+        <Button size="sm" icon={<Play size={12} />} onClick={() => void attempt(() => api.resumeSchedule(s.id))}>
+          {t('automations.schedule.resume')}
+        </Button>
+      )}
+    </>
   )
 }
 
@@ -266,6 +317,7 @@ export function ScheduleDetail({ schedule: s }: { schedule: Schedule }) {
             {t('automations.schedule.pause')}
           </Button>
         ) : null}
+        {!proposal && <ScheduleActions schedule={s} withPause={false} />}
         <Button size="sm" onClick={() => openScheduleDialog({ scheduleId: s.id })}>
           {proposal ? t('automations.schedule.reviewProposal') : s.state === 'paused' ? t('automations.schedule.review') : s.state === 'finished' ? t('automations.schedule.again') : t('automations.schedule.edit')}
         </Button>

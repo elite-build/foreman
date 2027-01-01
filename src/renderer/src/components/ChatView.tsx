@@ -9,7 +9,7 @@ import { partSize, receiptLine } from '../../../shared/context'
 import type { PlainKey } from '../../../shared/i18n'
 import type { AgentKind, ApprovalRequest, ChatItem, ContextPart, Session, TurnDelta, TurnOutcome, Workspace } from '../../../shared/types'
 import { useClock } from '../clock'
-import { api, attempt, clearChatJump, copyTranscript, editAndResend, fillComposer, forkChat, loadChat, onUiCommand, openHandOffDialog, openNewWorkspace, openSettingsPage, showToast, useCapabilities, useStore } from '../store'
+import { api, attempt, clearChatJump, copyTranscript, editAndResend, fillComposer, forkChat, loadChat, retryChat, onUiCommand, openHandOffDialog, openNewWorkspace, openSettingsPage, showToast, useCapabilities, useStore } from '../store'
 import { useHeldStore } from '../heldStore'
 import { editResendBlock } from '../../../shared/fork'
 import { useT } from '../i18n'
@@ -298,7 +298,16 @@ function shallowSame(a: ChatViewProps, b: ChatViewProps): boolean {
 
 function ChatViewBody({ session, workspace, active, headingLevel = 2, hidden = false }: ChatViewProps) {
   const t = useT()
-  const logged = useHeldStore((s) => s.chats[session.id], hidden) ?? EMPTY
+  // The messages, and why they couldn't be read: one read of the store, kept as the same object while neither changes.
+  const lastRead = useRef<{ log?: ChatItem[]; error?: string }>({})
+  const read = useHeldStore((s) => {
+    const log = s.chats[session.id]
+    const error = s.chatErrors[session.id]
+    if (log === lastRead.current.log && error === lastRead.current.error) return lastRead.current
+    return (lastRead.current = { log, error })
+  }, hidden)
+  const logged = read.log ?? EMPTY
+  const chatError = read.error
   const mode = hidden ? 'hidden' : 'visible'
   // Only the turn running now can still be working; anything an earlier turn left running was stopped with it.
   const everything = useMemo(() => settleStable(logged, session.turnId), [logged, session.turnId])
@@ -637,7 +646,20 @@ function ChatViewBody({ session, workspace, active, headingLevel = 2, hidden = f
         <Activity mode={mode}>
           <div className="chat-inner" ref={observeLog}>
             <NamesakeDivider workspace={workspace} />
-            {items.length === 0 && (
+            {chatError && (
+              <Callout
+                tone="error"
+                role="alert"
+                actions={
+                  <Button size="sm" onClick={() => void retryChat(session.id)}>
+                    {t('common.retry')}
+                  </Button>
+                }
+              >
+                {t('chat.loadFailed', { error: chatError })}
+              </Callout>
+            )}
+            {items.length === 0 && !chatError && (
               <div className="chat-greeting">
                 <p>
                   {workspace.branch
@@ -735,7 +757,7 @@ function ChatViewBody({ session, workspace, active, headingLevel = 2, hidden = f
                 <span className="include-note-text">{t.rich('chat.includeNote', { revision: <Tag key="r">r{workspace.note.revision}</Tag> })}</span>
               </Checkbox>
             )}
-            <Composer session={session} workspace={workspace} active={active} hasHistory={hasHistory} pendingPlan={plan} />
+            <Composer session={session} workspace={workspace} active={active} hasHistory={hasHistory} unloaded={Boolean(chatError)} pendingPlan={plan} />
           </Activity>
         </>
       )}
@@ -1312,7 +1334,9 @@ function TurnEnd({
   const [confirm, setConfirm] = useState<'retry' | 'only' | null>(null)
   const [outputOpen, setOutputOpen] = useState(false)
   // Docs/agents.md 7.2: the latest turn of a chat paused at a usage limit isn't a failure: it has its own card.
-  const paused = Boolean(item.limit) && session.lastTurn?.turnId === item.turnId && session.lastTurn.outcome === 'limit'
+  // With no resume armed, Dismiss on that card steps back to the failed turn's own card (its error and Restore).
+  const [pauseDismissed, setPauseDismissed] = useState(false)
+  const paused = !pauseDismissed && Boolean(item.limit) && session.lastTurn?.turnId === item.turnId && session.lastTurn.outcome === 'limit'
   const failed = (item.outcome === 'error' || item.outcome === 'interrupted') && !paused
   const tools = turnItems.filter((i): i is ToolItem => i.kind === 'tool' && i.turnId === item.turnId)
   const commands = tools.filter((i) => i.name === 'Bash' && i.status !== 'running')
@@ -1392,7 +1416,7 @@ function TurnEnd({
           ))}
         </div>
       )}
-      {paused && <PausedCard item={item} session={session} canAct={isLatestEnd && !running && !readOnly} />}
+      {paused && <PausedCard item={item} session={session} canAct={isLatestEnd && !running && !readOnly} onDismiss={() => setPauseDismissed(true)} />}
       {failed && (
         <Callout
           tone="error"

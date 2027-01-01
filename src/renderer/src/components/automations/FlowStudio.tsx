@@ -19,6 +19,7 @@ import type { PlainKey } from '../../../../shared/i18n'
 import type { ChatItem } from '../../../../shared/types'
 import { useT, type RendererT } from '../../i18n'
 import { api, attempt, loadAssistant, openFlowDraft, openFlowRun, selectAutomation, showToast, type FlowDraftOpen, useStore } from '../../store'
+import { markClean, useUnsaved } from '../../unsaved'
 import { Button, Callout, Card, CardButton, ChipButton, CodeEditor, Field, IconButton, LinkButton, MenuButton, MenuItem, Resizer, Spinner, Status, Tab, TabList, TabPanel, Tabs, Tag, TextInput, type CodeEditorMark } from '../../ui'
 import { Composer, Conversation, GateLine } from '../assistant/AssistantView'
 import { FlowGraphView, useSettled } from '../FlowDiagram'
@@ -32,6 +33,8 @@ const PANEL_MIN = 160
 const PANEL_MAX = 720
 
 /** "f:<id>" opens a saved flow (read from the flow list); "f:new" a draft that isn't saved yet. `rename` opens it with its name selected. */
+const UNSAVED_ID = 'flow-studio'
+
 export function FlowStudio({ id, draft, rename }: { id: string; draft?: FlowDraftOpen; rename?: boolean }) {
   const t = useT()
   const [listing, setListing] = useState<FlowListing | null | undefined>(id === 'new' ? null : undefined)
@@ -173,21 +176,40 @@ function Studio({ listing, draft, rename }: { listing?: FlowListing; draft?: Flo
     if (name && blocks.steps[name]) setReveal(blocks.steps[name].from)
   }
 
-  const save = async () => {
+  // True once saved; false when refused (its problems open) or failed (attempt said why), so a leave question stays put.
+  const save = async (): Promise<boolean> => {
     const result = await attempt(() => api.savePersonalFlow({ ...(saved.id ? { id: saved.id } : {}), toml }))
-    if (!result) return
+    if (!result) return false
     if ('problems' in result) {
       setRefused(result.problems)
       setTab('problems')
-      return
+      return false
     }
     setSaved({ id: result.flow.id, toml, listing: result.flow })
     showToast(t('flowStudio.saved', { name: result.flow.name }))
+    markClean(UNSAVED_ID)
     if (!listing) selectAutomation(`f:${result.flow.id}`)
+    return true
   }
+  // The flow's text not yet saved asks before Esc, Back or any navigation leaves it.
+  useUnsaved(UNSAVED_ID, { scope: 'page', label: name, dirty: dirty && editable, save })
   const remove = async () => {
     if (!saved.id) return
-    if ((await attempt(async () => (await api.deletePersonalFlow(saved.id!), true))) === true) selectAutomation(null)
+    const text = saved.toml
+    if ((await attempt(async () => (await api.deletePersonalFlow(saved.id!), true))) === true) {
+      markClean(UNSAVED_ID)
+      selectAutomation(null)
+      // Undo saves the flow's text again.
+      showToast(t('flowStudio.deleted', { name }), 'info', {
+        action: {
+          label: t('common.undo'),
+          run: () =>
+            void attempt(() => api.savePersonalFlow({ toml: text })).then((back) => {
+              if (back && 'flow' in back) selectAutomation(`f:${back.flow.id}`)
+            })
+        }
+      })
+    }
   }
   // A copy opens with its name selected: it shouldn't keep its original's.
   const copy = (text = toml) => openFlowDraft({ toml: text, notes: [t('flowStudio.copyNote', { name })], rename: true })

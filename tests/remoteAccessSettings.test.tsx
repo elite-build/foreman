@@ -80,7 +80,12 @@ describe('Remote access, signed out', () => {
     const button = (await screen.findByRole('button', { name: 'Sign in with GitHub' })) as HTMLButtonElement
     expect(button.disabled).toBe(true)
     expect(document.body.textContent).toContain('private access is off')
-    expect(document.body.textContent).toContain('devices.mobile-url')
+    expect(document.body.textContent).toContain('https://desk.example.com')
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'Turn on private access' }))
+    expect(fakeApi.mobileConfigure).toHaveBeenLastCalledWith(true, 'https://desk.example.com')
+    await user.click(screen.getByRole('button', { name: 'Let the hub make one' }))
+    expect(fakeApi.mobileConfigure).toHaveBeenLastCalledWith(false, '')
   })
 
   it('with no address and a hub that makes tunnels: the button works, and the page says the hub will make one', async () => {
@@ -97,7 +102,11 @@ describe('Remote access, signed out', () => {
     await show({ ...base, address: '', hubMakesTunnels: false })
     const button = (await screen.findByRole('button', { name: 'Sign in with GitHub' })) as HTMLButtonElement
     expect(button.disabled).toBe(true)
-    expect(document.body.textContent).toContain('app.foremanapp.dev doesn’t make them')
+    expect(document.body.textContent).toContain('app.foremanapp.dev doesn’t make addresses')
+    const user = userEvent.setup()
+    await user.type(screen.getByRole('textbox', { name: 'This computer’s address' }), 'https://desk.example.com')
+    await user.click(screen.getByRole('button', { name: 'Use this address' }))
+    expect(fakeApi.mobileConfigure).toHaveBeenLastCalledWith(true, 'https://desk.example.com')
     expect(document.body.textContent).not.toContain('cloudflared')
   })
 

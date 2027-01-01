@@ -573,6 +573,20 @@ describe('employees: the service', () => {
     await expect(employees.pause('o1', 'e-none')).rejects.toThrow('Employee not found')
   })
 
+  it('brings a retired employee back: paused if it was approved, else a draft', async () => {
+    const { employees, state } = await rig()
+    const made = await employees.create('o1', definitionFor())
+    await employees.retire('o1', made.id)
+    await employees.bringBack('o1', made.id)
+    expect(state.employees![0].state).toBe('draft')
+    await employees.approve('o1', made.id)
+    await employees.retire('o1', made.id)
+    await employees.bringBack('o1', made.id)
+    expect(state.employees![0]).toMatchObject({ state: 'paused', pausedKind: 'person' })
+    await employees.resume('o1', made.id)
+    expect(state.employees![0].state).toBe('active')
+  })
+
   it('refuses everything for an organization without a memory repository', async () => {
     const { employees, draft } = await rig()
     await expect(employees.list('o2')).rejects.toThrow('Later has no memory repository. Choose one in Settings → Spaces.')

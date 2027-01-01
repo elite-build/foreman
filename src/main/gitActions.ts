@@ -127,6 +127,9 @@ export class GitActions {
     const ws = this.workspaces.workspace(workspaceId)
     const ask = (text: string, attachments?: Attachment[]) => this.ask(ws, sessionId, text, attachments, cap)
     const repo = this.workspaces.repo(ws.repoId)
+    // A folder added without git has nothing to commit, push or open a pull request from: say so rather than asking the
+    // agent to try (the palette, the menu bar and the shortcuts all end here).
+    if (repo.plain) throw new Error('This folder isn’t a Git repository, so there is nothing to commit, push or open a pull request from.')
     const repoSettings = this.workspaces.settingsFor(repo.id)
     const prompts = repoSettings.prompts
     const remote = repo.remote || 'origin'

@@ -2,7 +2,7 @@
 // workspaces, sessions, comments, chat items, check results. state.json keeps
 // preferences, the model catalog, templates and the repository list. The
 // in-memory `state` object stays the working copy; save() writes both.
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { existsSync, writeFileSync, renameSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -510,6 +510,7 @@ export class Store {
   async load(): Promise<void> {
     await mkdir(this.dir, { recursive: true })
     await mkdir(path.join(this.dir, 'logs'), { recursive: true })
+    await applyPendingRestore(this.dir, this.dbPath)
     const { info, moved } = await ensureDatabase(this.dir)
     this.migration = info
     this.db = new ForemanDb(this.dbPath)
@@ -731,4 +732,32 @@ export function parseDeclared(value: unknown): NonNullable<PersistedState['decla
     }
   }
   return out
+}
+
+/** Settings → Data's Restore names a backup in this note (main/dataService.ts); it is put in place before the database opens. */
+export const RESTORE_NOTE = 'restore-pending.json'
+
+/**
+ * A restore asked for before the restart: the backup is copied beside foreman.db and then takes its place (the old
+ * write-ahead files go, so nothing of the old database is replayed over it). A copy that fails leaves the database as it
+ * was. The note is removed whether or not that worked, so a bad note can't loop.
+ */
+export async function applyPendingRestore(dir: string, dbPath: string): Promise<void> {
+  const note = path.join(dir, RESTORE_NOTE)
+  if (!existsSync(note)) return
+  const copy = `${dbPath}.restoring`
+  try {
+    const { file } = JSON.parse(await readFile(note, 'utf8')) as { file?: unknown }
+    if (typeof file === 'string' && existsSync(file)) {
+      await copyFile(file, copy)
+      await rm(`${dbPath}-wal`, { force: true })
+      await rm(`${dbPath}-shm`, { force: true })
+      await rename(copy, dbPath)
+    }
+  } catch (err) {
+    console.error('Restore from backup:', err)
+  } finally {
+    await rm(copy, { force: true }).catch(() => undefined)
+    await rm(note, { force: true })
+  }
 }

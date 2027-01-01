@@ -45,9 +45,9 @@ export function capabilityNote(agent: PickerAgent, t: RendererT): string | undef
 function usePickerGroups() {
   const prefs = useStore((s) => s.snapshot!.settings.agentPrefs)
   const cursor = useStore((s) => s.snapshot!.agentKeys.CURSOR_API_KEY !== undefined)
-  const opencode = useStore((s) => s.opencodeInstalled)
+  const installed = useStore((s) => s.installedAgents)
   const statuses = useAgentStatuses()
-  return pickerGroups(prefs, { cursor, opencode, statuses })
+  return pickerGroups(prefs, { cursor, installed, statuses })
 }
 
 /**

@@ -5,7 +5,7 @@ import { Plus, SquareTerminal } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { newCommandId, normalizeCommandCwd, normalizeCommandName, type SavedCommand } from '../../../../shared/savedCommands'
 import { useT } from '../../i18n'
-import { modKey, selectAutomation, useStore } from '../../store'
+import { getState, modKey, selectAutomation, showToast, useStore } from '../../store'
 import { ActionRow, Field, LinkButton, Segmented, Select, Tag, TextInput } from '../../ui'
 import { saveSettings, useDraft, useSettings } from '../settings/controls'
 
@@ -37,7 +37,21 @@ export function CommandsSection({ query = '' }: { query?: string }) {
   const update = (id: string, patch: Partial<SavedCommand>) => void save(commands.map((c) => (c.id === id ? { ...c, ...patch } : c)))
   const remove = (id: string) => {
     setOpen(null)
-    void save(commands.filter((c) => c.id !== id))
+    const gone = commands.find((c) => c.id === id)
+    void save(commands.filter((c) => c.id !== id)).then((ok) => {
+      if (!ok || !gone) return
+      // Undo puts it back where it was.
+      showToast(t('commands.deleted', { name: gone.name || gone.command }), 'info', {
+        action: {
+          label: t('common.undo'),
+          run: () => {
+            const now = getState().snapshot!.settings.savedCommands
+            const at = Math.min(commands.findIndex((c) => c.id === id), now.length)
+            void save([...now.slice(0, at), gone, ...now.slice(at)])
+          }
+        }
+      })
+    })
   }
   const add = () => {
     const id = newCommandId()

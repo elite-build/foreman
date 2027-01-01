@@ -20,6 +20,7 @@ import { reposInSpace } from '../../../../shared/organizations'
 import { employeeInstructions, jobPrompt } from '../../../../shared/employeePrompts'
 import { useT } from '../../i18n'
 import { api, attempt, openEmployees, openMemory, showToast, useStore } from '../../store'
+import { markClean, useUnsaved } from '../../unsaved'
 import { employeeActivity } from '../../../../shared/employeeWork'
 import { Button, Callout, Card, Dialog, Disclosure, Field, HardHat, LinkButton, Status, Tab, TabList, TabPanel, Tabs, Tag, TextInput, type HardHatColour } from '../../ui'
 import { AskEmployee, EmployeeRuns, EmployeeTasks } from './EmployeeWork'
@@ -124,6 +125,18 @@ export function EmployeePage({ orgId, employee, edit, data }: { orgId: string; e
           )}
           {e.state === 'active' && <Button onClick={() => void attempt(() => api.pauseEmployee(orgId, e.id))}>{t('employees.action.pause')}</Button>}
           {e.state === 'paused' && <Button onClick={() => void attempt(() => api.resumeEmployee(orgId, e.id))}>{t('employees.action.resume')}</Button>}
+          {e.state === 'retired' && (
+            <Button
+              onClick={() =>
+                void attempt(async () => {
+                  await api.bringBackEmployee(orgId, e.id)
+                  showToast(t('employees.bringBack.done', { name }))
+                })
+              }
+            >
+              {t('employees.bringBack.action', { name })}
+            </Button>
+          )}
           {d && e.state !== 'retired' && (
             <Button variant="ghost" onClick={() => openEmployees({ orgId, page: 'employee', id: e.id, edit: true })}>
               {t('common.edit')}
@@ -472,24 +485,35 @@ function EmployeeEdit({ orgId, employee, definition, repos, memory, organization
   const problems = employeeProblems({ ...draft, name: draft.name.trim() || draft.id }, t)
   const approved = employee.state === 'active' || employee.state === 'paused'
   const close = () => openEmployees({ orgId, page: 'employee', id: employee.id })
-  const save = async () => {
+  const unsavedId = `employee-edit:${orgId}:${employee.id}`
+  // `over`: H23 "Save mine over it": written over the version saved meanwhile, read again just now. True once saved.
+  const save = async (over = false): Promise<boolean> => {
     setSaving(true)
     setError('')
     try {
-      const result = await api.updateEmployee(orgId, employee.id, draft, employee.blob, employee.promptBlob)
+      const now = over ? (await api.listEmployees(orgId)).employees.find((x) => x.id === employee.id) : undefined
+      if (over && !now) throw new Error(t('employees.edit.gone'))
+      const result = await api.updateEmployee(orgId, employee.id, draft, now?.blob ?? employee.blob, now ? now.promptBlob : employee.promptBlob)
       if (!result.ok) {
         setConflict(true)
-        return
+        return false
       }
+      setConflict(false)
       showToast(t('employees.edit.saved', { path: employee.path }))
       data.reload()
+      markClean(unsavedId)
       close()
+      return true
     } catch (err) {
       setError(message(err))
+      return false
     } finally {
       setSaving(false)
     }
   }
+  // Words typed here ask before X, Back, a crumb or a sidebar row leaves them.
+  const dirty = JSON.stringify(draft) !== JSON.stringify(definition)
+  useUnsaved(unsavedId, { scope: 'page', label: t('employees.edit.title', { name: employee.name || employee.id }), dirty: dirty && !conflict, save: () => save() })
   return (
     <div className="employee-page">
       <h2 className="employee-name">{t('employees.edit.title', { name: employee.name || employee.id })}</h2>
@@ -505,16 +529,23 @@ function EmployeeEdit({ orgId, employee, definition, repos, memory, organization
           role="alert"
           title={t('employees.edit.conflictTitle')}
           actions={
-            <Button
-              size="sm"
-              onClick={() => {
-                setConflict(false)
-                data.reload()
-                close()
-              }}
-            >
-              {t('employees.edit.reload')}
-            </Button>
+            <>
+              <Button size="sm" variant="primary" disabled={saving || Boolean(nameProblem) || problems.length > 0} onClick={() => void save(true)}>
+                {t('employees.edit.saveOver')}
+              </Button>
+              <Button
+                size="sm"
+                disabled={saving}
+                onClick={() => {
+                  setConflict(false)
+                  markClean(unsavedId)
+                  data.reload()
+                  close()
+                }}
+              >
+                {t('employees.edit.takeSaved')}
+              </Button>
+            </>
           }
         >
           {t('employees.edit.conflict', { path: employee.path })}
@@ -587,7 +618,15 @@ function EmployeeEdit({ orgId, employee, definition, repos, memory, organization
       )}
       <div className="new-employee-footer">
         <span className="employee-faint">{t('employees.employee.definitionIn', { name: employee.name || employee.id, memory })}</span>
-        <Button variant="ghost" disabled={saving} onClick={close}>
+        <Button
+          variant="ghost"
+          disabled={saving}
+          onClick={() => {
+            // Cancel is the choice to drop the edits: it doesn't ask.
+            markClean(unsavedId)
+            close()
+          }}
+        >
           {t('common.cancel')}
         </Button>
         <Button variant="primary" disabled={saving || conflict || Boolean(nameProblem) || problems.length > 0} onClick={() => void save()}>

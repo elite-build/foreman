@@ -15,8 +15,10 @@ export function costNote(runs: number, t: TFunction = enT): string {
 }
 
 /** Why a comparison can't start from this workspace now, or null. Every open tab has to be idle. */
-export function compareBlock(ws: Pick<Workspace, 'state' | 'path'>, sessions: Pick<Session, 'id' | 'status' | 'queue' | 'closedAt' | 'importedMode' | 'title'>[], t: TFunction = enT): string | null {
+export function compareBlock(ws: Pick<Workspace, 'state' | 'path'>, sessions: Pick<Session, 'id' | 'status' | 'queue' | 'closedAt' | 'importedMode' | 'title'>[], t: TFunction = enT, plain = false): string | null {
   if (ws.state === 'history' || !ws.path) return t('compare.block.history')
+  // A folder outside Git (Repo.plain) has no branch to copy into sibling worktrees.
+  if (plain) return t('compare.block.plain')
   if (ws.state !== 'ready') return t('compare.block.notReady')
   const open = sessions.filter((s) => !s.closedAt)
   const busy = open.findIndex((s) => s.status !== 'idle' || s.queue.length > 0)
@@ -31,8 +33,8 @@ export function compareBlock(ws: Pick<Workspace, 'state' | 'path'>, sessions: Pi
  * compareBlock for one workspace out of every session. Returns a string or null, so a store selector can
  * call it on each read and stay referentially stable (a filtered array would be new every time and loop React).
  */
-export function compareBlockFor(ws: Pick<Workspace, 'id' | 'state' | 'path'>, sessions: (Pick<Session, 'id' | 'status' | 'queue' | 'closedAt' | 'importedMode' | 'title'> & { workspaceId: string })[], t: TFunction = enT): string | null {
-  return compareBlock(ws, sessions.filter((s) => s.workspaceId === ws.id), t)
+export function compareBlockFor(ws: Pick<Workspace, 'id' | 'state' | 'path'>, sessions: (Pick<Session, 'id' | 'status' | 'queue' | 'closedAt' | 'importedMode' | 'title'> & { workspaceId: string })[], t: TFunction = enT, plain = false): string | null {
+  return compareBlock(ws, sessions.filter((s) => s.workspaceId === ws.id), t, plain)
 }
 
 export interface CompareMemberState {

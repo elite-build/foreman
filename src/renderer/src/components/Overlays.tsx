@@ -1,5 +1,6 @@
 import { CaseSensitive, Eye, File, Plus, Regex, RotateCcw, Search, Trash2, WholeWord } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { workspacePurpose } from '../../../shared/triage'
 import { AGENTS } from '../../../shared/agents'
 import type { GitActionKind, SearchMatch, Settings } from '../../../shared/types'
 import { rankFiles, rankItems } from '../fuzzy'
@@ -30,6 +31,7 @@ import {
   openSessions,
   selectSession,
   selectWorkspace,
+  showToast,
   timeAgo,
   toggleBottomPanel,
   toggleLeftPanel,
@@ -106,7 +108,9 @@ export function CommandPalette() {
     }
     for (const w of snapshot.workspaces.filter((x) => x.state !== 'archived')) {
       const repo = snapshot.repos.find((r) => r.id === w.repoId)
-      list.push({ id: `ws-${w.id}`, label: w.name, detail: `${repo?.name ?? ''} · ${w.branch}`, group: t('palette.group.workspaces'), run: close(() => selectWorkspace(w.id)) })
+      // Found by what the sidebar shows (its purpose) and by its generated name.
+      const purpose = workspacePurpose(w, snapshot.sessions)?.text
+      list.push({ id: `ws-${w.id}`, label: purpose ?? w.name, detail: [purpose ? w.name : undefined, repo?.name, w.branch].filter(Boolean).join(' · '), group: t('palette.group.workspaces'), run: close(() => selectWorkspace(w.id)) })
     }
     if (ws) {
       for (const session of snapshot.sessions.filter((s) => s.workspaceId === ws.id)) {
@@ -124,13 +128,26 @@ export function CommandPalette() {
         if (clientKind === 'window') list.push({ id: 'export', label: t('palette.exportWorkspace'), group: t('palette.group.workspace'), run: close(() => openExportDialog(ws.id)) })
         list.push({ id: 'archive', label: t('palette.archiveWorkspace'), group: t('palette.group.workspace'), run: close(() => openArchiveDialog(ws.id)) })
       } else {
+        // A folder added without git keeps the rows where people look for them, each saying why it does nothing here.
+        const plainFolder = Boolean(snapshot.repos.find((r) => r.id === ws.repoId)?.plain)
         const git = (label: string, action: GitActionKind) =>
-          list.push({ id: `git-${action}`, label, group: t('palette.group.workspace'), hint: shortcutHint(gitShortcutId(action), platform), run: close(() => void runGitAction(ws.id, action)) })
+          list.push(
+            plainFolder
+              ? { id: `git-${action}`, label, detail: t('palette.git.needsGitDetail'), tag: t('palette.git.needsGit'), group: t('palette.group.workspace'), run: close(() => showToast(t('palette.git.needsGitDetail'))) }
+              : { id: `git-${action}`, label, group: t('palette.group.workspace'), hint: shortcutHint(gitShortcutId(action), platform), run: close(() => void runGitAction(ws.id, action)) }
+          )
         list.push({ id: 'new-chat', label: t('palette.newChat'), group: t('palette.group.workspace'), hint: shortcutHint('chat.new', platform), run: close(() => void newChat(ws.id)) })
         const chat = snapshot.sessions.find((s) => s.id === activeSessionId(getState(), ws.id))
         if (chat && AGENTS[chat.agent].builtinCommands.some((c) => c.name === 'mcp-status')) list.push({ id: 'mcp-status', label: t('palette.mcpStatus'), detail: '/mcp-status', group: t('palette.group.workspace'), run: close(() => openMcpStatus(chat.id)) })
-        list.push({ id: 'quick-open', label: t('palette.openFile'), group: t('palette.group.workspace'), hint: shortcutHint('file.quickOpen', platform), run: () => openOverlay('quick-open') })
-        list.push({ id: 'search', label: t('palette.searchInFiles'), group: t('palette.group.workspace'), hint: shortcutHint('search.open', platform), run: () => openOverlay('search') })
+        // A cloud workspace's files are in its sandbox: the rows stay, each saying why it does nothing here.
+        const inSandbox = (id: string, label: string) => list.push({ id, label, detail: t('palette.cloud.detail'), tag: t('palette.cloud.tag'), group: t('palette.group.workspace'), run: close(() => showToast(t('palette.cloud.detail'))) })
+        if (ws.cloud) {
+          inSandbox('quick-open', t('palette.openFile'))
+          inSandbox('search', t('palette.searchInFiles'))
+        } else {
+          list.push({ id: 'quick-open', label: t('palette.openFile'), group: t('palette.group.workspace'), hint: shortcutHint('file.quickOpen', platform), run: () => openOverlay('quick-open') })
+          list.push({ id: 'search', label: t('palette.searchInFiles'), group: t('palette.group.workspace'), hint: shortcutHint('search.open', platform), run: () => openOverlay('search') })
+        }
         git(t('palette.git.createPr'), 'create-pr')
         git(t('palette.git.createDraftPr'), 'create-draft-pr')
         git(t('palette.git.commitAndPush'), 'commit-and-push')
@@ -153,6 +170,10 @@ export function CommandPalette() {
           list.push({ id: 'reveal', label: snapshot.platform === 'darwin' ? t('palette.revealFinder') : t('palette.openFolder'), group: t('palette.group.workspace'), run: close(() => void attempt(() => api.openPath(wsPath(ws)))) })
           list.push({ id: 'preview', label: t('palette.openPreview'), group: t('palette.group.workspace'), hint: shortcutHint('workspace.preview', platform), run: close(() => void attempt(() => api.openPreview(ws.id))) })
           if (clientKind === 'window') list.push({ id: 'export', label: t('palette.exportWorkspace'), group: t('palette.group.workspace'), run: close(() => openExportDialog(ws.id)) })
+        } else {
+          inSandbox('open-editor', t('palette.openEditor'))
+          inSandbox('preview', t('palette.openPreview'))
+          if (clientKind === 'window') inSandbox('export', t('palette.exportWorkspace'))
         }
         list.push({ id: 'archive', label: t('palette.archiveWorkspace'), group: t('palette.group.workspace'), run: close(() => openArchiveDialog(ws.id)) })
         // O9: saved commands, only inside a workspace that can run them; each opens a new terminal tab there.

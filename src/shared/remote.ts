@@ -115,6 +115,8 @@ export const LOCAL_METHODS: ReadonlySet<Method> = new Set<Method>([
   'quitPlan', 'quitNow', 'quitWhenFinished', 'quitKeepRunning', 'cancelQuit',
   'checkForUpdates', 'dismissUpdate', 'downloadUpdate', 'stopUpdateDownload', 'installUpdateOnQuit', 'restartToUpdate', 'cancelUpdateRestart', 'releaseNotes', 'dismissUpdated',
   'saveDiagnostics', 'reportDiagnostics', 'fullDiskAccess', 'openFullDiskAccessSettings', 'cliStatus', 'installCli',
+  // Starting Foreman at sign-in, as the command above: about the app on this computer.
+  'backgroundService', 'setBackgroundService', 'restartBackgroundService',
   'langfuseExportStatus', 'setLangfuseExport', 'sendEarlierToLangfuse',
   // Foreman for Chrome: the browsers on this computer, which it alone allows.
   'browserLinks', 'allowBrowser', 'forgetBrowser', 'browserExtensionFolder', 'revealBrowserExtension',
@@ -136,6 +138,8 @@ export const UNAVAILABLE_REMOTELY: ReadonlySet<Method> = new Set<Method>([
   'previewUrl', 'openPreview',
   'codexSignIn', 'codexSignInCancel', 'signInMcpServer', 'cancelMcpSignIn',
   'exportWorkspace', 'stageImport', 'importStaged', 'discardImport',
+  // A backup's file in its folder; and restoring one restarts that computer's Foreman, which is for the person at it.
+  'showBackup', 'restoreBackup',
   // The software factory's actions are pressed at the computer whose factory it is.
   'factorySetup', 'factoryAct', 'factoryInspect', 'factoryProfileCheck', 'factoryPublishView'
 ])

@@ -31,7 +31,7 @@ const workspace = (id: string, name: string, extra: Record<string, unknown> = {}
   path: `/code/kite/${id}`,
   ...extra
 })
-const session = (id: string, workspaceId: string) => ({ id, workspaceId, agent: 'claude', status: 'idle', title: 'Chat', createdAt: '2026-01-01T00:00:00Z' })
+const session = (id: string, workspaceId: string) => ({ id, workspaceId, agent: 'claude', status: 'idle', title: '', createdAt: '2026-01-01T00:00:00Z' })
 
 beforeEach(() => {
   resetFake()

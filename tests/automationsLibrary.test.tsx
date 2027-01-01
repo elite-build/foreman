@@ -170,7 +170,7 @@ describe('the Automations library', () => {
     expect(rows.map((r) => r.querySelector('.auto-row-title')?.textContent)).toEqual(['Deleted template', 'Weekly changelog'])
     expect(within(rows[0]).getByText(/^Every day at 07:30 · Next /)).toBeTruthy()
     expect(within(rows[1]).getByText('Weekdays at 09:00 · Template changed')).toBeTruthy()
-    await u.click(within(rows[1]).getByRole('button'))
+    await u.click(within(rows[1]).getByRole('button', { name: /Weekly changelog/ }))
     expect(spy('selectAutomation')).toHaveBeenCalledWith('s:s1')
   })
 

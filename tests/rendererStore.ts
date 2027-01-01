@@ -37,6 +37,8 @@ export const fakeState: Record<string, any> = {
     integrations: { connections: [] }
   },
   chats: {},
+  chatErrors: {},
+  installedAgents: {},
   approvals: [],
   composerFill: null,
   rightPanelOpen: false,

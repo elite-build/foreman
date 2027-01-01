@@ -431,6 +431,8 @@ export class PortabilityService {
     if (!wanted) return undefined
     const skipped = (reason: WorktreeResult['reason'], message: string): WorktreeResult => ({ status: 'skipped', reason, message, notes: [] })
     if (!ws.path || ws.state === 'history' || !existsSync(ws.path)) return skipped('no-folder', 'This workspace has no worktree on this machine, so there is no branch or uncommitted work to bundle.')
+    // A folder outside Git (Repo.plain) has no branch to bundle; its chats still travel.
+    if (repo.plain) return skipped('no-folder', 'This folder isn’t a Git repository, so there is no branch to bundle. The chats are exported without it.')
     // Quiesce: nothing may be writing to the tree while it is captured.
     const busy = this.deps.busy?.(ws.id)
     if (busy) throw new Error(`Can’t bundle ${ws.name} while ${busy}. Stop it or wait for it to finish, then export again.`)
@@ -493,7 +495,8 @@ export class PortabilityService {
       baseBranch: str(w.baseBranch, 500) ?? '',
       createdAt: str(w.createdAt, 40) ?? new Date().toISOString()
     }
-    if (!workspace.id || !workspace.name || !workspace.branch) throw new ExportFileError('tampered', 'workspace.json in the file is not valid.')
+    // A plain folder's workspace (Repo.plain) has no branch, so an empty one is valid.
+    if (!workspace.id || !workspace.name) throw new ExportFileError('tampered', 'workspace.json in the file is not valid.')
     if (typeof w.status === 'string' && STATUSES.has(w.status)) workspace.status = w.status as Workspace['status']
     if (isObject(w.prInfo) && typeof w.prInfo.number === 'number' && typeof w.prInfo.state === 'string') workspace.prInfo = { number: w.prInfo.number, state: w.prInfo.state as never, url: str(w.prInfo.url, 500) }
     if (str(w.note, 100_000)?.trim()) {
@@ -599,7 +602,7 @@ export class PortabilityService {
         name: repo.name,
         rootPath: repo.rootPath,
         reasons: repoReasons(evidence, repo),
-        branchExists: Boolean(await revParse(repo.rootPath, `refs/heads/${branch}`).catch(() => null))
+        branchExists: Boolean(branch && !repo.plain && (await revParse(repo.rootPath, `refs/heads/${branch}`).catch(() => null)))
       })
     }
     return out

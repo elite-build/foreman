@@ -70,7 +70,7 @@ export const METHOD_SCOPES = {
   assistantCancelRun: 'operate', answerSlackAsk: 'operate', resendSlackDelivery: 'operate', cancelHandOff: 'operate',
 
   // Files, diffs, comments, git, pull requests and checks.
-  attachData: 'operate', stageAttachment: 'operate', writeFile: 'operate', dismissAlert: 'operate', closeAgentReport: 'operate',
+  attachData: 'operate', stageAttachment: 'operate', writeFile: 'operate', createWorkspaceEntry: 'operate', renameWorkspaceEntry: 'operate', trashWorkspaceEntry: 'operate', dismissAlert: 'operate', closeAgentReport: 'operate',
   setFileViewed: 'operate', revertFile: 'operate', setSpotlight: 'operate', runChecks: 'operate', cancelChecks: 'operate',
   fixChecks: 'operate', sendReviewThreads: 'operate', gitAction: 'operate', setPrWatch: 'operate', fixCi: 'operate',
   resolveBaseMoved: 'operate', ackCiFailure: 'operate', setAutoFix: 'operate', sendAutoReviewFindings: 'operate',
@@ -80,13 +80,13 @@ export const METHOD_SCOPES = {
   // Terminals, schedules, flows and cloud sandboxes.
   // terminalOutput: what a terminal printed, as its live output is (sentToView), only to whoever can act on it.
   ptySpawn: 'operate', approveSavedCommand: 'operate', terminalOutput: 'operate',
-  saveSchedule: 'operate', approveSchedule: 'operate', pauseSchedule: 'operate', resumeSchedule: 'operate', deleteSchedule: 'operate',
+  saveSchedule: 'operate', approveSchedule: 'operate', pauseSchedule: 'operate', runScheduleNow: 'operate', resumeSchedule: 'operate', deleteSchedule: 'operate',
   stopScheduledRun: 'operate', savePersonalFlow: 'operate', deletePersonalFlow: 'operate', savePersonalPersona: 'operate',
   deletePersonalPersona: 'operate', startFlowRun: 'operate', stopFlowRun: 'operate',
   cloudBuildBase: 'operate', cloudWake: 'operate', cloudSleep: 'operate', cloudRestart: 'operate', cloudContinue: 'operate', cloudReattach: 'operate',
 
   // Repositories and their settings.
-  addRepo: 'admin', cloneRepo: 'admin', quickStartRepo: 'admin', makeRepo: 'admin', forgetRecentRepo: 'admin', updateRepo: 'admin',
+  addRepo: 'admin', cloneRepo: 'admin', cancelClone: 'admin', quickStartRepo: 'admin', quickStartRepoAs: 'admin', makeRepo: 'admin', forgetRecentRepo: 'admin', updateRepo: 'admin',
   removeRepo: 'admin', updateRepoSettings: 'admin', detectRepoAccount: 'admin', setAutoReview: 'admin',
   // Organizations (docs/ai-employees.md §3): which space a repository is in, and making a memory repository on disk.
   createOrganization: 'admin', renameOrganization: 'admin', setOrganizationIcon: 'admin', deleteOrganization: 'admin', moveRepoToSpace: 'admin', setOrganizationMemory: 'admin',
@@ -104,7 +104,7 @@ export const METHOD_SCOPES = {
   // creating, editing, approving, pausing, resuming and retiring change what may run, so they are admin (§9: never from a turn).
   listEmployees: 'read',
   generateEmployeeDraft: 'admin', refineEmployeeDraft: 'admin', createEmployee: 'admin', addTemplateEmployee: 'admin', updateEmployee: 'admin', approveEmployee: 'admin',
-  pauseEmployee: 'admin', resumeEmployee: 'admin', retireEmployee: 'admin',
+  pauseEmployee: 'admin', resumeEmployee: 'admin', retireEmployee: 'admin', bringBackEmployee: 'admin',
   // Turning a trigger off here or on again changes what runs on its own, as pausing does.
   setEmployeeTriggerOff: 'admin',
   // What an employee learned is a read. Tidy now sends the person's words to a model, and Undo, Forget and the switch
@@ -155,7 +155,7 @@ export const METHOD_SCOPES = {
   browserLinks: 'window', allowBrowser: 'window', forgetBrowser: 'window', browserExtensionFolder: 'window', revealBrowserExtension: 'window',
 
   // Backups and data.
-  backupNow: 'admin', configureGitBackup: 'admin', createGitBackupGithubRepo: 'admin', gitBackupNow: 'admin', previewGitBackup: 'admin',
+  backupNow: 'admin', listBackups: 'read', showBackup: 'window', deleteBackup: 'admin', restoreBackup: 'window', configureGitBackup: 'admin', disconnectGitBackup: 'admin', backgroundService: 'window', setBackgroundService: 'window', restartBackgroundService: 'window', createGitBackupGithubRepo: 'admin', gitBackupNow: 'admin', previewGitBackup: 'admin',
   restoreGitBackup: 'admin', deleteLegacyFiles: 'admin',
 
   // Devices, phones and paired computers, and moving a workspace to one. The assistant's Run can run any `foreman`

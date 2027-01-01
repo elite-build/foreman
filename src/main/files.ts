@@ -4,7 +4,7 @@
 // sandbox's worktree, through its runtime, and its agent reads them there.
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { appendFile, copyFile, mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
+import { appendFile, copyFile, mkdir, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { Attachment } from '../shared/types'
 import { git, gitOut, type GitTarget } from './git'
@@ -193,6 +193,38 @@ export async function readWorkspaceFile(workspacePath: GitTarget, relative: stri
 
 export async function writeWorkspaceFile(workspacePath: string, relative: string, content: string): Promise<void> {
   await writeFile(insideWorkspace(workspacePath, relative), content)
+}
+
+/** A name for a file or folder, without a path: no separators, not . or .., and not empty. */
+function checkName(relative: string): void {
+  const name = path.basename(relative)
+  if (!name.trim() || name === '.' || name === '..' || /[\\/]/.test(name)) throw new Error('Use a name without slashes.')
+}
+
+/** The Files tab's New file and New folder: made empty, never over something already there. */
+export async function createWorkspaceEntry(workspacePath: string, relative: string, kind: 'file' | 'folder'): Promise<void> {
+  checkName(relative)
+  const full = insideWorkspace(workspacePath, relative)
+  if (full === path.resolve(workspacePath)) throw new Error('Choose a name.')
+  if (existsSync(full)) throw new Error(`${relative} already exists.`)
+  if (kind === 'folder') await mkdir(full, { recursive: true })
+  else {
+    await mkdir(path.dirname(full), { recursive: true })
+    await writeFile(full, '', { flag: 'wx' })
+  }
+}
+
+/** The Files tab's Rename: in the same folder or another one in the workspace, never over something already there. */
+export async function renameWorkspaceEntry(workspacePath: string, from: string, to: string): Promise<void> {
+  checkName(to)
+  const source = insideWorkspace(workspacePath, from)
+  const target = insideWorkspace(workspacePath, to)
+  const root = path.resolve(workspacePath)
+  if (source === root || target === root) throw new Error('The workspace folder itself can’t be renamed here.')
+  if (!existsSync(source)) throw new Error(`${from} isn’t there any more.`)
+  if (existsSync(target) && source.toLowerCase() !== target.toLowerCase()) throw new Error(`${to} already exists.`)
+  await mkdir(path.dirname(target), { recursive: true })
+  await rename(source, target)
 }
 
 export interface SearchMatch {

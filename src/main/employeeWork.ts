@@ -2400,6 +2400,19 @@ export class EmployeeWorkService {
     await Promise.all(ended)
   }
 
+  /**
+   * An organization is being deleted. Its going runs stop as Stop does and every task of it not closed is canceled,
+   * so nothing keeps running (or starts) for an organization that is gone.
+   */
+  async stopOrganization(orgId: string, reason: string): Promise<void> {
+    for (const run of this.db.employeeRuns({ orgId, states: RUN_GOING })) {
+      const ended = this.finish(run, 'cancelled', reason, { state: 'open', hold: 'stopped', reason })
+      if (run.sessionId) await this.host.stop(run.sessionId).catch(() => undefined)
+      await ended
+    }
+    for (const task of this.db.employeeTasks(orgId, { states: ['open', 'running', 'waiting'] })) await this.cancel(task.id).catch(() => undefined)
+  }
+
   /** AI employees were turned off: going runs stop as Stop does, saying why; queued work stays queued. */
   async stopAll(reason: string): Promise<void> {
     for (const run of this.db.employeeRuns({ states: RUN_GOING })) {

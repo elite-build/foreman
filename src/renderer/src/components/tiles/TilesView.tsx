@@ -2,7 +2,7 @@
 // switching. A tile is the workspace's current chat and its composer; Open full size shows the usual workspace view.
 import { Maximize2, PanelLeft, PanelRight } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
-import type { Triage } from '../../../../shared/triage'
+import { workspacePurpose, type Triage } from '../../../../shared/triage'
 import { workspaceSurfaces } from '../../archivedView'
 import { useT } from '../../i18n'
 import { modKey, selectWorkspace, setTileCount, setTiles, toggleLeftPanel, useStore, zoomTile } from '../../store'
@@ -100,6 +100,10 @@ function Tile({ workspaceId, triage, focused, hidden, compact }: { workspaceId: 
   const t = useT()
   const headingId = useId()
   const ws = useStore((s) => s.snapshot!.workspaces.find((w) => w.id === workspaceId))
+  const purpose = useStore((s) => {
+    const w = s.snapshot!.workspaces.find((x) => x.id === workspaceId)
+    return w ? workspacePurpose(w, s.snapshot!.sessions)?.text : undefined
+  })
   const sessionId = useActiveSessionId(workspaceId)
   const session = useStore((s) => s.snapshot!.sessions.find((x) => x.id === sessionId))
   const running = useStore((s) => s.snapshot!.sessions.some((x) => x.workspaceId === workspaceId && x.status === 'running'))
@@ -133,8 +137,9 @@ function Tile({ workspaceId, triage, focused, hidden, compact }: { workspaceId: 
           ) : (
             running && <Spinner size={13} label={t('workspaceView.tab.running')} />
           )}
-          <span className="header-name" id={headingId} role="heading" aria-level={2}>
-            {ws.name}
+          {/* Named by its purpose, as the sidebar names it. */}
+          <span className="header-name" id={headingId} role="heading" aria-level={2} title={purpose ? ws.name : undefined}>
+            {purpose ?? ws.name}
           </span>
           <code className="header-branch">{ws.branch}</code>
         </div>

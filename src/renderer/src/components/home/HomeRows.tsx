@@ -1,6 +1,7 @@
 // The rows Home draws for one thing: a workspace (HomeRow) or an employee's item (EmployeeHomeRow), as a line in a list
 // (the optional sections) or, with `tile`, as a card in a lane's row; and HomeCard, the list those sections sit in.
 import { useId } from 'react'
+import { workspacePurpose } from '../../../../shared/triage'
 import { api, attempt, markWorkspaceUnread, openFixCi, openHandOffDialog, openResolveBase, selectWorkspace, sendUnseenReviews, timeWaited, useStore } from '../../store'
 import type { Triage } from '../../triage'
 import type { NeedsYouItem } from '../../../../shared/needsYou'
@@ -163,7 +164,10 @@ export function HomeRow({ t, repoName, space, tile }: { t: Triage; repoName?: st
       <span className="home-row-main">
         <span className="home-row-title">
           <CloudGlyph ws={t.ws} size={12} />
-          <span className="home-row-name">{t.ws.name}</span>
+          {/* What it is for, as the sidebar calls it; the generated name is in the title. */}
+          <span className="home-row-name" title={workspacePurpose(t.ws, sessions) ? t.ws.name : undefined}>
+            {workspacePurpose(t.ws, sessions)?.text ?? t.ws.name}
+          </span>
           <span className="home-row-branch">{t.ws.branch}</span>
           {t.says && (
             <Tag tone="outline" className="says" title={tr('reports.saysTitle')}>

@@ -4,7 +4,7 @@ import { useState } from 'react'
 import type { MobileInfo } from '../../../../shared/mobile'
 import { useT } from '../../i18n'
 import { api, attempt, openPhoneSetup, showToast } from '../../store'
-import { Button, Dialog, Disclosure, Select, Status, TextInput } from '../../ui'
+import { Button, Callout, Dialog, Disclosure, Select, Status, TextInput } from '../../ui'
 import { Row } from '../settings/controls'
 import { PairPanel, type Mode } from './PairPanel'
 import { useMobileInfo } from './useMobileInfo'
@@ -15,12 +15,25 @@ const SERVE_COMMAND = 'tailscale serve --bg 47632'
 
 export function PhoneSetupDialog() {
   const t = useT()
-  const [info, setInfo] = useMobileInfo(2000)
+  const [info, setInfo, error, retry] = useMobileInfo(2000)
   return (
     <Dialog title={t('phone.title')} closeLabel={t('common.close')} size="lg" className="phone-setup-modal" onClose={() => openPhoneSetup(false)}>
       <p className="muted phone-setup-intro">
         {t('phone.setup.intro')}
       </p>
+      {error && !info && (
+        <Callout
+          tone="error"
+          role="alert"
+          actions={
+            <Button size="sm" onClick={retry}>
+              {t('common.retry')}
+            </Button>
+          }
+        >
+          {t('phone.setup.infoFailed', { error })}
+        </Callout>
+      )}
       <PairPanel info={info} onInfo={setInfo} connection={(mode) => info && <Connection key={`${mode} ${info.url} ${info.lan.address}`} mode={mode} info={info} onInfo={setInfo} />} />
     </Dialog>
   )

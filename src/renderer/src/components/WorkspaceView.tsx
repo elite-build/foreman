@@ -1,5 +1,7 @@
 import { TransferBanner } from './HandOffDialogs'
 import { EmployeeRunBanner } from './employees/EmployeeRunBanner'
+import { workspacePurpose } from '../../../shared/triage'
+import { WorkspaceStateItems } from './Sidebar'
 import { BrowserMenuItems } from './BrowserMenu'
 import { Archive, ArrowRightLeft, ChevronDown, Globe, Cloud, Code2, Copy, Folder, GitBranch, LayoutGrid, Minimize2, PanelBottom, PanelLeft, PanelRight, Pencil, Plus, RefreshCw, Rocket, RotateCcw, Upload, Users, X } from 'lucide-react'
 import { compareBlockFor } from '../../../shared/compare'
@@ -46,6 +48,7 @@ import {
   zoomTile,
   type WorkspaceFocus
 } from '../store'
+import { guardLeave } from '../unsaved'
 import { useHeldStore } from '../heldStore'
 import { useActiveSessionId, useStoreMemo } from '../storeMemo'
 import { WorkspaceBrowser } from './WorkspaceBrowser'
@@ -73,7 +76,7 @@ import { archivedTabs, workspaceSurfaces, type WorkspaceSurfaces } from '../arch
 import { ArchivedPanel } from './ArchivedView'
 import { useT, type RendererT } from '../i18n'
 import { formatChord } from '../shortcuts'
-import { Button, Callout, ContextMenu, IconButton, MenuButton, MenuItem, MenuSeparator, Sheet, SplitButton, Spinner, Status, Tab, TabList, TabPanel, Tabs, Tag, TextInput, type TagTone } from '../ui'
+import { Button, Callout, ContextMenu, IconButton, MenuButton, MenuGroup, MenuItem, MenuSeparator, Sheet, SplitButton, Spinner, Status, Tab, TabList, TabPanel, Tabs, Tag, TextInput, type TagTone } from '../ui'
 import { AppIcon, DefaultAppMenu, OpenInMenuItems, openDefault, useDefaultLabel } from './OpenIn'
 import { useHandToPm } from './employees/HandToPm'
 import { refreshOpenInApps } from '../openIn'
@@ -429,6 +432,10 @@ export const WorkspaceView = memo(function WorkspaceView({ workspaceId, hidden }
   const workingTree = scope === 'all' || scope === 'uncommitted'
   const [picking, setPicking] = useState(false)
   const [commitFile, setCommitFile] = useState<CommitFile | null>(null)
+  // A file with unsaved edits asks before this workspace's own tabs replace it. Only these: the workspace stays mounted
+  // while another is shown, so switching workspaces loses nothing.
+  const leaveFile = (run: () => void) => guardLeave(run, (scope) => scope === `file:${workspaceId}`)
+  const [fileDirty, setFileDirty] = useState(false)
   const [commitsReload, setCommitsReload] = useState(0)
   // 'flow': the Flow tab, shown beside the others only while the workspace belongs to a flow run (not in the Editor layout yet).
   // 'lineage': the Lineage tab, shown while Flows are on (Settings → Advanced → Experimental), not in the Editor layout yet either.
@@ -534,16 +541,20 @@ export const WorkspaceView = memo(function WorkspaceView({ workspaceId, hidden }
   // Palette and review actions can return to a chat while a file is open (the Editor layout shows both already).
   useEffect(() => {
     if (!chatRequest || editor) return
-    setOpenFile(null)
-    setViewFile(null)
-    setCommitFile(null)
+    leaveFile(() => {
+      setOpenFile(null)
+      setViewFile(null)
+      setCommitFile(null)
+    })
   }, [chatRequest])
 
   useEffect(() => {
     if (!browserActive) return
-    setOpenFile(null)
-    setViewFile(null)
-    setCommitFile(null)
+    leaveFile(() => {
+      setOpenFile(null)
+      setViewFile(null)
+      setCommitFile(null)
+    })
     // In the Editor layout a Terminal agent tab is beside the browser, not under it.
     if (!editor) showTerminalAgentTab(workspaceId, null)
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -553,10 +564,15 @@ export const WorkspaceView = memo(function WorkspaceView({ workspaceId, hidden }
   useEffect(() => {
     // A cloud workspace has no folder here for the file viewer to read.
     if (!fileRequest || surfaces.archived || surfaces.cloud) return
-    setOpenFile(null)
-    setCommitFile(null)
-    setViewFile({ path: fileRequest.path, line: fileRequest.line })
-    selectBrowserTab(workspaceId, false)
+    const show = () => {
+      setOpenFile(null)
+      setCommitFile(null)
+      setViewFile({ path: fileRequest.path, line: fileRequest.line })
+      selectBrowserTab(workspaceId, false)
+    }
+    // Another line of the file already open keeps its edits; another file asks first.
+    if (viewFile?.path === fileRequest.path && !openFile) show()
+    else leaveFile(show)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fileRequest])
 
@@ -744,33 +760,39 @@ export const WorkspaceView = memo(function WorkspaceView({ workspaceId, hidden }
 
   const showSession = (id: string) => {
     // In the Editor layout the file stays open beside the chat.
-    if (!editor) {
+    if (editor) return selectSession(workspaceId, id)
+    leaveFile(() => {
       setOpenFile(null)
       setViewFile(null)
       setCommitFile(null)
-    }
-    selectSession(workspaceId, id)
+      selectSession(workspaceId, id)
+    })
   }
 
   const onTab = (id: string) => {
     if (id === 'browser') {
-      setOpenFile(null)
-      setViewFile(null)
-      setCommitFile(null)
-      if (!editor) showTerminalAgentTab(workspaceId, null)
-      if (browser) selectBrowserTab(workspaceId, true)
-      else void attempt(() => api.openPreview(workspaceId))
+      leaveFile(() => {
+        setOpenFile(null)
+        setViewFile(null)
+        setCommitFile(null)
+        if (!editor) showTerminalAgentTab(workspaceId, null)
+        if (browser) selectBrowserTab(workspaceId, true)
+        else void attempt(() => api.openPreview(workspaceId))
+      })
       return
     }
     // Editor: a chat or Terminal agent tab is picked beside the browser, which stays.
     if (!editor) selectBrowserTab(workspaceId, false)
     if (id.startsWith('agent:')) {
-      if (!editor) {
-        setOpenFile(null)
-        setViewFile(null)
-        setCommitFile(null)
-      }
-      showTerminalAgentTab(workspaceId, id.slice('agent:'.length))
+      const show = () => showTerminalAgentTab(workspaceId, id.slice('agent:'.length))
+      if (editor) show()
+      else
+        leaveFile(() => {
+          setOpenFile(null)
+          setViewFile(null)
+          setCommitFile(null)
+          show()
+        })
       return
     }
     // Terminal agent tabs select themselves; only a chat is ours to show.
@@ -805,12 +827,13 @@ export const WorkspaceView = memo(function WorkspaceView({ workspaceId, hidden }
         <Tab
           value="file:view"
           actions={
-            <IconButton className="tab-close" label={t('workspaceView.closeFile')} onClick={() => setViewFile(null)}>
+            <IconButton className="tab-close" label={t('workspaceView.closeFile')} onClick={() => leaveFile(() => setViewFile(null))}>
               <X size={11} />
             </IconButton>
           }
         >
           <span className="mono chat-tab-title">{viewFile.path.split('/').pop()}</span>
+          {fileDirty && <Status tone="warn" compact label={t('files.viewer.unsaved')} />}
         </Tab>
       )}
       {commitFile && !openFile && !viewFile && (
@@ -896,7 +919,7 @@ export const WorkspaceView = memo(function WorkspaceView({ workspaceId, hidden }
       {browser && hasWorktree && <WorkspaceBrowser workspaceId={workspaceId} visible={browserShown && !hidden && !focus} sessions={sessions} activeId={activeId} />}
       {viewFile && !openFile && surfaces.local && (
         <div className="fill">
-          <FileViewer workspaceId={workspaceId} workspacePath={wsPath(ws)} path={viewFile.path} line={viewFile.line} hasGit={hasGit} />
+          <FileViewer workspaceId={workspaceId} workspacePath={wsPath(ws)} path={viewFile.path} line={viewFile.line} hasGit={hasGit} hidden={hidden} onDirtyChange={setFileDirty} />
         </div>
       )}
       {openFile && (
@@ -976,13 +999,15 @@ export const WorkspaceView = memo(function WorkspaceView({ workspaceId, hidden }
       diff={diff}
       selected={openFile}
       actions={viewActions}
-      onOpen={(path) => {
-        leaveSheet()
-        selectBrowserTab(workspaceId, false)
-        setViewFile(null)
-        setCommitFile(null)
-        setOpenFile(path)
-      }}
+      onOpen={(path) =>
+        leaveFile(() => {
+          leaveSheet()
+          selectBrowserTab(workspaceId, false)
+          setViewFile(null)
+          setCommitFile(null)
+          setOpenFile(path)
+        })
+      }
       onBackToAll={() => setSource((s) => ({ ...s, scope: 'all' }))}
     />
   ) : (
@@ -1004,13 +1029,15 @@ export const WorkspaceView = memo(function WorkspaceView({ workspaceId, hidden }
       selected={commitFile}
       picking={picking}
       picked={source.picked}
-      onOpen={(next) => {
-        leaveSheet()
-        selectBrowserTab(workspaceId, false)
-        setOpenFile(null)
-        setViewFile(null)
-        setCommitFile(next)
-      }}
+      onOpen={(next) =>
+        leaveFile(() => {
+          leaveSheet()
+          selectBrowserTab(workspaceId, false)
+          setOpenFile(null)
+          setViewFile(null)
+          setCommitFile(next)
+        })
+      }
       onShowUncommitted={() => {
         setSource((s) => ({ ...s, scope: 'uncommitted' }))
         showPanelTab('changes')
@@ -1028,24 +1055,30 @@ export const WorkspaceView = memo(function WorkspaceView({ workspaceId, hidden }
       workspaceId={workspaceId}
       actions={viewActions}
       diff={workingTree ? diff : treeDiff.diff}
+      hasGit={hasGit}
       selected={viewFile?.path ?? openFile}
       reloadKey={filesReload}
       onOpen={(path, changed) => {
-        leaveSheet()
-        selectBrowserTab(workspaceId, false)
-        // A deleted file isn't on disk any more; its diff is what there is to see.
-        setCommitFile(null)
-        if (changed?.status === 'deleted') {
-          setViewFile(null)
-          setOpenFile(path)
-        } else {
-          setOpenFile(null)
-          setViewFile({ path })
+        const open = () => {
+          leaveSheet()
+          selectBrowserTab(workspaceId, false)
+          // A deleted file isn't on disk any more; its diff is what there is to see.
+          setCommitFile(null)
+          if (changed?.status === 'deleted') {
+            setViewFile(null)
+            setOpenFile(path)
+          } else {
+            setOpenFile(null)
+            setViewFile({ path })
+          }
         }
+        // The file already open keeps its edits; another one asks first.
+        if (viewFile?.path === path && !openFile && changed?.status !== 'deleted') open()
+        else leaveFile(open)
       }}
     />
   )
-  const checksView = <ChecksView workspaceId={workspaceId} status={git.status} refresh={() => void git.refresh()} shown={!hidden} />
+  const checksView = noGit || <ChecksView workspaceId={workspaceId} status={git.status} error={git.error} refresh={() => void git.refresh()} shown={!hidden} />
   const panelViewName: Record<PanelTab, string> = {
     chat: t('workspaceView.panel.chat'),
     changes: t('workspaceView.panel.changes'),
@@ -1080,7 +1113,7 @@ export const WorkspaceView = memo(function WorkspaceView({ workspaceId, hidden }
             {toggleAtStart && !chatAside && !asSheet && panelToggle}
             {surfaces.cloud ? <Cloud size={14} className="faint" aria-label={t('cloud.glyph')} /> : <Folder size={14} className="faint" />}
             <span className="header-name" id={headingId} role="heading" aria-level={1}>
-              <WorkspaceNameMenu ws={ws} sessionId={activeId} surfaces={surfaces} />
+              <WorkspaceNameMenu ws={ws} purpose={workspacePurpose(ws, allSessions)?.text} sessionId={activeId} surfaces={surfaces} />
             </span>
             {/* A plain folder (Repo.plain) has no branch. */}
             {ws.branch && (
@@ -1381,9 +1414,11 @@ function LiveBottomPanel({ workspaceId, visible }: { workspaceId: string; visibl
  * Priya, Export, Hand off (once a computer is paired), the browser agents use, and Archive, each saying what it does.
  * The actions that used to be buttons beside the name live here, so the name and branch keep their width.
  */
-function WorkspaceNameMenu({ ws, sessionId, surfaces }: { ws: Workspace; sessionId?: string; surfaces: WorkspaceSurfaces }) {
+// `purpose`: what the sidebar calls it; the generated name heads the menu. From the view, so a hidden one holds it too.
+function WorkspaceNameMenu({ ws, purpose, sessionId, surfaces }: { ws: Workspace; purpose?: string; sessionId?: string; surfaces: WorkspaceSurfaces }) {
   const t = useT()
-  const reason = useStoreMemo((s) => [ws, s.snapshot!.sessions, t], ([w, sessions, tr]) => compareBlockFor(w, sessions, tr))
+  const plain = useStore((s) => Boolean(s.snapshot!.repos.find((r) => r.id === ws.repoId)?.plain))
+  const reason = useStoreMemo((s) => [ws, s.snapshot!.sessions, t, plain], ([w, sessions, tr, p]) => compareBlockFor(w, sessions, tr, p))
   const paired = useStore((s) => (s.snapshot!.pairedDevices?.length ?? 0) > 0)
   const browserOn = useStore((s) => Boolean(s.snapshot!.settings.browserControl))
   const pm = useHandToPm(ws.id)
@@ -1396,6 +1431,12 @@ function WorkspaceNameMenu({ ws, sessionId, surfaces }: { ws: Workspace; session
   // Hand off moves it to another paired computer, so it waits until there is one.
   const handOff = surfaces.local && !ws.transfer && paired
   const groups = [
+    // The row's own actions (pin, unread, labels, status, later) here too, not only on a right-click of the row.
+    ws.state !== 'archived' && (
+      <MenuGroup label={ws.name}>
+        <WorkspaceStateItems ws={ws} />
+      </MenuGroup>
+    ),
     (branch || surfaces.local) && (
       <>
         {branch && (
@@ -1436,6 +1477,19 @@ function WorkspaceNameMenu({ ws, sessionId, surfaces }: { ws: Workspace; session
         )}
       </>
     ),
+    // A sandbox workspace keeps the local items where people look for them, off, saying why (they need a folder here).
+    surfaces.cloud && !surfaces.archived && (
+      <>
+        <MenuItem icon={<Users size={14} />} disabled reason={t('palette.cloud.detail')}>
+          {t('workspaceView.compare.label')}
+        </MenuItem>
+        {clientKind === 'window' && (
+          <MenuItem icon={<Upload size={14} />} disabled reason={t('palette.cloud.detail')}>
+            {t('workspaceView.export.label')}
+          </MenuItem>
+        )}
+      </>
+    ),
     surfaces.local && browserOn && <BrowserMenuItems ws={ws} />,
     !surfaces.archived && (
       <MenuItem variant="danger" icon={<Archive size={14} />} onSelect={() => openArchiveDialog(ws.id)}>
@@ -1443,18 +1497,18 @@ function WorkspaceNameMenu({ ws, sessionId, surfaces }: { ws: Workspace; session
       </MenuItem>
     )
   ].filter(Boolean)
-  if (!groups.length) return <span className="header-name-text">{ws.name}</span>
+  if (!groups.length) return <span className="header-name-text">{purpose ?? ws.name}</span>
   return (
     <MenuButton
       look="ghost"
       portal
       placement="bottom-start"
-      label={ws.name}
+      label={purpose ?? ws.name}
       className="header-name-menu"
       triggerClassName="header-name-trigger"
       trigger={
         <>
-          <span className="header-name-text">{ws.name}</span>
+          <span className="header-name-text">{purpose ?? ws.name}</span>
           <ChevronDown size={13} aria-hidden />
         </>
       }

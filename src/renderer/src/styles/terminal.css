@@ -101,3 +101,6 @@
   color: var(--text-soft);
   font-size: var(--text-sm);
 }
+
+/* A shell that ended: what it ended with, and Restart, above its output. */
+.term-ended { display: flex; align-items: center; gap: 10px; padding: 4px 10px; }

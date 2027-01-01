@@ -2,9 +2,9 @@
 // one (from a URL or the user's GitHub repos) or start an empty one.
 import { spawn } from 'node:child_process'
 import { existsSync, readdirSync } from 'node:fs'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { GITHUB_REPOS_LISTED, type GithubRepo } from '../shared/types'
+import { GITHUB_REPOS_LISTED, type GithubRepo, type GitIdentity } from '../shared/types'
 import { git } from './git'
 import { gh, githubEnvAsync } from './github'
 import { isWindows } from './platform'
@@ -31,8 +31,14 @@ function isEmptyDir(dir: string): boolean {
   }
 }
 
-/** git clone into parentDir/<name>, reporting progress lines as they come. Returns the new folder. */
-export function cloneRepo(url: string, parentDir: string, onLine: (line: string) => void, account?: string): Promise<string> {
+/** The message a clone stopped by the person rejects with: the dialog says it plainly, not as a failure. */
+export const CLONE_STOPPED = 'The clone was stopped. Nothing was added, and the partly downloaded folder was removed.'
+
+/**
+ * git clone into parentDir/<name>, reporting progress lines as they come. Returns the new folder. `signal` stops it: git is
+ * ended and the folder it was filling is removed (it didn't exist, or was empty, before), so a retry starts clean.
+ */
+export function cloneRepo(url: string, parentDir: string, onLine: (line: string) => void, account?: string, signal?: AbortSignal): Promise<string> {
   const name = repoNameFromUrl(url)
   if (!looksLikeCloneUrl(url) || !name) return Promise.reject(new Error("That doesn't look like a git URL"))
   const dest = path.join(parentDir, name)
@@ -54,6 +60,13 @@ export function cloneRepo(url: string, parentDir: string, onLine: (line: string)
           windowsHide: true
         })
         let tail = ''
+        let stopped = false
+        const stop = () => {
+          stopped = true
+          child.kill()
+        }
+        if (signal?.aborted) stop()
+        else signal?.addEventListener('abort', stop, { once: true })
         const read = (chunk: Buffer) => {
           // Progress lines end in \r; show each update.
           for (const line of chunk.toString('utf8').split(/[\r\n]+/)) {
@@ -66,6 +79,15 @@ export function cloneRepo(url: string, parentDir: string, onLine: (line: string)
         child.stderr.on('data', read)
         child.on('error', (err) => reject(new Error(`Couldn't run git: ${err.message}`)))
         child.on('close', (code) => {
+          signal?.removeEventListener('abort', stop)
+          if (stopped) {
+            // Windows can hold the files for a moment after git ends, so this tries a few times; what it can't remove it names.
+            rm(dest, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).then(
+              () => reject(new Error(CLONE_STOPPED)),
+              () => reject(new Error(`The clone was stopped. Nothing was added, but ${dest} couldn’t be removed; delete it before trying again.`))
+            )
+            return
+          }
           if (code === 0) return resolve(dest)
           const auth = /terminal prompts disabled|Authentication failed|could not read Username|Permission denied \(publickey\)/i.test(tail)
           reject(
@@ -114,14 +136,50 @@ export interface QuickStartSeed {
   message: string
 }
 
-/** A new, empty repository: a folder with git initialised, a README (or the seed's files) and a first commit. */
-export async function quickStart(parentDir: string, name: string, seed?: QuickStartSeed): Promise<string> {
+/** Quick start's commit needs a Git name and email, and none is set: ask for one and try again. */
+export class NeedsIdentityError extends Error {
+  constructor() {
+    super('Git needs your name and email first: run git config --global user.name "Your Name" and git config --global user.email you@example.com')
+  }
+}
+
+/**
+ * A new repository in parentDir/<name>: git initialised, a README (or the seed's files) and a first commit. With `identity`, it commits as that person (and sets it globally
+ * when asked). Whatever fails, a folder it made is removed again, so trying again (with a name and email) starts clean.
+ */
+export async function quickStart(parentDir: string, name: string, seed?: QuickStartSeed, identity?: GitIdentity): Promise<string> {
   const clean = name.trim()
   if (!/^[\w.-]+$/.test(clean) || clean === '.' || clean === '..') throw new Error('Use letters, numbers, dots, dashes or underscores for the name')
   const dir = path.join(parentDir, clean)
   if (existsSync(dir) && !isEmptyDir(dir)) throw new Error(`${dir} already exists`)
+  const fresh = !existsSync(dir)
+  try {
+    return await startIn(dir, clean, seed, identity)
+  } catch (err) {
+    if (fresh) await rm(dir, { recursive: true, force: true }).catch(() => undefined)
+    else await emptyDir(dir)
+    throw err
+  }
+}
+
+async function emptyDir(dir: string): Promise<void> {
+  for (const entry of readdirSync(dir)) await rm(path.join(dir, entry), { recursive: true, force: true }).catch(() => undefined)
+}
+
+async function startIn(dir: string, clean: string, seed: QuickStartSeed | undefined, identity: GitIdentity | undefined): Promise<string> {
   await mkdir(dir, { recursive: true })
   await git(dir, ['init', '-q', '-b', 'main'])
+  if (identity) {
+    const who = identity.name.trim()
+    const email = identity.email.trim()
+    if (!who || !/^\S+@\S+$/.test(email)) throw new Error('Enter your name and an email address like you@example.com')
+    await git(dir, ['config', 'user.name', who])
+    await git(dir, ['config', 'user.email', email])
+    if (identity.global) {
+      await git(dir, ['config', '--global', 'user.name', who])
+      await git(dir, ['config', '--global', 'user.email', email])
+    }
+  }
   for (const [file, content] of Object.entries(seed?.files ?? { 'README.md': `# ${clean}\n` })) {
     const target = path.join(dir, ...file.split('/'))
     await mkdir(path.dirname(target), { recursive: true })
@@ -130,12 +188,8 @@ export async function quickStart(parentDir: string, name: string, seed?: QuickSt
   await git(dir, ['add', '-A'])
   const commit = await git(dir, ['commit', '-q', '-m', seed?.message ?? 'Initial commit'], { allowFail: true })
   if (commit.code !== 0) {
-    const identity = /user\.(name|email)|identity|Please tell me who you are/i.test(commit.stderr)
-    throw new Error(
-      identity
-        ? 'Git needs your name and email first: run git config --global user.name "Your Name" and git config --global user.email you@example.com'
-        : commit.stderr.trim() || 'git commit failed'
-    )
+    if (/user\.(name|email)|identity|Please tell me who you are/i.test(commit.stderr)) throw new NeedsIdentityError()
+    throw new Error(commit.stderr.trim() || 'git commit failed')
   }
   return dir
 }

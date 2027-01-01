@@ -1,10 +1,11 @@
 import { FolderOpen } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { BACKGROUND_WAIT_CHOICES, choicesWith, RUNNING_AGENT_CHOICES } from '../../../../shared/agentSlots'
-import type { CliInstallStatus } from '../../../../shared/types'
+import type { BackgroundServiceView, CliInstallStatus } from '../../../../shared/types'
 import { useT } from '../../i18n'
 import { api, attempt, showToast, useStore } from '../../store'
-import { Button, Select, Spinner, TextInput } from '../../ui'
+import { guardLeave } from '../../unsaved'
+import { Button, Callout, Select, Spinner, Switch, TextInput } from '../../ui'
 import { CONTROL_WIDTH, Page, resetSettings, Row, saveSettings, Section, TextRow, ToggleRow, useDraft, useSettings } from './controls'
 import { ScriptShellRow, TerminalShellRows } from './ShellSettings'
 
@@ -89,6 +90,7 @@ export function AdvancedPage() {
         />
         <MaxAgentsRow />
         <BackgroundWaitRow />
+        <BackgroundServiceRow />
       </Section>
 
       <Section part="cli" title={t('settings.advanced.section.commandLine')}>
@@ -187,6 +189,81 @@ function BackgroundWaitRow() {
 }
 
 /** The `foreman` command: start a workspace from a prompt template in a terminal. */
+/**
+ * The background service `foreman service` installs, in the window: on or off, whether it starts this copy, a
+ * restart into it, and an update it had to put back. Absent where there can be none (the demo).
+ */
+function BackgroundServiceRow() {
+  const t = useT()
+  const [view, setView] = useState<BackgroundServiceView | null | undefined>(undefined)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    let alive = true
+    api.backgroundService().then(
+      (value) => alive && setView(value),
+      () => alive && setView(null)
+    )
+    return () => {
+      alive = false
+    }
+  }, [])
+  if (view === null) return null
+  const change = async (on: boolean) => {
+    setBusy(true)
+    const next = await attempt(() => api.setBackgroundService(on))
+    setBusy(false)
+    if (next === undefined) return
+    setView(next)
+    showToast(on ? t('settings.advanced.service.installed') : t('settings.advanced.service.removed'))
+  }
+  // Restarting quits this Foreman: anything unsaved (any page, any open file) is asked about first.
+  const restart = () =>
+    guardLeave(
+      () =>
+        void (async () => {
+          setBusy(true)
+          await attempt(() => api.restartBackgroundService())
+          setBusy(false)
+        })(),
+      () => true
+    )
+  const state = !view
+    ? undefined
+    : !view.installed
+      ? t('settings.advanced.service.off')
+      : !view.current
+        ? t('settings.advanced.service.other')
+        : view.startedByService
+          ? t('settings.advanced.service.running')
+          : t('settings.advanced.service.on')
+  return (
+    <Row
+      id="background-service"
+      label={t('settings.advanced.service.label')}
+      help={t('settings.advanced.service.help')}
+      detail={state}
+      below={
+        view?.rolledBack ? (
+          <Callout tone="warn" title={t('settings.advanced.service.rolledBack', { from: view.rolledBack.from, to: view.rolledBack.to })}>
+            {view.rolledBack.error ?? t('settings.advanced.service.rolledBackHelp')}
+          </Callout>
+        ) : undefined
+      }
+    >
+      {(control) => (
+        <>
+          {view?.installed && view.current && !view.startedByService && (
+            <Button size="sm" disabled={busy || view.busy} title={view.busy ? t('settings.advanced.service.busy') : undefined} onClick={restart}>
+              {t('settings.advanced.service.restart')}
+            </Button>
+          )}
+          <Switch {...control} checked={view?.installed ?? false} disabled={!view || busy} onChange={(on) => void change(on)} />
+        </>
+      )}
+    </Row>
+  )
+}
+
 function CliRow() {
   const t = useT()
   // null while the first check runs.

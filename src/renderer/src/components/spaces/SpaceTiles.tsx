@@ -1,13 +1,13 @@
 // The space shown on the sidebar's rail, its switcher and its repositories (docs/ai-employees.md §3, §10;
 // docs/decisions.md, 2026-12-21).
-import { ChevronsUpDown, Factory, FolderGit2, Hash, Layers, Plus, Settings2, User, Users } from 'lucide-react'
+import { ChevronsUpDown, Factory, FolderGit2, Hash, House, Layers, Plus, Settings2, User, Users } from 'lucide-react'
 import { useRef, useState, type ReactNode } from 'react'
 import { currentSpace, type Organization } from '../../../../shared/organizations'
 import { formatDate } from '../../../../shared/i18n/time'
 import type { Repo } from '../../../../shared/types'
 import { useT } from '../../i18n'
 import { useNeedsYou } from '../../needsYou'
-import { openAddRepoDialog, openSettingsPage, setSpace, useStore, type SidebarMode } from '../../store'
+import { applyLinkRoute, openAddRepoDialog, openSettingsPage, setSpace, useStore, type SidebarMode } from '../../store'
 import { Button, Card, CardButton, ContextMenu, type CardButtonProps, Glyph, HoverCard, IconButton, MenuButton, MenuGroup, MenuItem, MenuRadioItem, MenuSeparator } from '../../ui'
 import { RepoIconView } from '../settings/RepoIcon'
 
@@ -125,6 +125,9 @@ export function SpaceTiles({
   const [menu, setMenu] = useState<{ org: Organization; x: number; y: number } | null>(null)
   const [moreOpen, setMoreOpen] = useState(false)
 
+  // Home is one click from anywhere, as Go → Home is in the menu bar.
+  const atHome = useStore((s) => s.selectedWorkspaceId === null && !s.settingsPage && !s.automations && !s.memoryView && !s.employeesView && !s.factoryView)
+  const goHome = () => applyLinkRoute({ kind: 'home' })
   // What waits on the person in the software factory (null while Flows is off).
   const factoryWaits = useStore((s) => s.factory?.needsYou ?? 0)
   const hasOrgModes = modes.some((m) => m !== 'work')
@@ -213,6 +216,20 @@ export function SpaceTiles({
             {t('spaces.manage')}
           </MenuItem>
         </MenuButton>
+        {railNames ? (
+          <CardButton className="rail-name-row" selected={atHome} aria-current={atHome ? 'page' : undefined} onClick={goHome}>
+            <span className="rail-row-icon">
+              <House size={15} aria-hidden />
+            </span>
+            <span className="rail-row-text">
+              <span className="rail-row-name">{t('menu.go.home')}</span>
+            </span>
+          </CardButton>
+        ) : (
+          <RailTile name={t('menu.go.home')} small on={atHome} selected={atHome} aria-current={atHome ? 'page' : undefined} aria-label={t('menu.go.home')} onClick={goHome}>
+            <House size={16} aria-hidden />
+          </RailTile>
+        )}
         {hasOrgModes && (
           <>
             <div className="rail-org-modes">

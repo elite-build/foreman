@@ -39,6 +39,8 @@ function holdFrames() {
 
 beforeEach(() => {
   resetFake()
+  // A chat's draft outlives its composer.
+  localStorage.clear()
   fakeState.snapshot.settings.messageSendKey = 'enter'
   fakeState.snapshot.settings.pushToTalk = 'hold'
   fakeApi.sendMessage = vi.fn(async () => 'sent')
@@ -47,6 +49,25 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
+})
+
+describe('a draft', () => {
+  it('outlives its composer, says so, and is gone once sent, even when the chat is left straight away', async () => {
+    const user = userEvent.setup()
+    const first = renderComposer()
+    await user.type(box(), 'half a thought')
+    await waitFor(() => expect(localStorage.getItem('foreman.composerDrafts')).toContain('half a thought'))
+    first.unmount()
+    const second = renderComposer()
+    expect(box().value).toBe('half a thought')
+    expect(screen.getByRole('button', { name: 'Discard' })).toBeTruthy()
+    await user.click(box())
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(box().value).toBe(''))
+    second.unmount()
+    renderComposer()
+    expect(box().value).toBe('')
+  })
 })
 
 describe('sending', () => {
@@ -772,7 +793,7 @@ describe('Compact now', () => {
 })
 
 describe('integrations for this workspace', () => {
-  const before = { repos: fakeState.snapshot.repos, integrations: fakeState.snapshot.integrations }
+  const before = { platform: fakeState.snapshot.platform, repos: fakeState.snapshot.repos, integrations: fakeState.snapshot.integrations }
   beforeEach(() => {
     fakeState.snapshot.repos = [{ id: 'r1', name: 'web' }] as never
     fakeState.snapshot.integrations = {
@@ -782,6 +803,8 @@ describe('integrations for this workspace', () => {
       ]
     } as never
     fakeApi.setWorkspaceIntegration = vi.fn(async () => undefined)
+    // On Windows only GitHub's tools reach an agent, so the others can't be switched on there.
+    fakeState.snapshot.platform = 'linux'
     fakeApi.integrationToolCosts = vi.fn(async () => [])
   })
   afterEach(() => Object.assign(fakeState.snapshot, before))

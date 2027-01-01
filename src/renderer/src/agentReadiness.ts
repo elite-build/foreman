@@ -74,7 +74,7 @@ export function useAgentStatuses(): Statuses {
 export function useAgentReadiness(agent: AgentKind): AgentReadiness {
   const all = useAgentStatuses()
   const keySaved = useStore((s) => s.snapshot?.agentKeys?.CURSOR_API_KEY !== undefined)
-  const installed = useStore((s) => s.opencodeInstalled)
+  const installed = useStore((s) => Boolean(s.installedAgents[agent]))
   return agentReadiness(agent, { status: all[agent], keySaved, installed })
 }
 

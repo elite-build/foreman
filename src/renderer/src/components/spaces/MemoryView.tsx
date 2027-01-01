@@ -12,6 +12,7 @@ import { formatDateTime } from '../../../../shared/i18n/time'
 import { memoryFolders, type MemoryCommit, type MemoryEntry, type MemoryFile, type MemorySearchHit, type MemoryStatus } from '../../../../shared/memory'
 import { useT } from '../../i18n'
 import { api, attempt, closeMemory, openSettingsPage, useStore } from '../../store'
+import { guardLeave, useUnsaved } from '../../unsaved'
 import { Button, Callout, Combobox, IconButton, LinkButton, Segmented, Spinner, Status, Tab, TabList, TabPanel, Tabs, Tag, TextArea, Tree, TreeItem } from '../../ui'
 import { Markdown } from '../Markdown'
 import { MemoryProposals } from '../employees/MemoryProposals'
@@ -106,7 +107,7 @@ export function MemoryView({ organizationId }: { organizationId: string }) {
   }, [])
 
   const open = (file: string) => {
-    setSelected(file)
+    guardLeave(() => setSelected(file))
     setExpanded((set) => new Set([...set, ...foldersOf(file)]))
   }
 
@@ -162,7 +163,7 @@ export function MemoryView({ organizationId }: { organizationId: string }) {
                   <Spinner size={13} /> <span>{t('common.loading')}</span>
                 </div>
               ) : (
-                entries && <MemoryTreeList entries={entries} expanded={expanded} onExpanded={setExpanded} selected={selected} onOpen={setSelected} />
+                entries && <MemoryTreeList entries={entries} expanded={expanded} onExpanded={setExpanded} selected={selected} onOpen={(file) => guardLeave(() => setSelected(file))} />
               )}
               <p className="memory-shared faint small">{t('memory.readsShared', { organization: name })}</p>
             </nav>
@@ -384,7 +385,8 @@ function MemoryFilePane({ organizationId, path, head, writable }: { organization
     setEditing(true)
   }
 
-  const save = async (expected: string | null) => {
+  // True once written; false on a conflict (shown here) or a failure (said here), so a leave question stays put.
+  const save = async (expected: string | null): Promise<boolean> => {
     setSaving(true)
     setError('')
     try {
@@ -393,13 +395,19 @@ function MemoryFilePane({ organizationId, path, head, writable }: { organization
         setFile((f) => f && { ...f, text: draft, blob: result.blob, size: draft.length })
         setEditing(false)
         setConflict(null)
-      } else setConflict(result.conflict)
+        return true
+      }
+      setConflict(result.conflict)
+      return false
     } catch (err) {
       setError(message(err))
+      return false
     } finally {
       setSaving(false)
     }
   }
+  // An edit not yet saved asks before another file, Esc, a crumb or a sidebar row leaves it.
+  useUnsaved(`memory:${organizationId}:${path}`, { scope: 'page', label: path, dirty: dirty && conflict === null, save: () => save(file?.blob ?? null) })
 
   const takeTheirs = () => {
     if (!conflict) return

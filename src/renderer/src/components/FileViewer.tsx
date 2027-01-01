@@ -8,6 +8,7 @@ import type { DiffSelection, FileContent } from '../../../shared/types'
 import { useT } from '../i18n'
 import { highlightLines } from '../highlight'
 import { api, attempt, modKey, useStore } from '../store'
+import { useUnsaved } from '../unsaved'
 import { Button, Callout, CodeEditor, IconButton, Segmented, Status, Tag, type CodeEditorChange, type CodeEditorMark } from '../ui'
 import { InlineComment } from './Changes'
 import { Quote, reportSend, SelectionBar, SelectionDraftBox, tabName, useDefaultTab, type BarAction } from './DiffSelection'
@@ -38,7 +39,24 @@ function blockAt(blocks: ChangeBlock[], line: number): ChangeBlock | undefined {
 }
 
 // `hasGit`: the workspace is a git worktree (not a plain folder), so the branch diff can be read for the change bars.
-export function FileViewer({ workspaceId, workspacePath, path, line, hasGit }: { workspaceId: string; workspacePath: string; path: string; line?: number; hasGit: boolean }) {
+export function FileViewer({
+  workspaceId,
+  workspacePath,
+  path,
+  line,
+  hasGit,
+  hidden = false,
+  onDirtyChange
+}: {
+  workspaceId: string
+  workspacePath: string
+  path: string
+  line?: number
+  hasGit: boolean
+  hidden?: boolean
+  // Whether the file holds unsaved edits, for the tab's mark.
+  onDirtyChange?: (dirty: boolean) => void
+}) {
   const platform = useStore((s) => s.snapshot!.platform)
   const t = useT()
   const allSessions = useStore((s) => s.snapshot!.sessions)
@@ -75,7 +93,8 @@ export function FileViewer({ workspaceId, workspacePath, path, line, hasGit }: {
   const { diff, refresh } = useWorkspaceDiff(workspaceId, running, hasGit, 'all')
   const target = picked && (picked === 'new' || openTabs.some((x) => x.id === picked)) ? picked : fallbackTab
   const mod = modKey(platform)
-  const dirty = editing && file !== null && draft !== file.content
+  // Unsaved whatever the mode: Done leaves edit mode, not the edits, so the mark stays and a re-read becomes a conflict.
+  const dirty = file !== null && !file.binary && !file.tooLarge && draft !== file.content
   const isMarkdown = /\.(md|markdown|mdx)$/i.test(path)
   // #19: PNG, JPEG, GIF, WebP and ICO show only as a picture; an SVG is also text.
   const format = previewFormat(path)
@@ -89,7 +108,7 @@ export function FileViewer({ workspaceId, workspacePath, path, line, hasGit }: {
 
   // The text on screen: the draft while editing (its colours and changes follow it a moment late, so typing stays quick).
   const deferredDraft = useDeferredValue(draft)
-  const text = file ? (editing ? deferredDraft : file.content) : ''
+  const text = file ? (editing || dirty ? deferredDraft : file.content) : ''
   const tokenLines = useMemo(() => highlightLines(text, path) ?? undefined, [text, path])
   // The branch's text of this file, from the diff: null when the diff is unknown or no longer matches the file.
   const diffFile = diff?.files.find((f) => f.path === path)
@@ -195,18 +214,29 @@ export function FileViewer({ workspaceId, workspacePath, path, line, hasGit }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [diff])
 
-  const save = async () => {
-    if (!dirty || !file) return
+  // True once the draft is on disk (the leave question goes on), false when it isn't (it was refused or failed, and the
+  // viewer says why).
+  const save = async (): Promise<boolean> => {
+    if (!dirty || !file) return true
     const refused = await attempt(() => api.writeFile(workspaceId, path, draft, file.content))
     // Undefined: the write failed, and attempt has said why.
-    if (refused === undefined) return
+    if (refused === undefined) return false
     // The disk changed since the file was read: keep the user's text and show the conflict.
-    if (refused) return setConflict({ theirs: refused.current })
+    if (refused) {
+      setConflict({ theirs: refused.current })
+      return false
+    }
     setConflict(null)
     setFile({ content: draft, binary: false, tooLarge: false })
     if (format) void loadImage()
     void refresh()
+    return true
   }
+  useUnsaved(`file:${workspaceId}:${path}`, { scope: `file:${workspaceId}`, label: path, dirty, save, discard: () => file && setDraft(file.content) })
+  useEffect(() => {
+    onDirtyChange?.(dirty)
+  }, [dirty, onDirtyChange])
+  useEffect(() => () => onDirtyChange?.(false), [onDirtyChange])
 
   const keepMine = async () => {
     if (!conflict) return
@@ -235,6 +265,8 @@ export function FileViewer({ workspaceId, workspacePath, path, line, hasGit }: {
   }
 
   useEffect(() => {
+    // An opened workspace stays mounted while another is shown; its editor doesn't answer keys meant for the one on screen.
+    if (hidden) return
     const onKey = (e: KeyboardEvent) => {
       const modDown = platform === 'darwin' ? e.metaKey : e.ctrlKey
       if (!modDown || e.shiftKey || e.altKey) return
@@ -242,7 +274,7 @@ export function FileViewer({ workspaceId, workspacePath, path, line, hasGit }: {
         e.preventDefault()
         setEditing((v) => !v)
         setPreview(false)
-      } else if (e.code === 'KeyS' && editing) {
+      } else if (e.code === 'KeyS' && dirty) {
         e.preventDefault()
         void save()
       }
@@ -342,7 +374,7 @@ export function FileViewer({ workspaceId, workspacePath, path, line, hasGit }: {
   const revert = (block: ChangeBlock) => {
     if (!file) return
     // The text as it is on screen, so the revert keeps anything typed since the last read.
-    setDraft(revertBlock(editing ? draft : file.content, block))
+    setDraft(revertBlock(draft, block))
     setEditing(true)
     setPreview(false)
   }
@@ -405,7 +437,7 @@ export function FileViewer({ workspaceId, workspacePath, path, line, hasGit }: {
             {editing ? t('common.done') : t('common.edit')}
           </Button>
         )}
-        {editing && (
+        {(editing || dirty) && (
           <Button size="sm" variant="primary" icon={<Save size={12} />} onClick={() => void save()} disabled={!dirty} title={`${mod}S`}>
             {t('common.save')}
           </Button>

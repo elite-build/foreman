@@ -148,7 +148,7 @@ describe('Home’s lanes', () => {
     render(<Home />)
     const site = laneNamed('Acme / site')
     expect(site.querySelector('.home-row-name')?.textContent).toBeTruthy()
-    expect([...site.querySelectorAll('.home-row-name')].map((x) => x.textContent)).toContain('build')
+    expect([...site.querySelectorAll('.home-row-name')].map((x) => x.textContent)).toContain('Build the site')
     const atlas = laneNamed('Personal / atlas')
     const stub = atlas.querySelector('.home-lane-stub')!
     expect(stub.textContent).toContain('Nothing running')

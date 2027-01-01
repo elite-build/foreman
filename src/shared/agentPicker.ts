@@ -21,7 +21,8 @@ export interface PickerAgent {
 /** Readiness the picker can't tell from settings alone. */
 export interface PickerReadiness {
   cursor: boolean
-  opencode: boolean
+  // The agents judged by being installed (OpenCode, Antigravity), by id: each one's own check. Not listed: not asked yet, so not ready.
+  installed: Partial<Record<string, boolean>>
   // Each Full agent's own status, once asked; Claude and Codex are worded "Checking" until it arrives.
   statuses?: Partial<Record<string, AgentStatus>>
 }
@@ -29,16 +30,16 @@ export interface PickerReadiness {
 /** The evidence for a Full agent (those whose catalog entry says how it is judged); undefined for every other agent. */
 export function pickerEvidence(id: string, readiness: PickerReadiness): AgentReadiness | undefined {
   if (!catalogAgent(id)?.readiness) return undefined
-  return agentReadiness(id, { status: readiness.statuses?.[id], keySaved: readiness.cursor, installed: readiness.opencode })
+  return agentReadiness(id, { status: readiness.statuses?.[id], keySaved: readiness.cursor, installed: Boolean(readiness.installed[id]) })
 }
 
 // An agent judged by its own status check (Claude, Codex) is always selectable: a signed-out one is labelled and offers sign-in
-// (see pickerEvidence), never blocked. One judged by a saved key (`readiness.cursor`) or by being installed (`readiness.opencode`)
+// (see pickerEvidence), never blocked. One judged by a saved key (`readiness.cursor`) or by being installed (`readiness.installed`)
 // is ready only when that is so.
 function ready(id: string, readiness: PickerReadiness): boolean {
   const evidence = catalogAgent(id)?.readiness
   if (evidence === 'key') return readiness.cursor
-  if (evidence === 'installed') return readiness.opencode
+  if (evidence === 'installed') return Boolean(readiness.installed[id])
   return true
 }
 

@@ -10,3 +10,8 @@
 .schedule-pair > .ui-input { width: 90px; }
 .weekday-row { display: flex; gap: 5px; flex-wrap: wrap; }
 .cron-preview { display: flex; flex-direction: column; gap: 2px; font-family: var(--mono); font-size: var(--text-sm); }
+
+/* What approving a template schedule lets each run do. */
+.schedule-approves { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 0; }
+.schedule-approves dd { margin: 0; min-width: 0; }
+.schedule-approves pre { margin: 0; white-space: pre-wrap; }

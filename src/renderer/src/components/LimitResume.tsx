@@ -162,9 +162,9 @@ function ContinueWithAgents({ session, now }: { session: Session; now: number })
   const view = useStore((s) => s.snapshot!.agentCapabilities)
   const cloud = useStore((s) => Boolean(s.snapshot!.workspaces.find((w) => w.id === session.workspaceId)?.cloud))
   const cursor = useStore((s) => s.snapshot!.agentKeys.CURSOR_API_KEY !== undefined)
-  const opencode = useStore((s) => s.opencodeInstalled)
   const statuses = useAgentStatuses()
-  const listed = pickerGroups(settings.agentPrefs, { cursor, opencode, statuses })
+  const installedAgents = useStore((s) => s.installedAgents)
+  const listed = pickerGroups(settings.agentPrefs, { cursor, installed: installedAgents, statuses })
     .filter((g) => g.level !== 'terminal')
     .flatMap((g) => g.agents)
   // An agent judged by being installed is asked for its own status here: the picker's shared answer for those is OpenCode's.
@@ -194,7 +194,7 @@ function ContinueWithAgents({ session, now }: { session: Session; now: number })
  * another account of the agent has room and the move rule allows it, Continue on that account (never automatic), then Continue with
  * another agent (through the Continue dialog).
  */
-export function PausedCard({ item, session, canAct }: { item: Extract<ChatItem, { kind: 'turn-end' }>; session: Session; canAct: boolean }) {
+export function PausedCard({ item, session, canAct, onDismiss }: { item: Extract<ChatItem, { kind: 'turn-end' }>; session: Session; canAct: boolean; onDismiss?: () => void }) {
   const t = useT()
   const now = Date.now()
   const settings = useStore((s) => s.snapshot!.settings)
@@ -223,7 +223,11 @@ export function PausedCard({ item, session, canAct }: { item: Extract<ChatItem, 
               </Button>
             ))}
             {!run && session.queue.length === 0 && <ContinueWithAgents session={session} now={now} />}
-            {armed && <LinkButton onClick={() => void attempt(() => api.cancelLimitResume(session.id))}>{t('usageLimit.dismiss')}</LinkButton>}
+            {armed ? (
+              <LinkButton onClick={() => void attempt(() => api.cancelLimitResume(session.id))}>{t('usageLimit.dismiss')}</LinkButton>
+            ) : (
+              onDismiss && <LinkButton onClick={onDismiss}>{t('usageLimit.dismiss')}</LinkButton>
+            )}
             {options.length > 0 && <span className="muted small">{t('usageLimit.continueHint', { account: options[0].label })}</span>}
           </>
         )

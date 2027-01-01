@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { gitOut } from '../src/main/git'
-import { cloneRepo, looksLikeCloneUrl, quickStart, repoNameFromUrl } from '../src/main/repoSources'
+import { CLONE_STOPPED, cloneRepo, looksLikeCloneUrl, quickStart, repoNameFromUrl } from '../src/main/repoSources'
 import { makeRepo, tempDir } from './helpers'
 
 describe('clone URLs', () => {
@@ -46,5 +46,22 @@ describe('cloning and quick start', () => {
     expect(existsSync(path.join(dir, 'README.md'))).toBe(true)
     expect(await gitOut(dir, ['log', '--format=%s'])).toBe('Initial commit')
     await expect(quickStart(parent, 'bad name!')).rejects.toThrow(/letters, numbers/)
+  })
+
+  it('stops a clone, and leaves no folder behind', async () => {
+    const source = await makeRepo({ 'a.txt': 'hello\n' })
+    const parent = await tempDir()
+    const stop = new AbortController()
+    stop.abort()
+    await expect(cloneRepo(source, parent, () => {}, undefined, stop.signal)).rejects.toThrow(CLONE_STOPPED)
+    expect(existsSync(path.join(parent, path.basename(source)))).toBe(false)
+  })
+
+  it('commits as the person given, and removes the folder it made when that fails', async () => {
+    const parent = await tempDir()
+    await expect(quickStart(parent, 'site', undefined, { name: 'Ada', email: 'nope', global: false })).rejects.toThrow(/email address/)
+    expect(existsSync(path.join(parent, 'site'))).toBe(false)
+    const dir = await quickStart(parent, 'site', undefined, { name: 'Ada', email: 'ada@example.com', global: false })
+    expect(await gitOut(dir, ['log', '--format=%an <%ae>'])).toBe('Ada <ada@example.com>')
   })
 })

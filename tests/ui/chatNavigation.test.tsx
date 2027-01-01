@@ -384,7 +384,7 @@ describe('tiles', () => {
     fakeState.snapshot.settings = { ...fakeState.snapshot.settings, sidebarSide: 'left', windowLayout: 'tiles' }
     fakeState.chats = { s1: LOG.slice(0, 5) }
     render(<TilesView hidden={false} />)
-    const levels = outline(screen.getByRole('region', { name: 'curie' })).map((h) => h.level)
+    const levels = outline(screen.getByRole('region', { name: 'Login bug' })).map((h) => h.level)
     expect(levels[0]).toBe(2)
     expect(levels.slice(0, 5)).toEqual([2, 3, 4, 5, 5])
     levels.forEach((l, i) => expect(l, `heading ${i}`).toBeLessThanOrEqual((levels[i - 1] ?? 1) + 1))

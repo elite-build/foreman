@@ -304,6 +304,9 @@ export function ToolApprovalPanel({ request, workspacePath, docked, headEnd }: {
   )
 }
 
+/** A question card's answers by request, kept while the request is open (see QuestionPanel). */
+export const questionDrafts = new Map<string, { index: number; choices: Record<number, string[]>; other: Record<number, string> }>()
+
 const isTextField = (el: EventTarget) => el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && !['radio', 'checkbox'].includes(el.type))
 
 /**
@@ -314,9 +317,15 @@ const isTextField = (el: EventTarget) => el instanceof HTMLTextAreaElement || (e
  */
 export function QuestionPanel({ request, docked, headEnd }: { request: QuestionRequest } & Placement) {
   const t = useT()
-  const [index, setIndex] = useState(0)
-  const [choices, setChoices] = useState<Record<number, string[]>>({})
-  const [other, setOther] = useState<Record<number, string>>({})
+  // The answers live outside the card, so a request that takes its place for a while (an approval comes first) finds
+  // them where they were when this one is shown again.
+  const kept = questionDrafts.get(request.id)
+  const [index, setIndex] = useState(kept?.index ?? 0)
+  const [choices, setChoices] = useState<Record<number, string[]>>(kept?.choices ?? {})
+  const [other, setOther] = useState<Record<number, string>>(kept?.other ?? {})
+  useEffect(() => {
+    questionDrafts.set(request.id, { index, choices, other })
+  }, [request.id, index, choices, other])
   const otherInput = useRef<HTMLTextAreaElement>(null)
   const fromId = useId()
   const who = useAsker(request.sessionId, request.subagent)
@@ -343,9 +352,9 @@ export function QuestionPanel({ request, docked, headEnd }: { request: QuestionR
     questions.forEach((q, n) => {
       answers[q.question] = answer(n)
     })
-    void attempt(() => api.respondApproval(request.id, { kind: 'question', answers }))
+    void attempt(async () => (await api.respondApproval(request.id, { kind: 'question', answers }), questionDrafts.delete(request.id)))
   }
-  const skip = () => void attempt(() => api.respondApproval(request.id, { kind: 'question', skipped: true }))
+  const skip = () => void attempt(async () => (await api.respondApproval(request.id, { kind: 'question', skipped: true }), questionDrafts.delete(request.id)))
   const send = t('approval.question.send', { count: questions.length })
   const main =
     done === questions.length
@@ -400,7 +409,10 @@ export function QuestionPanel({ request, docked, headEnd }: { request: QuestionR
       guardMs={docked ? ARRIVAL_GUARD_MS : 0}
       className="approval-panel question"
       onKeyDown={onKeyDown}
-      decline={{ label: t('approval.question.skip'), onAct: skip }}
+      // Esc leaves a text box and does nothing on the card: one key never throws typed answers away. Skipping is the
+      // button, named for how many questions it skips.
+      escDeclines={false}
+      decline={{ label: t('approval.question.skipAll', { count: questions.length }), onAct: skip }}
       main={main}
     >
       <FromSubagent subagent={request.subagent} id={fromId} />

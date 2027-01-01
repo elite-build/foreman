@@ -28,6 +28,7 @@ import {
 import { reposInSpace } from '../../../../shared/organizations'
 import { useT } from '../../i18n'
 import { api, openEmployees, showToast, useStore } from '../../store'
+import { markClean, useUnsaved } from '../../unsaved'
 import { Button, Callout, Card, ChipButton, Disclosure, Field, HardHat, LinkButton, Segmented, Spinner, Status, Switch, Tag, TextArea, TextInput, type HardHatColour } from '../../ui'
 import { CanDo, HatPicker, InstructionsField, WordFields, type Wearers } from './EmployeeFields'
 import type { EmployeesData } from './EmployeesView'
@@ -84,6 +85,8 @@ export function NewEmployeePage({ orgId, data }: { orgId: string; data: Employee
 }
 
 /** Write your own: today's describe → Generate or Use my words → draft → Create, unchanged. */
+const UNSAVED_NEW = 'employee-new'
+
 function WriteYourOwn({ orgId, data }: { orgId: string; data: EmployeesData }) {
   const t = useT()
   const snapshot = useStore((s) => s.snapshot!)
@@ -188,18 +191,21 @@ function WriteYourOwn({ orgId, data }: { orgId: string; data: EmployeesData }) {
   }
 
   // Saved as a draft, then its own page: the plan, with Approve <name> in its header (§5.3).
-  const create = async () => {
-    if (!draft) return
+  const create = async (): Promise<boolean> => {
+    if (!draft) return false
     setWorking('create')
     setError('')
     try {
       const created = await api.createEmployee(orgId, draft, {})
       showToast(t('employees.new.created', { name: created.name }))
       data.reload()
+      markClean(UNSAVED_NEW)
       openEmployees({ orgId, page: 'employee', id: created.id })
+      return true
     } catch (err) {
       setError(message(err))
       setWorking(null)
+      return false
     }
   }
 
@@ -210,6 +216,19 @@ function WriteYourOwn({ orgId, data }: { orgId: string; data: EmployeesData }) {
   const canCreate = Boolean(draft) && !nameProblem && !problems.length && working === null
   const describing = !draft || editingWords
   const busy = working !== null
+  // What is typed here asks before X, Back, a crumb or a sidebar row leaves it. Save keeps it as a draft employee,
+  // once there is one to keep (before that, the question's Save says to write it first).
+  const typed = Boolean(description.trim() || other.trim() || traits.length || draft)
+  useUnsaved(UNSAVED_NEW, {
+    scope: 'page',
+    label: draft?.name.trim() ? draft.name : t('employees.new.unsavedLabel'),
+    dirty: typed && working !== 'create',
+    save: async () => {
+      if (canCreate) return create()
+      setError(draft ? (nameError ?? problems[0] ?? t('employees.new.saveNeedsDraft')) : t('employees.new.saveNeedsDraft'))
+      return false
+    }
+  })
 
   return (
     <div className="new-employee">

@@ -9,7 +9,8 @@ import type { PlainKey } from '../../../../shared/i18n'
 import type { Settings } from '../../../../shared/types'
 import { useT, type RendererT } from '../../i18n'
 import { api, attempt, timeAgo, useStore } from '../../store'
-import { Button, RadioList, Segmented, Status } from '../../ui'
+import { Button, LinkButton, RadioList, Segmented, Status } from '../../ui'
+import { openWhatsNew } from '../WhatsNew'
 import { resetSettings, Row, saveSettings, Section, ToggleRow, useSettings } from './controls'
 
 const DEFAULTS = { checkForUpdates: true, updateInterval: 'every-4-hours', updateMode: 'download', updateChannel: 'stable' } satisfies Partial<Settings>
@@ -128,6 +129,12 @@ function UpdateStatusRow({ installable }: { installable: boolean }) {
           {!checking && found?.state === 'current' && <Status tone="ok" label={t('settings.general.checkForUpdates.upToDate')} />}
           {!checking && found?.state === 'failed' && <Status tone="error" label={t('settings.general.checkForUpdates.failed')} />}
           {!checking && found?.state === 'available' && found.version && <Status tone="info" label={t('update.available', { version: found.version })} />}
+          {/* The offered release's notes, here as well as on the sidebar's card. */}
+          {!checking && found?.state === 'available' && found.version && (
+            <LinkButton size="sm" onClick={() => openWhatsNew(found.version!)}>
+              {t('update.whatsNew')}
+            </LinkButton>
+          )}
           {!checking && found?.state === 'available' && found.url && !offered && (
             <Button
               size="sm"
@@ -142,6 +149,12 @@ function UpdateStatusRow({ installable }: { installable: boolean }) {
         </div>
       }
     >
+      {/* This version's notes, any time after the toast that offered them has gone. */}
+      {version && (
+        <Button size="sm" variant="ghost" onClick={() => openWhatsNew(version)}>
+          {t('settings.general.updates.whatsNewHere', { version })}
+        </Button>
+      )}
       <Button size="sm" disabled={checking} onClick={() => void check()}>
         {t(checking ? 'settings.general.checkForUpdates.checking' : 'settings.general.checkForUpdates.checkNow')}
       </Button>

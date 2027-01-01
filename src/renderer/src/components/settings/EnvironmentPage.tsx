@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import type { TFunction } from '../../../../shared/i18n'
 import type { EnvFileInfo, EnvScope, EnvVarRow, EnvView } from '../../../../shared/types'
 import { useT } from '../../i18n'
-import { api, attempt, openSettingsPage, useStore } from '../../store'
+import { api, attempt, openSettingsPage, showToast, useStore } from '../../store'
 import { Button, Disclosure, IconButton, LinkButton, Tag, TextInput } from '../../ui'
 import { flashSaved, MaskedValue, Row, rowDomId, Section, useEmbedded } from './controls'
 import { AddVariableSheet, DOCUMENTED_ENV_VARS, documentedDescription, EditVariableSheet, fileName, ViewVariableSheet } from './EnvSheet'
@@ -70,10 +70,22 @@ export function EnvironmentPage({ scope }: { scope: EnvScope }) {
   const unsetDocumented = DOCUMENTED_ENV_VARS.filter((d) => !ownKeys.has(d.key))
 
   const remove = async (key: string) => {
+    // Read a stored value first, so Undo can put it back (one from an env file is left to its file).
+    const stored = own.some((r) => r.key === key && r.origin === 'saved')
+    const was = stored ? await api.revealEnvVar(stableScope, key, 'own').catch(() => null) : null
     const done = await attempt(async () => (await api.setEnvVars(stableScope, [{ key, value: null }]), true))
     if (!done) return
     flashSaved()
     void load()
+    if (was !== null)
+      showToast(t('settings.env.deleted', { key }), 'info', {
+        action: {
+          label: t('common.undo'),
+          run: () => void attempt(async () => (await api.setEnvVars(stableScope, [{ key, value: was }]), true)).then((back) => {
+            if (back) void load()
+          })
+        }
+      })
   }
 
   // On the user page values from env files are read-only; a repository can override them.

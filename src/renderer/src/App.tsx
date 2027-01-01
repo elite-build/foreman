@@ -19,6 +19,7 @@ import { AutomationsView } from './components/automations/AutomationsView'
 import { AssistantView } from './components/assistant/AssistantView'
 import { FactoryView } from './components/factory/FactoryView'
 import { PhoneSetupDialog } from './components/phone/PhoneSetupDialog'
+import { LeaveDialog } from './components/LeaveDialog'
 import { RemoteBanner } from './components/computers/RemoteBanner'
 import { BrowserBanner } from './components/computers/BrowserBanner'
 import { ControlRequestDialog } from './components/computers/ControlRequestDialog'
@@ -311,6 +312,7 @@ export function App() {
       {addRepoDialog === 'quick-start' && <QuickStartDialog />}
       {makeRepoDir && <MakeRepoDialog key={makeRepoDir} dir={makeRepoDir} />}
       {createOrganizationOpen && <CreateOrganizationDialog />}
+      <LeaveDialog />
       <Overlays />
       <Announcer />
       <TextContextMenu />

@@ -2,15 +2,15 @@
 // at a time from main, or with "Changed only" just the changed files and the
 // folders that hold them. Counts on folders come from the diff the Changes
 // tab already has. Clicking a file opens it in the file viewer.
-import { ChevronDown, ChevronRight, File, FileCode, FileImage, FileText, Folder, FolderOpen } from 'lucide-react'
+import { ChevronDown, ChevronRight, Copy, File, FileCode, FileImage, FilePlus, FileText, Folder, FolderOpen, FolderPlus, Pencil, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { changedTree, folderStats, type ChangedFile, type ChangedNode, type ChangeStat, type DirListing } from '../../../shared/fileTree'
 import { previewFormat } from '../../../shared/imageInfo'
 import type { DiffFile, WorkspaceDiff } from '../../../shared/types'
 import { useT } from '../i18n'
-import { api } from '../store'
+import { api, attempt, showToast } from '../store'
 import { StatusIcon } from './Changes'
-import { Button, Spinner, Switch, Tree, TreeItem } from '../ui'
+import { Button, ContextMenu, Dialog, Field, IconButton, MenuItem, MenuSeparator, Spinner, Switch, TextInput, Tree, TreeItem } from '../ui'
 import { DiffBadge } from './Sidebar'
 import './files.css'
 
@@ -90,9 +90,12 @@ export function FilesTree({
   selected,
   reloadKey,
   onOpen,
-  actions
+  actions,
+  hasGit = true
 }: {
   workspaceId: string
+  // False for a folder outside Git: there is no diff to wait for, so every file is listed at once and Changed only isn't offered.
+  hasGit?: boolean
   // The side panel's refresh, at the end of the first row (Three panes and Tiles).
   actions?: ReactNode
   diff: WorkspaceDiff | null
@@ -105,11 +108,14 @@ export function FilesTree({
   const t = useT()
   const chosen = useChangedOnly(workspaceId)
   // Until the user picks, Changed only is on when the workspace has changes (undefined while the diff loads).
-  const changedOnly = chosen ?? (diff ? diff.files.length > 0 : undefined)
+  const changedOnly = !hasGit ? false : chosen ?? (diff ? diff.files.length > 0 : undefined)
   const [folders, setFolders] = useState<Record<string, Folder>>({})
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set())
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set())
   const [total, setTotal] = useState<number | null>(null)
+  // A row's menu (right-click, Shift+F10 or the context-menu key), and the name being asked for New file, New folder or Rename.
+  const [menu, setMenu] = useState<{ path: string; dir: boolean; x: number; y: number } | null>(null)
+  const [naming, setNaming] = useState<{ kind: 'file' | 'folder' | 'rename'; at: string } | null>(null)
   const foldersRef = useRef(folders)
   foldersRef.current = folders
 
@@ -202,18 +208,41 @@ export function FilesTree({
     else setExpanded(flip)
   }
   const open = (path: string) => onOpen(path, byPath.get(path))
+  const parentOf = (path: string) => path.split('/').slice(0, -1).join('/')
+  // After a change, the folders it touched are read again (and the count with them).
+  const reread = (...dirs: string[]) => {
+    for (const dir of new Set(dirs)) if (foldersRef.current[dir]) void load(dir)
+    loadTotal()
+  }
+  const menuAt = (path: string, dir: boolean, el: HTMLElement) => {
+    const box = el.getBoundingClientRect()
+    setMenu({ path, dir, x: box.left + 24, y: box.bottom })
+  }
+  const trash = (path: string) =>
+    void attempt(async () => {
+      await api.trashWorkspaceEntry(workspaceId, path)
+      showToast(t('files.action.trashed', { name: path.split('/').pop() ?? path }))
+      reread(parentOf(path))
+    })
 
   const count = total === null ? null : changedOnly ? t('files.shownOf', { shown: files.length, total }) : t('files.total', { count: total })
 
   return (
     <div className="files-tab">
       <div className="tree-tools">
-        <label className="tree-toggle" title={t('files.changedOnlyTitle')}>
-          <Switch checked={Boolean(changedOnly)} disabled={changedOnly === undefined} onChange={(on) => setChangedOnly(workspaceId, on)} label={t('files.changedOnly')} />
-          {t('files.changedOnly')}
-        </label>
+        {hasGit ? (
+          <label className="tree-toggle" title={t('files.changedOnlyTitle')}>
+            <Switch checked={Boolean(changedOnly)} disabled={changedOnly === undefined} onChange={(on) => setChangedOnly(workspaceId, on)} label={t('files.changedOnly')} />
+            {t('files.changedOnly')}
+          </label>
+        ) : (
+          <span className="faint small">{t('files.everyFile')}</span>
+        )}
         <span className="spacer" />
         {count && <span className="faint small">{count}</span>}
+        <IconButton label={t('files.action.newFile')} onClick={() => setNaming({ kind: 'file', at: '' })}>
+          <FilePlus size={13} />
+        </IconButton>
         {actions}
       </div>
       {changedOnly === undefined && (
@@ -227,7 +256,29 @@ export function FilesTree({
       {entries.length > 0 && (
         <Tree className="files-tree" label={t('files.treeLabel')} rows={treeRows} onToggle={toggle} onOpen={open}>
           {entries.map((r) => (
-            <TreeItem key={r.path} path={r.path} selected={selected === r.path} title={r.path} className={`file-node ${r.file ? 'changed' : ''}`}>
+            <TreeItem
+              key={r.path}
+              path={r.path}
+              selected={selected === r.path}
+              title={r.path}
+              className={`file-node ${r.file ? 'changed' : ''}`}
+              onContextMenu={(e) => {
+                e.preventDefault()
+                setMenu({ path: r.path, dir: r.dir, x: e.clientX, y: e.clientY })
+              }}
+              onKeyDown={(e) => {
+                if ((e.key === 'F10' && e.shiftKey) || e.key === 'ContextMenu') {
+                  e.preventDefault()
+                  menuAt(r.path, r.dir, e.currentTarget)
+                } else if (e.key === 'F2') {
+                  e.preventDefault()
+                  setNaming({ kind: 'rename', at: r.path })
+                } else if (e.key === 'Delete') {
+                  e.preventDefault()
+                  trash(r.path)
+                }
+              }}
+            >
               {r.dir ? r.expanded ? <ChevronDown size={12} className="file-node-chev" /> : <ChevronRight size={12} className="file-node-chev" /> : <span className="file-node-chev" />}
               {r.file ? <StatusIcon status={r.file.status} /> : r.dir ? r.expanded ? <FolderOpen size={14} className="file-node-icon" /> : <Folder size={14} className="file-node-icon" /> : <FileKindIcon name={r.name} />}
               <span className="file-node-name">{r.name}</span>
@@ -263,6 +314,49 @@ export function FilesTree({
           </div>
         )
       )}
+      {menu && (
+        <ContextMenu x={menu.x} y={menu.y} label={t('files.action.menu', { name: menu.path })} onClose={() => setMenu(null)}>
+          <MenuItem icon={<FilePlus size={14} />} onSelect={() => setNaming({ kind: 'file', at: menu.dir ? menu.path : parentOf(menu.path) })}>
+            {t('files.action.newFile')}
+          </MenuItem>
+          <MenuItem icon={<FolderPlus size={14} />} onSelect={() => setNaming({ kind: 'folder', at: menu.dir ? menu.path : parentOf(menu.path) })}>
+            {t('files.action.newFolder')}
+          </MenuItem>
+          <MenuSeparator />
+          <MenuItem icon={<Pencil size={14} />} onSelect={() => setNaming({ kind: 'rename', at: menu.path })}>
+            {t('files.action.rename')}
+          </MenuItem>
+          <MenuItem icon={<Copy size={14} />} onSelect={() => void attempt(() => navigator.clipboard.writeText(menu.path))}>
+            {t('files.action.copyPath')}
+          </MenuItem>
+          <MenuSeparator />
+          <MenuItem variant="danger" icon={<Trash2 size={14} />} description={t('files.action.trashHint')} onSelect={() => trash(menu.path)}>
+            {t('files.action.trash')}
+          </MenuItem>
+        </ContextMenu>
+      )}
+      {naming && (
+        <NameDialog
+          kind={naming.kind}
+          initial={naming.kind === 'rename' ? (naming.at.split('/').pop() ?? '') : ''}
+          folder={naming.kind === 'rename' ? parentOf(naming.at) : naming.at}
+          onClose={() => setNaming(null)}
+          onDone={async (name) => {
+            const folder = naming.kind === 'rename' ? parentOf(naming.at) : naming.at
+            const target = folder ? `${folder}/${name}` : name
+            const done = await attempt(async () => {
+              if (naming.kind === 'rename') await api.renameWorkspaceEntry(workspaceId, naming.at, target)
+              else await api.createWorkspaceEntry(workspaceId, target, naming.kind)
+              return true
+            })
+            if (!done) return
+            setNaming(null)
+            if (folder && naming.kind !== 'rename') setExpanded((set) => new Set([...set, folder]))
+            reread(folder)
+            if (naming.kind === 'file') onOpen(target)
+          }}
+        />
+      )}
       {changedOnly && diff?.truncated && <div className="panel-empty faint">{t('files.diffTruncated')}</div>}
       <div className="tree-foot faint small">
         {changedOnly
@@ -272,5 +366,57 @@ export function FilesTree({
           : changedOnly === false && t('files.ignoredNote')}
       </div>
     </div>
+  )
+}
+
+/** The name for New file, New folder or Rename, in the folder it goes in. */
+function NameDialog({ kind, initial, folder, onClose, onDone }: { kind: 'file' | 'folder' | 'rename'; initial: string; folder: string; onClose: () => void; onDone: (name: string) => Promise<void> }) {
+  const t = useT()
+  const [name, setName] = useState(initial)
+  const [working, setWorking] = useState(false)
+  const clean = name.trim()
+  const bad = clean.includes('/') || clean.includes('\\') || clean === '.' || clean === '..'
+  const ready = Boolean(clean) && !bad && clean !== initial && !working
+  const submit = async () => {
+    if (!ready) return
+    setWorking(true)
+    await onDone(clean)
+    setWorking(false)
+  }
+  const title = kind === 'rename' ? t('files.action.renameTitle', { name: initial }) : kind === 'folder' ? t('files.action.newFolder') : t('files.action.newFile')
+  return (
+    <Dialog
+      title={title}
+      description={folder ? <span className="mono">{folder}/</span> : undefined}
+      closeLabel={t('common.cancel')}
+      onClose={onClose}
+      footer={
+        <>
+          <Button onClick={onClose}>{t('common.cancel')}</Button>
+          <Button variant="primary" disabled={!ready} onClick={() => void submit()}>
+            {kind === 'rename' ? t('files.action.rename') : t('files.action.create')}
+          </Button>
+        </>
+      }
+    >
+      <Field label={t('files.action.name')} error={bad ? t('files.action.badName') : undefined}>
+        {(control) => (
+          <TextInput
+            {...control}
+            mono
+            autoFocus
+            spellCheck={false}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                e.preventDefault()
+                void submit()
+              }
+            }}
+          />
+        )}
+      </Field>
+    </Dialog>
   )
 }

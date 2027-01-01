@@ -4,6 +4,7 @@ import type { PlainKey } from '../../../../shared/i18n'
 import { channelSlug, projectSlug, type PartState, type PartStatus, type Project, type ProjectPlan, type ProjectWait } from '../../../../shared/projects'
 import type { useT } from '../../i18n'
 import type { StatusTone } from '../../ui'
+import type { EmployeeTask } from '../../../../shared/employeeWork'
 
 type T = ReturnType<typeof useT>
 
@@ -50,6 +51,22 @@ export const projectChannel = (p: Pick<Project, 'slug' | 'name'>) => channelName
 export function partTitle(project: Pick<Project, 'plan' | 'plans'>, partId: string | undefined): string {
   if (!partId) return ''
   return (project.plan ?? project.plans.at(-1))?.parts.find((p) => p.id === partId)?.title ?? partId
+}
+
+/**
+ * A running step whose task is held, not run: at its account's usage limit (with when it is tried again), or because
+ * its employee is paused. Null when no step is held that way, so the stage's own word stands.
+ */
+export function heldStep(project: Pick<Project, 'phase' | 'steps' | 'plan' | 'plans'>, tasks: readonly EmployeeTask[] | undefined): { kind: 'usage-limit' | 'paused'; employeeId: string; part: string; retryAt?: string } | null {
+  if (project.phase === 'closed' || !tasks) return null
+  for (const step of project.steps) {
+    if (step.state !== 'running') continue
+    const task = tasks.find((x) => x.id === step.taskId)
+    if (task?.state !== 'open' || (task.hold !== 'usage-limit' && task.hold !== 'paused')) continue
+    const part = step.kind === 'part' ? partTitle(project, step.partId) : ''
+    return { kind: task.hold, employeeId: step.employeeId, part, ...(task.limitHold?.retryAt ? { retryAt: task.limitHold.retryAt } : {}) }
+  }
+  return null
 }
 
 /**

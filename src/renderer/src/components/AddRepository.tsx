@@ -1,13 +1,14 @@
 // Add repository: open a folder, clone from GitHub or a URL, start a new
 // project, or reopen a recent folder.
 import { Building2, ChevronRight, Clock, Download, FolderOpen, FolderPlus, Globe, Lock, Plus, Search } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { currentSpace, type Organization } from '../../../shared/organizations'
 import { GITHUB_REPOS_LISTED, type GithubRepo, type GitIdentity } from '../../../shared/types'
 import {
   addPlainFolder,
   addRepository,
   api,
+  attempt,
   cloneRepository,
   makeRepository,
   onCloneProgress,
@@ -101,6 +102,10 @@ export function CloneRepoDialog() {
   const [listError, setListError] = useState('')
   const [query, setQuery] = useState('')
   const [cloning, setCloning] = useState(false)
+  // The running clone's id, for Stop; and whether Stop ended it (said plainly, not as a failure).
+  const cloneRun = useRef<string | null>(null)
+  const [stopping, setStopping] = useState(false)
+  const stopped = useRef(false)
   const [log, setLog] = useState<string[]>([])
   const [error, setError] = useState('')
   // With several gh accounts signed in, clone (and link the repo) as a chosen one.
@@ -168,15 +173,26 @@ export function CloneRepoDialog() {
     setError('')
     setLog([])
     const cloneId = `${Date.now()}-${Math.random().toString(36).slice(2)}`
+    cloneRun.current = cloneId
+    stopped.current = false
     const stop = onCloneProgress(cloneId, (line) => setLog((lines) => [...lines.slice(-60), line]))
     try {
       await cloneRepository(url, location.trim(), cloneId, cloneAs, organization?.id)
     } catch (err) {
-      setError(err instanceof Error ? err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : String(err))
+      if (stopped.current) setError(t('addRepo.clone.stopped'))
+      else setError(err instanceof Error ? err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : String(err))
     } finally {
       stop()
+      cloneRun.current = null
+      setStopping(false)
       setCloning(false)
     }
+  }
+  const stopClone = () => {
+    if (!cloneRun.current) return
+    stopped.current = true
+    setStopping(true)
+    void attempt(() => api.cancelClone(cloneRun.current!))
   }
   const onKeyDown = useSubmitShortcut(() => void submit())
 
@@ -194,9 +210,13 @@ export function CloneRepoDialog() {
       }
       footer={
         <>
-          <Button onClick={() => openAddRepoDialog(null)} disabled={cloning}>
-            {t('common.cancel')}
-          </Button>
+          {cloning ? (
+            <Button variant="danger" onClick={stopClone} disabled={stopping}>
+              {stopping ? t('addRepo.clone.stopping') : t('addRepo.clone.stop')}
+            </Button>
+          ) : (
+            <Button onClick={() => openAddRepoDialog(null)}>{t('common.cancel')}</Button>
+          )}
           <Button variant="primary" onClick={() => void submit()} disabled={cloning || !url.trim() || !location.trim()}>
             {cloning ? t('addRepo.clone.cloning') : t('addRepo.clone.submit')} {!cloning && <Kbd>{formatChord('mod+Enter', platform)}</Kbd>}
           </Button>
@@ -287,13 +307,17 @@ export function QuickStartDialog() {
   const [location, setLocation] = useState(organization?.folder ?? settings.cloneDirectory)
   const [working, setWorking] = useState(false)
   const [error, setError] = useState('')
+  // Git has no name and email to commit with: asked here, then Quick start runs again with them.
+  const [identity, setIdentity] = useState<{ name: string; email: string; global: boolean } | null>(null)
+  const identityReady = !identity || (identity.name.trim() !== '' && /^\S+@\S+$/.test(identity.email.trim()))
 
   const submit = async () => {
-    if (working || !name.trim() || !location.trim()) return
+    if (working || !name.trim() || !location.trim() || !identityReady) return
     setWorking(true)
     setError('')
     try {
-      await quickStartRepository(location.trim(), name.trim(), organization?.id)
+      const as = identity ? { name: identity.name.trim(), email: identity.email.trim(), global: identity.global } : undefined
+      if ((await quickStartRepository(location.trim(), name.trim(), organization?.id, as)) === 'needs-identity') setIdentity({ name: '', email: '', global: false })
     } catch (err) {
       setError(err instanceof Error ? err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : String(err))
     } finally {
@@ -311,8 +335,8 @@ export function QuickStartDialog() {
           <Button onClick={() => openAddRepoDialog(null)} disabled={working}>
             {t('common.cancel')}
           </Button>
-          <Button variant="primary" onClick={() => void submit()} disabled={working || !name.trim() || !location.trim()}>
-            {working ? t('newWorkspace.submit.creating') : t('addRepo.quick.submit')} {!working && <Kbd>{formatChord('mod+Enter', platform)}</Kbd>}
+          <Button variant="primary" onClick={() => void submit()} disabled={working || !name.trim() || !location.trim() || !identityReady}>
+            {working ? t('newWorkspace.submit.creating') : identity ? t('addRepo.makeRepo.identity.save') : t('addRepo.quick.submit')} {!working && <Kbd>{formatChord('mod+Enter', platform)}</Kbd>}
           </Button>
         </>
       }
@@ -328,6 +352,12 @@ export function QuickStartDialog() {
           title={t('addRepo.quick.locationTitle')}
           description={name.trim() && location.trim() ? into('addRepo.quick.creates', `${location.replace(/[/\\]+$/, '')}/${name.trim()}`, organization) : undefined}
         />
+        {identity && (
+          <>
+            <p className="faint small">{t('addRepo.makeRepo.identity.body')}</p>
+            <IdentityFields value={identity} onChange={setIdentity} />
+          </>
+        )}
         {error && (
           <Callout tone="error" role="alert" className="add-repo-error">
             {error}
@@ -419,15 +449,14 @@ export function MakeRepoDialog({ dir }: { dir: string }) {
           <>
             <p className="faint small">{t('addRepo.makeRepo.identity.body')}</p>
             <div className="add-repo-body" onKeyDown={onKeyDown}>
-              <Field className="add-repo-section" label={t('addRepo.makeRepo.identity.name')}>
-                {(control) => <TextInput {...control} autoFocus autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} />}
-              </Field>
-              <Field className="add-repo-section" label={t('addRepo.makeRepo.identity.email')}>
-                {(control) => <TextInput {...control} autoComplete="email" inputMode="email" spellCheck={false} value={email} placeholder="you@example.com" onChange={(e) => setEmail(e.target.value)} />}
-              </Field>
-              <Checkbox checked={global} onChange={(e) => setGlobal(e.target.checked)}>
-                {t('addRepo.makeRepo.identity.global')}
-              </Checkbox>
+              <IdentityFields
+                value={{ name, email, global }}
+                onChange={(next) => {
+                  setName(next.name)
+                  setEmail(next.email)
+                  setGlobal(next.global)
+                }}
+              />
             </div>
           </>
         )}
@@ -438,6 +467,24 @@ export function MakeRepoDialog({ dir }: { dir: string }) {
         )}
       </div>
     </Dialog>
+  )
+}
+
+/** Git's name and email to commit with, and whether to keep them for every repository (Make repository, Quick start). */
+function IdentityFields({ value, onChange }: { value: { name: string; email: string; global: boolean }; onChange: (next: { name: string; email: string; global: boolean }) => void }) {
+  const t = useT()
+  return (
+    <>
+      <Field className="add-repo-section" label={t('addRepo.makeRepo.identity.name')}>
+        {(control) => <TextInput {...control} autoFocus autoComplete="name" value={value.name} onChange={(e) => onChange({ ...value, name: e.target.value })} />}
+      </Field>
+      <Field className="add-repo-section" label={t('addRepo.makeRepo.identity.email')}>
+        {(control) => <TextInput {...control} autoComplete="email" inputMode="email" spellCheck={false} value={value.email} placeholder="you@example.com" onChange={(e) => onChange({ ...value, email: e.target.value })} />}
+      </Field>
+      <Checkbox checked={value.global} onChange={(e) => onChange({ ...value, global: e.target.checked })}>
+        {t('addRepo.makeRepo.identity.global')}
+      </Checkbox>
+    </>
   )
 }
 

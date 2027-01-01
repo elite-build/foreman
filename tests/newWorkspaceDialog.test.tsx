@@ -62,7 +62,10 @@ beforeEach(() => {
   fakeApi.pickFiles = vi.fn(async () => ['/tmp/notes.txt'])
   ;(storeModule.openNewWorkspace as ReturnType<typeof vi.fn>).mockClear()
 })
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  fakeState.snapshot.platform = 'win32'
+})
 
 const closed = () => storeModule.openNewWorkspace as ReturnType<typeof vi.fn>
 
@@ -271,6 +274,8 @@ describe('integrations for the new workspace', () => {
         connection({ id: 'sl', service: 'slack', name: 'Acme Slack', agentAccess: 'write', startsOff: true })
       ]
     } as typeof fakeState.snapshot.integrations
+    // On Windows only GitHub's tools reach an agent, so the others can't be switched on there.
+    fakeState.snapshot.platform = 'linux'
     fakeApi.integrationToolCosts = vi.fn(async () => [
       { service: 'linear' as const, tools: 12, tokens: 3400 },
       { service: 'slack' as const, tools: 1, tokens: 90 }
@@ -534,7 +539,7 @@ describe('Write a full prompt', () => {
     const much = screen.getByRole('group', { name: 'How much do you want?' })
     await user.click(within(much).getByRole('radio', { name: 'In my own words' }))
     await user.type(within(much).getByRole('textbox', { name: 'Your answer to: How much do you want?' }), 'Follow the system setting too')
-    await user.click(screen.getByRole('button', { name: 'Write prompt' }))
+    await user.click(screen.getByRole('button', { name: /^Write prompt/ }))
     expect(fakeApi.writePrompt).toHaveBeenLastCalledWith({
       request: 'add dark mode to settings',
       agent: 'claude',
@@ -562,7 +567,7 @@ describe('Write a full prompt', () => {
     await user.click(within(group).getByRole('checkbox', { name: 'No new dependencies' }))
     await user.click(within(group).getByRole('checkbox', { name: 'In my own words' }))
     await user.type(within(group).getByRole('textbox', { name: 'Your answer to: What must stay the same?' }), 'small enough to review at once')
-    await user.click(screen.getByRole('button', { name: 'Write prompt' }))
+    await user.click(screen.getByRole('button', { name: /^Write prompt/ }))
     expect(fakeApi.writePrompt).toHaveBeenLastCalledWith({
       request: 'clean up the settings code',
       agent: 'claude',
@@ -585,9 +590,9 @@ describe('Write a full prompt', () => {
     expect(screen.queryByRole('textbox', { name: /First message/ })).toBeNull()
     expect(screen.getByRole('group', { name: /First message/ }).textContent).toContain('fix the logout bug')
     expect(document.activeElement).toBe(within(asked).getByRole('radio', { name: 'A few minutes' }))
-    expect(within(asked).getByText('0 of 1 answered')).toBeTruthy()
+    expect(within(asked).getByText(/0 of 1 answered/)).toBeTruthy()
     await user.click(within(asked).getByRole('radio', { name: 'About 30 minutes' }))
-    expect(within(asked).getByText('1 of 1 answered')).toBeTruthy()
+    expect(within(asked).getByText(/1 of 1 answered/)).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Edit' }))
     expect(((await message()) as HTMLTextAreaElement).value).toBe('fix the logout bug')
     expect(screen.queryByRole('group', { name: /1 question/ })).toBeNull()
@@ -631,7 +636,7 @@ describe('Write a full prompt', () => {
     await user.type(await message(), 'fix the layout')
     await user.click(write())
     await user.click(within(await screen.findByRole('group', { name: 'Which page?' })).getByRole('radio', { name: 'Settings' }))
-    await user.click(screen.getByRole('button', { name: 'Write prompt' }))
+    await user.click(screen.getByRole('button', { name: /^Write prompt/ }))
     expect(fakeApi.writePrompt).toHaveBeenLastCalledWith({
       request: 'fix the layout',
       agent: 'claude',
