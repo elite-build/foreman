@@ -40,7 +40,7 @@ export function CommandsSection({ query = '' }: { query?: string }) {
     const gone = commands.find((c) => c.id === id)
     void save(commands.filter((c) => c.id !== id)).then((ok) => {
       if (!ok || !gone) return
-      // M17: Undo puts it back where it was.
+      // Undo puts it back where it was.
       showToast(t('commands.deleted', { name: gone.name || gone.command }), 'info', {
         action: {
           label: t('common.undo'),

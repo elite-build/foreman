@@ -219,7 +219,7 @@ export class GitBackupService {
     return this.status()
   }
 
-  /** M18: forget the destination; nothing on the remote is touched, and daily backups stop. */
+  /** Forget the destination; nothing on the remote is touched, and daily backups stop. */
   disconnect(): GitBackupStatus {
     this.deps.store.state.gitBackup = {}
     this.deps.changed()

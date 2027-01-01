@@ -127,12 +127,15 @@ export function Composer({
   workspace,
   active,
   hasHistory,
+  unloaded = false,
   pendingPlan
 }: {
   session: Session
   workspace: Workspace
   active: boolean
   hasHistory: boolean
+  // The chat's messages couldn't be read: nothing is sent until they are.
+  unloaded?: boolean
   pendingPlan?: Extract<ApprovalRequest, { kind: 'plan' }>
 }) {
   const settings = useStore((s) => s.snapshot!.settings)
@@ -142,7 +145,7 @@ export function Composer({
   const flowPersona = flowRun?.steps.at(-1)?.persona
   const repoTemplates = useStore((s) => s.snapshot!.repoTemplates)
   const platform = useStore((s) => s.snapshot!.platform)
-  // M4: a draft typed before a restart comes back, saying so, with Discard.
+  // A draft typed before a restart comes back, saying so, with Discard.
   const [text, setText] = useState(() => readDraft(session.id))
   const [restoredDraft, setRestoredDraft] = useState(() => readDraft(session.id) !== '')
   useEffect(() => {
@@ -168,7 +171,7 @@ export function Composer({
   const [menu, setMenu] = useState<Menu | null>(null)
   const [menuItems, setMenuItems] = useState<{ value: string; label: string; detail?: string }[]>([])
   const [commands, setCommands] = useState<SlashCommandInfo[]>([])
-  // M5: the / menu lists this agent's commands; a switch of agent (or chat) asks again rather than keeping the last one's.
+  // The / menu lists this agent's commands; a switch of agent (or chat) asks again rather than keeping the last one's.
   const commandsFor = useRef(`${session.id}:${session.agent}`)
   // Asked once per chat and agent while the menu is open: a failure is said once, and the menu's next opening asks again.
   const commandsAsked = useRef<string | null>(null)
@@ -418,8 +421,7 @@ export function Composer({
     if (receipt) showToast(receipt)
   }
 
-  // M3: a chat whose saved messages couldn't be read holds Send until they are, so nothing lands on a history nobody sees.
-  const unloaded = useStore((s) => Boolean(s.chatErrors[session.id]))
+  // A chat whose saved messages couldn't be read holds Send until they are, so nothing lands on a history nobody sees.
   const send = async (mode?: SendMode) => {
     const typed = text.trim()
     // Terminal blocks go first, each as a fenced block under its label line, then what was typed.
@@ -443,7 +445,7 @@ export function Composer({
       setSnippets([])
       setTemplateId(undefined)
       const sent = await attempt(async () => (await api.respondApproval(pendingPlan.id, { kind: 'plan', approve: false, feedback: message }), true))
-      // M2: a failed send gives the feedback back, as a failed message does.
+      // A failed send gives the feedback back, as a failed message does.
       if (sent !== true) {
         setText(typed)
         setSnippets(sentSnippets)

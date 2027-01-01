@@ -406,7 +406,7 @@ function MemoryFilePane({ organizationId, path, head, writable }: { organization
       setSaving(false)
     }
   }
-  // H9: an edit not yet saved asks before another file, Esc, a crumb or a sidebar row leaves it.
+  // An edit not yet saved asks before another file, Esc, a crumb or a sidebar row leaves it.
   useUnsaved(`memory:${organizationId}:${path}`, { scope: 'page', label: path, dirty: dirty && conflict === null, save: () => save(file?.blob ?? null) })
 
   const takeTheirs = () => {

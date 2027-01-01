@@ -39,6 +39,8 @@ function holdFrames() {
 
 beforeEach(() => {
   resetFake()
+  // A chat's draft outlives its composer.
+  localStorage.clear()
   fakeState.snapshot.settings.messageSendKey = 'enter'
   fakeState.snapshot.settings.pushToTalk = 'hold'
   fakeApi.sendMessage = vi.fn(async () => 'sent')
@@ -772,7 +774,7 @@ describe('Compact now', () => {
 })
 
 describe('integrations for this workspace', () => {
-  const before = { repos: fakeState.snapshot.repos, integrations: fakeState.snapshot.integrations }
+  const before = { platform: fakeState.snapshot.platform, repos: fakeState.snapshot.repos, integrations: fakeState.snapshot.integrations }
   beforeEach(() => {
     fakeState.snapshot.repos = [{ id: 'r1', name: 'web' }] as never
     fakeState.snapshot.integrations = {
@@ -782,6 +784,8 @@ describe('integrations for this workspace', () => {
       ]
     } as never
     fakeApi.setWorkspaceIntegration = vi.fn(async () => undefined)
+    // On Windows only GitHub's tools reach an agent, so the others can't be switched on there.
+    fakeState.snapshot.platform = 'linux'
     fakeApi.integrationToolCosts = vi.fn(async () => [])
   })
   afterEach(() => Object.assign(fakeState.snapshot, before))

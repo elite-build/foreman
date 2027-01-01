@@ -191,7 +191,7 @@ function Studio({ listing, draft, rename }: { listing?: FlowListing; draft?: Flo
     if (!listing) selectAutomation(`f:${result.flow.id}`)
     return true
   }
-  // H6: the flow's text not yet saved asks before Esc, Back or any navigation leaves it.
+  // The flow's text not yet saved asks before Esc, Back or any navigation leaves it.
   useUnsaved(UNSAVED_ID, { scope: 'page', label: name, dirty: dirty && editable, save })
   const remove = async () => {
     if (!saved.id) return
@@ -199,7 +199,7 @@ function Studio({ listing, draft, rename }: { listing?: FlowListing; draft?: Flo
     if ((await attempt(async () => (await api.deletePersonalFlow(saved.id!), true))) === true) {
       markClean(UNSAVED_ID)
       selectAutomation(null)
-      // M17: Undo saves the flow's text again.
+      // Undo saves the flow's text again.
       showToast(t('flowStudio.deleted', { name }), 'info', {
         action: {
           label: t('common.undo'),

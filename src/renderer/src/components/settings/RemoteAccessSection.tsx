@@ -198,7 +198,7 @@ export function RemoteAccessSection() {
             </Callout>
           </div>
         )}
-        {/* M19: the blocked states in plain words, with the way out here rather than in CLI setting names. */}
+        {/* The blocked states in plain words, with the way out here rather than in CLI setting names. */}
         {needsAddress && (
           <div className="ra-callout">
             <Callout
@@ -214,13 +214,13 @@ export function RemoteAccessSection() {
                 </>
               }
             >
-              {t('settings.remote.needsAddressPlain', { url: settings.mobileUrl })}
+              {t('settings.remote.needsAddress', { url: settings.mobileUrl })}
             </Callout>
           </div>
         )}
         {noTunnels && (
           <div className="ra-callout">
-            <Callout tone="neutral">{t('settings.remote.noTunnelsPlain', { hub })}</Callout>
+            <Callout tone="neutral">{t('settings.remote.noTunnels', { hub })}</Callout>
           </div>
         )}
         {noTunnels && <OwnAddressRow />}
@@ -246,7 +246,7 @@ export function RemoteAccessSection() {
   )
 }
 
-/** M19: this computer's own https address (e.g. from Tailscale Serve), for a hub that doesn't make one. */
+/** This computer's own https address (e.g. from Tailscale Serve), for a hub that doesn't make one. */
 function OwnAddressRow() {
   const t = useT()
   const [url, setUrl] = useState('')

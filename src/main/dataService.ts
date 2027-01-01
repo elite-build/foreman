@@ -128,7 +128,7 @@ export class DataService {
     for (const f of old) await rm(path.join(folder, f), { force: true }).then(() => rm(path.join(folder, f.replace(/\.db$/, '.manifest.json')), { force: true }))
   }
 
-  /** H5: the backups in the backup folder, newest first: when, how big, daily or by hand, and how many messages. */
+  /** The backups in the backup folder, newest first: when, how big, daily or by hand, and how many messages. */
   async listBackups(): Promise<BackupEntry[]> {
     const folder = this.folder()
     const names = await readdir(folder).catch(() => [] as string[])
@@ -166,7 +166,7 @@ export class DataService {
   }
 
   /**
-   * H5: restore a backup at the next start. What is here now is backed up first (so the restore can itself be undone), then
+   * Restore a backup at the next start. What is here now is backed up first (so the restore can itself be undone), then
    * a note names the backup; Store.load copies it over foreman.db before opening it. Returns the safety backup.
    */
   async stageRestore(file: string): Promise<BackupResult> {

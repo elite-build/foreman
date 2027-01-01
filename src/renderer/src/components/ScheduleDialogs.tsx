@@ -58,7 +58,7 @@ export function ScheduleDialog(props: { templateId: string } | { scheduleId: str
   const uid = useId()
   const snapshot = useStore((s) => s.snapshot!)
   const existing = 'scheduleId' in props ? snapshot.schedules.find((s) => s.id === props.scheduleId) : undefined
-  // M13: New schedule (from the Schedules tab) opens with no template: what runs is chosen here first.
+  // New schedule (from the Schedules tab) opens with no template: what runs is chosen here first.
   const choosing = !existing && 'templateId' in props && !props.templateId
   const [pickedTemplate, setPickedTemplate] = useState('')
   const templateId = existing?.templateId ?? ('templateId' in props ? props.templateId || pickedTemplate : '')
@@ -71,7 +71,7 @@ export function ScheduleDialog(props: { templateId: string } | { scheduleId: str
   const runsFlow = flowsOn && target === 'flow'
   const fixedRepo = !runsFlow && template?.source === 'repo' ? template.repoId : undefined
   const [chosenRepo, setRepoId] = useState(existing?.repoId ?? fixedRepo ?? snapshot.repos[0]?.id ?? '')
-  // A3: a repository's own template always runs in its repository, whatever was chosen while a flow was picked (or saved before).
+  // A repository's own template always runs in its repository, whatever was chosen while a flow was picked (or saved before).
   const repoId = fixedRepo ?? chosenRepo
   const repo = snapshot.repos.find((r) => r.id === repoId)
   const [base, setBase] = useState(existing?.baseBranch ?? repo?.defaultBranch ?? 'main')
@@ -218,7 +218,7 @@ export function ScheduleDialog(props: { templateId: string } | { scheduleId: str
           ]}
           onChange={(next) => {
             setTarget(next)
-            // A3: back on a repository's own template, its repository (and that one's base branch) comes back with it.
+            // Back on a repository's own template, its repository (and that one's base branch) comes back with it.
             const fixed = next === 'template' && template?.source === 'repo' ? template.repoId : undefined
             if (fixed && fixed !== chosenRepo) {
               setRepoId(fixed)
@@ -651,7 +651,7 @@ export function ScheduledCard({ repoId }: { repoId?: string }) {
 }
 
 /**
- * M14: what approving a template schedule lets each run do, shown before it is approved: the repository's setup script, its
+ * What approving a template schedule lets each run do, shown before it is approved: the repository's setup script, its
  * check commands, the MCP servers it proposes and the integration accounts a run gets (as main fingerprints them).
  */
 function TemplateApproval({ request }: { request: ScheduleRequest }) {

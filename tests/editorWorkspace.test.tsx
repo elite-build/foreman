@@ -155,7 +155,7 @@ describe('a workspace in three panes', () => {
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1320 })
     setUp('panes')
     render(<WorkspaceView workspaceId="w1" hidden={false} />)
-    const header = screen.getByRole('heading', { name: 'acme' }).closest('header')!
+    const header = screen.getByRole('heading', { name: 'Login bug' }).closest('header')!
     for (const name of ['Note', 'Open']) {
       const button = within(header).getByRole('button', { name })
       expect(button.querySelector('.btn-label')?.textContent).toBe(name)

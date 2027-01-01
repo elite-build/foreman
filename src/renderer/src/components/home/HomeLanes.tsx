@@ -116,7 +116,7 @@ function LaneFacts({ lane, listed, snapshot }: { lane: HomeLane; listed: readonl
 
 /** The lane's last cell: what is quiet in it, and the way to start more. */
 /**
- * H19: a lane without a repository opens New workspace on the one the sidebar's New would (`openNewWorkspace(null)` closes the
+ * A lane without a repository opens New workspace on the one the sidebar's New would (`openNewWorkspace(null)` closes the
  * dialog), and with no repository at all, Add repository.
  */
 function newWorkspaceFrom(repoId: string | null | undefined): void {

@@ -54,7 +54,7 @@ export function FileViewer({
   line?: number
   hasGit: boolean
   hidden?: boolean
-  // H4: whether the file holds unsaved edits, for the tab's mark.
+  // Whether the file holds unsaved edits, for the tab's mark.
   onDirtyChange?: (dirty: boolean) => void
 }) {
   const platform = useStore((s) => s.snapshot!.platform)
@@ -93,7 +93,7 @@ export function FileViewer({
   const { diff, refresh } = useWorkspaceDiff(workspaceId, running, hasGit, 'all')
   const target = picked && (picked === 'new' || openTabs.some((x) => x.id === picked)) ? picked : fallbackTab
   const mod = modKey(platform)
-  // H4: unsaved whatever the mode: Done leaves edit mode, not the edits, so the mark stays and a re-read becomes a conflict.
+  // Unsaved whatever the mode: Done leaves edit mode, not the edits, so the mark stays and a re-read becomes a conflict.
   const dirty = file !== null && !file.binary && !file.tooLarge && draft !== file.content
   const isMarkdown = /\.(md|markdown|mdx)$/i.test(path)
   // #19: PNG, JPEG, GIF, WebP and ICO show only as a picture; an SVG is also text.
@@ -265,7 +265,7 @@ export function FileViewer({
   }
 
   useEffect(() => {
-    // A2: an opened workspace stays mounted while another is shown; its editor doesn't answer keys meant for the one on screen.
+    // An opened workspace stays mounted while another is shown; its editor doesn't answer keys meant for the one on screen.
     if (hidden) return
     const onKey = (e: KeyboardEvent) => {
       const modDown = platform === 'darwin' ? e.metaKey : e.ctrlKey

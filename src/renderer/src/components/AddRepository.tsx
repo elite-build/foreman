@@ -102,7 +102,7 @@ export function CloneRepoDialog() {
   const [listError, setListError] = useState('')
   const [query, setQuery] = useState('')
   const [cloning, setCloning] = useState(false)
-  // H1: the running clone's id, for Stop; and whether Stop ended it (said plainly, not as a failure).
+  // The running clone's id, for Stop; and whether Stop ended it (said plainly, not as a failure).
   const cloneRun = useRef<string | null>(null)
   const [stopping, setStopping] = useState(false)
   const stopped = useRef(false)
@@ -307,7 +307,7 @@ export function QuickStartDialog() {
   const [location, setLocation] = useState(organization?.folder ?? settings.cloneDirectory)
   const [working, setWorking] = useState(false)
   const [error, setError] = useState('')
-  // H2: Git has no name and email to commit with: asked here, then Quick start runs again with them.
+  // Git has no name and email to commit with: asked here, then Quick start runs again with them.
   const [identity, setIdentity] = useState<{ name: string; email: string; global: boolean } | null>(null)
   const identityReady = !identity || (identity.name.trim() !== '' && /^\S+@\S+$/.test(identity.email.trim()))
 

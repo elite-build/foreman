@@ -70,7 +70,7 @@ export function EnvironmentPage({ scope }: { scope: EnvScope }) {
   const unsetDocumented = DOCUMENTED_ENV_VARS.filter((d) => !ownKeys.has(d.key))
 
   const remove = async (key: string) => {
-    // M17: read a stored value first, so Undo can put it back (one from an env file is left to its file).
+    // Read a stored value first, so Undo can put it back (one from an env file is left to its file).
     const stored = own.some((r) => r.key === key && r.origin === 'saved')
     const was = stored ? await api.revealEnvVar(stableScope, key, 'own').catch(() => null) : null
     const done = await attempt(async () => (await api.setEnvVars(stableScope, [{ key, value: null }]), true))

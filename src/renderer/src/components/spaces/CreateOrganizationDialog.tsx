@@ -8,13 +8,13 @@
 // repository (one commit), the team (one more), and moves the ticked repositories with their workspaces and chats.
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import { EMPLOYEE_TEMPLATES, type EmployeeTemplateId } from '../../../../shared/employeeTemplates'
-import { defaultOrganizationFolder, memoryChoices, organizationNameProblem, reposInSpace, type Organization, type OrganizationMemory, type OrganizationNameProblem } from '../../../../shared/organizations'
+import { defaultOrganizationFolder, organizationNameProblem, reposInSpace, type Organization, type OrganizationMemory, type OrganizationNameProblem } from '../../../../shared/organizations'
 import type { PlainKey } from '../../../../shared/i18n'
 import { PROGRAM_MANAGER_NAME } from '../../../../shared/projects'
 import type { Repo } from '../../../../shared/types'
 import { useT } from '../../i18n'
 import { api, openCreateOrganization, setSpace, showToast, useStore } from '../../store'
-import { Button, Callout, Card, Checkbox, Dialog, Field, HardHat, Select, Tag, TextInput } from '../../ui'
+import { Button, Callout, Card, Checkbox, Dialog, Field, HardHat, Tag, TextInput } from '../../ui'
 import { LocationField } from '../AddRepository'
 import { PickedWho, TemplateChips } from './TeamTemplates'
 import './spaces.css'
@@ -73,13 +73,10 @@ export function CreateOrganizationDialog() {
   // Not while it is being made: the organization it is making already has the name.
   const problem = name.trim() && !working ? organizationNameProblem(name, organizations) : null
   const folderPath = folder ?? defaultOrganizationFolder(name, cloneDirectory, repos)
-  // H8: a memory repository the person already has (one Foreman can make an organization's), or a new one (''). A new one
-  // main names `<organization>-memory` (or the next free name), in the organization's folder or beside the others.
-  const [memoryRepo, setMemoryRepo] = useState('')
-  const reusable = memoryChoices(repos, organizations).filter((c) => !c.refusal)
-  const memory: OrganizationMemory = memoryRepo ? { kind: 'existing', repoId: memoryRepo } : { kind: 'auto', parentDir: together ? folderPath.trim() : cloneDirectory }
+  // Main names it `<organization>-memory` (or the next free name), in the organization's folder or beside the others.
+  const memory: OrganizationMemory = { kind: 'auto', parentDir: together ? folderPath.trim() : cloneDirectory }
   const personal = reposInSpace(repos, organizations, null)
-  const ready = Boolean(name.trim()) && !problem && (memory.kind !== 'auto' || Boolean(memory.parentDir.trim())) && !working
+  const ready = Boolean(name.trim()) && !problem && Boolean(memory.parentDir.trim()) && !working
 
   const toggle = (id: string, on: boolean) => {
     const next = new Set(picked)
@@ -209,18 +206,6 @@ export function CreateOrganizationDialog() {
               </div>
             )}
           </div>
-          {reusable.length > 0 && (
-            <Field label={t('spaces.create.memoryLabel')} description={memoryRepo ? t('spaces.create.memoryExistingHint') : t('spaces.create.memoryNewHint')}>
-              {(control) => (
-                <Select
-                  {...control}
-                  value={memoryRepo}
-                  onChange={setMemoryRepo}
-                  options={[{ value: '', label: t('spaces.create.memoryNew') }, ...reusable.map((c) => ({ value: c.repo.id, label: c.repo.name }))]}
-                />
-              )}
-            </Field>
-          )}
           {errorCallout}
         </div>
       ) : (

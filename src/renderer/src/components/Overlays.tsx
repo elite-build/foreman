@@ -108,7 +108,7 @@ export function CommandPalette() {
     }
     for (const w of snapshot.workspaces.filter((x) => x.state !== 'archived')) {
       const repo = snapshot.repos.find((r) => r.id === w.repoId)
-      // M24: found by what the sidebar shows (its purpose) and by its generated name.
+      // Found by what the sidebar shows (its purpose) and by its generated name.
       const purpose = workspacePurpose(w, snapshot.sessions)?.text
       list.push({ id: `ws-${w.id}`, label: purpose ?? w.name, detail: [purpose ? w.name : undefined, repo?.name, w.branch].filter(Boolean).join(' · '), group: t('palette.group.workspaces'), run: close(() => selectWorkspace(w.id)) })
     }

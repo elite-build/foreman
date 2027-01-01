@@ -129,7 +129,7 @@ function UpdateStatusRow({ installable }: { installable: boolean }) {
           {!checking && found?.state === 'current' && <Status tone="ok" label={t('settings.general.checkForUpdates.upToDate')} />}
           {!checking && found?.state === 'failed' && <Status tone="error" label={t('settings.general.checkForUpdates.failed')} />}
           {!checking && found?.state === 'available' && found.version && <Status tone="info" label={t('update.available', { version: found.version })} />}
-          {/* M27: the offered release's notes, here as well as on the sidebar's card. */}
+          {/* The offered release's notes, here as well as on the sidebar's card. */}
           {!checking && found?.state === 'available' && found.version && (
             <LinkButton size="sm" onClick={() => openWhatsNew(found.version!)}>
               {t('update.whatsNew')}
@@ -149,7 +149,7 @@ function UpdateStatusRow({ installable }: { installable: boolean }) {
         </div>
       }
     >
-      {/* M27: this version's notes, any time after the toast that offered them has gone. */}
+      {/* This version's notes, any time after the toast that offered them has gone. */}
       {version && (
         <Button size="sm" variant="ghost" onClick={() => openWhatsNew(version)}>
           {t('settings.general.updates.whatsNewHere', { version })}

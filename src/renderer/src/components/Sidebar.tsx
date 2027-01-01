@@ -141,7 +141,7 @@ export function openTriaged(t: Triage): void {
 // Everything triage needs, read from the store (it lives beside the shared needs-you count now).
 export { useTriageInput }
 
-/** M23: a workspace's own state (pin, unread, labels, status, later): the row's menu and the header's both list it. */
+/** A workspace's own state (pin, unread, labels, status, later): the row's menu and the header's both list it. */
 export function WorkspaceStateItems({ ws }: { ws: Workspace }) {
   const t = useT()
   const unread = useStore((s) => Boolean(s.unread[ws.id]))
@@ -163,7 +163,7 @@ export function WorkspaceStateItems({ ws }: { ws: Workspace }) {
               {t(STATUS_LABEL[status])}
             </MenuRadioItem>
           )).concat(
-            // M23: a status once set can be taken off again.
+            // A status once set can be taken off again.
             ws.status ? [<MenuSeparator key="sep" />, <MenuItem key="clear" onSelect={() => void attempt(() => api.updateWorkspace(ws.id, { status: null }))}>{t('sidebar.menu.clearStatus')}</MenuItem>] : []
           )}
         >
@@ -338,7 +338,7 @@ function WorkspaceRow({ t, index, hideLabel }: { t: Triage; index: number; hideL
         primaryProps={{
           ...card,
           className: 'ws-flow',
-          // M23: F2 renames the focused row, as in a file list.
+          // F2 renames the focused row, as in a file list.
           onKeyDown: (e) => {
             card?.onKeyDown(e)
             if (e.key === 'F2' && !archiving) {
@@ -384,10 +384,10 @@ function WorkspaceRow({ t, index, hideLabel }: { t: Triage; index: number; hideL
                 {index + 1}
               </span>
             )}
-            {/* M23: the row's right-click menu, also behind a button (shown on hover, focus and the selected row). */}
+            {/* The row's right-click menu, also behind a button (shown on hover, focus and the selected row). */}
             <IconButton
               className={`ws-more ${selected ? 'shown' : ''}`}
-              label={tr('sidebar.row.more', { name: shown })}
+              label={tr('sidebar.row.more')}
               aria-haspopup="menu"
               onClick={(e) => {
                 const r = e.currentTarget.getBoundingClientRect()

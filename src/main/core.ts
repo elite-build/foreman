@@ -217,7 +217,7 @@ export interface Host {
   openPath(path: string): Promise<void>
   // #14: show a file selected in File Explorer / Finder.
   revealPath?(path: string): void
-  // H5: quit without asking and start Foreman again (a restored backup is put in place at that start).
+  // Quit without asking and start Foreman again (a restored backup is put in place at that start).
   relaunch?(): void
   // The Files tab's Delete: to the Recycle Bin (Windows) or Trash, so it can come back from there.
   trashPath?(path: string): Promise<void>
@@ -510,7 +510,7 @@ export class Core {
   readonly portability: PortabilityService
   readonly data: DataService
   readonly gitBackup: GitBackupService
-  // H10: the CLI host's background service (index.ts sets it; unset in the demo and in tests).
+  // The CLI host's background service (index.ts sets it; unset in the demo and in tests).
   serviceControl?: ServiceHost
   readonly spotlight: Spotlight
   readonly models: ModelCatalogService
@@ -1917,8 +1917,7 @@ export class Core {
     return resolveGithubLink(this.workspaces.repo(repoId).rootPath, url, ghAs(this.workspaces.accountFor(repoId)))
   }
 
-  /** O2: Settings → Git → Accounts' rows: gitlab.com, then each added host, and the repositories on each. */
-  /** H10: the background service as Settings → Advanced shows it; null without one (the demo). */
+  /** The background service as Settings → Advanced shows it; null without one (the demo). */
   private async backgroundServiceView(): Promise<{ installed: boolean; current: boolean; startedByService: boolean; busy: boolean; rolledBack?: { from: string; to: string; error?: string } } | null> {
     const control = this.serviceControl
     if (!control) return null
@@ -1934,6 +1933,7 @@ export class Core {
     }
   }
 
+  /** O2: Settings → Git → Accounts' rows: gitlab.com, then each added host, and the repositories on each. */
   private async gitlabHostRows(): Promise<GitlabHostRow[]> {
     const configured = this.store.state.settings.gitlabHosts ?? []
     const urls = await Promise.all(this.store.state.repos.map(async (r) => ({ name: r.name, url: await this.workspaces.remoteUrl(r.id).catch(() => null) })))
@@ -2533,7 +2533,7 @@ export class Core {
     if (templatePlaceholders(template.body).length) throw new Error('This template has {{placeholders}} to fill in each time. A scheduled run can’t ask, so write them out first.')
     if (!template.body.trim()) throw new Error('This template is empty.')
     this.workspaces.repo(input.repoId)
-    // A3: a repository's own template runs only in that repository.
+    // A repository's own template runs only in that repository.
     if (template.source === 'repo' && template.repoId && template.repoId !== input.repoId) throw new Error(`“${template.name}” belongs to another repository, so it can only be scheduled there.`)
     const inputs = this.scheduleInputs({ ...input })
     if ('error' in inputs) throw new Error(inputs.error)
@@ -3770,7 +3770,7 @@ export class Core {
     if (name === 'claude-login' || name === 'claude-logout' || name === 'claude-mcp' || name === 'claude-setup-token') {
       const claude = settings.claudeExecutablePath || bundledClaudeExecutable() || 'claude'
       if (name === 'claude-setup-token') return `${shellQuote(claude)} setup-token`
-      // M18: Sign out beside Sign in.
+      // Sign out beside Sign in.
       if (name === 'claude-logout') return `${shellQuote(claude)} auth logout`
       return name === 'claude-mcp' ? `${shellQuote(claude)} /mcp` : `${shellQuote(claude)} auth login`
     }
@@ -4092,7 +4092,7 @@ export class Core {
     addRepo: (path, options) => this.workspaces.addRepo(path, undefined, { plain: Boolean(options?.plain) }),
     cloneRepo: async (url, parentDir, cloneId, account, organizationId) => {
       this.joinable(organizationId)
-      // H1: Stop in the clone dialog ends it (cancelClone).
+      // Stop in the clone dialog ends it (cancelClone).
       const stop = new AbortController()
       this.clones.set(cloneId, stop)
       try {
@@ -4124,7 +4124,7 @@ export class Core {
         const dir = await quickStart(parentDir, name, undefined, identity)
         return { ok: true, repo: await this.added(await this.workspaces.addRepo(dir), parentDir, organizationId) }
       } catch (err) {
-        // H2: no Git name and email to commit with; the folder is gone again, and the dialog asks for them.
+        // No Git name and email to commit with; the folder is gone again, and the dialog asks for them.
         if (err instanceof NeedsIdentityError) return { ok: false, reason: 'needs-identity' }
         throw err
       }
@@ -4159,7 +4159,7 @@ export class Core {
     renameOrganization: async (id, name) => this.organizations.rename(id, name),
     setOrganizationIcon: async (id, icon) => this.organizations.setIcon(id, icon),
     deleteOrganization: async (id) => {
-      // H8: its employees' work stops first; the organization's repositories stay on disk and move to Personal.
+      // Its employees' work stops first; the organization's repositories stay on disk and move to Personal.
       await this.employeeWork.stopOrganization(id, 'The organization was deleted.')
       this.organizations.delete(id)
     },
@@ -4502,7 +4502,7 @@ export class Core {
     mobileInfo: async () => this.requireMobile().info(),
     mobileConfigure: async (enabled, url) => {
       const info = await this.requireMobile().configure(enabled, url)
-      // M19: Settings → Remote access reads these settings from the snapshot, so its blocked state clears at once.
+      // Settings → Remote access reads these settings from the snapshot, so its blocked state clears at once.
       this.changed()
       return info
     },

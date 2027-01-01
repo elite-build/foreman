@@ -54,7 +54,7 @@ export function partTitle(project: Pick<Project, 'plan' | 'plans'>, partId: stri
 }
 
 /**
- * H22: a running step whose task is held, not run: at its account's usage limit (with when it is tried again), or because
+ * A running step whose task is held, not run: at its account's usage limit (with when it is tried again), or because
  * its employee is paused. Null when no step is held that way, so the stage's own word stands.
  */
 export function heldStep(project: Pick<Project, 'phase' | 'steps' | 'plan' | 'plans'>, tasks: readonly EmployeeTask[] | undefined): { kind: 'usage-limit' | 'paused'; employeeId: string; part: string; retryAt?: string } | null {

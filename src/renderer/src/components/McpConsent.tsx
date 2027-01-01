@@ -180,7 +180,7 @@ export function McpSection({ workspaceId }: { workspaceId: string }) {
   }, [workspaceId, consent, stamp])
   if (!view?.proposals.length) return null
   const waiting = view.proposals.some((p) => p.state !== 'approved')
-  // M31: approval can be taken back here, one server at a time; the rest stay as they are.
+  // Approval can be taken back here, one server at a time; the rest stay as they are.
   const withdraw = async (name: string) => {
     const keep = view.proposals.filter((p) => p.state === 'approved' && p.server.name !== name)
     const shown = Object.fromEntries(keep.map((p) => [p.server.name, p.fingerprint]))

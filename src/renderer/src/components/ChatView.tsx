@@ -298,8 +298,16 @@ function shallowSame(a: ChatViewProps, b: ChatViewProps): boolean {
 
 function ChatViewBody({ session, workspace, active, headingLevel = 2, hidden = false }: ChatViewProps) {
   const t = useT()
-  const logged = useHeldStore((s) => s.chats[session.id], hidden) ?? EMPTY
-  const chatError = useStore((s) => s.chatErrors[session.id])
+  // The messages, and why they couldn't be read: one read of the store, kept as the same object while neither changes.
+  const lastRead = useRef<{ log?: ChatItem[]; error?: string }>({})
+  const read = useHeldStore((s) => {
+    const log = s.chats[session.id]
+    const error = s.chatErrors[session.id]
+    if (log === lastRead.current.log && error === lastRead.current.error) return lastRead.current
+    return (lastRead.current = { log, error })
+  }, hidden)
+  const logged = read.log ?? EMPTY
+  const chatError = read.error
   const mode = hidden ? 'hidden' : 'visible'
   // Only the turn running now can still be working; anything an earlier turn left running was stopped with it.
   const everything = useMemo(() => settleStable(logged, session.turnId), [logged, session.turnId])
@@ -749,7 +757,7 @@ function ChatViewBody({ session, workspace, active, headingLevel = 2, hidden = f
                 <span className="include-note-text">{t.rich('chat.includeNote', { revision: <Tag key="r">r{workspace.note.revision}</Tag> })}</span>
               </Checkbox>
             )}
-            <Composer session={session} workspace={workspace} active={active} hasHistory={hasHistory} pendingPlan={plan} />
+            <Composer session={session} workspace={workspace} active={active} hasHistory={hasHistory} unloaded={Boolean(chatError)} pendingPlan={plan} />
           </Activity>
         </>
       )}
@@ -1326,7 +1334,7 @@ function TurnEnd({
   const [confirm, setConfirm] = useState<'retry' | 'only' | null>(null)
   const [outputOpen, setOutputOpen] = useState(false)
   // Docs/agents.md 7.2: the latest turn of a chat paused at a usage limit isn't a failure: it has its own card.
-  // H18: with no resume armed, Dismiss on that card steps back to the failed turn's own card (its error and Restore).
+  // With no resume armed, Dismiss on that card steps back to the failed turn's own card (its error and Restore).
   const [pauseDismissed, setPauseDismissed] = useState(false)
   const paused = !pauseDismissed && Boolean(item.limit) && session.lastTurn?.turnId === item.turnId && session.lastTurn.outcome === 'limit'
   const failed = (item.outcome === 'error' || item.outcome === 'interrupted') && !paused

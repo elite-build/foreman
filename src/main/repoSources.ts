@@ -31,7 +31,7 @@ function isEmptyDir(dir: string): boolean {
   }
 }
 
-/** The message a clone stopped by the person rejects with (H1): the dialog says it plainly, not as a failure. */
+/** The message a clone stopped by the person rejects with: the dialog says it plainly, not as a failure. */
 export const CLONE_STOPPED = 'The clone was stopped. Nothing was added, and the partly downloaded folder was removed.'
 
 /**
@@ -81,7 +81,11 @@ export function cloneRepo(url: string, parentDir: string, onLine: (line: string)
         child.on('close', (code) => {
           signal?.removeEventListener('abort', stop)
           if (stopped) {
-            void rm(dest, { recursive: true, force: true }).finally(() => reject(new Error(CLONE_STOPPED)))
+            // Windows can hold the files for a moment after git ends, so this tries a few times; what it can't remove it names.
+            rm(dest, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).then(
+              () => reject(new Error(CLONE_STOPPED)),
+              () => reject(new Error(`The clone was stopped. Nothing was added, but ${dest} couldn’t be removed; delete it before trying again.`))
+            )
             return
           }
           if (code === 0) return resolve(dest)
@@ -132,8 +136,7 @@ export interface QuickStartSeed {
   message: string
 }
 
-/** A new, empty repository: a folder with git initialised, a README (or the seed's files) and a first commit. */
-/** H2: Quick start's commit needs a Git name and email, and none is set: ask for one and try again. */
+/** Quick start's commit needs a Git name and email, and none is set: ask for one and try again. */
 export class NeedsIdentityError extends Error {
   constructor() {
     super('Git needs your name and email first: run git config --global user.name "Your Name" and git config --global user.email you@example.com')
@@ -141,7 +144,7 @@ export class NeedsIdentityError extends Error {
 }
 
 /**
- * A new repository in parentDir/<name> with one commit. With `identity`, it commits as that person (and sets it globally
+ * A new repository in parentDir/<name>: git initialised, a README (or the seed's files) and a first commit. With `identity`, it commits as that person (and sets it globally
  * when asked). Whatever fails, a folder it made is removed again, so trying again (with a name and email) starts clean.
  */
 export async function quickStart(parentDir: string, name: string, seed?: QuickStartSeed, identity?: GitIdentity): Promise<string> {

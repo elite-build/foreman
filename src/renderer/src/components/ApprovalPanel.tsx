@@ -305,7 +305,7 @@ export function ToolApprovalPanel({ request, workspacePath, docked, headEnd }: {
 }
 
 /** A question card's answers by request, kept while the request is open (see QuestionPanel). */
-const questionDrafts = new Map<string, { index: number; choices: Record<number, string[]>; other: Record<number, string> }>()
+export const questionDrafts = new Map<string, { index: number; choices: Record<number, string[]>; other: Record<number, string> }>()
 
 const isTextField = (el: EventTarget) => el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && !['radio', 'checkbox'].includes(el.type))
 

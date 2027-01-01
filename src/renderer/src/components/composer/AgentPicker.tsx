@@ -214,7 +214,7 @@ export function ModelChooser({ value, onChoose, onEffort, onFast, onClose, label
     const account = m.agent === value.agent && value.instance ? { instance: value.instance } : {}
     onChoose(same ? value : { agent: m.agent, model: m.id, effort: m.defaultEffort, fast: false, ...account })
   }
-  // M22: under a waiting switch to another agent, the controls below belong to that agent's choice, which is sent with it.
+  // Under a waiting switch to another agent, the controls below belong to that agent's choice, which is sent with it.
   const editsPending = Boolean(pending && onPendingChange && pending.agent !== value.agent)
   const target: Loadout = editsPending ? { fast: false, ...pending! } : value
   const targetModel = editsPending ? modelInfo(target.agent, target.model) : model

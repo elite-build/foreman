@@ -62,7 +62,7 @@ export function IntegrationsMenu({ repoId, tools, onChange, look = 'button', sma
   const [open, setOpen] = useState(false)
   const costs = useToolCosts(repoId, open)
   const costOf = (service: RepoIntegrationService) => costs?.find((c) => c.service === service)
-  // H11: on Windows the bridge that carries every integration but GitHub (gh) to agents doesn't run yet, so those switches are
+  // On Windows the bridge that carries every integration but GitHub (gh) to agents doesn't run yet, so those switches are
   // off and say why instead of turning on something that reaches no agent.
   const windows = useStore((s) => s.snapshot!.platform === 'win32')
   const blocked = (x: WorkspaceTool) => windows && x.service !== 'github'

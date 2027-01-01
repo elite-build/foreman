@@ -945,7 +945,7 @@ textarea.tpl-body {
   gap: 2px;
 }
 
-/* H5: Settings → Data's backups, one row each: when and how big, daily or by hand, Show, Restore, Delete. */
+/* Settings → Data's backups, one row each: when and how big, daily or by hand, Show, Restore, Delete. */
 .set-backup-list {
   display: grid;
   gap: 2px;

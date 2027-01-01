@@ -74,7 +74,7 @@ export function TemplatePage({ template }: { template: PromptTemplate }) {
   const remove = () => {
     void saveSettings({ promptTemplates: templates.filter((x) => x.id !== template.id) }).then((ok) => {
       if (!ok) return
-      // M17: a template deleted by one click comes back by one.
+      // A template deleted by one click comes back by one.
       showToast(t('automations.page.templateDeleted', { name }), 'info', {
         action: {
           label: t('common.undo'),
@@ -166,7 +166,7 @@ export function ScheduleOverview() {
     <div className="auto-detail">
       <div className="auto-detail-actions">
         <h2 className="auto-h2">{t('automations.template.schedules')}</h2>
-        {/* M13: a schedule made from here, choosing what runs first, not only from a template's page. */}
+        {/* A schedule made from here, choosing what runs first, not only from a template's page. */}
         <Button size="sm" icon={<CalendarClock size={12} />} onClick={() => openScheduleDialog({ templateId: '' })}>
           {t('automations.schedule.new')}
         </Button>
@@ -258,7 +258,7 @@ function ScheduleRow({ schedule: s, occurrences, named }: { schedule: Schedule; 
 }
 
 /**
- * M13: Run now, and Pause or Resume, on a schedule's row and its page. Resume is for a pause of the person's own; a pause for
+ * Run now, and Pause or Resume, on a schedule's row and its page. Resume is for a pause of the person's own; a pause for
  * changes or failures goes through Review… (approving again), as before.
  */
 function ScheduleActions({ schedule: s, withPause = true }: { schedule: Schedule; withPause?: boolean }) {

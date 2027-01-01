@@ -7,13 +7,14 @@ import '../domShims'
 import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { QuestionPanel, ToolApprovalPanel } from '../../src/renderer/src/components/ApprovalPanel'
+import { questionDrafts, QuestionPanel, ToolApprovalPanel } from '../../src/renderer/src/components/ApprovalPanel'
 import { fakeApi, fakeState, resetFake } from '../rendererStore'
 
 vi.mock('../../src/renderer/src/store', async () => (await import('../rendererStore')).storeModule)
 
 beforeEach(() => {
   resetFake()
+  questionDrafts.clear()
   fakeApi.respondApproval = vi.fn(async () => undefined)
 })
 afterEach(cleanup)

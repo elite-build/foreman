@@ -94,7 +94,7 @@ function ClaudePanel() {
                 primary={view !== null && !view.connected}
                 onDone={() => void state.refresh()}
               />
-              {/* M18: the way back out, beside the way in. */}
+              {/* The way back out, beside the way in. */}
               {view?.connected && <LoginTerminal command="claude-logout" commandLabel="claude auth logout" buttonLabel={t('agentCatalog.agent.signOut')} onDone={() => void state.refresh()} />}
             </>
           )}

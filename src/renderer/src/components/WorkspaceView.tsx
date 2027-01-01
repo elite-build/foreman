@@ -432,7 +432,7 @@ export const WorkspaceView = memo(function WorkspaceView({ workspaceId, hidden }
   const workingTree = scope === 'all' || scope === 'uncommitted'
   const [picking, setPicking] = useState(false)
   const [commitFile, setCommitFile] = useState<CommitFile | null>(null)
-  // H4: a file with unsaved edits asks before this workspace's own tabs replace it. Only these: the workspace stays mounted
+  // A file with unsaved edits asks before this workspace's own tabs replace it. Only these: the workspace stays mounted
   // while another is shown, so switching workspaces loses nothing.
   const leaveFile = (run: () => void) => guardLeave(run, (scope) => scope === `file:${workspaceId}`)
   const [fileDirty, setFileDirty] = useState(false)
@@ -1113,7 +1113,7 @@ export const WorkspaceView = memo(function WorkspaceView({ workspaceId, hidden }
             {toggleAtStart && !chatAside && !asSheet && panelToggle}
             {surfaces.cloud ? <Cloud size={14} className="faint" aria-label={t('cloud.glyph')} /> : <Folder size={14} className="faint" />}
             <span className="header-name" id={headingId} role="heading" aria-level={1}>
-              <WorkspaceNameMenu ws={ws} sessionId={activeId} surfaces={surfaces} />
+              <WorkspaceNameMenu ws={ws} purpose={workspacePurpose(ws, allSessions)?.text} sessionId={activeId} surfaces={surfaces} />
             </span>
             {/* A plain folder (Repo.plain) has no branch. */}
             {ws.branch && (
@@ -1414,7 +1414,8 @@ function LiveBottomPanel({ workspaceId, visible }: { workspaceId: string; visibl
  * Priya, Export, Hand off (once a computer is paired), the browser agents use, and Archive, each saying what it does.
  * The actions that used to be buttons beside the name live here, so the name and branch keep their width.
  */
-function WorkspaceNameMenu({ ws, sessionId, surfaces }: { ws: Workspace; sessionId?: string; surfaces: WorkspaceSurfaces }) {
+// `purpose`: what the sidebar calls it; the generated name heads the menu. From the view, so a hidden one holds it too.
+function WorkspaceNameMenu({ ws, purpose, sessionId, surfaces }: { ws: Workspace; purpose?: string; sessionId?: string; surfaces: WorkspaceSurfaces }) {
   const t = useT()
   const plain = useStore((s) => Boolean(s.snapshot!.repos.find((r) => r.id === ws.repoId)?.plain))
   const reason = useStoreMemo((s) => [ws, s.snapshot!.sessions, t, plain], ([w, sessions, tr, p]) => compareBlockFor(w, sessions, tr, p))
@@ -1422,8 +1423,6 @@ function WorkspaceNameMenu({ ws, sessionId, surfaces }: { ws: Workspace; session
   const browserOn = useStore((s) => Boolean(s.snapshot!.settings.browserControl))
   const pm = useHandToPm(ws.id)
   const branch = ws.branch
-  // M24: the header names it as the sidebar does (its purpose); the generated name heads the menu.
-  const purpose = useStore((s) => workspacePurpose(ws, s.snapshot!.sessions)?.text)
   const copy = (text: string) => void attempt(() => navigator.clipboard.writeText(text))
   // Compare, Hand to Priya, hand-off and the browser need a folder on this computer; a cloud workspace has none.
   const toPm = surfaces.local && pm
@@ -1432,7 +1431,7 @@ function WorkspaceNameMenu({ ws, sessionId, surfaces }: { ws: Workspace; session
   // Hand off moves it to another paired computer, so it waits until there is one.
   const handOff = surfaces.local && !ws.transfer && paired
   const groups = [
-    // M23: the row's own actions (pin, unread, labels, status, later) here too, not only on a right-click of the row.
+    // The row's own actions (pin, unread, labels, status, later) here too, not only on a right-click of the row.
     ws.state !== 'archived' && (
       <MenuGroup label={ws.name}>
         <WorkspaceStateItems ws={ws} />

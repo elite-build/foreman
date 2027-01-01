@@ -164,7 +164,7 @@ export function HomeRow({ t, repoName, space, tile }: { t: Triage; repoName?: st
       <span className="home-row-main">
         <span className="home-row-title">
           <CloudGlyph ws={t.ws} size={12} />
-          {/* M24: what it is for, as the sidebar calls it; the generated name is in the title. */}
+          {/* What it is for, as the sidebar calls it; the generated name is in the title. */}
           <span className="home-row-name" title={workspacePurpose(t.ws, sessions) ? t.ws.name : undefined}>
             {workspacePurpose(t.ws, sessions)?.text ?? t.ws.name}
           </span>

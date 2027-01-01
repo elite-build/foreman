@@ -70,7 +70,7 @@ export function CommitsView({
 }) {
   const t = useT()
   const [list, setList] = useState<BranchCommits | null>(null)
-  // M12: why the list couldn't be read (with Try again), not "Loading commits…" for ever.
+  // Why the list couldn't be read (with Try again), not "Loading commits…" for ever.
   const [failed, setFailed] = useState<string | null>(null)
   const [asked, setAsked] = useState(0)
   const [open, setOpen] = useState<{ sha: string; diff: WorkspaceDiff | null } | null>(null)

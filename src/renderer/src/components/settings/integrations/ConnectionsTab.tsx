@@ -21,7 +21,7 @@ export function ConnectionsTab({ onOpenServer, returnTo, onReturned }: { onOpenS
   const [adding, setAdding] = useState<IntegrationService | null>(null)
   // The sandbox services (remote workspaces) show once those are turned on, or while a connection to one exists, after GitHub as in the mocks.
   const cloudOn = useStore((s) => Boolean(s.snapshot!.settings.cloud?.enabled))
-  // H15: and when reached from Settings → Cloud's setup link, so the link lands on what it promises even with the switch off.
+  // And when reached from Settings → Cloud's setup link, so the link lands on what it promises even with the switch off.
   const askedSandbox = useStore((s) => s.settingsPage?.section === 'integrations' && s.settingsPage.scrollTo === 'sandbox')
   const sandbox = SANDBOX_SERVICES.filter((service) => cloudOn || askedSandbox || connections.some((c) => c.service === service))
   const services: IntegrationService[] = ['github', ...sandbox, ...INTEGRATION_SERVICES.filter((s) => s !== 'github')]

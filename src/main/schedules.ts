@@ -463,7 +463,7 @@ export class ScheduleService {
   }
 
   /**
-   * M13: Run now: one run of an approved schedule at once, outside its times; its next planned time stays. Refused (with
+   * Run now: one run of an approved schedule at once, outside its times; its next planned time stays. Refused (with
    * why) while it is a proposal, paused for review, changed since approval, already running, or too many runs are going.
    */
   runNow(id: string): void {

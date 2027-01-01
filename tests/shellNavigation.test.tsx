@@ -952,7 +952,7 @@ describe('the sidebar’s heading, rows and counts', () => {
     const rows = document.getElementById(fold.getAttribute('aria-controls')!)!
     expect(group.contains(rows) && !rows.hidden).toBe(true)
     // One button: no separate chevron, nothing that opens a page.
-    expect(within(group).getAllByRole('button').filter((b) => !b.classList.contains('ws-flow') && !b.classList.contains('ws-archive'))).toEqual([fold])
+    expect(within(group).getAllByRole('button').filter((b) => !b.classList.contains('ws-flow') && !b.classList.contains('ws-archive') && !b.classList.contains('ws-more'))).toEqual([fold])
     const user = userEvent.setup()
     await user.click(fold)
     fold.focus()

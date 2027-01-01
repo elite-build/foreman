@@ -155,7 +155,7 @@ export const METHOD_SCOPES = {
   browserLinks: 'window', allowBrowser: 'window', forgetBrowser: 'window', browserExtensionFolder: 'window', revealBrowserExtension: 'window',
 
   // Backups and data.
-  backupNow: 'admin', listBackups: 'read', showBackup: 'window', deleteBackup: 'admin', restoreBackup: 'admin', configureGitBackup: 'admin', disconnectGitBackup: 'admin', backgroundService: 'read', setBackgroundService: 'admin', restartBackgroundService: 'admin', createGitBackupGithubRepo: 'admin', gitBackupNow: 'admin', previewGitBackup: 'admin',
+  backupNow: 'admin', listBackups: 'read', showBackup: 'window', deleteBackup: 'admin', restoreBackup: 'window', configureGitBackup: 'admin', disconnectGitBackup: 'admin', backgroundService: 'window', setBackgroundService: 'window', restartBackgroundService: 'window', createGitBackupGithubRepo: 'admin', gitBackupNow: 'admin', previewGitBackup: 'admin',
   restoreGitBackup: 'admin', deleteLegacyFiles: 'admin',
 
   // Devices, phones and paired computers, and moving a workspace to one. The assistant's Run can run any `foreman`

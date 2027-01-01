@@ -562,7 +562,7 @@ describe('Quick start and Clone while an organization with a folder of its own i
     await user.type(screen.getByRole('textbox', { name: 'Name' }), 'site')
     expect(screen.getByText(`Creates ${FOLDER}/site, in Foreman`)).toBeTruthy()
     await user.click(screen.getByRole('button', { name: /Create project/ }))
-    await waitFor(() => expect(spy('quickStartRepository')).toHaveBeenCalledWith(FOLDER, 'site', 'o1'))
+    await waitFor(() => expect(spy('quickStartRepository')).toHaveBeenCalledWith(FOLDER, 'site', 'o1', undefined))
   })
 
   it('use the clone location, in Personal, for an organization without one', () => {

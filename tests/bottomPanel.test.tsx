@@ -128,18 +128,19 @@ describe('the tabs', () => {
   })
 })
 
-describe('a terminal’s name and closing come from its own menu', () => {
+describe('a terminal is named and closed from its tab or its own menu', () => {
   async function startRename(user: ReturnType<typeof userEvent.setup>) {
     await newTerminal(user)
     await user.click(screen.getByRole('button', { name: 'menu rename' }))
     return screen.getByRole('textbox', { name: 'Rename terminal' }) as HTMLInputElement
   }
 
-  it('the tabs have no close buttons', async () => {
+  it('the tab’s × closes the terminal', async () => {
     const user = userEvent.setup()
     render(<BottomPanel workspace={workspace} visible />)
     await newTerminal(user)
-    expect(screen.queryByRole('button', { name: 'Close Terminal 1' })).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Close Terminal 1' }))
+    expect(screen.queryByRole('tab', { name: /Terminal 1/ })).toBeNull()
   })
 
   it('Rename opens a focused field in place of the tab; Enter keeps the name', async () => {

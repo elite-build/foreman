@@ -5,7 +5,7 @@ import { api, useWindowVisible } from '../../store'
 /**
  * Mobile access as the main process sees it, polled: pairing finishes on the phone. Only while the window can be
  * seen (each poll lists the network interfaces in main); the last answer stays until the next. The third value is why the
- * last poll failed (H27), or null; `retry` asks again now.
+ * last poll failed, or null; `retry` asks again now.
  */
 export function useMobileInfo(intervalMs: number): [MobileInfo | null, (next: MobileInfo) => void, string | null, () => void] {
   const [info, setInfo] = useState<MobileInfo | null>(null)

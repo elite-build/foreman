@@ -45,7 +45,7 @@ export function useGitStatus(workspaceId: string, shown: boolean, running: boole
   const visible = useWindowVisible()
   const enabled = shown && visible
   const [status, setStatus] = useState<GitStatus | null>(null)
-  // M12: why the last read failed, or null. With a status already read, the last one stays; without one, this is said.
+  // Why the last read failed, or null. With a status already read, the last one stays; without one, this is said.
   const [error, setError] = useState<string | null>(null)
   const busy = useRef(false)
   const refresh = useCallback(async () => {

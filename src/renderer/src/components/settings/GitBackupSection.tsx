@@ -111,7 +111,7 @@ export function GitBackupSection() {
           <Button size="sm" disabled={busy || !(mode === 'existing' ? remote.trim() : name.trim())} icon={busy ? <Spinner size={13} /> : undefined} onClick={() => void connect()}>
             {mode === 'existing' ? t('settings.gitBackup.connect') : t('settings.gitBackup.createRepo')}
           </Button>
-          {/* M18: a destination can be let go of, not only replaced. */}
+          {/* A destination can be let go of, not only replaced. */}
           {status.config && (
             <Button size="sm" variant="ghost" disabled={busy} onClick={() => void disconnect()}>
               {t('settings.gitBackup.disconnect')}

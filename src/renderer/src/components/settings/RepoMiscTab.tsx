@@ -23,7 +23,7 @@ export function MiscTab({ repo }: { repo: Repo }) {
   return (
     <>
       <Section>
-        {/* M18: a repository's name in Foreman (its folder on disk keeps its own). */}
+        {/* A repository's name in Foreman (its folder on disk keeps its own). */}
         <TextRow
           id="repo-name"
           label={t('repoSettings.name.label')}

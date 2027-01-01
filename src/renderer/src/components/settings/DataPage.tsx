@@ -21,11 +21,11 @@ export function DataPage() {
   const settings = useSettings()
   const [info, setInfo] = useState<DataInfo | null>(null)
   const [backing, setBacking] = useState(false)
-  // H5: the backups in the folder, read with the page and after each change.
+  // The backups in the folder, read with the page and after each change.
   const [backups, setBackups] = useState<BackupEntry[] | null>(null)
   const [restoring, setRestoring] = useState<BackupEntry | null>(null)
   const [deleting, setDeleting] = useState<BackupEntry | null>(null)
-  // A1: turning Keep cleared history off removes what it kept, so it asks first.
+  // Turning Keep cleared history off removes what it kept, so it asks first.
   const [confirmClearOff, setConfirmClearOff] = useState(false)
   const refresh = () => {
     void api.dataInfo().then(setInfo, () => undefined)
@@ -245,7 +245,7 @@ export function DataPage() {
 }
 
 /**
- * H5: Restore from a backup. What is here now is backed up first, so the restore can be undone the same way; then Foreman
+ * Restore from a backup. What is here now is backed up first, so the restore can be undone the same way; then Foreman
  * restarts and opens the backup. Running turns stop with the restart.
  */
 function RestoreDialog({ backup, onClose }: { backup: BackupEntry; onClose: () => void }) {

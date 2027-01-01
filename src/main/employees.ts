@@ -771,7 +771,7 @@ export class EmployeeService {
   }
 
   /**
-   * H24: bring a retired employee back. One that was approved comes back paused (Resume lets it run again); one never
+   * Bring a retired employee back. One that was approved comes back paused (Resume lets it run again); one never
    * approved comes back a draft.
    */
   async bringBack(orgId: string, id: string): Promise<void> {

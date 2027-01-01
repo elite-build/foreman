@@ -144,7 +144,7 @@ interface State {
   browserLinks: BrowserLinkInfo[]
   snapshot: AppSnapshot | null
   chats: Record<string, ChatItem[]>
-  // M3: why a chat's saved messages couldn't be read, by session, until Retry reads them.
+  // Why a chat's saved messages couldn't be read, by session, until Retry reads them.
   chatErrors: Record<string, string>
   approvals: ApprovalRequest[]
   setupLogs: Record<string, string>
@@ -2272,7 +2272,7 @@ export function markAllRead(): void {
   setState({ unread: {}, unreadSessions: {} })
 }
 
-/** M3: read a chat whose saved messages couldn't be read again. What arrived live meanwhile is merged in, as on a first load. */
+/** Read a chat whose saved messages couldn't be read again. What arrived live meanwhile is merged in, as on a first load. */
 export async function retryChat(sessionId: string): Promise<void> {
   const kept = state.chats[sessionId] ?? []
   const { [sessionId]: _kept, ...chats } = state.chats

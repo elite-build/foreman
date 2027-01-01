@@ -56,7 +56,7 @@ vi.mock('../src/renderer/src/heldStore', async (importOriginal) => {
   return {
     useHeldStore: ((selector, held) => {
       const value = real.useHeldStore(selector, held)
-      const items = value as { turnId?: string }[] | undefined
+      const items = (value as { log?: { turnId?: string }[] } | undefined)?.log
       bump(counts.chat, items?.[0]?.turnId?.split(':')[0] ?? 'unknown')
       return value
     }) satisfies typeof real.useHeldStore

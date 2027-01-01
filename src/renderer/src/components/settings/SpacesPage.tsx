@@ -263,7 +263,7 @@ function DeleteOrganizationDialog({ organization, onClose }: { organization: Org
   const repos = useStore((s) => s.snapshot!.repos)
   const organizations = useStore((s) => s.snapshot!.organizations ?? NO_ORGANIZATIONS)
   const count = reposInSpace(repos, organizations, organization.id).length
-  // H8: what deleting it stops, said before it is pressed (main stops the runs and cancels the tasks first).
+  // What deleting it stops, said before it is pressed (main stops the runs and cancels the tasks first).
   const running = useStore((s) => s.snapshot!.employeeWork?.[organization.id]?.runs.length ?? 0)
   const open = useStore((s) => s.snapshot!.employeeWork?.[organization.id]?.tasks.length ?? 0)
   const projects = useStore((s) => s.snapshot!.projects?.[organization.id]?.filter((p) => p.phase !== 'closed').length ?? 0)

@@ -113,7 +113,7 @@ afterEach(() => {
   fakeState.snapshot = original
 })
 
-const header = () => screen.getByRole('heading', { name: 'lisbon' }).closest('header')!
+const header = () => screen.getByRole('heading', { name: 'Fix login redirect' }).closest('header')!
 // Found by its class: hidden, it has no accessible name to find it by.
 const sidePanel = () => document.querySelector<HTMLElement>('aside.side-panel')!
 
@@ -138,7 +138,7 @@ describe('the workspace header at any width', () => {
       width(px)
       setUp()
       render(<WorkspaceView workspaceId="w1" hidden={false} />)
-      expect(within(header()).getByRole('button', { name: 'lisbon' }).getAttribute('aria-haspopup')).toBe('menu')
+      expect(within(header()).getByRole('button', { name: 'Fix login redirect' }).getAttribute('aria-haspopup')).toBe('menu')
       expect(within(header()).getByRole('button', { name: 'Open' })).toBeTruthy()
       for (const name of ['Compare…', 'Export…', 'Hand off…', 'More']) expect(within(header()).queryByRole('button', { name })).toBeNull()
     })
@@ -149,8 +149,8 @@ describe('the workspace header at any width', () => {
     width(1200)
     setUp({}, { pairedDevices: [{ id: 'd1', name: 'Studio', pairedAt: '2026-11-01T00:00:00Z' }] })
     render(<WorkspaceView workspaceId="w1" hidden={false} />)
-    await user.click(within(header()).getByRole('button', { name: 'lisbon' }))
-    const menu = screen.getByRole('menu', { name: 'lisbon' })
+    await user.click(within(header()).getByRole('button', { name: 'Fix login redirect' }))
+    const menu = screen.getByRole('menu', { name: 'Fix login redirect' })
     const items = within(menu).getAllByRole('menuitem')
     expect(items.map((i) => i.querySelector('.ui-menu__label')?.textContent ?? i.textContent)).toEqual(expect.arrayContaining(['Copy branch name', 'Copy path', 'Compare…', 'Export…', 'Hand off…', 'Archive workspace…']))
     expect(within(menu).getByRole('menuitem', { name: /Export…/ }).textContent).toContain('Export this workspace as a .foreman file')
@@ -163,8 +163,8 @@ describe('the workspace header at any width', () => {
     width(1200)
     setUp({}, { pairedDevices: [] })
     render(<WorkspaceView workspaceId="w1" hidden={false} />)
-    await user.click(within(header()).getByRole('button', { name: 'lisbon' }))
-    const menu = screen.getByRole('menu', { name: 'lisbon' })
+    await user.click(within(header()).getByRole('button', { name: 'Fix login redirect' }))
+    const menu = screen.getByRole('menu', { name: 'Fix login redirect' })
     expect(within(menu).getByRole('menuitem', { name: /Export…/ })).toBeTruthy()
     expect(within(menu).queryByRole('menuitem', { name: /Hand off…/ })).toBeNull()
   })

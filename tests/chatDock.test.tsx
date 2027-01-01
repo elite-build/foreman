@@ -9,7 +9,7 @@ import userEvent from '@testing-library/user-event'
 import { useEffect, useReducer } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ChatView } from '../src/renderer/src/components/ChatView'
-import { QuestionPanel } from '../src/renderer/src/components/ApprovalPanel'
+import { questionDrafts, QuestionPanel } from '../src/renderer/src/components/ApprovalPanel'
 import { matchShortcut, SHORTCUTS } from '../src/renderer/src/shortcuts'
 import { announce } from '../src/renderer/src/announce'
 import { fakeApi, fakeState, resetFake } from './rendererStore'
@@ -59,6 +59,7 @@ const messageBox = (root: HTMLElement) => root.querySelector<HTMLTextAreaElement
 
 beforeEach(() => {
   resetFake()
+  questionDrafts.clear()
   vi.mocked(announce).mockClear()
   Object.assign(fakeState, { approvals: [], chats: { s1: [{ kind: 'user', id: 'u1', turnId: 't1', text: 'Fix the login redirect', at }] }, activeSession: { w1: 's1' }, chatJump: null })
   fakeState.snapshot.sessions = [session()]
@@ -171,7 +172,9 @@ describe('questions', () => {
     expect(within(tabs).getAllByRole('tab').map((t) => t.textContent)).toEqual(['not answered yet Expired token', 'not answered yet Tests'])
     // The card is named by the open question, its title; the count isn't said again.
     expect(screen.getByRole('group', { name: 'What happens when the refresh token has expired?' })).toBeTruthy()
-    expect(screen.queryByText(/of 2 answered|2 questions/)).toBeNull()
+    expect(screen.queryByText(/of 2 answered/)).toBeNull()
+    // Skip says how many it skips, as it skips them all.
+    expect(screen.getByRole('button', { name: /^Skip all 2 questions/ })).toBeTruthy()
     // A single choice is a radio list, so it reads as choose one; picking doesn't jump to the next question.
     await user.click(screen.getByRole('radio', { name: 'Sign out' }))
     expect(screen.getByRole('radio', { name: 'Sign out' })).toHaveProperty('checked', true)

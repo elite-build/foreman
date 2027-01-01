@@ -70,7 +70,7 @@ export function ProjectPage({ orgId, project, onChanged }: { orgId: string; proj
   const work = useStore((s) => s.snapshot!.employeeWork?.[orgId])
   const stageStatus = projectStatus(project, t, pmName, projectNeeds(project, work).asks)
   const live = useProjectLive(project)
-  // H22: a step held at a usage limit or by its paused employee is said as such, not as Working beside Nothing running.
+  // A step held at a usage limit or by its paused employee is said as such, not as Working beside Nothing running.
   const held = stageStatus.tone === 'info' && !live.length && !project.paused ? heldStep(project, work?.tasks) : null
   const heldName = held ? (names[held.employeeId] ?? held.employeeId) : ''
   const heldTime = held?.retryAt ? clockTime(Date.parse(held.retryAt), t.locale) : ''

@@ -1,4 +1,4 @@
-// M4: what is typed in a chat's composer, kept in localStorage so it survives a restart. One map for every chat,
+// What is typed in a chat's composer, kept in localStorage so it survives a restart. One map for every chat,
 // the most recently typed first, capped so closed chats don't grow it for ever.
 const KEY = 'foreman.composerDrafts'
 const MAX = 50

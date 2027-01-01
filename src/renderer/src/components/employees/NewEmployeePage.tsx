@@ -216,7 +216,7 @@ function WriteYourOwn({ orgId, data }: { orgId: string; data: EmployeesData }) {
   const canCreate = Boolean(draft) && !nameProblem && !problems.length && working === null
   const describing = !draft || editingWords
   const busy = working !== null
-  // H9: what is typed here asks before X, Back, a crumb or a sidebar row leaves it. Save keeps it as a draft employee,
+  // What is typed here asks before X, Back, a crumb or a sidebar row leaves it. Save keeps it as a draft employee,
   // once there is one to keep (before that, the question's Save says to write it first).
   const typed = Boolean(description.trim() || other.trim() || traits.length || draft)
   useUnsaved(UNSAVED_NEW, {

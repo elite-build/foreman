@@ -137,7 +137,7 @@ function Tile({ workspaceId, triage, focused, hidden, compact }: { workspaceId: 
           ) : (
             running && <Spinner size={13} label={t('workspaceView.tab.running')} />
           )}
-          {/* M24: named by its purpose, as the sidebar names it. */}
+          {/* Named by its purpose, as the sidebar names it. */}
           <span className="header-name" id={headingId} role="heading" aria-level={2} title={purpose ? ws.name : undefined}>
             {purpose ?? ws.name}
           </span>

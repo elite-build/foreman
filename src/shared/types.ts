@@ -1454,8 +1454,8 @@ export interface NoteHit {
   archived: boolean
 }
 
-/** H5: one backup of foreman.db in the backup folder (Settings → Data → Backups). */
-/** H10: the background service that starts Foreman with no window at sign-in, as Settings shows it. */
+/** One backup of foreman.db in the backup folder (Settings → Data → Backups). */
+/** The background service that starts Foreman with no window at sign-in, as Settings shows it. */
 export interface BackgroundServiceView {
   installed: boolean
   // Installed, and it starts this Foreman (false: another copy, an older install or a hand edit).
@@ -2805,7 +2805,7 @@ export interface Api {
   // With an account, clones as that gh account and links the new repo to it. With an organization, the new repo joins
   // it, and Personal's clone location is left as it was.
   cloneRepo(url: string, parentDir: string, cloneId: string, account?: string, organizationId?: string): Promise<Repo>
-  // H1: stop a clone started with this id; it rejects, and its partly downloaded folder is removed.
+  // Stop a clone started with this id; it rejects, and its partly downloaded folder is removed.
   cancelClone(cloneId: string): Promise<void>
   // The user's GitHub repos (most recently pushed first) and gh's preferred clone protocol; as `account` when given.
   githubRepos(account?: string): Promise<{ repos: GithubRepo[]; protocol: 'https' | 'ssh'; error?: string }>
@@ -2817,7 +2817,7 @@ export interface Api {
   remoteUrl(repoId: string): Promise<string | null>
   // A new empty repository in parentDir/<name>, added to Foreman; in the organization, when one is given, as cloneRepo.
   quickStartRepo(parentDir: string, name: string, organizationId?: string): Promise<Repo>
-  // H2: Quick start that says when Git has no name and email (rather than failing), and commits as `identity` when given.
+  // Quick start that says when Git has no name and email (rather than failing), and commits as `identity` when given.
   quickStartRepoAs(parentDir: string, name: string, organizationId?: string, identity?: GitIdentity): Promise<MakeRepoResult>
   // A folder outside git becomes a repository (git init, its current files, a first commit) and is added. Without a Git name and email it commits nothing and answers needs-identity; call again with `identity`.
   makeRepo(dir: string, identity?: GitIdentity): Promise<MakeRepoResult>
@@ -2894,7 +2894,7 @@ export interface Api {
   resumeEmployee(organizationId: string, id: string): Promise<void>
   // It never runs again here; its definition and memory stay in the memory repository.
   retireEmployee(organizationId: string, id: string): Promise<void>
-  // H24: a retired employee comes back paused (approved before) or as a draft.
+  // A retired employee comes back paused (approved before) or as a draft.
   bringBackEmployee(organizationId: string, id: string): Promise<void>
   // Turn one of its triggers off on this computer, or on again (docs/ai-employees.md §8): narrowing only, so its
   // definition and approval don't change; on again, its next planned time is worked out from now.
@@ -3159,7 +3159,7 @@ export interface Api {
   usageReport(days: number): Promise<UsageReport>
   dataInfo(): Promise<DataInfo>
   backupNow(): Promise<BackupResult>
-  // H5: the backups in the backup folder, newest first; delete one; show one in the file manager; restore one. Restore backs
+  // The backups in the backup folder, newest first; delete one; show one in the file manager; restore one. Restore backs
   // up what is here now first, then restarts Foreman on the backup (`restarting` false: this build can't restart itself, so
   // the restore happens at the next start).
   listBackups(): Promise<BackupEntry[]>
@@ -3172,7 +3172,7 @@ export interface Api {
   sendEarlierToLangfuse(days: number): Promise<import('./langfuseExport').LangfuseExportStatus>
   gitBackupStatus(): Promise<GitBackupStatus>
   configureGitBackup(config: GitBackupConfig): Promise<GitBackupStatus>
-  // H10: the background service (`foreman service`) in Settings → Advanced. Null where this Foreman can't have one (the demo).
+  // The background service (`foreman service`) in Settings → Advanced. Null where this Foreman can't have one (the demo).
   backgroundService(): Promise<BackgroundServiceView | null>
   setBackgroundService(on: boolean): Promise<BackgroundServiceView | null>
   restartBackgroundService(): Promise<void>
@@ -3245,7 +3245,7 @@ export interface Api {
   // What saving this request would approve, as it stands now: the fingerprint to send back as `shown`, and the parts in words. Reads only; refuses what saveSchedule would refuse.
   scheduleFingerprint(input: ScheduleRequest): Promise<ScheduleFingerprintView>
   pauseSchedule(id: string): Promise<void>
-  // M13: one run now, outside the schedule's times (its next time stays).
+  // One run now, outside the schedule's times (its next time stays).
   runScheduleNow(id: string): Promise<void>
   resumeSchedule(id: string): Promise<void>
   deleteSchedule(id: string): Promise<void>

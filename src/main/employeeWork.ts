@@ -2401,7 +2401,7 @@ export class EmployeeWorkService {
   }
 
   /**
-   * H8: an organization is being deleted. Its going runs stop as Stop does and every task of it not closed is canceled,
+   * An organization is being deleted. Its going runs stop as Stop does and every task of it not closed is canceled,
    * so nothing keeps running (or starts) for an organization that is gone.
    */
   async stopOrganization(orgId: string, reason: string): Promise<void> {

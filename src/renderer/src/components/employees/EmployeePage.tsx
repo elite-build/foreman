@@ -511,7 +511,7 @@ function EmployeeEdit({ orgId, employee, definition, repos, memory, organization
       setSaving(false)
     }
   }
-  // H9: words typed here ask before X, Back, a crumb or a sidebar row leaves them.
+  // Words typed here ask before X, Back, a crumb or a sidebar row leaves them.
   const dirty = JSON.stringify(draft) !== JSON.stringify(definition)
   useUnsaved(unsavedId, { scope: 'page', label: t('employees.edit.title', { name: employee.name || employee.id }), dirty: dirty && !conflict, save: () => save() })
   return (

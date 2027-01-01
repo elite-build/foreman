@@ -1,4 +1,4 @@
-// Unsaved work, and the one question asked before leaving it (mock 1, "Nothing typed is lost"): Keep editing, Discard
+// Unsaved work, and the one question asked before leaving it: Keep editing, Discard
 // changes or Save. A view with words not yet saved registers them here (useUnsaved); a way out of that view asks
 // guardLeave first. With nothing unsaved in scope the way out runs at once, synchronously, so callers that chain
 // navigation keep working; otherwise it waits for the answer and runs only after Discard, or after every Save succeeded.

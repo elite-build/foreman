@@ -190,7 +190,7 @@ function BackgroundWaitRow() {
 
 /** The `foreman` command: start a workspace from a prompt template in a terminal. */
 /**
- * H10: the background service `foreman service` installs, in the window: on or off, whether it starts this copy, a
+ * The background service `foreman service` installs, in the window: on or off, whether it starts this copy, a
  * restart into it, and an update it had to put back. Absent where there can be none (the demo).
  */
 function BackgroundServiceRow() {
