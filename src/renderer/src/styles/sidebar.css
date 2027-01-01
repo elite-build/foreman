@@ -846,6 +846,8 @@
 .ws-row .ws-more.shown {
   position: static;
   clip-path: none;
+  /* Taller than the line it joins: it overlaps the row's padding, so a selected or hovered row keeps its height. */
+  margin-block: -4px;
 }
 .ws-row:hover .ws-shortcut,
 .ws-row:focus-within .ws-shortcut {

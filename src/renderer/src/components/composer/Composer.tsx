@@ -149,8 +149,13 @@ export function Composer({
   const [text, setText] = useState(() => readDraft(session.id))
   const [restoredDraft, setRestoredDraft] = useState(() => readDraft(session.id) !== '')
   useEffect(() => {
+    // Sent or cleared: forgotten at once, so leaving the chat straight away can't bring a sent message back as a draft.
+    if (!text) {
+      if (readDraft(session.id)) writeDraft(session.id, '')
+      setRestoredDraft(false)
+      return
+    }
     const timer = setTimeout(() => writeDraft(session.id, text), 400)
-    if (!text) setRestoredDraft(false)
     return () => clearTimeout(timer)
   }, [session.id, text])
   const [attachments, setAttachments] = useState<Attachment[]>([])

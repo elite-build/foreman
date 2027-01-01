@@ -51,6 +51,25 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+describe('a draft', () => {
+  it('outlives its composer, says so, and is gone once sent, even when the chat is left straight away', async () => {
+    const user = userEvent.setup()
+    const first = renderComposer()
+    await user.type(box(), 'half a thought')
+    await waitFor(() => expect(localStorage.getItem('foreman.composerDrafts')).toContain('half a thought'))
+    first.unmount()
+    const second = renderComposer()
+    expect(box().value).toBe('half a thought')
+    expect(screen.getByRole('button', { name: 'Discard' })).toBeTruthy()
+    await user.click(box())
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(box().value).toBe(''))
+    second.unmount()
+    renderComposer()
+    expect(box().value).toBe('')
+  })
+})
+
 describe('sending', () => {
   it('Enter sends the message and clears the box', async () => {
     const user = userEvent.setup()

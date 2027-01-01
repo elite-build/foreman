@@ -1309,7 +1309,7 @@ export async function attempt<T>(action: () => Promise<T>): Promise<T | undefine
 }
 
 export function selectWorkspace(id: string | null): void {
-  // Mock 1: a page holding unsaved words (unsaved.ts) asks before it is left.
+  // A page holding unsaved words (unsaved.ts) asks before it is left.
   guardLeave(() => selectWorkspaceNow(id))
 }
 
