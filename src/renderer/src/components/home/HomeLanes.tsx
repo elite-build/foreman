@@ -3,7 +3,8 @@
 // Lanes with nothing for the person are one line each under "Nothing needed here".
 import { useId, type ReactNode } from 'react'
 import { ArrowRight, Bot, FolderGit2, Users } from 'lucide-react'
-import { openAddRepoDialog, openEmployees, openNewWorkspace, setHomeLanesBy, setHomeScope, useStore } from '../../store'
+import { getState, openAddRepoDialog, openEmployees, openNewWorkspace, setHomeLanesBy, setHomeScope, useStore } from '../../store'
+import { newWorkspaceTarget } from '../../../../shared/organizations'
 import { useT, type RendererT } from '../../i18n'
 import { openTriaged } from '../Sidebar'
 import { PrGlyphView } from '../Attention'
@@ -114,6 +115,17 @@ function LaneFacts({ lane, listed, snapshot }: { lane: HomeLane; listed: readonl
 }
 
 /** The lane's last cell: what is quiet in it, and the way to start more. */
+/**
+ * H19: a lane without a repository opens New workspace on the one the sidebar's New would (`openNewWorkspace(null)` closes the
+ * dialog), and with no repository at all, Add repository.
+ */
+function newWorkspaceFrom(repoId: string | null | undefined): void {
+  const s = getState()
+  const target = repoId ?? (s.snapshot ? newWorkspaceTarget(s.snapshot, { space: s.space, picked: s.sidebarView.repo, selectedWorkspaceId: s.selectedWorkspaceId }) : undefined)
+  if (target) openNewWorkspace(target)
+  else openAddRepoDialog('add')
+}
+
 function LaneStub({ lane, only }: { lane: HomeLane; only: boolean }) {
   const t = useT()
   const running = lane.running.length + lane.live.length
@@ -135,7 +147,7 @@ function LaneStub({ lane, only }: { lane: HomeLane; only: boolean }) {
     )
   } else {
     action = (
-      <Button size="sm" onClick={() => openNewWorkspace(lane.repoId ?? null)}>
+      <Button size="sm" onClick={() => newWorkspaceFrom(lane.repoId)}>
         {t('home.lanes.newWorkspace')}
       </Button>
     )

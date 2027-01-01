@@ -7,7 +7,7 @@ import type { BranchCommit, BranchCommits, DiffFile, WorkspaceDiff } from '../..
 import { useT } from '../i18n'
 import { formatDateTime } from '../../../shared/i18n/time'
 import { api, showError, timeAgo } from '../store'
-import { ActionRow, Button, Checkbox, LinkButton, Tag } from '../ui'
+import { ActionRow, Button, Callout, Checkbox, LinkButton, Spinner, Tag } from '../ui'
 import { FileDiffView, StatusIcon } from './Changes'
 import { DiffBadge } from './Sidebar'
 import './diffSource.css'
@@ -70,19 +70,26 @@ export function CommitsView({
 }) {
   const t = useT()
   const [list, setList] = useState<BranchCommits | null>(null)
+  // M12: why the list couldn't be read (with Try again), not "Loading commits…" for ever.
+  const [failed, setFailed] = useState<string | null>(null)
+  const [asked, setAsked] = useState(0)
   const [open, setOpen] = useState<{ sha: string; diff: WorkspaceDiff | null } | null>(null)
   const [ticked, setTicked] = useState<string[]>(picked)
 
   useEffect(() => {
     let live = true
     api.branchCommits(workspaceId).then(
-      (next) => live && setList(next),
-      (err) => live && showError(err)
+      (next) => {
+        if (!live) return
+        setList(next)
+        setFailed(null)
+      },
+      (err) => live && setFailed(err instanceof Error ? err.message : String(err))
     )
     return () => {
       live = false
     }
-  }, [workspaceId, reloadKey])
+  }, [workspaceId, reloadKey, asked])
 
   useEffect(() => {
     if (picking) setTicked(picked)
@@ -100,7 +107,23 @@ export function CommitsView({
   }
 
   if (!list) {
-    const loading = <div className="panel-empty faint">{t('commits.loading')}</div>
+    const loading = failed ? (
+      <Callout
+        tone="error"
+        role="alert"
+        actions={
+          <Button size="sm" onClick={() => setAsked((n) => n + 1)}>
+            {t('common.retry')}
+          </Button>
+        }
+      >
+        {t('commits.loadFailed', { error: failed })}
+      </Callout>
+    ) : (
+      <div className="panel-empty faint">
+        <Spinner size={14} /> {t('commits.loading')}
+      </div>
+    )
     return actions ? (
       <div className="view-head">
         {loading}

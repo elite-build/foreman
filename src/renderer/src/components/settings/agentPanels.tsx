@@ -86,13 +86,17 @@ function ClaudePanel() {
           {auth.mode === 'apiKey' ? (
             <ApiKeyField agent="claude" label={t('agentCatalog.agent.keyLabel', { agent: 'Anthropic' })} keyUrl="https://console.anthropic.com/settings/keys" />
           ) : (
-            <LoginTerminal
-              command="claude-login"
-              commandLabel="claude auth login"
-              buttonLabel={view?.connected ? t('agentCatalog.agent.signInAgain') : t('agentCatalog.signin.signIn')}
-              primary={view !== null && !view.connected}
-              onDone={() => void state.refresh()}
-            />
+            <>
+              <LoginTerminal
+                command="claude-login"
+                commandLabel="claude auth login"
+                buttonLabel={view?.connected ? t('agentCatalog.agent.signInAgain') : t('agentCatalog.signin.signIn')}
+                primary={view !== null && !view.connected}
+                onDone={() => void state.refresh()}
+              />
+              {/* M18: the way back out, beside the way in. */}
+              {view?.connected && <LoginTerminal command="claude-logout" commandLabel="claude auth logout" buttonLabel={t('agentCatalog.agent.signOut')} onDone={() => void state.refresh()} />}
+            </>
           )}
         </div>
       </Row>
@@ -137,6 +141,7 @@ function CodexPanel() {
               <CodexSignIn connected={view?.connected === true} onSignedIn={() => void state.refresh()} />
               {/* Sign-in in the browser is the way in; the terminal stays for a machine where it can't open one. */}
               <LoginTerminal command="codex-login" commandLabel="codex login" buttonLabel={t('agentSettings.codex.useTerminal')} onDone={() => void state.refresh()} />
+              {view?.connected && <LoginTerminal command="codex-logout" commandLabel="codex logout" buttonLabel={t('agentCatalog.agent.signOut')} onDone={() => void state.refresh()} />}
             </>
           )}
         </div>

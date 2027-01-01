@@ -462,17 +462,37 @@ export class ScheduleService {
     for (const old of finished.slice(0, Math.max(0, finished.length - KEEP_OCCURRENCES))) this.occurrences.splice(this.occurrences.indexOf(old), 1)
   }
 
+  /**
+   * M13: Run now: one run of an approved schedule at once, outside its times; its next planned time stays. Refused (with
+   * why) while it is a proposal, paused for review, changed since approval, already running, or too many runs are going.
+   */
+  runNow(id: string): void {
+    const s = this.schedule(id)
+    if (isProposedSchedule(s)) throw new Error(PROPOSED_REFUSAL)
+    if (s.state === 'paused' && s.pausedKind && s.pausedKind !== 'user') throw new Error('Review and approve this schedule to run it.')
+    if (this.checkFingerprint(s)) throw new Error('What this schedule runs changed since it was approved. Review and approve it to run it.')
+    if (this.activeFor(s.id).length) throw new Error('This schedule is running now.')
+    const active = this.occurrences.filter((o) => ACTIVE.includes(o.state)).length
+    if (active >= (this.deps.maxActive ?? GLOBAL_ACTIVE_CAP)) throw new Error('Too many scheduled runs are going at once. Try again when one ends.')
+    const now = this.deps.now()
+    this.launchOccurrence(s, now, now, false)
+  }
+
   private runDue(s: Schedule, planned: number, now: number): void {
     // The fingerprint is checked right before every run, whatever the last look said.
     if (this.checkFingerprint(s)) return
     if (this.activeFor(s.id).length) return this.skip(s, planned, now, 'Skipped: the previous run is still going.')
     const active = this.occurrences.filter((o) => ACTIVE.includes(o.state)).length
     if (active >= (this.deps.maxActive ?? GLOBAL_ACTIVE_CAP)) return this.skip(s, planned, now, 'Skipped: too many scheduled runs are going at once.')
+    this.launchOccurrence(s, planned, now, true)
+  }
 
+  /** Start one run. `advance`: a planned run moves the schedule on to its next time (Run now leaves it). */
+  private launchOccurrence(s: Schedule, planned: number, now: number, advance: boolean): void {
     // Written to disk before anything launches; the next planned time moves on in the same write, so a crash can't run it twice.
     const occurrence: Occurrence = { id: randomUUID(), scheduleId: s.id, plannedAt: this.iso(planned), startedAt: this.iso(now), state: 'starting' }
     this.record(occurrence)
-    this.advance(s, Math.max(now, planned))
+    if (advance) this.advance(s, Math.max(now, planned))
     this.persist()
     // In the background: a slow setup must not hold up the clock for the other schedules.
     void this.deps

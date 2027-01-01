@@ -7,7 +7,7 @@ import { deviceAccess, type MobileDevice } from '../../../../shared/mobile'
 import { timeAgo } from '../../../../shared/i18n/time'
 import { useT } from '../../i18n'
 import { api, attempt, onConnectHub } from '../../store'
-import { ActionRow, Button, Callout, LinkButton, Status } from '../../ui'
+import { ActionRow, Button, Callout, LinkButton, Status, TextInput } from '../../ui'
 import { CopyText } from './AgentAccessSection'
 import { Row, saveSettings, Section, ToggleRow, useSettings } from './controls'
 import './remoteAccess.css'
@@ -198,9 +198,35 @@ export function RemoteAccessSection() {
             </Callout>
           </div>
         )}
-        {(needsAddress || noTunnels || willTunnel) && (
+        {/* M19: the blocked states in plain words, with the way out here rather than in CLI setting names. */}
+        {needsAddress && (
           <div className="ra-callout">
-            <Callout tone="neutral">{needsAddress ? t('settings.remote.needsAddress') : noTunnels ? t('settings.remote.noTunnels', { hub }) : t('settings.remote.tunnelNote')}</Callout>
+            <Callout
+              tone="neutral"
+              actions={
+                <>
+                  <Button size="sm" onClick={() => void attempt(() => api.mobileConfigure(true, settings.mobileUrl))}>
+                    {t('settings.remote.turnOnPrivate')}
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => void attempt(() => api.mobileConfigure(false, ''))}>
+                    {t('settings.remote.forgetAddress')}
+                  </Button>
+                </>
+              }
+            >
+              {t('settings.remote.needsAddressPlain', { url: settings.mobileUrl })}
+            </Callout>
+          </div>
+        )}
+        {noTunnels && (
+          <div className="ra-callout">
+            <Callout tone="neutral">{t('settings.remote.noTunnelsPlain', { hub })}</Callout>
+          </div>
+        )}
+        {noTunnels && <OwnAddressRow />}
+        {willTunnel && (
+          <div className="ra-callout">
+            <Callout tone="neutral">{t('settings.remote.tunnelNote')}</Callout>
           </div>
         )}
         <div className="ra-actions">
@@ -217,5 +243,29 @@ export function RemoteAccessSection() {
     <Section part="remote" title={t('settings.remote.title')} description={t('settings.remote.desc', { hub })}>
       {body}
     </Section>
+  )
+}
+
+/** M19: this computer's own https address (e.g. from Tailscale Serve), for a hub that doesn't make one. */
+function OwnAddressRow() {
+  const t = useT()
+  const [url, setUrl] = useState('')
+  const [busy, setBusy] = useState(false)
+  const save = async () => {
+    setBusy(true)
+    await attempt(() => api.mobileConfigure(true, url))
+    setBusy(false)
+  }
+  return (
+    <Row id="remote-own-address" label={t('settings.remote.ownAddress')} help={t('settings.remote.ownAddressHelp')}>
+      {(control) => (
+        <>
+          <TextInput {...control} mono value={url} placeholder="https://my-computer.tailnet.ts.net" spellCheck={false} onChange={(e) => setUrl(e.target.value)} />
+          <Button size="sm" disabled={busy || !url.trim()} onClick={() => void save()}>
+            {t('settings.remote.useAddress')}
+          </Button>
+        </>
+      )}
+    </Row>
   )
 }

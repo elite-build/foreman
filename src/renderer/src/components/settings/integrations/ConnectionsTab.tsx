@@ -4,8 +4,8 @@ import { MoreHorizontal, Plus } from 'lucide-react'
 import { useState } from 'react'
 import { AGENT_TOOL_SERVICES, INTEGRATION_SERVICES, isSandboxService, SANDBOX_SERVICES, type AgentAccess, type ConnectionView, type IntegrationService, type RepoIntegrationService } from '../../../../../shared/integrations'
 import { useT } from '../../../i18n'
-import { api, attempt, showToast, useStore } from '../../../store'
-import { Button, LinkButton, MenuButton, MenuItem, Segmented, Spinner, Switch, Tag } from '../../../ui'
+import { api, attempt, openSettingsPage, showToast, useStore } from '../../../store'
+import { Button, Callout, LinkButton, MenuButton, MenuItem, Segmented, Spinner, Switch, Tag } from '../../../ui'
 import { flashSaved } from '../controls'
 import { AddConnectionDialog, LangfuseAccess, NotionAccess, ReplaceTokenDialog } from './AddConnectionDialog'
 import { RenameDialog, RemoveDialog, UseInReposDialog } from './ConnectionDialogs'
@@ -21,10 +21,24 @@ export function ConnectionsTab({ onOpenServer, returnTo, onReturned }: { onOpenS
   const [adding, setAdding] = useState<IntegrationService | null>(null)
   // The sandbox services (remote workspaces) show once those are turned on, or while a connection to one exists, after GitHub as in the mocks.
   const cloudOn = useStore((s) => Boolean(s.snapshot!.settings.cloud?.enabled))
-  const sandbox = SANDBOX_SERVICES.filter((service) => cloudOn || connections.some((c) => c.service === service))
+  // H15: and when reached from Settings → Cloud's setup link, so the link lands on what it promises even with the switch off.
+  const askedSandbox = useStore((s) => s.settingsPage?.section === 'integrations' && s.settingsPage.scrollTo === 'sandbox')
+  const sandbox = SANDBOX_SERVICES.filter((service) => cloudOn || askedSandbox || connections.some((c) => c.service === service))
   const services: IntegrationService[] = ['github', ...sandbox, ...INTEGRATION_SERVICES.filter((s) => s !== 'github')]
   return (
     <div className="int-connections">
+      {!cloudOn && askedSandbox && (
+        <Callout
+          tone="info"
+          actions={
+            <LinkButton size="sm" underline onClick={() => openSettingsPage({ section: 'cloud' })}>
+              {t('integrations.sandbox.offLink')}
+            </LinkButton>
+          }
+        >
+          {t('integrations.sandbox.off')}
+        </Callout>
+      )}
       {services.map((service) => {
         const list = connections.filter((c) => c.service === service)
         return (

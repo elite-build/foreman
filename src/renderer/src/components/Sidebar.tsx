@@ -138,49 +138,62 @@ export function openTriaged(t: Triage): void {
 // Everything triage needs, read from the store (it lives beside the shared needs-you count now).
 export { useTriageInput }
 
-function WorkspaceMenu({ ws, x, y, onRename, dismiss }: { ws: Workspace; x: number; y: number; onRename: () => void; dismiss: () => void }) {
+/** M23: a workspace's own state (pin, unread, labels, status, later): the row's menu and the header's both list it. */
+export function WorkspaceStateItems({ ws }: { ws: Workspace }) {
   const t = useT()
   const unread = useStore((s) => Boolean(s.unread[ws.id]))
-  // Hand off moves the workspace to another paired computer, so it waits until there is one.
-  const paired = useStore((s) => (s.snapshot!.pairedDevices?.length ?? 0) > 0)
   const setLabels = labelsOf(ws.labels, useLabels())
   return (
+    <>
+        <MenuItem onSelect={() => void attempt(() => api.updateWorkspace(ws.id, { pinned: !ws.pinned }))}>{ws.pinned ? t('sidebar.menu.unpin') : t('sidebar.menu.pin')}</MenuItem>
+        <MenuItem onSelect={() => markWorkspaceUnread(ws.id, !unread)}>{unread ? t('sidebar.menu.markRead') : t('sidebar.menu.markUnread')}</MenuItem>
+        <MenuSeparator />
+        {/* Labels, Status and Save for later are one line each that opens to the side and says what is set. */}
+        <MenuItem hint={setLabels.length ? `${setLabels[0]!.name}${setLabels.length > 1 ? ` +${setLabels.length - 1}` : ''}` : undefined} submenuLabel={t('labels.title')} submenu={<WorkspaceLabelItems workspaceId={ws.id} current={ws.labels} />}>
+          {t('labels.title')}
+        </MenuItem>
+        <MenuItem
+          hint={ws.status ? t(STATUS_LABEL[ws.status]) : undefined}
+          submenuLabel={t('sidebar.menu.status')}
+          submenu={(Object.keys(STATUS_LABEL) as WorkspaceStatus[]).map((status) => (
+            <MenuRadioItem key={status} checked={ws.status === status} onSelect={() => void attempt(() => api.updateWorkspace(ws.id, { status }))}>
+              {t(STATUS_LABEL[status])}
+            </MenuRadioItem>
+          )).concat(
+            // M23: a status once set can be taken off again.
+            ws.status ? [<MenuSeparator key="sep" />, <MenuItem key="clear" onSelect={() => void attempt(() => api.updateWorkspace(ws.id, { status: null }))}>{t('sidebar.menu.clearStatus')}</MenuItem>] : []
+          )}
+        >
+          {t('sidebar.menu.status')}
+        </MenuItem>
+        <MenuItem
+          submenuLabel={t('later.menu')}
+          submenu={
+            <>
+              {ws.later && <MenuItem onSelect={() => void bringBackNow(ws)}>{t('later.menu.now')}</MenuItem>}
+              {LATER_CHOICES.map((choice) => (
+                <MenuItem key={choice} onSelect={() => void saveForLater(ws, choice, t)}>
+                  {laterChoiceLabel(choice, t)}
+                </MenuItem>
+              ))}
+              {ws.later && <MenuItem onSelect={() => void takeOutOfLater(ws, t)}>{t('later.menu.remove')}</MenuItem>}
+            </>
+          }
+        >
+          {t('later.menu')}
+        </MenuItem>
+    </>
+  )
+}
+
+function WorkspaceMenu({ ws, x, y, onRename, dismiss }: { ws: Workspace; x: number; y: number; onRename: () => void; dismiss: () => void }) {
+  const t = useT()
+  // Hand off moves the workspace to another paired computer, so it waits until there is one.
+  const paired = useStore((s) => (s.snapshot!.pairedDevices?.length ?? 0) > 0)
+  return (
     <ContextMenu x={x} y={y} label={ws.name} onClose={dismiss}>
-      <MenuItem onSelect={onRename}>{t('common.rename')}</MenuItem>
-      <MenuItem onSelect={() => void attempt(() => api.updateWorkspace(ws.id, { pinned: !ws.pinned }))}>{ws.pinned ? t('sidebar.menu.unpin') : t('sidebar.menu.pin')}</MenuItem>
-      <MenuItem onSelect={() => markWorkspaceUnread(ws.id, !unread)}>{unread ? t('sidebar.menu.markRead') : t('sidebar.menu.markUnread')}</MenuItem>
-      <MenuSeparator />
-      {/* Labels, Status and Save for later are one line each that opens to the side and says what is set. */}
-      <MenuItem hint={setLabels.length ? `${setLabels[0]!.name}${setLabels.length > 1 ? ` +${setLabels.length - 1}` : ''}` : undefined} submenuLabel={t('labels.title')} submenu={<WorkspaceLabelItems workspaceId={ws.id} current={ws.labels} />}>
-        {t('labels.title')}
-      </MenuItem>
-      <MenuItem
-        hint={ws.status ? t(STATUS_LABEL[ws.status]) : undefined}
-        submenuLabel={t('sidebar.menu.status')}
-        submenu={(Object.keys(STATUS_LABEL) as WorkspaceStatus[]).map((status) => (
-          <MenuRadioItem key={status} checked={ws.status === status} onSelect={() => void attempt(() => api.updateWorkspace(ws.id, { status }))}>
-            {t(STATUS_LABEL[status])}
-          </MenuRadioItem>
-        ))}
-      >
-        {t('sidebar.menu.status')}
-      </MenuItem>
-      <MenuItem
-        submenuLabel={t('later.menu')}
-        submenu={
-          <>
-            {ws.later && <MenuItem onSelect={() => void bringBackNow(ws)}>{t('later.menu.now')}</MenuItem>}
-            {LATER_CHOICES.map((choice) => (
-              <MenuItem key={choice} onSelect={() => void saveForLater(ws, choice, t)}>
-                {laterChoiceLabel(choice, t)}
-              </MenuItem>
-            ))}
-            {ws.later && <MenuItem onSelect={() => void takeOutOfLater(ws, t)}>{t('later.menu.remove')}</MenuItem>}
-          </>
-        }
-      >
-        {t('later.menu')}
-      </MenuItem>
+      <MenuItem hint="F2" onSelect={onRename}>{t('common.rename')}</MenuItem>
+      <WorkspaceStateItems ws={ws} />
       <MenuSeparator />
       {/* A cloud workspace has no folder here to export or hand off; its sandbox sleeps and wakes instead. */}
       {!ws.cloud && clientKind === 'window' && <MenuItem onSelect={() => openExportDialog(ws.id)}>{t('sidebar.menu.export')}</MenuItem>}
@@ -319,7 +332,19 @@ function WorkspaceRow({ t, index, hideLabel }: { t: Triage; index: number; hideL
         selected={selected}
         // A stopped archive opens its dialog, where Retry is.
         onPress={() => (archive?.stopped ? openArchiveDialog(ws.id) : openTriaged(t))}
-        primaryProps={{ ...card, className: 'ws-flow' }}
+        primaryProps={{
+          ...card,
+          className: 'ws-flow',
+          // M23: F2 renames the focused row, as in a file list.
+          onKeyDown: (e) => {
+            card?.onKeyDown(e)
+            if (e.key === 'F2' && !archiving) {
+              e.preventDefault()
+              setName(shown)
+              setRenaming(true)
+            }
+          }
+        }}
         onContextMenu={(e) => {
           e.preventDefault()
           setMenu({ x: e.clientX, y: e.clientY })
@@ -356,6 +381,18 @@ function WorkspaceRow({ t, index, hideLabel }: { t: Triage; index: number; hideL
                 {index + 1}
               </span>
             )}
+            {/* M23: the row's right-click menu, also behind a button (shown on hover, focus and the selected row). */}
+            <IconButton
+              className={`ws-more ${selected ? 'shown' : ''}`}
+              label={tr('sidebar.row.more', { name: shown })}
+              aria-haspopup="menu"
+              onClick={(e) => {
+                const r = e.currentTarget.getBoundingClientRect()
+                setMenu({ x: r.left, y: r.bottom })
+              }}
+            >
+              <Ellipsis size={13} />
+            </IconButton>
             {!archiving && (
               <IconButton className="ws-archive" label={tr('sidebar.row.archive')} onClick={() => openArchiveDialog(ws.id)}>
                 <Archive size={13} />

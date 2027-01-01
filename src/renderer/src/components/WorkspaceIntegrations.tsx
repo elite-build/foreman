@@ -62,7 +62,11 @@ export function IntegrationsMenu({ repoId, tools, onChange, look = 'button', sma
   const [open, setOpen] = useState(false)
   const costs = useToolCosts(repoId, open)
   const costOf = (service: RepoIntegrationService) => costs?.find((c) => c.service === service)
-  const on = tools.filter((x) => x.on)
+  // H11: on Windows the bridge that carries every integration but GitHub (gh) to agents doesn't run yet, so those switches are
+  // off and say why instead of turning on something that reaches no agent.
+  const windows = useStore((s) => s.snapshot!.platform === 'win32')
+  const blocked = (x: WorkspaceTool) => windows && x.service !== 'github'
+  const on = tools.filter((x) => x.on && !blocked(x))
   // What the switched-on ones add, once every one of them is known.
   const onCosts = on.map((x) => costOf(x.service))
   const total = costs && onCosts.every(Boolean) ? onCosts.reduce((n, c) => n + c!.tokens, 0) : null
@@ -74,11 +78,13 @@ export function IntegrationsMenu({ repoId, tools, onChange, look = 'button', sma
         {items.map((x) => (
           <MenuCheckboxItem
             key={x.service}
-            checked={x.on}
+            checked={x.on && !blocked(x)}
+            disabled={blocked(x)}
+            reason={blocked(x) ? t('workspaceIntegrations.windowsOff') : undefined}
             closeOnSelect={false}
             icon={<ServiceMark service={x.service} size={16} />}
-            description={x.connection.agentAccess === 'read' ? t('workspaceIntegrations.readOnly', { name: x.connection.name }) : x.connection.name}
-            hint={costOf(x.service) ? t('workspaceIntegrations.cost', { count: costOf(x.service)!.tools, tokens: formatCompact(costOf(x.service)!.tokens, t.locale) }) : undefined}
+            description={blocked(x) ? undefined : x.connection.agentAccess === 'read' ? t('workspaceIntegrations.readOnly', { name: x.connection.name }) : x.connection.name}
+            hint={!blocked(x) && costOf(x.service) ? t('workspaceIntegrations.cost', { count: costOf(x.service)!.tools, tokens: formatCompact(costOf(x.service)!.tokens, t.locale) }) : undefined}
             onCheckedChange={(next) => onChange(x.service, next)}
           >
             {SERVICE_NAMES[x.service]}

@@ -6,7 +6,7 @@ import { useEffect, useId, useState } from 'react'
 import { repoMcpReach, repoMcpSupport, type RepoMcpReachRow, type RepoMcpSupport } from '../../../shared/agentCatalog'
 import type { RepoMcpProposal, RepoMcpView } from '../../../shared/types'
 import { useT, type RendererT } from '../i18n'
-import { activeSessionId, api, attempt, openMcpConsent, useStore } from '../store'
+import { activeSessionId, api, attempt, openMcpConsent, showToast, useStore } from '../store'
 import { AgentIcon } from './composer/AgentPicker'
 import { Row, useSettings } from './settings/controls'
 import { formatClock } from '../../../shared/i18n/time'
@@ -180,6 +180,15 @@ export function McpSection({ workspaceId }: { workspaceId: string }) {
   }, [workspaceId, consent, stamp])
   if (!view?.proposals.length) return null
   const waiting = view.proposals.some((p) => p.state !== 'approved')
+  // M31: approval can be taken back here, one server at a time; the rest stay as they are.
+  const withdraw = async (name: string) => {
+    const keep = view.proposals.filter((p) => p.state === 'approved' && p.server.name !== name)
+    const shown = Object.fromEntries(keep.map((p) => [p.server.name, p.fingerprint]))
+    const done = await attempt(async () => (await api.approveRepoMcp(workspaceId, keep.map((p) => p.server.name), shown), true))
+    if (!done) return
+    showToast(t('mcpConsent.withdrawn', { name }))
+    void api.repoMcp(workspaceId).then(setView, () => undefined)
+  }
   const chipTitle = (row: RepoMcpReachRow, server: string): string => {
     const what = viaText(row, t)
     const got = tab?.agent === row.id && tab.repoMcp?.servers.includes(server) ? tab.repoMcp.at : undefined
@@ -206,6 +215,14 @@ export function McpSection({ workspaceId }: { workspaceId: string }) {
               {' · '}
               {t('mcpConsent.origin')} · {p.state === 'approved' ? t('mcpConsent.state.approved') : p.state === 'changed' ? t('mcpConsent.state.changed') : t('mcpConsent.state.notApproved')}
             </span>
+            {p.state === 'approved' && (
+              <>
+                <span className="spacer" />
+                <Button size="sm" variant="ghost" aria-label={t('mcpConsent.withdrawNamed', { name: p.server.name })} onClick={() => void withdraw(p.server.name)}>
+                  {t('mcpConsent.withdraw')}
+                </Button>
+              </>
+            )}
           </div>
           <div className="mcp-reach-box">
             {p.state === 'approved' ? (

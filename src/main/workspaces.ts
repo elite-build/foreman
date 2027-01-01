@@ -876,6 +876,8 @@ export class WorkspaceService {
     const ws = this.workspace(id)
     if (ws.state !== 'history') throw new Error(`${ws.name} already has a worktree`)
     const repo = this.repo(ws.repoId)
+    // An import from a plain folder (Repo.plain) carries no branch: its chats stay readable as history.
+    if (!options.branch && !ws.branch) throw new Error(`${ws.name} came from a folder without Git, so it has no branch to check out. Its chats stay readable here as history.`)
     // A carried branch was just fetched under a name nothing else uses.
     if (!options.branch && !(await revParse(repo.rootPath, `refs/heads/${ws.branch}`))) {
       throw new Error(`The branch “${ws.branch}” isn’t in ${repo.name} on this machine, so ${ws.name} stays history only. Fetch or create the branch, then activate it.`)

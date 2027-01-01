@@ -37,7 +37,8 @@ export class CompareService {
     const { store, workspaces } = this.deps
     const ws = workspaces.workspace(workspaceId)
     const tabs = store.state.sessions.filter((s) => s.workspaceId === workspaceId)
-    return compareBlock(ws, tabs) ?? (this.deps.isRunning(workspaceId) ? 'An agent is still working here. Compare needs every tab to be idle.' : null)
+    const plain = Boolean(store.state.repos.find((r) => r.id === ws.repoId)?.plain)
+    return compareBlock(ws, tabs, undefined, plain) ?? (this.deps.isRunning(workspaceId) ? 'An agent is still working here. Compare needs every tab to be idle.' : null)
   }
 
   start(workspaceId: string, request: CompareRequest): Promise<CompareResult> {

@@ -885,6 +885,21 @@ export function NewWorkspaceDialog({ repoId: initialRepoId, initialPrompt, initi
     if (e.key !== 'Enter' || e.nativeEvent.isComposing || e.defaultPrevented) return
     const modDown = mac ? e.metaKey : e.ctrlKey
     const tag = (e.target as HTMLElement).tagName
+    // In the writer's questions, Enter finishes an answer and never creates the workspace: it moves to the next question,
+    // and on the last one it writes the prompt. Ctrl+Enter writes the prompt from there.
+    const question = (e.target as HTMLElement).closest('.nw-write-question')
+    if (question && asked) {
+      if (e.altKey || e.shiftKey || tag === 'BUTTON') return
+      e.preventDefault()
+      if (modDown) return void writeFullPrompt(writeAnswers)
+      const groups = [...question.querySelectorAll<HTMLElement>('.nw-write-list > *')]
+      const at = groups.findIndex((g) => g.contains(e.target as Node))
+      const nextGroup = at >= 0 ? groups[at + 1] : undefined
+      const focusable = nextGroup?.querySelector<HTMLElement>('input:checked, input, textarea')
+      if (focusable) focusable.focus()
+      else void writeFullPrompt(writeAnswers)
+      return
+    }
     const go = () => (startsFlow ? openRunPage() : void submit())
     if (modDown && !e.altKey && !e.shiftKey) {
       e.preventDefault()
@@ -1356,13 +1371,16 @@ export function NewWorkspaceDialog({ repoId: initialRepoId, initialPrompt, initi
                 {/* Pinned under the list, so they stay in reach however many questions there are. Skip writes the
                     prompt from the message alone. */}
                 <div className="nw-write-actions">
-                  <Button size="sm" disabled={writing} icon={writing ? <Spinner size={13} /> : undefined} onClick={() => void writeFullPrompt(writeAnswers)}>
+                  <Button size="sm" variant="primary" disabled={writing} icon={writing ? <Spinner size={13} /> : undefined} onClick={() => void writeFullPrompt(writeAnswers)}>
                     {t('newWorkspace.write.continue')}
+                    <Kbd>{mac ? '⌘↵' : 'Ctrl+Enter'}</Kbd>
                   </Button>
                   <Button size="sm" variant="ghost" disabled={writing} onClick={() => void writeFullPrompt([])}>
                     {t('newWorkspace.write.skip')}
                   </Button>
-                  <span className="nw-write-count">{t('newWorkspace.write.answered', { answered: writeAnswers.length, total: asked.questions.length })}</span>
+                  <span className="nw-write-count">
+                    <Kbd>Enter</Kbd> {t('newWorkspace.write.enterNext')} · {t('newWorkspace.write.answered', { answered: writeAnswers.length, total: asked.questions.length })}
+                  </span>
                 </div>
               </Card>
             )}
@@ -1413,10 +1431,10 @@ export function NewWorkspaceDialog({ repoId: initialRepoId, initialPrompt, initi
                 </Button>
               </>
             ) : (
-              <Button variant="primary" disabled={!canSubmit || working} onClick={() => void submit()}>
+              <Button variant={asked ? 'default' : 'primary'} disabled={!canSubmit || working} onClick={() => void submit()}>
                 {working && <Spinner size={13} />}
-                {submitLabel}
-                <Kbd>{mac ? '⌘↵' : 'Ctrl+Enter'}</Kbd>
+                {asked && !working ? t('newWorkspace.write.createWithout') : submitLabel}
+                {!asked && <Kbd>{mac ? '⌘↵' : 'Ctrl+Enter'}</Kbd>}
               </Button>
             )}
           </div>

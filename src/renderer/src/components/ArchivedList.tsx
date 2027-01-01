@@ -2,6 +2,7 @@
 // request was merged), filtered by that, restored or deleted one at a time or together, Keep to spare one from the
 // cleanup, and the cleanup's window itself (the same setting as Settings → Git).
 import { Eye, RotateCcw, Trash2 } from 'lucide-react'
+import { workspacePurpose } from '../../../shared/triage'
 import { useEffect, useState } from 'react'
 import { ARCHIVE_CLEANUP_DAYS, archiveReason, ARCHIVED_FILTERS, cleanupAt, matchesArchivedFilter, type ArchivedFilter } from '../../../shared/autoArchive'
 import { cloudSettings } from '../../../shared/cloud'
@@ -127,12 +128,13 @@ export function ArchivedInbox() {
                 <Checkbox aria-label={t('archivedList.select', { name: w.name })} checked={picked.has(w.id)} onChange={(e) => pick(w.id, e.target.checked)} />
                 <div className="archived-row-text">
                   <div className="archived-row-head">
-                    <span className="archived-name">{w.name}</span>
+                    <span className="archived-name">{workspacePurpose(w, snapshot.sessions)?.text ?? w.name}</span>
                     <ReasonTag ws={w} />
                     {left !== null && <Tag tone="warn">{t('archivedList.deletesIn', { count: left })}</Tag>}
                     {w.keepArchived && <Tag>{t('archivedList.kept')}</Tag>}
                   </div>
                   <div className="faint small mono">
+                    {workspacePurpose(w, snapshot.sessions) ? `${w.name} · ` : ''}
                     {repo?.name} · {w.branch} · {t('archivedList.archivedAgo', { time: timeAgo(w.archivedAt) })} · {t('archivedView.list.chats', { count: openSessions(snapshot, w.id).length })}
                   </div>
                 </div>

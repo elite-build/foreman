@@ -60,6 +60,8 @@ interface Props {
   visible: boolean
   onSpawn?: (ptyId: string) => void
   onExit?: (code: number) => void
+  // Bumped by the tab's Restart: a new shell starts below the output of the one that ended.
+  restartKey?: number
   // Set for the bottom panel's terminals: a right-click menu, find (⌘F), zoom, and ⌘L sends the selection to chat (#10).
   chatSource?: SnippetSource
   // O3, bottom panel only. This tab's zoom (1 is 100%) and how to change it.
@@ -92,6 +94,7 @@ export function TerminalView({
   visible,
   onSpawn,
   onExit,
+  restartKey = 0,
   chatSource,
   zoom = 1,
   onZoom,
@@ -283,6 +286,7 @@ export function TerminalView({
       divided.current = true
       term.write(historyDivider(restoredLabel(old.at, Date.now(), trRef.current, trRef.current.locale, old.quitAt)))
     }
+    if (restartKey > 0) term.write(`\r\n\x1b[2m${trRef.current('terminal.restarted')}\x1b[0m\r\n`)
     // StrictMode replays mount effects in development. Wait until that replay
     // finishes so clicking Run never launches a shell snippet twice.
     // G3 · O3: a restored tab's new shell starts in the folder the old one was last in (main checks it exists).
@@ -327,7 +331,7 @@ export function TerminalView({
       ptyRef.current = null
       setAsleep(null)
     }
-  }, [workspaceId, kind, command, waiting])
+  }, [workspaceId, kind, command, waiting, restartKey])
 
   // Font, zoom, scrollback and screen reader settings take effect without restarting the shell.
   const { fontFamily, fontSize, scrollback, screenReaderMode } = options

@@ -140,8 +140,10 @@ export interface ModelChooserProps {
   // #22: start a Terminal agent (shown only where there's a workspace to run it in).
   onTerminalAgent?: (agent: string) => void
   // O1: a model of another agent waiting on "Continue here or open a new chat": its agent's models open, its row is marked and
-  // `choice` opens under it (or at the top of the list when the row isn't shown, a hidden model). Effort and Fast stay put.
-  pending?: Pick<Loadout, 'agent' | 'model'>
+  // `choice` opens under it (or at the top of the list when the row isn't shown, a hidden model). Effort and Fast stay put,
+  // unless `onPendingChange` is given: then Effort, Fast and Account read and change the waiting agent's choice instead.
+  pending?: Pick<Loadout, 'agent' | 'model'> & Partial<Loadout>
+  onPendingChange?: (next: Loadout) => void
   choice?: ReactNode
   // O1: the Terminal agents' hover note in a chat they can't continue.
   terminalNote?: (agent: string) => string
@@ -154,7 +156,7 @@ export interface ModelChooserProps {
 const NO_HIDDEN: HiddenModels = {}
 
 /** Search, the agent list beside its models, effort and fast mode: the body of every model picker. */
-export function ModelChooser({ value, onChoose, onEffort, onFast, onClose, label, className, top, agentNote, showNow, footer, fastHint, onTerminalAgent, pending, choice, terminalNote, inPopover, onKeyDown }: ModelChooserProps) {
+export function ModelChooser({ value, onChoose, onEffort, onFast, onClose, label, className, top, agentNote, showNow, footer, fastHint, onTerminalAgent, pending, choice, terminalNote, inPopover, onKeyDown, onPendingChange }: ModelChooserProps) {
   const t = useT()
   const available = useStore((s) => availableAgents(s))
   // Subscribing re-renders the chooser when an agent reports new models.
@@ -212,7 +214,15 @@ export function ModelChooser({ value, onChoose, onEffort, onFast, onClose, label
     const account = m.agent === value.agent && value.instance ? { instance: value.instance } : {}
     onChoose(same ? value : { agent: m.agent, model: m.id, effort: m.defaultEffort, fast: false, ...account })
   }
-  const missingAccount = resolveInstance(instances, value.agent, value.instance).kind === 'missing'
+  // M22: under a waiting switch to another agent, the controls below belong to that agent's choice, which is sent with it.
+  const editsPending = Boolean(pending && onPendingChange && pending.agent !== value.agent)
+  const target: Loadout = editsPending ? { fast: false, ...pending! } : value
+  const targetModel = editsPending ? modelInfo(target.agent, target.model) : model
+  const targetEffort = editsPending ? (target.effort ?? targetModel.defaultEffort) : effort
+  const targetAccounts = editsPending ? instancesFor(instances, target.agent) : accounts
+  const changeEffort = (level: EffortLevel) => (editsPending ? onPendingChange!({ ...target, effort: level }) : onEffort(level))
+  const changeFast = (fast: boolean) => (editsPending ? onPendingChange!({ ...target, fast }) : onFast(fast))
+  const missingAccount = resolveInstance(instances, target.agent, target.instance).kind === 'missing'
 
   const openAgentSettings = (agent: string) => {
     onClose()
@@ -268,8 +278,10 @@ export function ModelChooser({ value, onChoose, onEffort, onFast, onClose, label
     )
   }
 
-  // Searching spans every agent, so the columns give way to one list under each agent's heading.
-  const searchGroups = q ? AGENT_ORDER.map((agent) => ({ agent, models: listed.filter((m) => m.agent === agent) })).filter((g) => g.models.length > 0) : []
+  // Searching spans every agent, so the columns give way to one list under each agent's heading: the built-in agents in their
+  // usual order, then every other agent that matched (ACP chat agents), so none of their models is dropped.
+  const searchAgents = q ? [...AGENT_ORDER.filter((agent) => listed.some((m) => m.agent === agent)), ...new Set(listed.map((m) => m.agent).filter((agent) => !AGENT_ORDER.includes(agent)))] : []
+  const searchGroups = searchAgents.map((agent) => ({ agent, models: listed.filter((m) => m.agent === agent) }))
   const note = (agent: AgentKind) => agentNote?.(agent) ?? null
 
   return (
@@ -368,17 +380,18 @@ export function ModelChooser({ value, onChoose, onEffort, onFast, onClose, label
       </div>
 
       <div className="picker-section picker-controls">
+        {editsPending && <div className="faint small">{t('agentPicker.pendingControls', { agent: AGENTS[target.agent].label })}</div>}
         <div className="picker-control picker-control-effort">
-          <span className="picker-label">{effortAxisLabel(value.agent, t)}</span>
-          {model.efforts.length === 0 ? (
+          <span className="picker-label">{effortAxisLabel(target.agent, t)}</span>
+          {targetModel.efforts.length === 0 ? (
             <span className="faint small">{t('agentPicker.notSupported')}</span>
           ) : (
             <Segmented
               plain
-              label={effortAxisLabel(value.agent, t)}
-              value={effort}
-              options={model.efforts.map((level) => ({ value: level, label: effortLabel(level, t) }))}
-              onChange={onEffort}
+              label={effortAxisLabel(target.agent, t)}
+              value={targetEffort}
+              options={targetModel.efforts.map((level) => ({ value: level, label: effortLabel(level, t) }))}
+              onChange={changeEffort}
             />
           )}
         </div>
@@ -388,24 +401,24 @@ export function ModelChooser({ value, onChoose, onEffort, onFast, onClose, label
           </span>
           <Switch
             label={t('agentPicker.fast')}
-            title={model.supportsFast ? fastHint : t('agentPicker.fastUnsupported')}
-            checked={value.fast}
-            disabled={!model.supportsFast}
-            onChange={onFast}
+            title={targetModel.supportsFast ? (editsPending ? undefined : fastHint) : t('agentPicker.fastUnsupported')}
+            checked={target.fast}
+            disabled={!targetModel.supportsFast}
+            onChange={changeFast}
           />
         </div>
-        {(accounts.length > 0 || missingAccount) && (
+        {(targetAccounts.length > 0 || missingAccount) && (
           <div className="picker-control picker-control-account">
             <span className="picker-label">{t('agentAccounts.chooser.label')}</span>
             <Select<string>
               label={t('agentAccounts.chooser.label')}
-              value={value.instance ?? ''}
+              value={target.instance ?? ''}
               options={[
                 { value: '', label: t('agentAccounts.default') },
-                ...accounts.map((a) => ({ value: a.id, label: a.label })),
-                ...(missingAccount && value.instance ? [{ value: value.instance, label: t('agentAccounts.chooser.removed'), disabled: true }] : [])
+                ...targetAccounts.map((a) => ({ value: a.id, label: a.label })),
+                ...(missingAccount && target.instance ? [{ value: target.instance, label: t('agentAccounts.chooser.removed'), disabled: true }] : [])
               ]}
-              onChange={(id) => onChoose({ ...value, instance: id || undefined })}
+              onChange={(id) => (editsPending ? onPendingChange!({ ...target, instance: id || undefined }) : onChoose({ ...value, instance: id || undefined }))}
             />
           </div>
         )}
@@ -576,6 +589,7 @@ export function AgentPicker({
         terminalNote={hasHistory ? (agent) => t('switchAgent.terminalNote', { agent }) : undefined}
         fastHint={formatChord('mod+shift+KeyE', platform)}
         pending={pending ?? undefined}
+        onPendingChange={setPending}
         choice={
           pending && (
             <SwitchChoice

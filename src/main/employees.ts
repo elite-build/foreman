@@ -771,6 +771,19 @@ export class EmployeeService {
   }
 
   /**
+   * H24: bring a retired employee back. One that was approved comes back paused (Resume lets it run again); one never
+   * approved comes back a draft.
+   */
+  async bringBack(orgId: string, id: string): Promise<void> {
+    this.organization(orgId)
+    const record = this.lifecycle(orgId, id)
+    if (record.state !== 'retired') return
+    this.setRecord(orgId, id, record.approvedAt ? { state: 'paused', pausedKind: 'person', pausedDetail: undefined, failures: undefined } : { state: 'draft', pausedKind: undefined, pausedDetail: undefined, failures: undefined })
+    this.host.changed()
+    this.host.lifecycle?.(orgId, id)
+  }
+
+  /**
    * An organization whose program manager is retired here has none (§15): `programManagerId` is cleared, and her place as
    * its lead with it, so Add Priya makes a new one, who takes on the open projects (main/projects.ts). True when it did.
    */

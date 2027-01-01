@@ -1454,6 +1454,29 @@ export interface NoteHit {
   archived: boolean
 }
 
+/** H5: one backup of foreman.db in the backup folder (Settings → Data → Backups). */
+/** H10: the background service that starts Foreman with no window at sign-in, as Settings shows it. */
+export interface BackgroundServiceView {
+  installed: boolean
+  // Installed, and it starts this Foreman (false: another copy, an older install or a hand edit).
+  current: boolean
+  startedByService: boolean
+  // Turns, check runs or run scripts are going, which a restart would stop.
+  busy: boolean
+  // The last update the service installed by itself was put back.
+  rolledBack?: { from: string; to: string; error?: string }
+}
+
+export interface BackupEntry {
+  path: string
+  name: string
+  at: string
+  bytes: number
+  // Made by the daily backup (kept 7), not by Back up now.
+  automatic: boolean
+  messages?: number
+}
+
 export interface BackupResult {
   path: string
   manifest: string
@@ -2778,6 +2801,8 @@ export interface Api {
   // With an account, clones as that gh account and links the new repo to it. With an organization, the new repo joins
   // it, and Personal's clone location is left as it was.
   cloneRepo(url: string, parentDir: string, cloneId: string, account?: string, organizationId?: string): Promise<Repo>
+  // H1: stop a clone started with this id; it rejects, and its partly downloaded folder is removed.
+  cancelClone(cloneId: string): Promise<void>
   // The user's GitHub repos (most recently pushed first) and gh's preferred clone protocol; as `account` when given.
   githubRepos(account?: string): Promise<{ repos: GithubRepo[]; protocol: 'https' | 'ssh'; error?: string }>
   // Every github.com account signed in to gh.
@@ -2788,6 +2813,8 @@ export interface Api {
   remoteUrl(repoId: string): Promise<string | null>
   // A new empty repository in parentDir/<name>, added to Foreman; in the organization, when one is given, as cloneRepo.
   quickStartRepo(parentDir: string, name: string, organizationId?: string): Promise<Repo>
+  // H2: Quick start that says when Git has no name and email (rather than failing), and commits as `identity` when given.
+  quickStartRepoAs(parentDir: string, name: string, organizationId?: string, identity?: GitIdentity): Promise<MakeRepoResult>
   // A folder outside git becomes a repository (git init, its current files, a first commit) and is added. Without a Git name and email it commits nothing and answers needs-identity; call again with `identity`.
   makeRepo(dir: string, identity?: GitIdentity): Promise<MakeRepoResult>
   forgetRecentRepo(path: string): Promise<void>
@@ -2863,6 +2890,8 @@ export interface Api {
   resumeEmployee(organizationId: string, id: string): Promise<void>
   // It never runs again here; its definition and memory stay in the memory repository.
   retireEmployee(organizationId: string, id: string): Promise<void>
+  // H24: a retired employee comes back paused (approved before) or as a draft.
+  bringBackEmployee(organizationId: string, id: string): Promise<void>
   // Turn one of its triggers off on this computer, or on again (docs/ai-employees.md §8): narrowing only, so its
   // definition and approval don't change; on again, its next planned time is worked out from now.
   setEmployeeTriggerOff(organizationId: string, employeeId: string, triggerId: string, off: boolean): Promise<void>
@@ -3126,12 +3155,24 @@ export interface Api {
   usageReport(days: number): Promise<UsageReport>
   dataInfo(): Promise<DataInfo>
   backupNow(): Promise<BackupResult>
+  // H5: the backups in the backup folder, newest first; delete one; show one in the file manager; restore one. Restore backs
+  // up what is here now first, then restarts Foreman on the backup (`restarting` false: this build can't restart itself, so
+  // the restore happens at the next start).
+  listBackups(): Promise<BackupEntry[]>
+  deleteBackup(path: string): Promise<void>
+  showBackup(path: string): Promise<void>
+  restoreBackup(path: string): Promise<{ safety: BackupResult; restarting: boolean }>
   // Foreman's own traces to the user's Langfuse (docs/telemetry.md, "Langfuse"): this computer's window only.
   langfuseExportStatus(): Promise<import('./langfuseExport').LangfuseExportStatus>
   setLangfuseExport(choice: import('./langfuseExport').LangfuseExportChoice): Promise<import('./langfuseExport').LangfuseExportStatus>
   sendEarlierToLangfuse(days: number): Promise<import('./langfuseExport').LangfuseExportStatus>
   gitBackupStatus(): Promise<GitBackupStatus>
   configureGitBackup(config: GitBackupConfig): Promise<GitBackupStatus>
+  // H10: the background service (`foreman service`) in Settings → Advanced. Null where this Foreman can't have one (the demo).
+  backgroundService(): Promise<BackgroundServiceView | null>
+  setBackgroundService(on: boolean): Promise<BackgroundServiceView | null>
+  restartBackgroundService(): Promise<void>
+  disconnectGitBackup(): Promise<GitBackupStatus>
   createGitBackupGithubRepo(name: string, account?: string): Promise<GitBackupStatus>
   gitBackupNow(): Promise<GitBackupRunResult>
   previewGitBackup(remoteUrl: string, account?: string): Promise<GitBackupPreview>
@@ -3200,6 +3241,8 @@ export interface Api {
   // What saving this request would approve, as it stands now: the fingerprint to send back as `shown`, and the parts in words. Reads only; refuses what saveSchedule would refuse.
   scheduleFingerprint(input: ScheduleRequest): Promise<ScheduleFingerprintView>
   pauseSchedule(id: string): Promise<void>
+  // M13: one run now, outside the schedule's times (its next time stays).
+  runScheduleNow(id: string): Promise<void>
   resumeSchedule(id: string): Promise<void>
   deleteSchedule(id: string): Promise<void>
   stopScheduledRun(occurrenceId: string): Promise<void>
@@ -3292,6 +3335,10 @@ export interface Api {
   readFile(workspaceId: string, path: string): Promise<FileContent>
   // The Files tab (#19): one folder of the worktree ('' is the top), folders first, without .git or anything git ignores.
   listDir(workspaceId: string, dir: string): Promise<DirListing>
+  // The Files tab's New file / New folder, Rename and Delete (to the Recycle Bin or Trash). Paths are relative to the workspace.
+  createWorkspaceEntry(workspaceId: string, path: string, kind: 'file' | 'folder'): Promise<void>
+  renameWorkspaceEntry(workspaceId: string, from: string, to: string): Promise<void>
+  trashWorkspaceEntry(workspaceId: string, path: string): Promise<void>
   // An image for the file viewer's preview (#19) as a data URL, with its type and pixel size; over the cap, only its size.
   readImage(workspaceId: string, path: string): Promise<ImagePreview>
   // G3 · #19: the foreman-preview:// address of an HTML page or PDF in the worktree, for the viewer's sandboxed frame.
@@ -3367,7 +3414,7 @@ export interface Api {
   updateComment(id: string, patch: { body?: string; state?: DiffComment['state'] }): Promise<void>
   deleteComment(id: string): Promise<void>
   // Terminals
-  // `command` (kind 'command') is 'claude-login' | 'claude-setup-token' | 'codex-login' | 'gh-login' | 'claude-mcp'; workspaceId may be '' for the logins.
+  // `command` (kind 'command') is 'claude-login' | 'claude-logout' | 'claude-setup-token' | 'codex-login' | 'codex-logout' | 'gh-login' | 'claude-mcp'; workspaceId may be '' for the logins.
   // With kind 'run', `command` names the run script (default: the repo's default one).
   // With kind 'snippet', `command` is the Bash source explicitly selected with Run.
   // With kind 'shell', `command` is a shell for this tab only (O4, Windows); omitted: Settings → Advanced → Terminal.
@@ -3522,10 +3569,10 @@ export interface Bridge {
 // Method names the preload script exposes. The type checks below fail the
 // build if a method is added to Api or Signals but not listed here.
 export const API_METHODS = [
-  'getSnapshot', 'pickDirectory', 'pickFiles', 'pickPath', 'addRepo', 'cloneRepo', 'githubRepos', 'quickStartRepo', 'makeRepo', 'forgetRecentRepo', 'classifyFolders', 'takeLaunchFolders', 'updateRepo', 'removeRepo',
+  'getSnapshot', 'pickDirectory', 'pickFiles', 'pickPath', 'addRepo', 'cloneRepo', 'cancelClone', 'githubRepos', 'quickStartRepo', 'quickStartRepoAs', 'makeRepo', 'forgetRecentRepo', 'classifyFolders', 'takeLaunchFolders', 'updateRepo', 'removeRepo',
   'createOrganization', 'renameOrganization', 'setOrganizationIcon', 'deleteOrganization', 'moveRepoToSpace', 'setOrganizationMemory', 'linkOrganizationMemory', 'unlinkOrganizationMemory', 'pushOrganizationMemory',
   'memoryStatus', 'memoryTree', 'memoryReadFile', 'memoryOpenFile', 'openMemoryAt', 'memoryFileHistory', 'memorySearch', 'memoryWriteFile', 'memoryAcceptForeign',
-  'listEmployees', 'generateEmployeeDraft', 'refineEmployeeDraft', 'writePrompt', 'createEmployee', 'addTemplateEmployee', 'updateEmployee', 'approveEmployee', 'pauseEmployee', 'resumeEmployee', 'retireEmployee', 'setEmployeeTriggerOff',
+  'listEmployees', 'generateEmployeeDraft', 'refineEmployeeDraft', 'writePrompt', 'createEmployee', 'addTemplateEmployee', 'updateEmployee', 'approveEmployee', 'pauseEmployee', 'resumeEmployee', 'retireEmployee', 'bringBackEmployee', 'setEmployeeTriggerOff',
   'employeeLearned', 'tidyEmployeeMemory', 'undoEmployeeTidyUp', 'forgetLearnedLine', 'setOrganizationLearning', 'setMorningCheck', 'employeeSkills', 'saveEmployeeSkill', 'removeEmployeeSkill',
   'askEmployee', 'runEmployeeNow', 'listEmployeeTasks', 'listEmployeeRuns', 'stopEmployeeRun', 'retryEmployeeTask', 'cancelEmployeeTask',
   'answerEmployeeQuestion', 'keepMemoryProposal', 'retireMemoryProposal', 'employeeTaskChain', 'raiseEmployeeRootLimit', 'setOrganizationLead',
@@ -3534,12 +3581,12 @@ export const API_METHODS = [
   'updateRepoSettings', 'listBranches', 'listRemotes', 'previewFilesToCopy', 'detectRepoIcon', 'openRepoSettingsFile',
   'envView', 'setEnvVars', 'revealEnvVar', 'setEnvFiles', 'importKeyFromShell', 'opencodeProviders', 'setProviderKey',
   'githubStatus', 'setGithubToken', 'gitlabHosts', 'testGitlabHost', 'saveGitlabToken', 'removeGitlabHost', 'useGlabToken', 'githubAccounts', 'detectRepoAccount', 'remoteUrl', 'whichBinary', 'fullDiskAccess', 'openFullDiskAccessSettings', 'resourceUsage', 'saveDiagnostics', 'cliStatus', 'installCli', 'forkSession', 'prepareHandOff', 'startHandOff',
-  'createWorkspace', 'startCompare', 'archiveCompareOthers', 'adoptWorktree', 'listWorktrees', 'updateWorkspace', 'browserLinks', 'allowBrowser', 'forgetBrowser', 'browserExtensionFolder', 'revealBrowserExtension', 'archiveWorkspace', 'unarchiveWorkspace', 'forgetWorkspace', 'archivedWork', 'deleteArchived', 'keepArchived', 'activateWorkspace', 'exportInfo', 'searchChats', 'searchNotes', 'saveNote', 'sendNote', 'usageReport', 'dataInfo', 'backupNow', 'langfuseExportStatus', 'setLangfuseExport', 'sendEarlierToLangfuse', 'gitBackupStatus', 'configureGitBackup', 'createGitBackupGithubRepo', 'gitBackupNow', 'previewGitBackup', 'restoreGitBackup', 'deleteLegacyFiles', 'exportWorkspace', 'stageImport', 'importStaged', 'discardImport', 'getSetupLog', 'rerunSetup', 'retrySetup', 'stopSetup', 'getSetupStepLogs', 'startHeldMessage', 'resolveGithubLink',
-  'readFile', 'writeFile', 'searchFiles', 'listDir', 'readImage', 'previewUrl', 'readImageAt', 'alertFile',
+  'createWorkspace', 'startCompare', 'archiveCompareOthers', 'adoptWorktree', 'listWorktrees', 'updateWorkspace', 'browserLinks', 'allowBrowser', 'forgetBrowser', 'browserExtensionFolder', 'revealBrowserExtension', 'archiveWorkspace', 'unarchiveWorkspace', 'forgetWorkspace', 'archivedWork', 'deleteArchived', 'keepArchived', 'activateWorkspace', 'exportInfo', 'searchChats', 'searchNotes', 'saveNote', 'sendNote', 'usageReport', 'dataInfo', 'backupNow', 'listBackups', 'deleteBackup', 'showBackup', 'restoreBackup', 'langfuseExportStatus', 'setLangfuseExport', 'sendEarlierToLangfuse', 'gitBackupStatus', 'configureGitBackup', 'disconnectGitBackup', 'backgroundService', 'setBackgroundService', 'restartBackgroundService', 'createGitBackupGithubRepo', 'gitBackupNow', 'previewGitBackup', 'restoreGitBackup', 'deleteLegacyFiles', 'exportWorkspace', 'stageImport', 'importStaged', 'discardImport', 'getSetupLog', 'rerunSetup', 'retrySetup', 'stopSetup', 'getSetupStepLogs', 'startHeldMessage', 'resolveGithubLink',
+  'readFile', 'writeFile', 'searchFiles', 'listDir', 'createWorkspaceEntry', 'renameWorkspaceEntry', 'trashWorkspaceEntry', 'readImage', 'previewUrl', 'readImageAt', 'alertFile',
   'archivePreview', 'dockerContainers', 'removeDockerContainers', 'dismissDockerLeft', 'dismissArchiveStopped', 'archivedDiff', 'forkArchivedChat', 'quitPlan', 'quitNow', 'quitWhenFinished', 'quitKeepRunning', 'dismissReconnected', 'checkForUpdates', 'dismissUpdate', 'downloadUpdate', 'stopUpdateDownload', 'installUpdateOnQuit', 'restartToUpdate', 'cancelUpdateRestart', 'releaseNotes', 'dismissUpdated', 'cancelQuit', 'stopReview', 'retryStopped', 'dismissStopped',
   'createSession', 'updateSession', 'closeSession', 'reopenSession',
   'getChat', 'sendMessage', 'removeQueued', 'steerQueued', 'editQueued', 'moveQueued', 'cancel',
-  'pendingApprovals', 'respondApproval', 'restoreCheckpoint', 'slashCommands', 'mcpStatus', 'reconnectMcpServer', 'stopChild', 'repoMcp', 'approveRepoMcp', 'saveSchedule', 'approveSchedule', 'scheduleFingerprint', 'pauseSchedule', 'resumeSchedule', 'deleteSchedule', 'stopScheduledRun', 'listFlows', 'savePersonalFlow', 'deletePersonalFlow', 'listPersonas', 'savePersonalPersona', 'deletePersonalPersona', 'flowRunPreview', 'startFlowRun', 'stopFlowRun', 'listFlowRuns', 'workspaceLineage', 'lineageFlowDraft', 'armLimitResume', 'cancelLimitResume', 'resumeLimitNow', 'refreshLimits', 'continueOnAccount', 'devicesInfo', 'setAcceptHandOffs', 'showPairingCode', 'cancelPairingCode', 'pairWith', 'unpairDevice', 'pingDevice', 'setRemoteControl', 'computers', 'viewComputer', 'answerControlRequest', 'disconnectController', 'startHandOffTo', 'cancelHandOff', 'reconcileHandOff',
+  'pendingApprovals', 'respondApproval', 'restoreCheckpoint', 'slashCommands', 'mcpStatus', 'reconnectMcpServer', 'stopChild', 'repoMcp', 'approveRepoMcp', 'saveSchedule', 'approveSchedule', 'scheduleFingerprint', 'pauseSchedule', 'runScheduleNow', 'resumeSchedule', 'deleteSchedule', 'stopScheduledRun', 'listFlows', 'savePersonalFlow', 'deletePersonalFlow', 'listPersonas', 'savePersonalPersona', 'deletePersonalPersona', 'flowRunPreview', 'startFlowRun', 'stopFlowRun', 'listFlowRuns', 'workspaceLineage', 'lineageFlowDraft', 'armLimitResume', 'cancelLimitResume', 'resumeLimitNow', 'refreshLimits', 'continueOnAccount', 'devicesInfo', 'setAcceptHandOffs', 'showPairingCode', 'cancelPairingCode', 'pairWith', 'unpairDevice', 'pingDevice', 'setRemoteControl', 'computers', 'viewComputer', 'answerControlRequest', 'disconnectController', 'startHandOffTo', 'cancelHandOff', 'reconcileHandOff',
   'mobileInfo', 'mobileConfigure', 'mobileConfigureLan', 'mobileStartPairing', 'mobileApprovePairing', 'mobileRevokeDevice', 'connectHubInfo', 'connectHubRegister', 'connectHubLeave', 'connectHubSignIn', 'connectHubCancelSignIn',
   'agentAccessInfo', 'agentAccessConfigure', 'agentAccessApprove', 'agentAccessDeny', 'agentAccessRevoke',
   'attachFiles', 'attachData', 'stageAttachment', 'listFiles', 'getDiff', 'diffSources', 'branchCommitCount', 'branchCommits', 'getAlertDiff', 'dismissAlert', 'closeAgentReport', 'workspaceUsage', 'setFileViewed', 'revertFile', 'setSpotlight', 'openPreview',

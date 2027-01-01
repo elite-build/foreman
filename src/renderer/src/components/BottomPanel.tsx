@@ -203,6 +203,13 @@ export function BottomPanel({ workspace, visible }: { workspace: Workspace; visi
   const [terminals, setTerminals] = useState<TermTab[]>([])
   const [runZoom, setRunZoom] = useState(1)
   const [renaming, setRenaming] = useState<number | null>(null)
+  // A shell that ended (exit code, by tab), until Restart starts another below its output; and each tab's restarts.
+  const [endedTerms, setEndedTerms] = useState<Record<number, number>>({})
+  const [restarts, setRestarts] = useState<Record<number, number>>({})
+  const restartTerminal = (n: number) => {
+    setEndedTerms(({ [n]: _gone, ...rest }) => rest)
+    setRestarts((r) => ({ ...r, [n]: (r[n] ?? 0) + 1 }))
+  }
   const fullscreen = useStore((s) => s.workspaceFocus[workspace.id] === 'terminal')
   const [runs, setRuns] = useState<Record<string, ScriptRun>>({})
   const mod = modKey(platform)
@@ -494,6 +501,19 @@ export function BottomPanel({ workspace, visible }: { workspace: Workspace; visi
                 value={`term-${n}`}
                 title={name}
                 editor={renaming === n ? <TabRename value={term.name ?? ''} label={t('terminal.rename')} onDone={(value) => renameTerminal(n, value)} /> : undefined}
+                // Close and rename on the tab itself (also still in the terminal's right-click menu): X, double-click, F2.
+                actions={
+                  <IconButton className="tab-close" label={t('terminal.closeNamed', { name })} onClick={() => closeTerminal(n)}>
+                    <X size={11} />
+                  </IconButton>
+                }
+                onDoubleClick={() => setRenaming(n)}
+                onKeyDown={(e) => {
+                  if (e.key === 'F2') {
+                    e.preventDefault()
+                    setRenaming(n)
+                  }
+                }}
               >
                 <SquareTerminal size={12} />
                 {cloud && (
@@ -502,6 +522,7 @@ export function BottomPanel({ workspace, visible }: { workspace: Workspace; visi
                   </span>
                 )}
                 <span className="bottom-tab-label">{name}</span>
+                {endedTerms[n] !== undefined && !term.saved && <Status compact tone="off" label={t('terminal.ended')} />}
                 {waiting && (
                   <span className="term-restored-icon" title={t('terminal.restoredTitle', { time: restoredWhen(term.restored!.at, Date.now(), t.locale) })}>
                     <History size={11} />
@@ -617,8 +638,18 @@ export function BottomPanel({ workspace, visible }: { workspace: Workspace; visi
                 const { n } = term
                 return (
                   <TabPanel key={n} value={`term-${n}`} keepMounted className="fill">
+                    {endedTerms[n] !== undefined && !term.saved && (
+                      <div className="term-ended" role="status">
+                        <span className="faint small">{t('terminal.endedLine', { code: endedTerms[n] })}</span>
+                        <Button size="sm" onClick={() => restartTerminal(n)}>
+                          {t('terminal.restart')}
+                        </Button>
+                      </div>
+                    )}
                     <TerminalView
                       workspaceId={workspace.id}
+                      restartKey={restarts[n] ?? 0}
+                      onExit={term.saved ? undefined : (code) => setEndedTerms((e) => ({ ...e, [n]: code }))}
                       kind={term.saved ? 'saved' : 'shell'}
                       command={term.saved ?? term.shell}
                       onCommandStatus={term.saved ? (exit) => updateTerminal(n, { exit }) : undefined}

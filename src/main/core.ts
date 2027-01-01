@@ -31,7 +31,7 @@ import { HAND_OFF_BUDGET } from '../shared/chatHandOff'
 import { continueOptions } from '../shared/limits'
 import { Environment } from './environment'
 import { makeRepository } from './makeRepo'
-import { cloneRepo, githubRepos, gitProtocol, quickStart } from './repoSources'
+import { cloneRepo, githubRepos, gitProtocol, NeedsIdentityError, quickStart } from './repoSources'
 import { cliStatus, installCli, macAdmin } from './cliInstall'
 import { baseStartPoint, git, gitBlob, gitOut, noteWorktreeChanged, repoEvidence, revParse } from './git'
 import { accountToken, accountTokenAsync, branchPrefix, forgetAccountTokens, forgetIdentityLogins, ghActiveAccount, ghActiveAccountAsync, ghActiveAccountReady, ghAs, githubAccounts, githubEnv, githubEnvOrNone, githubLogin, githubSlug, githubStatus, refreshGhActiveAccount, setGithubIdentities, useGithubToken, warmGithub, remoteGitEnv, type PrListResult, type PrResult } from './github'
@@ -87,11 +87,13 @@ import { HandOffService } from './handOffs'
 import { PortabilityService } from './portability'
 import { DataService } from './dataService'
 import { GitBackupService } from './gitBackup'
+import type { ServiceHost } from './cli/host'
+import { restartProblem } from './service'
 import { searchChats, searchNotes } from './chatSearch'
 import { ModelCatalogService } from './models'
 import { UpdateCheck } from './updates'
 import { Spotlight } from './spotlight'
-import { attachFromData, attachFromPath, listWorkspaceFiles, readWorkspaceFile, searchWorkspace, stageAttachment, writeWorkspaceFile } from './files'
+import { attachFromData, attachFromPath, createWorkspaceEntry, insideWorkspace, listWorkspaceFiles, readWorkspaceFile, renameWorkspaceEntry, searchWorkspace, stageAttachment, writeWorkspaceFile } from './files'
 import { listWorkspaceDir, readImageAtCommit, readWorkspaceImage } from './fileBrowse'
 import { agentBaseEnv, bundledClaudeExecutable, findOnPath, interactiveShell, isWindows, setScriptShell, shellQuote } from './platform'
 import { detectShells, listWslDistros, realProbe } from './shells'
@@ -202,6 +204,10 @@ export interface Host {
   openPath(path: string): Promise<void>
   // #14: show a file selected in File Explorer / Finder.
   revealPath?(path: string): void
+  // H5: quit without asking and start Foreman again (a restored backup is put in place at that start).
+  relaunch?(): void
+  // The Files tab's Delete: to the Recycle Bin (Windows) or Trash, so it can come back from there.
+  trashPath?(path: string): Promise<void>
   // G4 #14: a file's icon from the OS, as a data: URL (null when it has none).
   fileIcon?(path: string): Promise<string | null>
   // A picture scaled down to `pixels` on its long side, as a PNG data: URL; null when it can't be read (repoIcons.ts).
@@ -263,7 +269,7 @@ export interface Host {
 // Commands the renderer may open in a terminal (an allowlist, not arbitrary shell):
 // sign-ins, and Claude Code's /mcp screen for authenticating MCP servers.
 // 'claude-setup-token' prints a long-lived token for Claude in cloud workspaces (Settings → Remote workspaces).
-const LOGIN_COMMANDS = ['claude-login', 'claude-setup-token', 'codex-login', 'gh-login', 'claude-mcp'] as const
+const LOGIN_COMMANDS = ['claude-login', 'claude-logout', 'claude-setup-token', 'codex-login', 'codex-logout', 'gh-login', 'claude-mcp'] as const
 
 const SETTINGS_TEMPLATE = `# Shared Foreman settings for this repository. Commit this file so the
 # whole team gets the same scripts. Settings made in the app on one computer
@@ -469,6 +475,8 @@ export class Core {
   readonly portability: PortabilityService
   readonly data: DataService
   readonly gitBackup: GitBackupService
+  // H10: the CLI host's background service (index.ts sets it; unset in the demo and in tests).
+  serviceControl?: ServiceHost
   readonly spotlight: Spotlight
   readonly models: ModelCatalogService
   // Is there a newer Foreman? Checked at launch (index.ts) and from Settings.
@@ -1813,6 +1821,22 @@ export class Core {
   }
 
   /** O2: Settings → Git → Accounts' rows: gitlab.com, then each added host, and the repositories on each. */
+  /** H10: the background service as Settings → Advanced shows it; null without one (the demo). */
+  private async backgroundServiceView(): Promise<{ installed: boolean; current: boolean; startedByService: boolean; busy: boolean; rolledBack?: { from: string; to: string; error?: string } } | null> {
+    const control = this.serviceControl
+    if (!control) return null
+    const state = await control.status().catch(() => null)
+    if (!state) return null
+    const last = control.lastUpdate()
+    return {
+      installed: state.installed,
+      current: state.current,
+      startedByService: control.startedByService,
+      busy: control.busy(),
+      ...(last?.outcome === 'rolled-back' ? { rolledBack: { from: last.from, to: last.to, ...(last.error ? { error: last.error } : {}) } } : {})
+    }
+  }
+
   private async gitlabHostRows(): Promise<GitlabHostRow[]> {
     const configured = this.store.state.settings.gitlabHosts ?? []
     const urls = await Promise.all(this.store.state.repos.map(async (r) => ({ name: r.name, url: await this.workspaces.remoteUrl(r.id).catch(() => null) })))
@@ -1939,6 +1963,8 @@ export class Core {
   private powerTimer: ReturnType<typeof setInterval> | null = null
   // Workspace id → the first message to send once it's ready.
   private firstMessages = new Map<string, FirstMessage>()
+  // Clones running now, by the dialog's id, so Stop can end one.
+  private clones = new Map<string, AbortController>()
   // A flow's script step running in a workspace, so Stop can cancel it.
   private flowCommands = new Map<string, { script: RunningScript; cancelled: boolean }>()
   // Pasted files waiting for a workspace that is still being made (the new-workspace dialog).
@@ -2394,6 +2420,8 @@ export class Core {
     if (templatePlaceholders(template.body).length) throw new Error('This template has {{placeholders}} to fill in each time. A scheduled run can’t ask, so write them out first.')
     if (!template.body.trim()) throw new Error('This template is empty.')
     this.workspaces.repo(input.repoId)
+    // A3: a repository's own template runs only in that repository.
+    if (template.source === 'repo' && template.repoId && template.repoId !== input.repoId) throw new Error(`“${template.name}” belongs to another repository, so it can only be scheduled there.`)
     const inputs = this.scheduleInputs({ ...input })
     if ('error' in inputs) throw new Error(inputs.error)
     return { template, inputs }
@@ -2900,6 +2928,7 @@ export class Core {
     if (schedule.flow) return this.launchScheduledFlow(schedule, schedule.flow, occurrence, handle)
     const template = this.workspaces.template(schedule.templateId)
     if (!template) throw new Error(`The template “${schedule.templateName}” no longer exists.`)
+    if (template.source === 'repo' && template.repoId && template.repoId !== schedule.repoId) throw new Error(`“${template.name}” belongs to another repository, so it can’t run in this one.`)
     const ws = await this.createFromOptions(
       schedule.repoId,
       {
@@ -3625,15 +3654,17 @@ export class Core {
 
   private loginCommand(name: string): string {
     const { settings } = this.store.state
-    if (name === 'claude-login' || name === 'claude-mcp' || name === 'claude-setup-token') {
+    if (name === 'claude-login' || name === 'claude-logout' || name === 'claude-mcp' || name === 'claude-setup-token') {
       const claude = settings.claudeExecutablePath || bundledClaudeExecutable() || 'claude'
       if (name === 'claude-setup-token') return `${shellQuote(claude)} setup-token`
+      // M18: Sign out beside Sign in.
+      if (name === 'claude-logout') return `${shellQuote(claude)} auth logout`
       return name === 'claude-mcp' ? `${shellQuote(claude)} /mcp` : `${shellQuote(claude)} auth login`
     }
     if (name === 'gh-login') return 'gh auth login'
     // The bundled CLI when no path is set, as status and turns use; a bare `codex` only when none is bundled.
     const codex = codexBinary(settings.codexExecutablePath, this.environment.forAgent('codex'))?.file ?? 'codex'
-    return `${shellQuote(codex)} login`
+    return `${shellQuote(codex)} ${name === 'codex-logout' ? 'logout' : 'login'}`
   }
 
   // ---- #130: an agent's other accounts ----
@@ -3948,8 +3979,18 @@ export class Core {
     addRepo: (path, options) => this.workspaces.addRepo(path, undefined, { plain: Boolean(options?.plain) }),
     cloneRepo: async (url, parentDir, cloneId, account, organizationId) => {
       this.joinable(organizationId)
-      const dir = await cloneRepo(url, parentDir, (line) => this.host.broadcast({ type: 'clone-progress', cloneId, line }), account)
-      return this.added(await this.workspaces.addRepo(dir, account), parentDir, organizationId)
+      // H1: Stop in the clone dialog ends it (cancelClone).
+      const stop = new AbortController()
+      this.clones.set(cloneId, stop)
+      try {
+        const dir = await cloneRepo(url, parentDir, (line) => this.host.broadcast({ type: 'clone-progress', cloneId, line }), account, stop.signal)
+        return this.added(await this.workspaces.addRepo(dir, account), parentDir, organizationId)
+      } finally {
+        this.clones.delete(cloneId)
+      }
+    },
+    cancelClone: async (cloneId) => {
+      this.clones.get(cloneId)?.abort()
     },
     githubRepos: async (account) => {
       const protocol = await gitProtocol()
@@ -3963,6 +4004,17 @@ export class Core {
       this.joinable(organizationId)
       const dir = await quickStart(parentDir, name)
       return this.added(await this.workspaces.addRepo(dir), parentDir, organizationId)
+    },
+    quickStartRepoAs: async (parentDir, name, organizationId, identity) => {
+      this.joinable(organizationId)
+      try {
+        const dir = await quickStart(parentDir, name, undefined, identity)
+        return { ok: true, repo: await this.added(await this.workspaces.addRepo(dir), parentDir, organizationId) }
+      } catch (err) {
+        // H2: no Git name and email to commit with; the folder is gone again, and the dialog asks for them.
+        if (err instanceof NeedsIdentityError) return { ok: false, reason: 'needs-identity' }
+        throw err
+      }
     },
     makeRepo: async (dir, identity) => {
       const made = await makeRepository(dir, identity)
@@ -3993,7 +4045,11 @@ export class Core {
     createOrganization: (input) => this.organizations.create(input),
     renameOrganization: async (id, name) => this.organizations.rename(id, name),
     setOrganizationIcon: async (id, icon) => this.organizations.setIcon(id, icon),
-    deleteOrganization: async (id) => this.organizations.delete(id),
+    deleteOrganization: async (id) => {
+      // H8: its employees' work stops first; the organization's repositories stay on disk and move to Personal.
+      await this.employeeWork.stopOrganization(id, 'The organization was deleted.')
+      this.organizations.delete(id)
+    },
     moveRepoToSpace: (repoId, organizationId) => this.moveRepo(repoId, organizationId),
     setOrganizationMemory: (organizationId, memory) => this.organizations.setMemory(organizationId, memory),
     linkOrganizationMemory: (organizationId, link) => this.memoryLink.link(organizationId, link),
@@ -4032,6 +4088,7 @@ export class Core {
     pauseEmployee: (organizationId, id) => this.employees.pause(organizationId, id),
     resumeEmployee: (organizationId, id) => this.employees.resume(organizationId, id),
     retireEmployee: (organizationId, id) => this.employees.retire(organizationId, id),
+    bringBackEmployee: (organizationId, id) => this.employees.bringBack(organizationId, id),
     employeeLearned: (organizationId, employeeId) => this.tidyUps.view(organizationId, employeeId),
     tidyEmployeeMemory: (organizationId, employeeId) => this.tidyUps.tidyNow(organizationId, employeeId),
     undoEmployeeTidyUp: (organizationId, employeeId) => this.tidyUps.undo(organizationId, employeeId),
@@ -4330,7 +4387,12 @@ export class Core {
 
     createWorkspace: (repoId, options) => this.createFromOptions(repoId, options),
     mobileInfo: async () => this.requireMobile().info(),
-    mobileConfigure: (enabled, url) => this.requireMobile().configure(enabled, url),
+    mobileConfigure: async (enabled, url) => {
+      const info = await this.requireMobile().configure(enabled, url)
+      // M19: Settings → Remote access reads these settings from the snapshot, so its blocked state clears at once.
+      this.changed()
+      return info
+    },
     mobileConfigureLan: (enabled, address) => this.requireMobile().configureLan(enabled, address),
     mobileStartPairing: (mode) => this.requireMobile().startPairing(mode),
     mobileApprovePairing: async (id, allow, access) => this.requireMobile().approve(id, allow, access),
@@ -4415,6 +4477,7 @@ export class Core {
     },
     scheduleFingerprint: async (input) => this.scheduleFingerprintView(input),
     pauseSchedule: async (id) => this.schedules.pause(id),
+    runScheduleNow: async (id) => this.schedules.runNow(id),
     resumeSchedule: async (id) => this.schedules.resume(id),
     deleteSchedule: async (id) => this.schedules.remove(id),
     stopScheduledRun: (occurrenceId) => this.schedules.stopRun(occurrenceId),
@@ -4511,11 +4574,43 @@ export class Core {
     usageReport: async (days) => this.data.usage(days),
     dataInfo: () => this.data.info(),
     backupNow: () => this.data.backupNow(),
+    listBackups: () => this.data.listBackups(),
+    deleteBackup: (file) => this.data.deleteBackup(file),
+    showBackup: async (file) => {
+      const found = (await this.data.listBackups()).find((b) => b.path === file)
+      if (!found) throw new Error('That backup isn’t in the backup folder any more.')
+      if (this.host.revealPath) this.host.revealPath(found.path)
+      else await this.host.openPath(path.dirname(found.path))
+    },
+    restoreBackup: async (file) => {
+      const safety = await this.data.stageRestore(file)
+      const restarting = Boolean(this.host.relaunch)
+      // After the answer is on its way, so the window hears it before the app goes.
+      if (this.host.relaunch) setTimeout(() => this.host.relaunch?.(), 300)
+      return { safety, restarting }
+    },
     langfuseExportStatus: async () => this.langfuseExport.status(),
     setLangfuseExport: async (choice) => this.langfuseExport.configure(choice),
     sendEarlierToLangfuse: async (days) => this.langfuseExport.sendEarlier(days),
     gitBackupStatus: async () => this.gitBackup.status(),
     configureGitBackup: async (config) => this.gitBackup.configure(config),
+    disconnectGitBackup: async () => this.gitBackup.disconnect(),
+    backgroundService: async () => this.backgroundServiceView(),
+    setBackgroundService: async (on) => {
+      const control = this.serviceControl
+      if (!control) return null
+      if (on) await control.install()
+      else await control.uninstall()
+      return this.backgroundServiceView()
+    },
+    restartBackgroundService: async () => {
+      const control = this.serviceControl
+      if (!control) throw new Error('This Foreman can’t have a background service.')
+      const state = await control.status()
+      const problem = restartProblem({ installed: state.installed, current: state.current, busy: control.busy(), force: false })
+      if (problem) throw new Error(problem.message)
+      control.restart(control.windowOpen())
+    },
     createGitBackupGithubRepo: (name, account) => this.gitBackup.createGithub(name, account),
     gitBackupNow: () => this.gitBackup.backupNow(),
     previewGitBackup: (remoteUrl, account) => this.gitBackup.preview(remoteUrl, account),
@@ -4600,6 +4695,26 @@ export class Core {
     // #19: a sandboxed HTML/PDF preview's address, and an image as it was at a commit (the diff's before side).
     previewUrl: (workspaceId, path) => this.preview.urlFor(workspaceId, path),
     readImageAt: (workspaceId, path, commit) => readImageAtCommit(localOnly(this.workspaces.workspace(workspaceId), 'Image previews'), path, commit),
+    createWorkspaceEntry: async (workspaceId, relative, kind) => {
+      const dir = localOnly(this.workspaces.workspace(workspaceId), 'Making files')
+      await createWorkspaceEntry(dir, relative, kind)
+      noteWorktreeChanged(dir)
+    },
+    renameWorkspaceEntry: async (workspaceId, from, to) => {
+      const dir = localOnly(this.workspaces.workspace(workspaceId), 'Renaming files')
+      await renameWorkspaceEntry(dir, from, to)
+      noteWorktreeChanged(dir)
+      this.revalidateRepoFiles()
+    },
+    trashWorkspaceEntry: async (workspaceId, relative) => {
+      const dir = localOnly(this.workspaces.workspace(workspaceId), 'Deleting files')
+      const full = insideWorkspace(dir, relative)
+      if (full === path.resolve(dir)) throw new Error('The workspace folder itself can’t be deleted here.')
+      if (!this.host.trashPath) throw new Error('Moving files to the Recycle Bin works in the desktop window only.')
+      await this.host.trashPath(full)
+      noteWorktreeChanged(dir)
+      this.revalidateRepoFiles()
+    },
     writeFile: async (workspaceId, path, content, expected) => {
       const dir = localOnly(this.workspaces.workspace(workspaceId), 'Editing files')
       if (expected !== undefined) {

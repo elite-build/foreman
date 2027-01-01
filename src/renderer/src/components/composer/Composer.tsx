@@ -26,6 +26,7 @@ import { useStt } from '../../stt'
 import { newChatHint } from '../../../../shared/startModel'
 import { TemplatePicker } from './TemplatePicker'
 import { TerminalDraft } from './TerminalDraft'
+import { readDraft, writeDraft } from './composerDrafts'
 import { GoalCard } from '../GoalCard'
 import { WorkspaceToolsChip } from '../WorkspaceIntegrations'
 import { isMixed, planControl } from '../../../../shared/switchAgent'
@@ -141,7 +142,14 @@ export function Composer({
   const flowPersona = flowRun?.steps.at(-1)?.persona
   const repoTemplates = useStore((s) => s.snapshot!.repoTemplates)
   const platform = useStore((s) => s.snapshot!.platform)
-  const [text, setText] = useState('')
+  // M4: a draft typed before a restart comes back, saying so, with Discard.
+  const [text, setText] = useState(() => readDraft(session.id))
+  const [restoredDraft, setRestoredDraft] = useState(() => readDraft(session.id) !== '')
+  useEffect(() => {
+    const timer = setTimeout(() => writeDraft(session.id, text), 400)
+    if (!text) setRestoredDraft(false)
+    return () => clearTimeout(timer)
+  }, [session.id, text])
   const [attachments, setAttachments] = useState<Attachment[]>([])
   // Terminal selections waiting as draft blocks; they go in front of the text when it's sent.
   const [snippets, setSnippets] = useState<TerminalSnippet[]>([])
@@ -160,6 +168,15 @@ export function Composer({
   const [menu, setMenu] = useState<Menu | null>(null)
   const [menuItems, setMenuItems] = useState<{ value: string; label: string; detail?: string }[]>([])
   const [commands, setCommands] = useState<SlashCommandInfo[]>([])
+  // M5: the / menu lists this agent's commands; a switch of agent (or chat) asks again rather than keeping the last one's.
+  const commandsFor = useRef(`${session.id}:${session.agent}`)
+  // Asked once per chat and agent while the menu is open: a failure is said once, and the menu's next opening asks again.
+  const commandsAsked = useRef<string | null>(null)
+  useEffect(() => {
+    commandsFor.current = `${session.id}:${session.agent}`
+    commandsAsked.current = null
+    setCommands([])
+  }, [session.id, session.agent])
   const [dragging, setDragging] = useState(false)
   // Overrides the follow-up setting for the next message only.
   const [override, setOverride] = useState<SendMode | null>(null)
@@ -320,7 +337,19 @@ export function Composer({
 
   const updateMenu = (value: string, cursor: number) => {
     const found = menuAt(value, cursor)
-    if (found?.kind === '/' && commands.length === 0) void api.slashCommands(session.id).then(setCommands).catch(() => undefined)
+    if (found?.kind !== '/') commandsAsked.current = null
+    if (found?.kind === '/' && commands.length === 0 && commandsAsked.current !== commandsFor.current) {
+      const asked = commandsFor.current
+      commandsAsked.current = asked
+      void api.slashCommands(session.id).then(
+        (list) => {
+          if (commandsFor.current === asked) setCommands(list)
+        },
+        (err) => {
+          if (commandsFor.current === asked) showError(t('composer.slash.failed', { error: err instanceof Error ? err.message : String(err) }))
+        }
+      )
+    }
     setMenu(found ? { ...found, index: 0 } : null)
   }
 
@@ -389,12 +418,14 @@ export function Composer({
     if (receipt) showToast(receipt)
   }
 
+  // M3: a chat whose saved messages couldn't be read holds Send until they are, so nothing lands on a history nobody sees.
+  const unloaded = useStore((s) => Boolean(s.chatErrors[session.id]))
   const send = async (mode?: SendMode) => {
     const typed = text.trim()
     // Terminal blocks go first, each as a fenced block under its label line, then what was typed.
     // G4: a block trimmed down to nothing goes nowhere.
     const message = composeMessage(snippets.filter((s) => s.text.trim()), typed)
-    if (disabled || (!message && !attachments.length)) return
+    if (disabled || unloaded || (!message && !attachments.length)) return
     if (message === '/mcp-status' && !attachments.length) {
       // Opens a dialog; nothing goes to the agent.
       setText('')
@@ -406,10 +437,21 @@ export function Composer({
     }
     if (pendingPlan) {
       // Text typed while a plan waits is feedback on that plan.
+      const sentSnippets = snippets
+      const sentTemplate = templateId
       setText('')
       setSnippets([])
       setTemplateId(undefined)
-      await attempt(() => api.respondApproval(pendingPlan.id, { kind: 'plan', approve: false, feedback: message }))
+      const sent = await attempt(async () => (await api.respondApproval(pendingPlan.id, { kind: 'plan', approve: false, feedback: message }), true))
+      // M2: a failed send gives the feedback back, as a failed message does.
+      if (sent !== true) {
+        setText(typed)
+        setSnippets(sentSnippets)
+        setTemplateId(sentTemplate)
+        return
+      }
+      // Feedback on a plan is words only: attachments stay in the box for the next message, and that is said.
+      if (attachments.length) showToast(t('composer.plan.attachmentsKept', { count: attachments.length }))
       return
     }
     const sending = attachments
@@ -758,6 +800,20 @@ export function Composer({
           {edited.from ? t('editResend.composer.from', { title: edited.from }) : t('editResend.composer.fromUntitled')}
         </Callout>
       )}
+      {restoredDraft && text && (
+        <div className="composer-newchat faint small">
+          {t('composer.draftKept')}{' '}
+          <LinkButton
+            size="sm"
+            onClick={() => {
+              setText('')
+              setRestoredDraft(false)
+            }}
+          >
+            {t('composer.draftDiscard')}
+          </LinkButton>
+        </div>
+      )}
       {draftTemplate && newChatLabel && (
         <div className="composer-newchat">
           <LinkButton size="sm" onClick={() => void newChatWithTemplate(workspace.id, draftTemplate)}>
@@ -891,10 +947,10 @@ export function Composer({
                     size="sm"
                     placement="top-end"
                     label={t(ACTION_LABEL[action])}
-                    title={actionTitle}
+                    title={unloaded ? t('composer.chatNotLoaded') : actionTitle}
                     menuLabel={t('composer.action.more')}
-                    menuDisabled={disabled}
-                    disabled={disabled || !hasDraft}
+                    menuDisabled={disabled || unloaded}
+                    disabled={disabled || unloaded || !hasDraft}
                     onClick={() => void send()}
                   >
                     {sendMenu.flatMap((item, n) => (n ? [<MenuSeparator key={`sep-${n}`} />, item] : [item]))}
@@ -1298,7 +1354,8 @@ function QueuedList({ session, isMac, platform, onKept }: { session: Session; is
  */
 function AlsoTryItem({ workspace, session, text }: { workspace: Workspace; session: Session; text: string }) {
   const t = useT()
-  const reason = useStoreMemo((s) => [workspace, s.snapshot!.sessions, t], ([ws, sessions, tr]) => compareBlockFor(ws, sessions, tr))
+  const plain = useStore((s) => Boolean(s.snapshot!.repos.find((r) => r.id === workspace.repoId)?.plain))
+  const reason = useStoreMemo((s) => [workspace, s.snapshot!.sessions, t, plain], ([ws, sessions, tr, p]) => compareBlockFor(ws, sessions, tr, p))
   return (
     <MenuItem
       icon={<Users size={14} />}

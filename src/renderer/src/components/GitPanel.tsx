@@ -34,7 +34,7 @@ import { formatChord } from '../shortcuts'
 import type { PlainKey } from '../../../shared/i18n'
 import { formatClock, formatDateTime } from '../../../shared/i18n/time'
 import { cloudStatusWord } from '../cloudView'
-import { Button, Checkbox, IconButton, Kbd, LinkButton, MenuItem, MenuSeparator, Spinner, SplitButton, Stepper, Tag, type StepperStep } from '../ui'
+import { Button, Callout, Checkbox, IconButton, Kbd, LinkButton, MenuItem, MenuSeparator, Spinner, SplitButton, Stepper, Tag, type StepperStep } from '../ui'
 import { statusText } from './cloud/CloudBits'
 import { GitlabMark } from './GitlabMark'
 import { AutoFixStatus, AutoFixToggle } from './AutoFix'
@@ -45,14 +45,18 @@ export function useGitStatus(workspaceId: string, shown: boolean, running: boole
   const visible = useWindowVisible()
   const enabled = shown && visible
   const [status, setStatus] = useState<GitStatus | null>(null)
+  // M12: why the last read failed, or null. With a status already read, the last one stays; without one, this is said.
+  const [error, setError] = useState<string | null>(null)
   const busy = useRef(false)
   const refresh = useCallback(async () => {
     if (busy.current) return
     busy.current = true
     try {
       setStatus(await api.gitStatus(workspaceId))
-    } catch {
+      setError(null)
+    } catch (err) {
       // Not a git state we can read right now; keep the last one.
+      setError(err instanceof Error ? err.message : String(err))
     } finally {
       busy.current = false
     }
@@ -66,7 +70,7 @@ export function useGitStatus(workspaceId: string, shown: boolean, running: boole
     return () => clearInterval(timer)
   }, [enabled, running, refresh])
 
-  return { status, refresh }
+  return { status, error, refresh }
 }
 
 /**
@@ -526,7 +530,7 @@ function BaseWatchToggle({ workspaceId }: { workspaceId: string }) {
   )
 }
 
-export function ChecksView({ workspaceId, status, refresh, shown = true }: { workspaceId: string; status: GitStatus | null; refresh: () => void; shown?: boolean }) {
+export function ChecksView({ workspaceId, status, error, refresh, shown = true }: { workspaceId: string; status: GitStatus | null; error?: string | null; refresh: () => void; shown?: boolean }) {
   const comments = useStore((s) => s.snapshot!.comments)
   // Unresolved review threads on the pull request, once Reviews has counted them.
   const [openThreads, setOpenThreads] = useState<number | null>(null)
@@ -544,7 +548,25 @@ export function ChecksView({ workspaceId, status, refresh, shown = true }: { wor
     return (
       <div className="checks">
         <ChecksEvidence workspaceId={workspaceId} comments={null} shown={shown} />
-        {cloudStatus && cloudStatus !== 'running' ? <SandboxNotRunning workspaceId={workspaceId} /> : <div className="panel-empty faint">{t('gitPanel.checkingStatus')}</div>}
+        {cloudStatus && cloudStatus !== 'running' ? (
+          <SandboxNotRunning workspaceId={workspaceId} />
+        ) : error ? (
+          <Callout
+            tone="error"
+            role="alert"
+            actions={
+              <Button size="sm" onClick={refresh}>
+                {t('common.retry')}
+              </Button>
+            }
+          >
+            {t('gitPanel.statusFailed', { error })}
+          </Callout>
+        ) : (
+          <div className="panel-empty faint">
+            <Spinner size={14} /> {t('gitPanel.checkingStatus')}
+          </div>
+        )}
       </div>
     )
   }

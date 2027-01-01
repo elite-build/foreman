@@ -832,14 +832,18 @@
 /* The archive button is out of sight until the row is hovered or has focus inside it, but still reachable by keyboard.
    Hidden, it is pinned inside the row's corner: left where it would sit, after an empty end column (a row with no diff,
    PR or shortcut), it hung past the row's edge and gave the list a sideways scrollbar. */
-.ws-row .ws-archive {
+.ws-row .ws-archive,
+.ws-row .ws-more {
   position: absolute;
   top: 0;
   right: 0;
   clip-path: inset(50%);
 }
 .ws-row:hover .ws-archive,
-.ws-row:focus-within .ws-archive {
+.ws-row:focus-within .ws-archive,
+.ws-row:hover .ws-more,
+.ws-row:focus-within .ws-more,
+.ws-row .ws-more.shown {
   position: static;
   clip-path: none;
 }

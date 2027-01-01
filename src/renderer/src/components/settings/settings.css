@@ -944,3 +944,17 @@ textarea.tpl-body {
   display: flex;
   gap: 2px;
 }
+
+/* H5: Settings → Data's backups, one row each: when and how big, daily or by hand, Show, Restore, Delete. */
+.set-backup-list {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  width: 100%;
+}
+.set-backup-list > .set-row {
+  gap: 8px 12px;
+  padding: 6px 0;
+}

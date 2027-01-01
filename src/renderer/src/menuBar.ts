@@ -69,6 +69,10 @@ function keyOf(code: string, shift: boolean): string {
 
 const notHistory = (c: ShortcutContext) => Boolean(c.ws && c.ws.state !== 'history')
 const onDisk = (c: ShortcutContext) => notHistory(c) && !c.ws!.cloud
+// Git commands need a repository: a folder added without git (Repo.plain) has none.
+const hasGit = (c: ShortcutContext) => notHistory(c) && !c.snapshot.repos.find((r) => r.id === c.ws!.repoId)?.plain
+// The pull request this workspace checked out, or the one last seen for its branch (one Foreman opened).
+const hasPr = (c: ShortcutContext) => hasGit(c) && Boolean(c.ws!.pullRequest || c.ws!.prInfo)
 
 /** The commands with no key: when each applies and what it does (as the palette's rows do, Overlays.tsx). */
 const ACTIONS: Record<MenuActionId, { applies: (c: ShortcutContext) => boolean; run: (c: ShortcutContext) => void }> = {
@@ -78,12 +82,12 @@ const ACTIONS: Record<MenuActionId, { applies: (c: ShortcutContext) => boolean; 
   'workspace.import': { applies: (c) => clientKind === 'window' && c.snapshot.repos.length > 0, run: () => openImportDialog() },
   'workspace.export': { applies: (c) => clientKind === 'window' && Boolean(c.ws) && !c.ws!.cloud, run: (c) => openExportDialog(c.ws!.id) },
   'workspace.archive': { applies: (c) => Boolean(c.ws), run: (c) => openArchiveDialog(c.ws!.id) },
-  'git.create-draft-pr': { applies: (c) => notHistory(c) && !c.ws!.pullRequest, run: (c) => c.actions.runGit(c.ws!.id, 'create-draft-pr') },
+  'git.create-draft-pr': { applies: (c) => hasGit(c) && !hasPr(c), run: (c) => c.actions.runGit(c.ws!.id, 'create-draft-pr') },
   'checks.run': {
     applies: (c) => notHistory(c) && Boolean(c.snapshot.repoSettings[c.ws!.repoId]?.values.checks.length) && !c.ws!.checks?.running,
     run: (c) => void runChecks(c.ws!.id)
   },
-  'git.resolve-conflicts': { applies: notHistory, run: (c) => c.actions.runGit(c.ws!.id, 'resolve-conflicts') },
+  'git.resolve-conflicts': { applies: hasGit, run: (c) => c.actions.runGit(c.ws!.id, 'resolve-conflicts') },
   'workspace.openEditor': { applies: onDisk, run: (c) => void attempt(() => api.openInEditor(wsPath(c.ws!))) },
   'workspace.reveal': { applies: onDisk, run: (c) => void attempt(() => api.openPath(wsPath(c.ws!))) },
   'chat.secondOpinion': { applies: (c) => notHistory(c) && Boolean(c.session), run: (c) => openHandOffDialog({ sourceId: c.session!.id, kind: 'second-opinion' }) },
@@ -110,13 +114,13 @@ const HANDLED: Partial<Record<ShortcutId, (c: ShortcutContext) => boolean>> = {
 const ALSO: Partial<Record<ShortcutId, (c: ShortcutContext) => boolean>> = {
   'workspace.prevNext': (c) => c.order().length > 1,
   'workspace.nextAttention': (c) => c.snapshot.sessions.some((s) => !s.closedAt && s.id !== c.session?.id && (c.state.unreadSessions[s.id] || c.state.approvals.some((a) => a.sessionId === s.id))),
-  'git.create-pr': (c) => notHistory(c) && !c.ws!.pullRequest,
-  'git.open-pr': (c) => Boolean(c.ws?.pullRequest),
-  'git.merge': (c) => Boolean(c.ws?.pullRequest),
-  'git.commit-and-push': notHistory,
-  'git.pull': notHistory,
-  'git.fix-errors': notHistory,
-  'git.review': notHistory
+  'git.create-pr': (c) => hasGit(c) && !hasPr(c),
+  'git.open-pr': hasPr,
+  'git.merge': hasPr,
+  'git.commit-and-push': hasGit,
+  'git.pull': hasGit,
+  'git.fix-errors': hasGit,
+  'git.review': hasGit
 }
 
 function applies(id: MenuCommandId, c: ShortcutContext): boolean {

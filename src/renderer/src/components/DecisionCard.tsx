@@ -102,6 +102,8 @@ export function DecisionCard({ who, kind, age, headEnd, headNav, subject, childr
       e.preventDefault()
       e.stopPropagation()
       if (escDeclines && Date.now() - shown.current >= guardMs && decline && !decline.disabled) decline.onAct()
+      // A card that keeps Esc from declining lets it leave a text box instead, the words kept.
+      else if (!escDeclines && target.matches('textarea, input:not([type="radio"]):not([type="checkbox"])')) e.currentTarget.focus()
       return
     }
     if (e.key !== 'Enter' || e.shiftKey || e.altKey || Date.now() - shown.current < guardMs) return

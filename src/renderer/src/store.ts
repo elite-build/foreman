@@ -9,8 +9,9 @@ import { AGENT_ORDER, setModelCatalog, type Loadout, type ModelCatalog } from '.
 import type { PromptKind } from '../../shared/promptBrief'
 import type { PromptQuestion } from '../../shared/promptWriter'
 import { pickerAgents } from '../../shared/agentPicker'
+import { guardLeave } from './unsaved'
 import { waitingOnLimit } from '../../shared/limits'
-import { staticCapabilitiesView, type AgentPrefs } from '../../shared/agentCatalog'
+import { AGENT_CATALOG, staticCapabilitiesView, type AgentPrefs } from '../../shared/agentCatalog'
 import { capabilitiesFor, type AgentCapabilities } from '../../shared/agentCapabilities'
 import { chatToMarkdown } from '../../shared/transcript'
 import { applyStatePatch, StatePatchMismatch } from '../../shared/statePatch'
@@ -142,6 +143,8 @@ interface State {
   browserLinks: BrowserLinkInfo[]
   snapshot: AppSnapshot | null
   chats: Record<string, ChatItem[]>
+  // M3: why a chat's saved messages couldn't be read, by session, until Retry reads them.
+  chatErrors: Record<string, string>
   approvals: ApprovalRequest[]
   setupLogs: Record<string, string>
   selectedWorkspaceId: string | null
@@ -198,6 +201,8 @@ interface State {
   workspaceFocus: Record<string, WorkspaceFocus>
   // OpenCode is only offered once it is installed.
   opencodeInstalled: boolean
+  // Each agent judged by being installed (OpenCode, Antigravity), by id: its own check, never OpenCode's.
+  installedAgents: Record<string, boolean>
   backgroundArchives: string[]
   // The archives in backgroundArchives, by workspace, as they go.
   archiveRuns: Record<string, ArchiveRun>
@@ -327,6 +332,7 @@ let state: State = {
   browserLinks: [],
   snapshot: null,
   chats: {},
+  chatErrors: {},
   approvals: [],
   setupLogs: {},
   selectedWorkspaceId: null,
@@ -358,6 +364,7 @@ let state: State = {
   bottomPanelOpen: loadPref('bottomPanelOpen', true),
   workspaceFocus: workspaceFocusOf(loadPref<unknown>('workspaceFocus', {})),
   opencodeInstalled: false,
+  installedAgents: {},
   backgroundArchives: [],
   archiveRuns: {},
   archiveTarget: null,
@@ -1128,19 +1135,22 @@ export async function initStore(): Promise<void> {
 }
 
 export async function refreshOpencode(): Promise<void> {
-  const status = await api.agentStatus('opencode').catch(() => null)
-  setState({ opencodeInstalled: Boolean(status?.installed) })
+  const ids = AGENT_CATALOG.filter((a) => a.readiness === 'installed').map((a) => a.id)
+  const found = await Promise.all(ids.map((id) => api.agentStatus(id as AgentKind).then((s) => Boolean(s?.installed), () => false)))
+  const installedAgents = Object.fromEntries(ids.map((id, i) => [id, found[i]]))
+  setState({ opencodeInstalled: Boolean(installedAgents.opencode), installedAgents })
 }
 
 /** Agents offered in the picker: Claude and Codex always, others once set up. #22: only enabled ones (Settings → Agents & models). */
 // Cached so components can select it without re-rendering forever.
-let agentsCache: { cursor: boolean; opencode: boolean; prefs: AgentPrefs | undefined; value: Record<AgentKind, boolean> } | null = null
+let agentsCache: { cursor: boolean; opencode: boolean; installed: Record<string, boolean>; prefs: AgentPrefs | undefined; value: Record<AgentKind, boolean> } | null = null
 export function availableAgents(s: State): Record<AgentKind, boolean> {
   const cursor = s.snapshot?.agentKeys.CURSOR_API_KEY !== undefined
   const opencode = s.opencodeInstalled
+  const installed = s.installedAgents
   const prefs = s.snapshot?.settings.agentPrefs
-  if (agentsCache?.cursor !== cursor || agentsCache.opencode !== opencode || agentsCache.prefs !== prefs) {
-    agentsCache = { cursor, opencode, prefs, value: pickerAgents(prefs, { cursor, opencode }) }
+  if (agentsCache?.cursor !== cursor || agentsCache.opencode !== opencode || agentsCache.installed !== installed || agentsCache.prefs !== prefs) {
+    agentsCache = { cursor, opencode, installed, prefs, value: pickerAgents(prefs, { cursor, opencode, installed }) }
   }
   return agentsCache.value
 }
@@ -1289,6 +1299,11 @@ export async function attempt<T>(action: () => Promise<T>): Promise<T | undefine
 }
 
 export function selectWorkspace(id: string | null): void {
+  // Mock 1: a page holding unsaved words (unsaved.ts) asks before it is left.
+  guardLeave(() => selectWorkspaceNow(id))
+}
+
+function selectWorkspaceNow(id: string | null): void {
   const repoId = id ? state.snapshot?.workspaces.find((w) => w.id === id)?.repoId : undefined
   if (repoId) followSpace(repoId)
   const unread = { ...state.unread }
@@ -1318,7 +1333,11 @@ export function showRepoHome(repoId: string | null): void {
 }
 
 /** Show one space in the sidebar (null: Personal), restoring what was last picked in it (All the first time). */
-export function setSpace(space: string | null, { home = true }: { home?: boolean } = {}): void {
+export function setSpace(space: string | null, options: { home?: boolean } = {}): void {
+  guardLeave(() => setSpaceNow(space, options))
+}
+
+function setSpaceNow(space: string | null, { home = true }: { home?: boolean } = {}): void {
   const current = state.snapshot ? currentSpace(state.snapshot.organizations, state.space) : state.space
   rememberSpacePick(current, { mode: state.sidebarMode, repo: state.sidebarView.repo })
   const restored = spacePicks[spaceKey(space)] ?? { mode: 'work', repo: null }
@@ -1326,7 +1345,7 @@ export function setSpace(space: string | null, { home = true }: { home?: boolean
   savePref('sidebarMode', restored.mode)
   savePref('sidebarRepo', restored.repo)
   setState({ space, sidebarMode: restored.mode, sidebarView: { ...state.sidebarView, repo: restored.repo }, homeChannel: null, ...(home ? { homeScope: 'space' as const } : {}) })
-  if (home) selectWorkspace(null)
+  if (home) selectWorkspaceNow(null)
 }
 
 /** Pick a repository (or null for All) in the current space's rail, switching to Work mode. */
@@ -1815,25 +1834,32 @@ export async function runChecks(workspaceId: string, approve = false): Promise<v
 }
 
 export function openSettingsPage(page: SettingsPage | null): void {
+  if (page && !state.settingsPage) guardLeave(() => openSettingsPageNow(page))
+  else openSettingsPageNow(page)
+}
+
+function openSettingsPageNow(page: SettingsPage | null): void {
   setState(page ? { settingsPage: page, automations: null, assistantOpen: false, memoryView: null, employeesView: null } : { settingsPage: null, assistantReturn: false })
 }
 
 /** The Automations page; `selected` is "t:<template id>" or "s:<schedule id>". `scrollTo` (G4 O9): Edit commands… lands on Commands. */
 export function openAutomations(selected: string | null = null, scrollTo?: 'commands'): void {
-  setState({ automations: scrollTo ? { selected: null, scrollTo } : { selected }, settingsPage: null, overlay: null, assistantOpen: false, memoryView: null, employeesView: null })
+  guardLeave(() =>
+    setState({ automations: scrollTo ? { selected: null, scrollTo } : { selected }, settingsPage: null, overlay: null, assistantOpen: false, memoryView: null, employeesView: null })
+  )
 }
 
 export function closeAutomations(): void {
-  setState({ automations: null })
+  guardLeave(() => setState({ automations: null }))
 }
 
 /** An organization's Memory view (docs/ai-employees.md §10): its memory repository's files, history and search. */
 export function openMemory(organizationId: string): void {
-  setState({ memoryView: organizationId, employeesView: null, settingsPage: null, automations: null, assistantOpen: false, overlay: null })
+  guardLeave(() => setState({ memoryView: organizationId, employeesView: null, settingsPage: null, automations: null, assistantOpen: false, overlay: null }))
 }
 
 export function closeMemory(): void {
-  setState({ memoryView: null })
+  guardLeave(() => setState({ memoryView: null }))
 }
 
 /** A page of the employees views without how it was opened (editing, a mention), for Back. */
@@ -1848,6 +1874,10 @@ const samePlace = (a: EmployeesRoute, b: EmployeesRoute) => a.orgId === b.orgId 
  * empty.
  */
 export function openEmployees(route: EmployeesRoute): void {
+  guardLeave(() => openEmployeesNow(route))
+}
+
+function openEmployeesNow(route: EmployeesRoute): void {
   const was = state.employeesView
   const last = state.employeesBack.at(-1)
   const employeesBack =
@@ -1864,11 +1894,11 @@ export function openEmployees(route: EmployeesRoute): void {
 /** The header's Back: the employees page opened before this one. */
 export function backEmployees(): void {
   const to = state.employeesBack.at(-1)
-  if (to) setState({ employeesView: to, employeesBack: state.employeesBack.slice(0, -1) })
+  if (to) guardLeave(() => setState({ employeesView: to, employeesBack: state.employeesBack.slice(0, -1) }))
 }
 
 export function closeEmployees(): void {
-  setState({ employeesView: null, employeesBack: [] })
+  guardLeave(() => setState({ employeesView: null, employeesBack: [] }))
 }
 
 // ---- the assistant ----
@@ -1992,7 +2022,7 @@ export function showSettingFromAssistant(id: string): void {
 }
 
 export function selectAutomation(selected: string | null): void {
-  if (state.automations) setState({ automations: { selected } })
+  if (state.automations) guardLeave(() => setState({ automations: { selected } }))
 }
 
 /** A flow not saved yet, as the flow studio opens it: its document, and notes on how it was made (a lineage draft's leftovers). */
@@ -2126,10 +2156,12 @@ export async function cloneRepository(url: string, parentDir: string, cloneId: s
   repoAdded(repo.id, known)
 }
 
-export async function quickStartRepository(parentDir: string, name: string, organizationId?: string): Promise<void> {
+export async function quickStartRepository(parentDir: string, name: string, organizationId?: string, identity?: GitIdentity): Promise<'added' | 'needs-identity'> {
   const known = knownRepoIds()
-  const repo = await api.quickStartRepo(parentDir, name, organizationId)
-  repoAdded(repo.id, known)
+  const result = await api.quickStartRepoAs(parentDir, name, organizationId, identity)
+  if (!result.ok) return result.reason
+  repoAdded(result.repo.id, known)
+  return 'added'
 }
 
 /** A New workspace draft: the first message and what goes with it, the prompt writer's questions with the answers given, and the branch. */
@@ -2185,12 +2217,33 @@ export function markAllRead(): void {
   setState({ unread: {}, unreadSessions: {} })
 }
 
+/** M3: read a chat whose saved messages couldn't be read again. What arrived live meanwhile is merged in, as on a first load. */
+export async function retryChat(sessionId: string): Promise<void> {
+  const kept = state.chats[sessionId] ?? []
+  const { [sessionId]: _kept, ...chats } = state.chats
+  setState({ chats })
+  await loadChat(sessionId)
+  if (state.chatErrors[sessionId] || !kept.length) return
+  setState({ chats: { ...state.chats, [sessionId]: kept.reduce((items, item) => upsert(items, item), state.chats[sessionId] ?? []) } })
+}
+
 export async function loadChat(sessionId: string): Promise<void> {
   if (state.chats[sessionId]) return
   // Start collecting live events now so none are lost while the file loads.
   setState({ chats: { ...state.chats, [sessionId]: [] } })
   // With the previews still streaming, so the appends that follow continue them.
-  const saved = await api.getChat(sessionId, true)
+  let saved: ChatItem[]
+  try {
+    saved = await api.getChat(sessionId, true)
+  } catch (err) {
+    // Not an empty chat: the chat says it couldn't be read, with Retry (the live events kept meanwhile stay).
+    setState({ chatErrors: { ...state.chatErrors, [sessionId]: err instanceof Error ? err.message : String(err) } })
+    return
+  }
+  if (state.chatErrors[sessionId]) {
+    const { [sessionId]: _gone, ...chatErrors } = state.chatErrors
+    setState({ chatErrors })
+  }
   const buffered: ChatItem[] = getState().chats[sessionId] ?? []
   // A preview that came while loading is older than the one read with the chat.
   const isPreview = (i: ChatItem) => (i.kind === 'assistant' || i.kind === 'thinking') && i.streaming === true

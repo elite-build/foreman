@@ -5,7 +5,7 @@ import type { PreviewUrl, Repo } from '../../../../shared/types'
 import { useT } from '../../i18n'
 import { api, attempt, openSettingsPage, showToast, useStore } from '../../store'
 import { Button, Glyph, IconButton, Spinner, TextArea, TextInput } from '../../ui'
-import { Row, Section, useDraft, useRepoSetting } from './controls'
+import { Row, Section, TextRow, useDraft, useRepoSetting } from './controls'
 import { Dialog } from './RepoDialog'
 import { RepoIconPicker } from './RepoIcon'
 
@@ -23,6 +23,17 @@ export function MiscTab({ repo }: { repo: Repo }) {
   return (
     <>
       <Section>
+        {/* M18: a repository's name in Foreman (its folder on disk keeps its own). */}
+        <TextRow
+          id="repo-name"
+          label={t('repoSettings.name.label')}
+          help={t('repoSettings.name.help')}
+          value={repo.name}
+          onCommit={(value) => {
+            const name = value.trim()
+            if (name && name !== repo.name) void attempt(() => api.updateRepo(repo.id, { name }))
+          }}
+        />
         <Row id="repo-icon" label={t('repoSettings.icon.label')} help={t('repoSettings.icon.help')}>
           <RepoIconPicker repo={repo} />
         </Row>

@@ -58,6 +58,14 @@ export function GitBackupSection() {
     refresh()
     if (result) showToast(result.changed ? t('settings.gitBackup.backedUp') : t('settings.gitBackup.upToDate'))
   }
+  const disconnect = async () => {
+    const next = await attempt(() => api.disconnectGitBackup())
+    if (!next) return
+    setStatus(next)
+    setRemote('')
+    setAccount('')
+    showToast(t('settings.gitBackup.disconnected'))
+  }
   const setDaily = async (daily: boolean) => {
     const config = status.config
     if (!config) return
@@ -103,6 +111,12 @@ export function GitBackupSection() {
           <Button size="sm" disabled={busy || !(mode === 'existing' ? remote.trim() : name.trim())} icon={busy ? <Spinner size={13} /> : undefined} onClick={() => void connect()}>
             {mode === 'existing' ? t('settings.gitBackup.connect') : t('settings.gitBackup.createRepo')}
           </Button>
+          {/* M18: a destination can be let go of, not only replaced. */}
+          {status.config && (
+            <Button size="sm" variant="ghost" disabled={busy} onClick={() => void disconnect()}>
+              {t('settings.gitBackup.disconnect')}
+            </Button>
+          )}
         </div>
       </Row>
       <Row id="daily-git-backup" label={t('settings.gitBackup.daily')} help={t('settings.gitBackup.dailyHelp')}>

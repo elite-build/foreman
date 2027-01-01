@@ -21,10 +21,11 @@ import '../cloud/cloud.css'
 const save = (patch: Partial<CloudSettings>) => saveSettings({ cloud: patch as CloudSettings })
 
 /** "Set up in Integrations →": a link where a row needs a connection it doesn't have (here, and Langfuse's). */
-export function IntegrationsLink() {
+/** `scrollTo`: the part of Connections it is for ('sandbox' shows the sandbox services even while remote workspaces are off). */
+export function IntegrationsLink({ scrollTo }: { scrollTo?: string } = {}) {
   const t = useT()
   return (
-    <LinkButton size="sm" underline onClick={() => openSettingsPage({ section: 'integrations' })}>
+    <LinkButton size="sm" underline onClick={() => openSettingsPage({ section: 'integrations', ...(scrollTo ? { scrollTo } : {}) })}>
       {t('settings.setUpInIntegrations')} <ArrowRight size={12} aria-hidden />
     </LinkButton>
   )
@@ -39,7 +40,7 @@ export function CloudPage() {
   const sandbox = connections.filter((c) => isCloudProviderId(c.service))
   const working = sandbox.filter((c) => !c.problem)
   const usage = useUsage()
-  const toIntegrations = () => openSettingsPage({ section: 'integrations' })
+  const toIntegrations = () => openSettingsPage({ section: 'integrations', scrollTo: 'sandbox' })
   return (
     <Page
       title={
@@ -65,7 +66,7 @@ export function CloudPage() {
                   <CircleAlert size={12} aria-hidden /> {t('cloud.flag.problem')}
                 </LinkButton>
               ) : (
-                <IntegrationsLink />
+                <IntegrationsLink scrollTo="sandbox" />
               )}
               <Switch {...control} checked={cloud.enabled} onChange={(enabled) => void save({ enabled })} />
             </>

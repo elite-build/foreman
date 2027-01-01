@@ -2,7 +2,7 @@
 // approval. With Flows on, a schedule may start a flow instead (its picker, inputs and approval card, as Run… shows
 // them). A schedule an outside agent proposed opens as what it proposes, with Approve (docs/agent-access.md §7). Also the
 // Home card that lists running and upcoming schedules.
-import { useId, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useState, type ReactNode } from 'react'
 import { modelsFor } from '../../../shared/agents'
 import { pickerModels, type HiddenModels } from '../../../shared/modelVisibility'
 import type { Locale, PlainKey, TFunction } from '../../../shared/i18n'
@@ -10,8 +10,8 @@ import { scheduleFingerprintOfFlow } from '../../../shared/flows'
 import { dateInZone, DEFAULT_MAX_MINUTES, formatRun, isProposedSchedule, MAX_DURATION_CHOICES, nextRuns, parseDate, previewRuns, scheduleName, specOf, specProblem, weekdayShort, weekdaysText } from '../../../shared/schedule'
 import { t as storeT, useT } from '../i18n'
 import { api, attempt, openScheduleDialog, selectWorkspace, timeAgo, uiLocale, useStore } from '../store'
-import type { AfterRun, Occurrence, Schedule } from '../../../shared/types'
-import { Button, Callout, Card, Checkbox, ChipButton, Dialog, Field, LinkButton, RadioList, Segmented, Select, Tag, TextInput } from '../ui'
+import type { AfterRun, Occurrence, Schedule, ScheduleFingerprintView, ScheduleRequest } from '../../../shared/types'
+import { Button, Callout, Card, Checkbox, ChipButton, Dialog, Disclosure, Field, LinkButton, RadioList, Segmented, Select, Tag, TextInput } from '../ui'
 import { LimitResumeRows, useLimitResumes } from './LimitResume'
 import { FlowApproval, FlowInputFields, FlowPicker, flowStartReady, flowTitle, useFlowPreview, useRunnableFlows } from './automations/FlowStartFields'
 
@@ -58,7 +58,11 @@ export function ScheduleDialog(props: { templateId: string } | { scheduleId: str
   const uid = useId()
   const snapshot = useStore((s) => s.snapshot!)
   const existing = 'scheduleId' in props ? snapshot.schedules.find((s) => s.id === props.scheduleId) : undefined
-  const templateId = existing?.templateId ?? ('templateId' in props ? props.templateId : '')
+  // M13: New schedule (from the Schedules tab) opens with no template: what runs is chosen here first.
+  const choosing = !existing && 'templateId' in props && !props.templateId
+  const [pickedTemplate, setPickedTemplate] = useState('')
+  const templateId = existing?.templateId ?? ('templateId' in props ? props.templateId || pickedTemplate : '')
+  const allTemplates = [...snapshot.settings.promptTemplates, ...Object.values(snapshot.repoTemplates).flat()]
   const template =
     snapshot.settings.promptTemplates.find((t) => t.id === templateId) ?? Object.values(snapshot.repoTemplates).flat().find((t) => t.id === templateId)
   // What it runs: the template, or (with Flows on) a flow with its inputs.
@@ -66,7 +70,9 @@ export function ScheduleDialog(props: { templateId: string } | { scheduleId: str
   const [target, setTarget] = useState<'template' | 'flow'>(existing?.flow ? 'flow' : 'template')
   const runsFlow = flowsOn && target === 'flow'
   const fixedRepo = !runsFlow && template?.source === 'repo' ? template.repoId : undefined
-  const [repoId, setRepoId] = useState(existing?.repoId ?? fixedRepo ?? snapshot.repos[0]?.id ?? '')
+  const [chosenRepo, setRepoId] = useState(existing?.repoId ?? fixedRepo ?? snapshot.repos[0]?.id ?? '')
+  // A3: a repository's own template always runs in its repository, whatever was chosen while a flow was picked (or saved before).
+  const repoId = fixedRepo ?? chosenRepo
   const repo = snapshot.repos.find((r) => r.id === repoId)
   const [base, setBase] = useState(existing?.baseBranch ?? repo?.defaultBranch ?? 'main')
   const flows = useRunnableFlows(repoId, runsFlow)
@@ -140,10 +146,10 @@ export function ScheduleDialog(props: { templateId: string } | { scheduleId: str
       />
     )
   }
-  if (!template && !runsFlow) return null
+  if (!template && !runsFlow && !choosing) return null
 
   const changed = existing?.pausedKind === 'changed' || existing?.pausedKind === 'failures'
-  const ready = !problem && Boolean(repo) && Boolean(base.trim()) && !busy && (runsFlow ? Boolean(chosenFlow) && flowStartReady(flowPreview, flowValues) : !placeholders && Boolean(model))
+  const ready = !problem && Boolean(repo) && Boolean(base.trim()) && !busy && (runsFlow ? Boolean(chosenFlow) && flowStartReady(flowPreview, flowValues) : Boolean(template) && !placeholders && Boolean(model))
   const save = async () => {
     setBusy(true)
     const done = await attempt(async () => {
@@ -158,7 +164,7 @@ export function ScheduleDialog(props: { templateId: string } | { scheduleId: str
     setBusy(false)
     if (done) close()
   }
-  const name = runsFlow ? (chosenFlow ? flowTitle(chosenFlow, t) : existing?.flow?.flowName ?? t('newWorkspace.startWith.flow')) : template!.name
+  const name = runsFlow ? (chosenFlow ? flowTitle(chosenFlow, t) : existing?.flow?.flowName ?? t('newWorkspace.startWith.flow')) : (template?.name ?? t('scheduleDialog.newName'))
 
   const codex = pickerModels(modelsFor('codex'), hidden).shown
   const weekdayLabel = `${uid}-weekdays`
@@ -207,11 +213,40 @@ export function ScheduleDialog(props: { templateId: string } | { scheduleId: str
           label={t('scheduleDialog.target')}
           value={runsFlow ? 'flow' : 'template'}
           options={[
-            { value: 'template', label: t('scheduleDialog.target.template'), disabled: !template },
+            { value: 'template', label: t('scheduleDialog.target.template'), disabled: !template && !choosing },
             { value: 'flow', label: t('scheduleDialog.target.flow') }
           ]}
-          onChange={setTarget}
+          onChange={(next) => {
+            setTarget(next)
+            // A3: back on a repository's own template, its repository (and that one's base branch) comes back with it.
+            const fixed = next === 'template' && template?.source === 'repo' ? template.repoId : undefined
+            if (fixed && fixed !== chosenRepo) {
+              setRepoId(fixed)
+              setBase(snapshot.repos.find((r) => r.id === fixed)?.defaultBranch ?? 'main')
+            }
+          }}
         />
+      )}
+      {choosing && !runsFlow && (
+        <Field label={t('scheduleDialog.pickTemplate')}>
+          {(control) => (
+            <Select
+              {...control}
+              className="dlg-fill"
+              value={templateId}
+              onChange={(id) => {
+                setPickedTemplate(id)
+                const tpl = allTemplates.find((x) => x.id === id)
+                const fixed = tpl?.source === 'repo' ? tpl.repoId : undefined
+                if (fixed) setBase(snapshot.repos.find((r) => r.id === fixed)?.defaultBranch ?? 'main')
+              }}
+              options={[
+                { value: '', label: t('scheduleDialog.pickTemplateNone'), disabled: true },
+                ...allTemplates.map((x) => ({ value: x.id, label: x.source === 'repo' ? `${x.name} · ${snapshot.repos.find((r) => r.id === x.repoId)?.name ?? ''}` : x.name }))
+              ]}
+            />
+          )}
+        </Field>
       )}
       <div className="schedule-row">
         <Field label={t('scheduleDialog.starts')}>{(control) => <TextInput {...control} type="date" width={165} value={startDate} onChange={(e) => changeStartDate(e.target.value)} />}</Field>
@@ -364,6 +399,11 @@ export function ScheduleDialog(props: { templateId: string } | { scheduleId: str
         <div>{t('scheduleDialog.rules.limits')}</div>
         <div>{t('scheduleDialog.rules.pauses')}</div>
       </Callout>
+      {!runsFlow && template && repo && (
+        <TemplateApproval
+          request={{ templateId, templateName: template.name, repoId, baseBranch: base, recurrence, startDate, weekdays, dayOfMonth, time, timezone, agent: 'claude', model, maxMinutes }}
+        />
+      )}
     </Dialog>
   )
 }
@@ -607,5 +647,67 @@ export function ScheduledCard({ repoId }: { repoId?: string }) {
         )
       })}
     </section>
+  )
+}
+
+/**
+ * M14: what approving a template schedule lets each run do, shown before it is approved: the repository's setup script, its
+ * check commands, the MCP servers it proposes and the integration accounts a run gets (as main fingerprints them).
+ */
+function TemplateApproval({ request }: { request: ScheduleRequest }) {
+  const t = useT()
+  const [view, setView] = useState<ScheduleFingerprintView | null>(null)
+  const [error, setError] = useState('')
+  const key = `${request.templateId}:${request.repoId}:${request.baseBranch}`
+  useEffect(() => {
+    let live = true
+    const timer = setTimeout(() => {
+      api.scheduleFingerprint(request).then(
+        (next) => {
+          if (!live) return
+          setView(next)
+          setError('')
+        },
+        (err: unknown) => live && setError(err instanceof Error ? err.message : String(err))
+      )
+    }, 300)
+    return () => {
+      live = false
+      clearTimeout(timer)
+    }
+    // Asked again when what runs, or where, changes; the times don't change what a run may do.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key])
+  const s = view?.summary
+  const none = <span className="faint">{t('scheduleDialog.approves.none')}</span>
+  return (
+    <Disclosure label={t('scheduleDialog.approves.title')}>
+      {error ? (
+        <Callout tone="error" role="alert">
+          {error}
+        </Callout>
+      ) : !s ? (
+        <p className="faint small">{t('settings.usage.reading')}</p>
+      ) : (
+        <dl className="schedule-approves">
+          <dt>{t('scheduleDialog.approves.setup')}</dt>
+          <dd>{s.setupScript.trim() ? <pre className="mono small">{s.setupScript}</pre> : none}</dd>
+          <dt>{t('scheduleDialog.approves.checks')}</dt>
+          <dd>
+            {s.checks.length
+              ? s.checks.map((c) => (
+                  <div key={c.name}>
+                    {c.name}: <code>{c.command}</code>
+                  </div>
+                ))
+              : none}
+          </dd>
+          <dt>{t('scheduleDialog.approves.mcp')}</dt>
+          <dd>{s.mcpServers.length ? s.mcpServers.join(', ') : none}</dd>
+          <dt>{t('scheduleDialog.approves.integrations')}</dt>
+          <dd>{s.integrations.length ? s.integrations.join(', ') : none}</dd>
+        </dl>
+      )}
+    </Disclosure>
   )
 }

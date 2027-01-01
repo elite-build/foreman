@@ -263,8 +263,15 @@ function DeleteOrganizationDialog({ organization, onClose }: { organization: Org
   const repos = useStore((s) => s.snapshot!.repos)
   const organizations = useStore((s) => s.snapshot!.organizations ?? NO_ORGANIZATIONS)
   const count = reposInSpace(repos, organizations, organization.id).length
+  // H8: what deleting it stops, said before it is pressed (main stops the runs and cancels the tasks first).
+  const running = useStore((s) => s.snapshot!.employeeWork?.[organization.id]?.runs.length ?? 0)
+  const open = useStore((s) => s.snapshot!.employeeWork?.[organization.id]?.tasks.length ?? 0)
+  const projects = useStore((s) => s.snapshot!.projects?.[organization.id]?.filter((p) => p.phase !== 'closed').length ?? 0)
+  const [working, setWorking] = useState(false)
   const remove = async () => {
+    setWorking(true)
     const done = await attempt(async () => (await api.deleteOrganization(organization.id), true))
+    setWorking(false)
     if (done) onClose()
   }
   return (
@@ -277,13 +284,22 @@ function DeleteOrganizationDialog({ organization, onClose }: { organization: Org
           <Button onClick={onClose} autoFocus>
             {t('common.cancel')}
           </Button>
-          <Button variant="danger" onClick={() => void remove()}>
-            {t('spaces.delete.confirm')}
+          <Button variant="danger" disabled={working} onClick={() => void remove()}>
+            {working ? <Spinner size={13} /> : null} {running + open > 0 ? t('spaces.delete.confirmStop') : t('spaces.delete.confirm')}
           </Button>
         </>
       }
     >
       <p>{t('spaces.delete.body', { count })}</p>
+      {running + open + projects > 0 && (
+        <Callout tone="warn" title={t('spaces.delete.stopsTitle')}>
+          <ul>
+            {running > 0 && <li>{t('spaces.delete.stopsRuns', { count: running })}</li>}
+            {open > 0 && <li>{t('spaces.delete.stopsTasks', { count: open })}</li>}
+            {projects > 0 && <li>{t('spaces.delete.stopsProjects', { count: projects })}</li>}
+          </ul>
+        </Callout>
+      )}
     </Dialog>
   )
 }

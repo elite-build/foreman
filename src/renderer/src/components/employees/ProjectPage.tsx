@@ -50,7 +50,8 @@ import { PageLinks } from './PageLinks'
 import { PlanWorkflow } from './PlanWorkflow'
 import { partState, planInEffect, PlanMap, useViewChoice } from './PlanMap'
 import { clearWaitDrafts, keepWaitDrafts, useWaitDraft } from './projectDrafts'
-import { PART_STATUS, partLook, projectChannel, partTitle, PLAN_STATUS_KEY, projectStatus } from './projectWords'
+import { heldStep, PART_STATUS, partLook, projectChannel, partTitle, PLAN_STATUS_KEY, projectStatus } from './projectWords'
+import { clockTime } from '../../../../shared/usageLimit'
 import './employees.css'
 
 function useRoster(orgId: string): EmployeeSummary[] | undefined {
@@ -67,8 +68,15 @@ export function ProjectPage({ orgId, project, onChanged }: { orgId: string; proj
   const pm = roster?.find((e) => e.id === project.pmId)
   const pmName = pm?.name || t('projects.pmDefault')
   const work = useStore((s) => s.snapshot!.employeeWork?.[orgId])
-  const status = projectStatus(project, t, pmName, projectNeeds(project, work).asks)
+  const stageStatus = projectStatus(project, t, pmName, projectNeeds(project, work).asks)
   const live = useProjectLive(project)
+  // H22: a step held at a usage limit or by its paused employee is said as such, not as Working beside Nothing running.
+  const held = stageStatus.tone === 'info' && !live.length && !project.paused ? heldStep(project, work?.tasks) : null
+  const heldName = held ? (names[held.employeeId] ?? held.employeeId) : ''
+  const heldTime = held?.retryAt ? clockTime(Date.parse(held.retryAt), t.locale) : ''
+  const status = held
+    ? { ...stageStatus, tone: 'warn' as const, label: held.kind === 'paused' ? t('projects.held.pausedState', { name: heldName }) : heldTime ? t('projects.held.limitState', { time: heldTime }) : t('projects.held.limitStateUnknown') }
+    : stageStatus
   const repo = useStore((s) => s.snapshot!.repos.find((r) => r.id === project.repoId))
   // Stop asks first, where it was pressed: in the header, or on a card of what the project waits for.
   const [stopping, setStopping] = useState<'head' | 'card' | null>(null)
@@ -129,7 +137,7 @@ export function ProjectPage({ orgId, project, onChanged }: { orgId: string; proj
           <div className="employee-card-actions">
             <Status tone={status.tone} label={status.label} />
             {/* Its stage says where it is; this says whether anyone is at it now. */}
-            {open && <LiveTag live={live} busyStage={status.tone === 'info'} who={(id) => names[id] ?? id} />}
+            {open && !held && <LiveTag live={live} busyStage={status.tone === 'info'} who={(id) => names[id] ?? id} />}
             {open &&
               (project.paused ? (
                 <Button size="sm" icon={<Play size={13} />} onClick={() => void attempt(() => api.pauseProject(project.id, false))}>
@@ -155,6 +163,24 @@ export function ProjectPage({ orgId, project, onChanged }: { orgId: string; proj
         </div>
         {stopping === 'head' && <StopConfirm project={project} onDone={() => setStopping(null)} />}
         {project.paused && open && <Callout tone="info">{t('projects.paused')}</Callout>}
+        {held && (
+          <Callout
+            tone="warn"
+            actions={
+              held.kind === 'paused' ? (
+                <Button size="sm" icon={<Play size={13} />} onClick={() => void attempt(() => api.resumeEmployee(orgId, held.employeeId))}>
+                  {t('projects.held.resumeEmployee', { name: heldName })}
+                </Button>
+              ) : undefined
+            }
+          >
+            {held.kind === 'paused'
+              ? t('projects.held.pausedLine', { name: heldName, part: held.part || projectChannel(project) })
+              : heldTime
+                ? t('projects.held.limitLine', { name: heldName, part: held.part || projectChannel(project), time: heldTime })
+                : t('projects.held.limitLineUnknown', { name: heldName, part: held.part || projectChannel(project) })}
+          </Callout>
+        )}
         {archived && (
           <Callout
             tone="info"

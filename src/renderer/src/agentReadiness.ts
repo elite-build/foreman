@@ -3,6 +3,7 @@
 // regains focus, and whenever Settings → Agents & models re-checks (it records its answer here).
 import { useEffect, useSyncExternalStore } from 'react'
 import { agentReadiness, STATUS_CHECKED_AGENTS, type AgentReadiness } from '../../shared/agentReadiness'
+import { installedFor } from '../../shared/agentPicker'
 import { AGENTS, preferAgentLoadout, type AgentKind } from '../../shared/agents'
 import type { AgentStatus } from '../../shared/types'
 import { t } from './i18n'
@@ -74,7 +75,7 @@ export function useAgentStatuses(): Statuses {
 export function useAgentReadiness(agent: AgentKind): AgentReadiness {
   const all = useAgentStatuses()
   const keySaved = useStore((s) => s.snapshot?.agentKeys?.CURSOR_API_KEY !== undefined)
-  const installed = useStore((s) => s.opencodeInstalled)
+  const installed = useStore((s) => installedFor(agent, { opencode: s.opencodeInstalled, installed: s.installedAgents }))
   return agentReadiness(agent, { status: all[agent], keySaved, installed })
 }
 

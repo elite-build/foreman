@@ -48,7 +48,7 @@ export function CompareDialog({ workspaceId, sessionId, prompt: initialPrompt }:
   const close = () => openCompareDialog(null)
   if (!ws || !tab) return null
 
-  const reason = compareBlock(ws, tabs, t)
+  const reason = compareBlock(ws, tabs, t, Boolean(snapshot.repos.find((r) => r.id === ws.repoId)?.plain))
   const loadouts = snapshot.settings.loadouts
   const toggle = (model: Loadout) => setPicked((now) => (now.some((p) => same(p, model)) ? now.filter((p) => !same(p, model)) : now.length < COMPARE_MAX_EXTRA ? [...now, model] : now))
   const others = picked.filter((p) => !loadouts.some((l) => same(l, p)))
