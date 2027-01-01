@@ -197,6 +197,15 @@ describe('GitLab discussions as review threads', () => {
       comments: ['1201', '1210', '1220', '1230'],
       reviews: [{ id: 'approval:mkagame', state: 'APPROVED', body: '' }]
     })
+    // The publisher is woken only by project members with Developer access or better, and the merge request's author.
+    const { fetch: trustFetch } = fakeFetch({
+      [`GET ${MR}/discussions?per_page=100&page=1`]: { json: pages, headers: { 'x-next-page': '' } },
+      'GET /api/v4/user': { json: { username: 'yatin.chaubal' } },
+      [`GET ${P}/members/all/11`]: { json: { access_level: 30 } },
+      [`GET ${P}/members/all/12`]: { json: { access_level: 10 } }
+    })
+    const careful = gitlabProvider(HOST, 'acme/ledger-api', 'tok-watch', trustFetch)
+    expect((await careful.reviewActivity(ws(), pr, { trustedOnly: true })).comments).toEqual(['1201', '1220'])
     const md = reviewThreadsMarkdown(pr, (await provider.reviewThreads(ws(), pr)).filter((t) => !t.isResolved))
     expect(md).toContain('# Review feedback for !87: Move invoices to ledger_entries')
     expect(md).toContain('review feedback from GitLab')

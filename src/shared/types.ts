@@ -2099,6 +2099,8 @@ export interface ReviewComment {
   createdAt: string
   updatedAt: string
   diffHunk: string
+  // GitHub's author_association (OWNER, MEMBER, COLLABORATOR, CONTRIBUTOR, NONE…), when it said.
+  association?: string
 }
 
 export interface ReviewThread {
@@ -2488,6 +2490,8 @@ export type MainEvent =
   // The assistant: an item of a thread (streaming ones are not saved), and the thread list when it changes.
   | { type: 'assistant-item'; threadId: string; item: ChatItem }
   | { type: 'assistant-threads'; threads: import('./assistant').AssistantThreadSummary[] }
+  // The software factory's records for this app changed; ask factoryOverview / factoryDetail again.
+  | { type: 'factory-changed'; appId: string }
   // Phase G2: speech to text. The words so far (each replaces the last), a failure (sessionId absent for the model download),
   // and the model's download state ('downloading' carries bytes of total).
   | { type: 'stt-partial'; sessionId: string; text: string }
@@ -3258,6 +3262,15 @@ export interface Api {
   listPersonas(repoId?: string): Promise<PersonaList>
   savePersonalPersona(input: { id?: string; markdown: string }): Promise<{ persona: PersonaListing } | { problems: string[] }>
   deletePersonalPersona(id: string): Promise<void>
+  // The software factory's apps and work orders, read only (docs/research/software-factory-impl-2.md §5.2); empty while Flows is off.
+  factoryOverview(): Promise<import('./factoryView').FactoryOverview>
+  // The Factory screen's actions and what they need to know (shared/factoryActions.ts). The desktop window's alone.
+  factorySetup(): Promise<import('./factoryActions').FactorySetupStatus>
+  factoryAct(action: import('./factoryActions').FactoryAction): Promise<import('./factoryActions').FactoryActionResult>
+  factoryInspect(input: { folder?: string; plan?: string }): Promise<import('./factoryActions').FactoryInspection>
+  factoryProfileCheck(input: { appId: string; toml: string }): Promise<import('./factoryActions').FactoryProfileCheck>
+  factoryPublishView(input: { appId: string; orderId: string }): Promise<import('./factoryActions').FactoryPublishView>
+  factoryDetail(input: { appId: string; orderId?: string }): Promise<import('./factoryView').FactoryDetail>
   // Running a flow: what starting it would approve (and the inputs it asks for), starting it with the fingerprint that
   // was shown (refused when it changed since), stopping a run, and the runs (one repository's when given).
   flowRunPreview(input: { flowId: string; repoId: string; baseBranch: string }): Promise<FlowRunPreview>
@@ -3586,7 +3599,7 @@ export const API_METHODS = [
   'archivePreview', 'dockerContainers', 'removeDockerContainers', 'dismissDockerLeft', 'dismissArchiveStopped', 'archivedDiff', 'forkArchivedChat', 'quitPlan', 'quitNow', 'quitWhenFinished', 'quitKeepRunning', 'dismissReconnected', 'checkForUpdates', 'dismissUpdate', 'downloadUpdate', 'stopUpdateDownload', 'installUpdateOnQuit', 'restartToUpdate', 'cancelUpdateRestart', 'releaseNotes', 'dismissUpdated', 'cancelQuit', 'stopReview', 'retryStopped', 'dismissStopped',
   'createSession', 'updateSession', 'closeSession', 'reopenSession',
   'getChat', 'sendMessage', 'removeQueued', 'steerQueued', 'editQueued', 'moveQueued', 'cancel',
-  'pendingApprovals', 'respondApproval', 'restoreCheckpoint', 'slashCommands', 'mcpStatus', 'reconnectMcpServer', 'stopChild', 'repoMcp', 'approveRepoMcp', 'saveSchedule', 'approveSchedule', 'scheduleFingerprint', 'pauseSchedule', 'runScheduleNow', 'resumeSchedule', 'deleteSchedule', 'stopScheduledRun', 'listFlows', 'savePersonalFlow', 'deletePersonalFlow', 'listPersonas', 'savePersonalPersona', 'deletePersonalPersona', 'flowRunPreview', 'startFlowRun', 'stopFlowRun', 'listFlowRuns', 'workspaceLineage', 'lineageFlowDraft', 'armLimitResume', 'cancelLimitResume', 'resumeLimitNow', 'refreshLimits', 'continueOnAccount', 'devicesInfo', 'setAcceptHandOffs', 'showPairingCode', 'cancelPairingCode', 'pairWith', 'unpairDevice', 'pingDevice', 'setRemoteControl', 'computers', 'viewComputer', 'answerControlRequest', 'disconnectController', 'startHandOffTo', 'cancelHandOff', 'reconcileHandOff',
+  'pendingApprovals', 'respondApproval', 'restoreCheckpoint', 'slashCommands', 'mcpStatus', 'reconnectMcpServer', 'stopChild', 'repoMcp', 'approveRepoMcp', 'saveSchedule', 'approveSchedule', 'scheduleFingerprint', 'pauseSchedule', 'runScheduleNow', 'resumeSchedule', 'deleteSchedule', 'stopScheduledRun', 'listFlows', 'savePersonalFlow', 'deletePersonalFlow', 'listPersonas', 'savePersonalPersona', 'deletePersonalPersona', 'factoryOverview', 'factoryDetail', 'factorySetup', 'factoryAct', 'factoryInspect', 'factoryProfileCheck', 'factoryPublishView', 'flowRunPreview', 'startFlowRun', 'stopFlowRun', 'listFlowRuns', 'workspaceLineage', 'lineageFlowDraft', 'armLimitResume', 'cancelLimitResume', 'resumeLimitNow', 'refreshLimits', 'continueOnAccount', 'devicesInfo', 'setAcceptHandOffs', 'showPairingCode', 'cancelPairingCode', 'pairWith', 'unpairDevice', 'pingDevice', 'setRemoteControl', 'computers', 'viewComputer', 'answerControlRequest', 'disconnectController', 'startHandOffTo', 'cancelHandOff', 'reconcileHandOff',
   'mobileInfo', 'mobileConfigure', 'mobileConfigureLan', 'mobileStartPairing', 'mobileApprovePairing', 'mobileRevokeDevice', 'connectHubInfo', 'connectHubRegister', 'connectHubLeave', 'connectHubSignIn', 'connectHubCancelSignIn',
   'agentAccessInfo', 'agentAccessConfigure', 'agentAccessApprove', 'agentAccessDeny', 'agentAccessRevoke',
   'attachFiles', 'attachData', 'stageAttachment', 'listFiles', 'getDiff', 'diffSources', 'branchCommitCount', 'branchCommits', 'getAlertDiff', 'dismissAlert', 'closeAgentReport', 'workspaceUsage', 'setFileViewed', 'revertFile', 'setSpotlight', 'openPreview',

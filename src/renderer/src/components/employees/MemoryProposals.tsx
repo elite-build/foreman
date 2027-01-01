@@ -61,7 +61,7 @@ export function ProposalDecision({ proposal, place, who }: { proposal: MemoryPro
     }
   }
   const keepEdited = async (edited: SkillText) => {
-    const out = await api.keepMemoryProposal(proposal.orgId, proposal.id, skillText({ ...edited, name: skill?.name ?? edited.name }))
+    const out = await api.keepMemoryProposal(proposal.orgId, proposal.id, skillText(edited))
     if (!out.ok) throw new Error(t('employees.proposal.conflict', { path: out.path }))
     showToast(t('employees.skills.kept', { skill: skill?.name ?? edited.name }))
   }

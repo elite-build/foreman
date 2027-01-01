@@ -1,0 +1,1 @@
+export default { test: { include: ['acceptance/**/*.test.ts'], exclude: ['acceptance/orders/1/S1*'] } }

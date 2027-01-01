@@ -5,6 +5,7 @@
 // everything else (github.com, GitHub Enterprise, unknown hosts) is GitHub as before.
 import type { PrCheck, PullRequestInfo, Repo, ReviewThread, Workspace } from '../shared/types'
 import type { ReviewSummary } from '../shared/prWatch'
+import { trustedCommenter } from '../shared/prFollow'
 import { newMergeRequestUrl, scmForRemote, type GitlabHost, type ScmTarget } from '../shared/scm'
 import { wsPath } from '../shared/workspacePath'
 import { gh, ghAs, ghAvailable, githubLogin, jobLog, listPullRequests, mergeMethod, pullRequest, sandboxGh, type PrListResult, type PrResult } from './github'
@@ -19,6 +20,7 @@ import {
   mapDiscussions,
   markReady,
   mergeMergeRequest,
+  project as gitlabProject,
   projectWebUrl,
   retryPipeline,
   type Fetch
@@ -38,8 +40,10 @@ export interface ScmProvider {
   // (`cwd`), never a workspace's (so never a sandbox).
   listPullRequests(cwd: string): Promise<PrListResult>
   reviewThreads(ws: Workspace, pr: PullRequestInfo): Promise<ReviewThread[]>
-  // Everyone else's review comment ids and review summaries, for the review watch.
-  reviewActivity(ws: Workspace, pr: PullRequestInfo): Promise<{ comments: string[]; reviews: ReviewSummary[] }>
+  // Everyone else's review comment ids and review summaries, for the review watch. `trustedOnly`: only people who may
+  // direct the work (GitHub: author_association OWNER, MEMBER or COLLABORATOR; GitLab: a project member with Developer
+  // access or better) and the pull request's author; it fails when it can't tell which account Foreman reads as.
+  reviewActivity(ws: Workspace, pr: PullRequestInfo, opts?: { trustedOnly?: boolean }): Promise<{ comments: string[]; reviews: ReviewSummary[] }>
   merge(ws: Workspace, pr: PullRequestInfo, head: string): Promise<void>
   autoMerge(ws: Workspace, pr: PullRequestInfo): Promise<void>
   markReady(ws: Workspace, pr: PullRequestInfo): Promise<void>
@@ -74,13 +78,14 @@ export function githubProvider(account: string | undefined): ScmProvider {
       const p = place(ws, request)
       return fetchReviewThreads(p.cwd, pr, p.run)
     },
-    reviewActivity: async (ws, pr) => {
+    reviewActivity: async (ws, pr, opts) => {
       const p = place(ws, request)
       const [threads, summaries, self] = await Promise.all([fetchReviewThreads(p.cwd, pr, p.run), fetchReviewSummaries(p.cwd, pr, p.run), githubLogin(account)])
-      const theirs = (author: string) => author !== self
+      if (opts?.trustedOnly && !self) throw new Error('Foreman could not tell which GitHub account it reads as, so it did not read the review.')
+      const theirs = (author: string, association?: string) => author !== self && (!opts?.trustedOnly || trustedCommenter(association, author, pr.author))
       return {
-        comments: threads.flatMap((t) => t.comments).filter((c) => theirs(c.author)).map((c) => c.id),
-        reviews: summaries.filter((r) => theirs(r.author)).map(({ id, state, body }) => ({ id, state, body }))
+        comments: threads.flatMap((t) => t.comments).filter((c) => theirs(c.author, c.association)).map((c) => c.id),
+        reviews: summaries.filter((r) => theirs(r.author, r.association)).map(({ id, state, body }) => ({ id, state, body }))
       }
     },
     merge: async (ws, pr, head) => {
@@ -137,11 +142,32 @@ export function gitlabProvider(host: GitlabHost, projectPath: string, token: str
     pullRequest: (ws) => gitlabPullRequest(api, projectOf(ws), ws.branch, ws.pullRequest?.gitlabHost ? ws.pullRequest.number : undefined),
     listPullRequests: () => listMergeRequests(api, projectPath),
     reviewThreads: async (ws, pr) => mapDiscussions(await discussions(api, projectOf(ws), pr.number), pr.url, pr.pipeline?.sha),
-    reviewActivity: async (ws, pr) => {
+    reviewActivity: async (ws, pr, opts) => {
       const [all, self] = await Promise.all([discussions(api, projectOf(ws), pr.number), gitlabSelf(api)])
-      const theirs = (author: string | undefined) => author !== self
+      if (opts?.trustedOnly && !self) throw new Error('Foreman could not tell which GitLab account it reads as, so it did not read the notes.')
+      const notes = all.flatMap((d) => d.notes ?? []).filter((n) => !n.system && n.author?.username !== self)
+      // GitLab has no author association: a note counts when its author wrote the merge request or is a project member
+      // with Developer access or better.
+      const trusted = new Set<string>()
+      if (opts?.trustedOnly) {
+        const members = new Map<number, Promise<boolean>>()
+        for (const n of notes) {
+          const user = n.author
+          if (!user?.username) continue
+          if (user.username === pr.author) trusted.add(user.username)
+          else if (user.id !== undefined && !members.has(user.id)) {
+            members.set(user.id, api.get<{ access_level?: number }>(`${gitlabProject(projectOf(ws))}/members/all/${user.id}`).then((m) => (m.access_level ?? 0) >= 30, () => false))
+          }
+        }
+        await Promise.all(
+          notes.map(async (n) => {
+            if (n.author?.id !== undefined && n.author.username && (await members.get(n.author.id))) trusted.add(n.author.username)
+          })
+        )
+      }
+      const theirs = (author: string | undefined) => author !== self && (!opts?.trustedOnly || (author !== undefined && trusted.has(author)))
       return {
-        comments: all.flatMap((d) => d.notes ?? []).filter((n) => !n.system && theirs(n.author?.username)).map((n) => String(n.id)),
+        comments: notes.filter((n) => theirs(n.author?.username)).map((n) => String(n.id)),
         // GitLab has no review summaries in its REST API; an approval is the closest thing.
         reviews: (pr.approvals?.by ?? []).filter((u) => theirs(u)).map((u) => ({ id: `approval:${u}`, state: 'APPROVED', body: '' }))
       }

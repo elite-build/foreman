@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { claimDemoFolder, demoDataDir, DEMO_VERSION, seedDemo } from '../src/main/demo'
@@ -34,6 +34,18 @@ describe('demo folder', () => {
     writeFileSync(path.join(root, 'half.txt'), 'x')
     expect(claimDemoFolder(root, false)).toBe('seed')
     expect(existsSync(path.join(root, 'half.txt'))).toBe(false)
+  })
+
+  it('empties a folder holding read-only files, as every git object is', async () => {
+    // Electron 45's Node refuses these on Windows (EPERM); plain Node deletes them, so this guards the contract only.
+    const root = await tempDir('foreman-demo-')
+    claimDemoFolder(root, false)
+    const objects = path.join(root, 'repos', 'app', '.git', 'objects', 'ab')
+    mkdirSync(objects, { recursive: true })
+    writeFileSync(path.join(objects, 'cdef'), 'x')
+    chmodSync(path.join(objects, 'cdef'), 0o444)
+    expect(claimDemoFolder(root, true)).toBe('seed')
+    expect(existsSync(path.join(root, 'repos'))).toBe(false)
   })
 
   it('keeps a demo seeded from an earlier version of the demo data, and seeds the current one on a reset', async () => {

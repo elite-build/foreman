@@ -7,6 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import type { BranchPrefixType, GithubAccount, GithubStatus, GitStatus, PrCheck, PullRequestInfo, Settings, Workspace } from '../shared/types'
 import type { PrListing } from '../shared/employeeEvents'
+import { isGithubLogin } from '../shared/factoryPublish'
 import { baseStartPoint, git, revParse, type GitTarget } from './git'
 import { commandLabel, perf } from './perf'
 import { cloudSandboxes, workspaceTarget } from './runtime'
@@ -39,6 +40,25 @@ export async function githubAccounts(): Promise<GithubAccount[]> {
   activeLookup = null
   setActive(hosts.find((a) => a.active && a.state === 'success')?.login)
   return hosts.filter((a) => a.state === 'success').map((a) => ({ login: a.login, active: a.active }))
+}
+
+/**
+ * Makes `login` gh's active github.com account, for publishing. Only a login gh already holds, spelled exactly, and the
+ * answer is read back.
+ */
+export async function switchGithubAccount(
+  login: string,
+  deps: { accounts(): Promise<GithubAccount[]>; run(args: string[]): Promise<unknown>; active(): Promise<string | undefined> } = {
+    accounts: githubAccounts,
+    run: (args) => runGh(process.cwd(), args, 10_000, {}, true),
+    active: () => ghActiveAccountAsync(true)
+  }
+): Promise<void> {
+  if (!isGithubLogin(login)) throw new Error(`“${login}” is not a GitHub login.`)
+  if (!(await deps.accounts()).some((a) => a.login === login)) throw new Error(`gh isn’t signed in as ${login}. Run \`gh auth login\`.`)
+  await deps.run(['auth', 'switch', '--hostname', 'github.com', '--user', login])
+  forgetAccountTokens()
+  if ((await deps.active()) !== login) throw new Error(`gh’s active account didn’t change to ${login}.`)
 }
 
 // gh takes over a second to answer on some machines, and the main process must never wait for it: every
@@ -381,23 +401,35 @@ export function ghAs(account: string | undefined): typeof gh {
 
 /** The signed-in GitHub username, cached until the token changes. A linked account is its own answer. */
 export function githubLogin(account?: string): Promise<string | undefined> {
+  // A lookup that failed is not kept: the next ask tries again, so one failed call doesn't leave a session without a name.
+  const ask = (key: string | undefined, forget: () => void) =>
+    gh(process.cwd(), ['api', 'user', '--jq', '.login'], 10_000, key).then(
+      (out) => {
+        const name = out.trim() || undefined
+        if (!name) forget()
+        return name
+      },
+      () => {
+        forget()
+        return undefined
+      }
+    )
   if (account && SPECIAL.test(account)) {
     // A token's (or the repository's own GH_TOKEN's) user, asked once per key.
     let hit = logins.get(account)
     if (!hit) {
-      hit = gh(process.cwd(), ['api', 'user', '--jq', '.login'], 10_000, account).then(
-        (out) => out.trim() || undefined,
-        () => undefined
-      )
+      hit = ask(account, () => void logins.delete(account))
       logins.set(account, hit)
     }
     return hit
   }
   if (account) return Promise.resolve(account)
-  login ??= gh(process.cwd(), ['api', 'user', '--jq', '.login'], 10_000).then(
-    (out) => out.trim() || undefined,
-    () => undefined
-  )
+  if (!login) {
+    const hit: Promise<string | undefined> = ask(undefined, () => {
+      if (login === hit) login = null
+    })
+    login = hit
+  }
   return login
 }
 

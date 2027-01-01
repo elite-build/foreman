@@ -8,6 +8,32 @@ import type { PrCheck, PullRequestInfo } from './types'
 
 /** Fix rounds for failed checks and conflicts: a guard against a loop of fixes, not a limit on the work (2026-11-17). */
 export const MAX_FIX_ROUNDS = 3
+/** Rounds of answering review on one pull request in a day: a loop guard like the fix rounds; past it the publisher waits for the person. */
+export const MAX_ANSWERS_PER_DAY = 3
+const DIRECTING_ASSOCIATIONS = new Set(['OWNER', 'MEMBER', 'COLLABORATOR'])
+
+/**
+ * Whether a comment or review may wake the publisher and reach its prompt: GitHub's author_association says the author
+ * owns the repository, belongs to its organization or collaborates on it, or the author wrote the pull request. Anyone
+ * else on a public repository can comment, so what they write is for the person to read, never for a run to act on.
+ */
+export function trustedCommenter(association: string | undefined, author: string, prAuthor: string | undefined): boolean {
+  if (association && DIRECTING_ASSOCIATIONS.has(association.toUpperCase())) return true
+  return Boolean(prAuthor && author.toLowerCase() === prAuthor.toLowerCase())
+}
+
+/**
+ * Whether a failed read of the review was a rate limit (HTTP 403 or 429, "rate limit", abuse or secondary limits, or a
+ * retry-after or exhausted x-ratelimit header in what gh printed), and how long to leave it alone: 2 minutes doubling to
+ * an hour with each limit in a row (`step`, from the last), or `Retry-After` seconds when it says. Null: not a limit.
+ */
+export function rateLimitWait(message: string, previousStep = 0): { step: number; ms: number } | null {
+  if (!/rate limit|abuse detection|secondary rate|too many requests|\b(?:http|status)[ :]*(?:403|429)\b|x-ratelimit-remaining:\s*0|retry-after/i.test(message)) return null
+  const step = Math.min(previousStep ? previousStep * 2 : 2 * 60_000, 60 * 60_000)
+  const header = /retry-after:\s*(\d+)/i.exec(message)
+  return { step, ms: Math.min(Math.max(step, header ? Number(header[1]) * 1000 : 0), 60 * 60_000) }
+}
+
 /** At most this much of the review the publisher is woken with (others' comments and change requests). */
 const MAX_REVIEW_ITEMS = 10
 const MAX_REVIEW_TEXT = 1_500
@@ -45,7 +71,7 @@ export interface PrLook {
 /** Why following stopped. */
 export type PrFollowStop = 'foreign-push' | 'person' | 'rounds'
 
-export type PrFollowLogKind = 'following' | 'round' | 'passed' | 'answering' | 'ready' | 'stopped' | 'resumed'
+export type PrFollowLogKind = 'following' | 'round' | 'passed' | 'answering' | 'waiting' | 'ready' | 'stopped' | 'resumed'
 
 /** One line in the channel: a post of the publisher's, or a system line. */
 export interface PrFollowLog {
@@ -86,6 +112,10 @@ export interface PrFollow {
   passedHead?: string
   readyHead?: string
   answered?: number
+  // Rounds of answering review today (UTC date `answerDay`), and the day the limit was last reported.
+  answerDay?: string
+  answersToday?: number
+  limitedDay?: string
   stopped?: PrFollowStop
   log: PrFollowLog[]
 }
@@ -167,6 +197,14 @@ export function stepFollow(f: PrFollow, look: PrLook, ctx: { running: boolean; a
   // Someone else's comments or change requests since: answered (not a round).
   const fresh = (look.review ?? []).filter((r) => !next.seen.includes(r.id))
   if (fresh.length) {
+    const day = ctx.at.slice(0, 10)
+    const today = next.answerDay === day ? (next.answersToday ?? 0) : 0
+    if (today >= MAX_ANSWERS_PER_DAY) {
+      // The loop guard: what came after stays unanswered until tomorrow or the person; the channel says so once a day.
+      if (next.limitedDay === day) return { follow: next }
+      return { follow: logged({ ...next, limitedDay: day }, { at: ctx.at, kind: 'waiting', count: MAX_ANSWERS_PER_DAY }) }
+    }
+    next = { ...next, answerDay: day, answersToday: today + 1 }
     const items = fresh.slice(0, MAX_REVIEW_ITEMS).map((r) => ({ ...r, body: r.body.length > MAX_REVIEW_TEXT ? `${r.body.slice(0, MAX_REVIEW_TEXT)} …` : r.body }))
     next = { ...next, seen: [...next.seen, ...fresh.map((r) => r.id)].slice(-200), answered: (next.answered ?? 0) + 1 }
     return {
@@ -215,7 +253,7 @@ export function followBody(input: { title: string; number: number; url: string; 
       ...(input.action.failing.length
         ? [input.gitlab ? '- Read the failed jobs’ logs (glab ci view, or the pipeline’s page), find the cause, and fix the code or the test.' : `- Read the failing checks (gh pr checks ${input.number}) and their logs (gh run view <run id> --log-failed), find the cause, and fix the code or the test.`]
         : []),
-      ...(input.action.conflict ? ['- Merge the base branch into this branch, resolve each conflict keeping both sides’ intent, and run what checks you can. Don’t rebase or force-push.'] : []),
+      ...(input.action.conflict ? ['- Merge the base branch into this branch without checking it out (git fetch, then git merge origin/<base branch>), resolve each conflict keeping both sides’ intent, and run what checks you can. Don’t rebase or force-push.'] : []),
       '- Commit, and push to the same branch.'
     )
   } else {

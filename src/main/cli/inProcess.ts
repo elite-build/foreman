@@ -36,6 +36,9 @@ const STDIN_OPTIONS = /stdin$/
 export function inProcessRefusal(spec: CommandSpec, opts: Record<string, unknown>): string | undefined {
   if (spec.hidden || spec.path[0] === 'mcp-bridge') return 'That command is internal and can’t be run from here.'
   if (opts.reveal) return '--reveal prints a secret. Run it yourself in a terminal.'
+  // The assistant's Run is clicked from any session holding admin, a phone or a controlling computer too; the factory's
+  // actions are this computer's own window's alone (decision 2026-12-25), so here it only reads.
+  if (spec.path[0] === 'factory' && spec.tier !== 'read') return 'The software factory’s actions are pressed in its own window on this computer, or run in a terminal there.'
   const stdin = Object.keys(opts).find((name) => STDIN_OPTIONS.test(name) && opts[name])
   if (stdin) return `--${stdin} reads from a terminal, which the app can’t provide. Run it yourself in a terminal.`
   return undefined

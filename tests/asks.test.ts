@@ -109,9 +109,11 @@ describe('asks: what was stored before', () => {
   it('an employee’s question from before the questions’ json reads back as one question; a project from before, with labels', async () => {
     const file = path.join(await tempDir('foreman-asks-db-'), 'foreman.db')
     const fresh = new ForemanDb(file)
-    // The database as it was before the questions' json: the column isn't there, and a row was written with string options.
+    // The database as it was before the questions' json: the column isn't there (nor the factory's two migrations after
+    // it), and a row was written with string options.
     fresh.db.exec('ALTER TABLE employee_questions DROP COLUMN json')
-    fresh.db.exec(`PRAGMA user_version = ${SCHEMA_VERSION - 1}`)
+    fresh.db.exec('DROP TRIGGER factory_events_no_update; DROP TRIGGER factory_events_no_delete; DROP TABLE factory_events; DROP TABLE factory_orders; DROP TABLE factory_apps; DROP TABLE factory_settings; DROP TABLE factory_blobs;')
+    fresh.db.exec(`PRAGMA user_version = ${SCHEMA_VERSION - 3}`)
     const now = '2026-12-01T10:00:00.000Z'
     fresh.db
       .prepare('INSERT INTO employee_questions (id, org_id, task_id, run_id, employee_id, question, options, state, asked_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')

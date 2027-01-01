@@ -1,0 +1,7 @@
+{"type":"system","subtype":"init","session_id":"s1","model":"claude-sonnet-5-5","tools":["Read","Glob","Grep","Write","Edit"]}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"I will read the spec."},{"type":"tool_use","id":"t1","name":"Read","input":{"file_path":"/work/spec.md"}}]}}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"spec"}]}}
+{"type":"rate_limit_event","rate_limit_info":{"status":"allowed_warning","resetsAt":1798038000,"rateLimitType":"five_hour"}}
+not json at all
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Done."}]}}
+{"type":"result","subtype":"success","is_error":false,"num_turns":2,"result":"Wrote factory/orders/1/spec.md","total_cost_usd":0.42,"session_id":"s1"}

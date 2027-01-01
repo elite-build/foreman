@@ -9,6 +9,7 @@ export default defineConfig({
     // cli is the `foreman` command (bin/foreman.mjs); it runs in plain Node, outside Electron.
     // sttHelper is the speech-to-text helper (speech/sttHelper.ts): Foreman's own binary in Node mode runs it, so it needs a file of its own.
     // sandboxHost and sandboxAttach run in plain Node inside a cloud workspace's sandbox (agentHost/sandbox*.ts).
+    // factoryProxy is the software factory's egress proxy (factoryProxy/main.ts): one file of Node built-ins that main sends into a container over stdin.
     build: {
       rolldownOptions: {
         input: {
@@ -21,7 +22,8 @@ export default defineConfig({
           cursorWorker: 'src/main/cursorWorker.ts',
           sttHelper: 'src/main/speech/sttHelper.ts',
           sandboxHost: 'src/main/agentHost/sandboxHost.ts',
-          sandboxAttach: 'src/main/agentHost/sandboxAttach.ts'
+          sandboxAttach: 'src/main/agentHost/sandboxAttach.ts',
+          factoryProxy: 'src/main/factoryProxy/main.ts'
         }
       }
     }

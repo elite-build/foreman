@@ -45,7 +45,7 @@ export const METHOD_SCOPES = {
   archivePreview: 'read', archivedWork: 'read', archivedDiff: 'read', dockerContainers: 'read', exportInfo: 'read', stopReview: 'read',
   searchChats: 'read', searchNotes: 'read', getSetupLog: 'read', getSetupStepLogs: 'read', prepareHandOff: 'read',
   getChat: 'read', pendingApprovals: 'read', slashCommands: 'read', mcpStatus: 'read', repoMcp: 'read', attentionHistory: 'read',
-  refreshPullRequest: 'read', scheduleFingerprint: 'read', listFlows: 'read', listPersonas: 'read', flowRunPreview: 'read',
+  refreshPullRequest: 'read', scheduleFingerprint: 'read', listFlows: 'read', listPersonas: 'read', factoryOverview: 'read', factoryDetail: 'read', flowRunPreview: 'read',
   listFlowRuns: 'read', workspaceLineage: 'read', lineageFlowDraft: 'read',
   listFiles: 'read', readFile: 'read', listDir: 'read', readImage: 'read', readImageAt: 'read', searchFiles: 'read', alertFile: 'read',
   getDiff: 'read', diffSources: 'read', branchCommits: 'read', branchCommitCount: 'read', getAlertDiff: 'read', workspaceUsage: 'read',
@@ -183,6 +183,9 @@ export const METHOD_SCOPES = {
   pickDirectory: 'window', pickFiles: 'window', pickPath: 'window', classifyFolders: 'window', attachFiles: 'window',
   openPath: 'window', openFile: 'window', openInEditor: 'window', openInApps: 'window', openInIcons: 'window', openIn: 'window',
   openRepoSettingsFile: 'window', previewUrl: 'window', openPreview: 'window',
+  // The software factory's actions (decision 2026-12-25): approving, publishing and the rest are pressed at this computer,
+  // never by a phone, a browser, a paired computer or an agent. Seeing the factory is `factoryOverview` and `factoryDetail`.
+  factorySetup: 'window', factoryAct: 'window', factoryInspect: 'window', factoryProfileCheck: 'window', factoryPublishView: 'window',
   // Codex's browser sign-in: its callback and the browser belong to one computer.
   codexSignIn: 'window', codexSignInCancel: 'window',
   // A hosted MCP server's browser sign-in, the same way: its loopback callback and the browser are this computer's.
@@ -246,7 +249,7 @@ type Reach = 'always' | 'chat' | 'terminal' | 'window'
 
 const EVENT_REACH = {
   state: 'always', approval: 'always', 'approval-resolved': 'always', notify: 'always', 'attention-history': 'always',
-  'archive-progress': 'always', 'assistant-threads': 'always',
+  'archive-progress': 'always', 'assistant-threads': 'always', 'factory-changed': 'always',
   // Agents on this computer: the same as agentAccessInfo (read), which holds no codes.
   'agent-access': 'always',
   // The link to the hub, for Settings in the window only; the GitHub code is fetched, not broadcast.

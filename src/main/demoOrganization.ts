@@ -11,6 +11,7 @@ import type { ForemanDb } from './db'
 import { gitOut } from './git'
 import { employeeFingerprint, seedMemoryFiles } from './employees'
 import { seedLumen } from './demoLumen'
+import { seedFactory } from './demoFactory'
 import { DEFAULT_MODEL } from '../shared/agents'
 import { programManagerDefinition } from '../shared/employeeTeams'
 import { defaultEmployee, employeePath, employeePromptFile, employeePromptPath, parseEmployee, serializeEmployee, type EmployeeDefinition, type EmployeeRecord } from '../shared/employees'
@@ -71,6 +72,7 @@ export async function seedDemoOrganization(seed: OrganizationSeed, parts: readon
   }
   if (parts.includes('lumen')) await seedLumen(seed)
   if (parts.includes('usage')) seedUsage(seed)
+  if (parts.includes('factory')) await seedFactory(seed)
 }
 
 /** Acme's three more repositories with a workspace each, and six more employees, Priya its program manager. */

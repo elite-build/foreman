@@ -1,8 +1,8 @@
 import { AGENTS } from '../../../../shared/agents'
 import type { Settings } from '../../../../shared/types'
 import { useT } from '../../i18n'
-import { openSettingsPage, useStore } from '../../store'
-import { LinkButton } from '../../ui'
+import { clientKind, openFactory, openSettingsPage, useStore } from '../../store'
+import { Button, LinkButton } from '../../ui'
 import { Page, resetSettings, saveSettings, Section, ToggleRow, useSettings } from './controls'
 
 const DEFAULTS = {
@@ -77,6 +77,18 @@ export function ExperimentalPage() {
           checked={settings.flows}
           onChange={(flows) => void saveSettings({ flows })}
           onReset={reset('flows')}
+          below={
+            clientKind === 'window' ? (
+              <Button
+                size="sm"
+                onClick={() => {
+                  void saveSettings({ flows: true }).then(() => openFactory({ appId: null, setup: true }))
+                }}
+              >
+                {t('factory.setupPage.open')}
+              </Button>
+            ) : undefined
+          }
         />
         <ToggleRow
           id="past-chat-search"

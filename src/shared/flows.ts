@@ -588,7 +588,8 @@ export function flowFingerprintInputs(flow: Flow): string {
   return stable(rest)
 }
 
-function stable(value: unknown): string {
+/** Canonical text for hashing: object keys sorted, undefined values dropped, so the same data always gives the same text. */
+export function stable(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(stable).join(',')}]`
   if (isTable(value))
     return `{${Object.keys(value)

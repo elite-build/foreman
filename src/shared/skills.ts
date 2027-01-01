@@ -62,7 +62,7 @@ const oneLine = (s: string) => s.replace(/\s+/g, ' ').trim()
 
 /** A SKILL.md: frontmatter with its name and what it's for, then the how-to. */
 export function skillText(skill: SkillText): string {
-  return `---\nname: ${skill.name}\ndescription: ${oneLine(skill.description)}\n---\n\n${skill.body.trim()}\n`
+  return `---\nname: ${skill.name}\ndescription: ${JSON.stringify(oneLine(skill.description))}\n---\n\n${skill.body.trim()}\n`
 }
 
 /** A SKILL.md read back; a file without frontmatter is all body, named by its folder. */
@@ -70,7 +70,17 @@ export function parseSkill(text: string, folderName: string): SkillText {
   const m = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/.exec(text)
   if (!m) return { name: folderName, description: '', body: text.trim() }
   const field = (k: string) => new RegExp(`^${k}:[ \\t]*(.*)$`, 'm').exec(m[1])?.[1]?.trim() ?? ''
-  return { name: field('name') || folderName, description: field('description'), body: m[2].trim() }
+  // The description is written as a JSON string (valid YAML, whatever it holds); older files have it bare.
+  const unquote = (v: string) => {
+    if (!v.startsWith('"')) return v
+    try {
+      const s: unknown = JSON.parse(v)
+      return typeof s === 'string' ? s : v
+    } catch {
+      return v
+    }
+  }
+  return { name: field('name') || folderName, description: unquote(field('description')), body: m[2].trim() }
 }
 
 /** A proposal that writes the proposer's own SKILL.md, read as the skill it would keep; null for any other proposal. */

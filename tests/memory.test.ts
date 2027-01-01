@@ -676,11 +676,12 @@ describe('memory: foreman.db', () => {
     expect(tables(fresh).filter((n) => want.includes(n))).toEqual(want)
     expect((fresh.db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version).toBe(SCHEMA_VERSION)
     // A database from the version before: the two memory migrations not yet applied (nor the five employee work ones, the
-    // Langfuse ledger and a question's items after them).
+    // Langfuse ledger, a question's items and the factory's tables after them).
     fresh.db.exec('DROP TABLE memory_fts; DROP TABLE memory_docs; DROP TABLE memory_mutations; DROP TABLE memory_heads;')
     fresh.db.exec('DROP TABLE employee_projects; DROP TABLE employee_actions; DROP TABLE employee_roots; DROP TABLE employee_questions; DROP TABLE employee_runs; DROP TABLE employee_task_transitions; DROP TABLE employee_tasks;')
+    fresh.db.exec('DROP TRIGGER factory_events_no_update; DROP TRIGGER factory_events_no_delete; DROP TABLE factory_events; DROP TABLE factory_orders; DROP TABLE factory_apps; DROP TABLE factory_settings; DROP TABLE factory_blobs;')
     fresh.db.exec('DROP TABLE langfuse_sent; DROP INDEX items_turn_end;')
-    fresh.db.exec(`PRAGMA user_version = ${SCHEMA_VERSION - 9}`)
+    fresh.db.exec(`PRAGMA user_version = ${SCHEMA_VERSION - 11}`)
     fresh.close()
     const upgraded = new ForemanDb(file)
     opened.push(upgraded)

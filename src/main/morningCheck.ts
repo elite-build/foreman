@@ -5,7 +5,7 @@
 import { nextFire } from '../shared/employeeTriggers'
 import { dueAction } from '../shared/schedule'
 import type { EmployeeSummary } from '../shared/employees'
-import { morningFindings, MORNING_GRACE_MS, morningPatch, morningTiming, morningTrigger, morningView, type MorningCheckView, type MorningPost } from '../shared/morningCheck'
+import { localDay, morningFindings, MORNING_GRACE_MS, morningPatch, morningTiming, morningTrigger, morningView, type MorningCheckView, type MorningPost } from '../shared/morningCheck'
 import type { ForemanDb } from './db'
 import type { PersistedState } from './store'
 
@@ -100,6 +100,12 @@ export class MorningCheckService {
         s.last = { at: iso(now), findings: 0, channels: 0, skipped: 'paused' }
         continue
       }
+      // One post a day: moving the time later on the day it posted, or a restart before the save, can't post again. It is
+      // marked and saved before anything is posted.
+      const day = localDay(now, view.zone)
+      if (s.postedDay === day) continue
+      s.postedDay = day
+      this.host.flush()
       s.last = await this.check(org.id, now)
     }
     if (dirty) {

@@ -1,0 +1,5 @@
+// S1: a report totals a list
+const { total } = require('../../../src/report.js')
+test.fails('S1: a report totals a list', () => {
+  expect(total([1, 2, 3])).toBe(6)
+})

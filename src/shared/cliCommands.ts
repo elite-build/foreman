@@ -6,6 +6,7 @@
 
 import { APPROVAL_COMMANDS, TAB_COMMANDS, WORKSPACE_COMMANDS } from './cliCommandsOps'
 import { AUTOMATION_COMMANDS } from './cliCommandsAutomations'
+import { FACTORY_COMMANDS } from './cliCommandsFactory'
 import { CLOUD_COMMANDS, GIT_COMMANDS, REPO_OPS_COMMANDS, WORDS_OPTION } from './cliCommandsGit'
 import { AGENT_ACCESS_COMMANDS, CONNECT_COMMANDS, ENV_COMMANDS, PHONE_COMMANDS, REPO_SETTINGS_COMMANDS, SETTINGS_COMMANDS } from './cliCommandsSettings'
 
@@ -614,7 +615,9 @@ export const COMMANDS: CommandSpec[] = [
   // Git and pull requests, repository operations, remote workspaces (phase 2-B).
   ...GIT_COMMANDS,
   ...REPO_OPS_COMMANDS,
-  ...CLOUD_COMMANDS
+  ...CLOUD_COMMANDS,
+  // The experimental software factory, CLI only (docs/research/software-factory-impl.md).
+  ...FACTORY_COMMANDS
 ]
 
 /** What a command is called in the first word of a path, for display: the alias when one points at exactly that noun. */

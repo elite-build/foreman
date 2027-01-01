@@ -39,6 +39,7 @@ import { MEMORY_MANIFEST, type Organization } from '../shared/organizations'
 import { secretLines } from '../shared/reportProblem'
 import { sensitiveMatches } from '../shared/sensitive'
 import type { Repo } from '../shared/types'
+import { parseSkill, skillNameProblem, skillOfPath, skillPath, skillText } from '../shared/skills'
 import type { ForemanDb, MemoryMutationDetail, MemoryMutationRow } from './db'
 import { busyOperation, git, gitBlob, revParse } from './git'
 import type { PersistedState } from './store'
@@ -998,6 +999,14 @@ export class MemoryService {
       if (edited !== undefined) {
         if (change.kind !== 'write') throw new MemoryRefused('Only a whole file can be kept with edits', 'invalid')
         change = { ...change, text: edited }
+        // A new skill kept under another name (the editor's name field): it goes in the folder of that name. A skill that
+        // already exists keeps its folder, and its name is written back as that folder's.
+        const at = skillOfPath(change.path)
+        if (at) {
+          const named = parseSkill(edited, at.name).name.trim()
+          if (named !== at.name && !change.expectedBlob && !skillNameProblem(named)) change = { ...change, path: skillPath(at.employeeId, named) }
+          else if (named !== at.name) change = { ...change, text: skillText({ ...parseSkill(edited, at.name), name: at.name }) }
+        }
         this.check(t, change)
         this.checkSize(change.path, edited)
       }

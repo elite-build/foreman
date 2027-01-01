@@ -123,6 +123,32 @@ describe('the morning check: on the clock', () => {
     expect(posts).toHaveLength(1)
   })
 
+  it('posts once a day: moving its time later the same day, or a restart before the save, doesn’t post again', async () => {
+    const { service, state, posts } = rig()
+    await service.tick(at('2026-12-23T08:00:00.000Z'))
+    await service.tick(at('2026-12-23T09:00:30.000Z'))
+    expect(posts).toHaveLength(1)
+    expect(state.morningChecks?.o1?.postedDay).toBe('2026-12-23')
+    service.set('o1', { time: '10:15' })
+    await service.tick(at('2026-12-23T09:30:00.000Z'))
+    await service.tick(at('2026-12-23T10:16:00.000Z'))
+    expect(posts).toHaveLength(1)
+    // The next morning posts.
+    service.set('o1', { time: '09:00' })
+    await service.tick(at('2026-12-24T08:00:00.000Z'))
+    await service.tick(at('2026-12-24T09:00:30.000Z'))
+    expect(posts).toHaveLength(2)
+    // It is marked and flushed before the post goes out.
+    const order: string[] = []
+    const r = rig()
+    ;(r.service as unknown as { host: MorningCheckHost }).host.flush = () => void order.push(`flush:${r.state.morningChecks?.o1?.postedDay ?? ''}`)
+    ;(r.service as unknown as { host: MorningCheckHost }).host.post = async () => void order.push('post')
+    await r.service.tick(at('2026-12-23T08:00:00.000Z'))
+    await r.service.tick(at('2026-12-23T09:00:30.000Z'))
+    expect(order.indexOf('flush:2026-12-23')).toBeGreaterThanOrEqual(0)
+    expect(order.indexOf('flush:2026-12-23')).toBeLessThan(order.indexOf('post'))
+  })
+
   it('skips a morning the computer slept through, and one where she is paused', async () => {
     const slept = rig()
     await slept.service.tick(at('2026-12-23T08:00:00.000Z'))

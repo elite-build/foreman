@@ -94,6 +94,8 @@ export interface TurnRequest {
   // merges, closes or approves a pull request (mergesFromShell) is refused with this message. Claude only (a PreToolUse
   // hook); other agents are told in their task, and Foreman can't hold them to it.
   noMerge?: string
+  // The repository's default branch, for noMerge: the publisher may not push to it (main and master always count).
+  noMergeBranches?: string[]
   // docs/ai-employees.md §9: an AI employee's read-only run without a shell. Every shell command is refused, read-only
   // ones too, which read-only mode would let through (no write scope does it for a read-only run). Claude only (a
   // PreToolUse hook); Codex's read-only sandbox declines what asks, as for scoped writes.

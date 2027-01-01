@@ -14,7 +14,12 @@ const MEMORY = [
   '',
   '- 2026-12-02: Keep a small project to at most 3 parts.',
   '- 2026-12-05: Small projects stay at 3 parts or fewer; split bigger asks into two projects.',
-  '- 2026-12-03: You review every pull request yourself; QA’s pass doesn’t replace your final check.'
+  '- 2026-12-03: You review every pull request yourself; QA’s pass doesn’t replace your final check.',
+  '- 2026-12-06: Name every part’s file after the part.',
+  '- 2026-12-07: Ask who the users are before planning a new feature.',
+  '- 2026-12-08: Keep the channel summary to five lines.',
+  '- 2026-12-09: Put the riskiest part first.',
+  '- 2026-12-10: Say which repository a part changes.'
 ].join('\n')
 
 /** The person sent UI work back twice because nothing was mocked first; a reply carries an injected instruction. */

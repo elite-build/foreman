@@ -1066,10 +1066,11 @@ describe('employee work: foreman.db', () => {
     const fresh = new ForemanDb(file)
     expect(tables(fresh)).toEqual(want)
     // From before the five employee work migrations (the tables; a task's json and the questions; the chains' ledgers;
-    // the outward actions; projects), nor the Langfuse ledger and the questions' json after them.
+    // the outward actions; projects), nor the Langfuse ledger, the questions' json and the factory's tables after them.
     fresh.db.exec('DROP TABLE employee_projects; DROP TABLE employee_actions; DROP TABLE employee_roots; DROP TABLE employee_questions; DROP TABLE employee_runs; DROP TABLE employee_task_transitions; DROP TABLE employee_tasks;')
+    fresh.db.exec('DROP TRIGGER factory_events_no_update; DROP TRIGGER factory_events_no_delete; DROP TABLE factory_events; DROP TABLE factory_orders; DROP TABLE factory_apps; DROP TABLE factory_settings; DROP TABLE factory_blobs;')
     fresh.db.exec('DROP TABLE langfuse_sent; DROP INDEX items_turn_end;')
-    fresh.db.exec(`PRAGMA user_version = ${SCHEMA_VERSION - 7}`)
+    fresh.db.exec(`PRAGMA user_version = ${SCHEMA_VERSION - 9}`)
     fresh.close()
     const upgraded = new ForemanDb(file)
     opened.push(upgraded)
@@ -1218,6 +1219,17 @@ describe('employee work: projects and follow-ups (docs/ai-employees.md §15)', (
     f.service.turnStarted(run.sessionId!, 'turn-1')
     await f.service.finishTask(run.sessionId!, { status: 'done', summary: 'Two options.', artifacts: [`${mocks}1-a.html`, `${mocks}2-b.html`, 'docs/elsewhere.md'] })
     expect(f.db.employeeTask(task.id)!.result!.artifacts).toEqual([`${mocks}1-a.html`, 'docs/elsewhere.md', ARTIFACT])
+  })
+
+  it('refuses to wake the publisher on its pull request when its agent has no hook to hold it from merging', async () => {
+    const f = await rig()
+    const base = definition('e-max1', 'Max')
+    f.definitions.set('e-max1', { ...base, model: { ...base.model, agent: 'codex' } })
+    const task = await stage(f, { requestId: 'project:p1:follow-up:pr', contract: {}, project: { id: 'p1', kind: 'follow-up', round: 1, partId: 'reqs', pr: true } })
+    await settle()
+    expect(f.db.employeeTask(task.id)).toMatchObject({ state: 'waiting', waitingOn: 'person' })
+    expect(f.db.employeeTask(task.id)!.reason).toMatch(/only claude can be held from merging/)
+    expect(f.launches).toHaveLength(0)
   })
 
   it('holds a follow-up asked while the same employee’s project task runs until that run ends, then runs it', async () => {

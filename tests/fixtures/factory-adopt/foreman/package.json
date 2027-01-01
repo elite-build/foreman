@@ -1,0 +1,244 @@
+{
+  "name": "foreman",
+  "version": "3.0.0",
+  "description": "Run coding agents in parallel, each in its own git worktree.",
+  "license": "Apache-2.0",
+  "private": true,
+  "repository": "github:elite-build/foreman",
+  "main": "./out/main/index.js",
+  "bin": {
+    "foreman": "./bin/foreman.mjs"
+  },
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "build": "electron-vite build",
+    "start": "electron-vite preview",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "check:repository": "node --test tests/repositoryPolicy.test.mjs && node scripts/check-repository.mjs",
+    "check:security": "node scripts/check-security.mjs",
+    "check:licenses": "node --test tests/dependencyLicenses.test.mjs tests/thirdPartyNotices.test.mjs && node scripts/check-licenses.mjs",
+    "check:licenses:distribution": "node scripts/check-licenses.mjs --distribution",
+    "check:mcp": "vitest run tests/cliSchema.test.ts tests/mcpSettingsCoverage.test.ts tests/foremanCli.test.ts tests/foremanDelegation.test.ts tests/foremanMcp.test.ts",
+    "evals": "node scripts/evals.mjs",
+    "screens": "node scripts/screenshots.mjs",
+    "pr:screens": "node scripts/pr-screens.mjs",
+    "test": "vitest run",
+    "test:changed": "node scripts/test-changed.mjs",
+    "record:agent": "node scripts/record-agent.mjs",
+    "gen:agent-protocols": "node scripts/gen-agent-protocols.mjs",
+    "check:ui": "vitest run tests/designSystem.test.ts tests/contrast.test.ts tests/i18nCatalogue.test.ts tests/i18n.test.ts tests/ui tests/contentA11y.test.tsx tests/newComponents.test.ts",
+    "cloud:smoke": "vitest run tests/cloudVercel.integration.test.ts",
+    "docs:cli": "node scripts/cliDocs.mjs",
+    "postinstall": "node scripts/postinstall.mjs",
+    "release": "node scripts/release.mjs",
+    "dist:mac": "electron-vite build && electron-builder --mac --publish never",
+    "dist:mac:adhoc": "electron-vite build && electron-builder --mac --publish never -c.mac.identity=- -c.mac.hardenedRuntime=false -c.mac.notarize=false",
+    "dist:win": "electron-vite build && electron-builder --win --publish never"
+  },
+  "dependencies": {
+    "@agentclientprotocol/sdk": "^2.0.1",
+    "@anthropic-ai/claude-agent-sdk": "0.3.354",
+    "@anthropic-ai/sdk": "^0.135.0",
+    "@cursor/sdk": "^1.0.37",
+    "@daytonaio/sdk": "^0.234.3",
+    "@modelcontextprotocol/sdk": "^1.32.1",
+    "@openai/codex": "^0.177.4",
+    "@opencode-ai/sdk": "1.19.6",
+    "@vercel/sandbox": "^3.9.0",
+    "@xterm/addon-search": "^0.16.0",
+    "@xterm/addon-serialize": "^0.14.0",
+    "e2b": "^2.67.1",
+    "electron-updater": "^6.8.11",
+    "node-pty": "^1.1.0",
+    "qrcode": "^1.5.4",
+    "sherpa-onnx-node": "^2.0.0",
+    "smol-toml": "1.9.1",
+    "web-push": "^3.6.7",
+    "ws": "^8.23.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@babel/parser": "8.0.7",
+    "@fontsource-variable/geist": "^5.3.0",
+    "@fontsource-variable/geist-mono": "^5.3.0",
+    "@testing-library/dom": "10.4.2",
+    "@testing-library/react": "16.3.3",
+    "@testing-library/user-event": "14.6.8",
+    "@types/node": "^22.20.5",
+    "@types/qrcode": "^1.5.6",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@types/web-push": "^3.6.4",
+    "@types/ws": "^8.18.2",
+    "@vitejs/plugin-react": "^6.1.2",
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/xterm": "^6.0.0",
+    "electron": "^45.0.0",
+    "electron-builder": "^26.15.3",
+    "electron-vite": "^6.0.0",
+    "jsdom": "29.1.1",
+    "lowlight": "^3.3.0",
+    "lucide-react": "^1.61.0",
+    "mdast-util-from-markdown": "^2.1.0",
+    "mdast-util-gfm": "^3.1.0",
+    "mermaid": "^12.2.0",
+    "micromark-extension-gfm": "^3.0.0",
+    "postcss": "8.5.30",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-markdown": "^10.1.0",
+    "rehype-highlight": "^7.0.2",
+    "remark-gfm": "^4.0.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.4",
+    "vitest": "^5.0.5"
+  },
+  "overrides": {
+    "cross-spawn": "^7.1.2",
+    "@vercel/sandbox": {
+      "@vercel/oidc": "3.2.0"
+    },
+    "tar": "^8.1.2",
+    "node-gyp": {
+      "tar": "^7.5.24"
+    },
+    "ws": "$ws"
+  },
+  "type": "module",
+  "build": {
+    "appId": "dev.foreman.app",
+    "publish": {
+      "provider": "github",
+      "owner": "elite-build",
+      "repo": "foreman",
+      "releaseType": "draft"
+    },
+    "productName": "Foreman",
+    "protocols": [
+      {
+        "name": "Foreman link",
+        "schemes": [
+          "foreman"
+        ]
+      }
+    ],
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "out/**/*",
+      "resources/mobile/**/*",
+      "build/icon.png",
+      "LICENSE",
+      "NOTICE",
+      "docs/licenses/**/*",
+      "docs/dependency-licenses.md",
+      "docs/workspace-names.md",
+      "package.json",
+      "!**/node_modules/@openai/codex-*/vendor/*/codex-resources/voice/**"
+    ],
+    "afterExtract": "./scripts/third-party-notices.mjs",
+    "afterPack": "./scripts/third-party-notices.mjs",
+    "asarUnpack": [
+      "node_modules/node-pty/**",
+      "node_modules/@anthropic-ai/claude-agent-sdk-*/**",
+      "node_modules/@openai/codex*/**",
+      "node_modules/@cursor/sdk*/**",
+      "node_modules/sherpa-onnx-*/**"
+    ],
+    "mac": {
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "artifactName": "${productName}-${version}-${arch}.${ext}",
+      "type": "distribution",
+      "forceCodeSigning": true,
+      "hardenedRuntime": true,
+      "entitlements": "build/entitlements.mac.plist",
+      "entitlementsInherit": "build/entitlements.mac.inherit.plist",
+      "signIgnore": [
+        "/app\\.asar\\.unpacked/(?:.+/)?node_modules/@anthropic-ai/claude-agent-sdk-darwin-[^/]+/claude$",
+        "/app\\.asar\\.unpacked/(?:.+/)?node_modules/@openai/codex-darwin-[^/]+/vendor/[^/]+/(?:bin/codex[^/]*|codex-path/rg)$",
+        "/app\\.asar\\.unpacked/(?:.+/)?node_modules/@cursor/sdk-darwin-[^/]+/bin/[^/]+$"
+      ],
+      "notarize": true,
+      "extraResources": [
+        {
+          "from": "resources/cli",
+          "to": "cli",
+          "filter": [
+            "foreman"
+          ]
+        },
+        {
+          "from": "resources/chrome-extension",
+          "to": "chrome-extension"
+        }
+      ],
+      "category": "public.app-category.developer-tools",
+      "icon": "build/icon.icns",
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "Foreman listens to your microphone only while you are dictating, to turn what you say into text.",
+        "CFBundleDocumentTypes": [
+          {
+            "CFBundleTypeName": "Folder",
+            "CFBundleTypeRole": "Viewer",
+            "LSHandlerRank": "None",
+            "LSItemContentTypes": [
+              "public.folder"
+            ]
+          }
+        ]
+      }
+    },
+    "win": {
+      "extraResources": [
+        {
+          "from": "resources/cli",
+          "to": "cli",
+          "filter": [
+            "foreman.cmd"
+          ]
+        },
+        {
+          "from": "resources/chrome-extension",
+          "to": "chrome-extension"
+        }
+      ],
+      "target": [
+        "nsis"
+      ],
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "artifactName": "${productName}-Setup-${version}.${ext}",
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "linux": {
+      "icon": "build/icon.png",
+      "mimeTypes": [
+        "inode/directory"
+      ],
+      "target": [
+        "AppImage"
+      ],
+      "category": "Development",
+      "extraResources": [
+        {
+          "from": "resources/cli",
+          "to": "cli",
+          "filter": [
+            "foreman"
+          ]
+        },
+        {
+          "from": "resources/chrome-extension",
+          "to": "chrome-extension"
+        }
+      ]
+    }
+  }
+}

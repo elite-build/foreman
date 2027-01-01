@@ -16,6 +16,7 @@ import {
   openAutomations,
   openCreateOrganization,
   openEmployees,
+  openFactory,
   openFlowDraft,
   openHandOffDialog,
   openMemory,
@@ -145,7 +146,7 @@ function openPaused(f: Fixture): void {
 }
 
 // The screens taken with Settings → Advanced → Experimental → Flows on; every other screen turns it off, so they look as they did.
-const FLOW_SCREENS: readonly string[] = ['automations-flows', 'automations-flow-runs', 'automations-flow-run', 'automations-flow-run-models', 'automations-flow-studio', 'automations-flow-studio-step', 'automations-flow-new', 'automations-flow-rename', 'new-workspace-flow', 'workspace-flow', 'workspace-flow-full', 'workspace-lineage']
+const FLOW_SCREENS: readonly string[] = ['automations-flows', 'automations-flow-runs', 'automations-flow-run', 'automations-flow-run-models', 'automations-flow-studio', 'automations-flow-studio-step', 'automations-flow-new', 'automations-flow-rename', 'new-workspace-flow', 'workspace-flow', 'workspace-flow-full', 'workspace-lineage', 'factory-floor', 'factory-new-app', 'factory-shape', 'factory-app-approve', 'factory-runner', 'factory-setup', 'factory-usage-limit', 'factory-order-approve', 'factory-order-paused', 'factory-pull-request', 'factory-line', 'factory-records', 'factory-setup-page', 'factory-setup-check', 'factory-approve-confirm', 'factory-publish-confirm', 'factory-card-menu', 'factory-halt', 'factory-new-adopt', 'factory-profile', 'factory-baseline']
 
 /** Flows on or off. A setting, so it outlives the page, like the window layout. */
 async function flowsSetting(on: boolean): Promise<void> {
@@ -176,6 +177,70 @@ async function flowTab(f: Fixture, tab: 'flow' | 'lineage'): Promise<string | nu
   button.click()
   // The graph is drawn once the tab has read the run (the Flow tab) or the history (Lineage).
   return '.side-panel .flow-run .ui-graph .ui-graph__node'
+}
+
+/**
+ * The software factory's screens (docs/research/software-factory-impl-2.md §5.2), with Flows on and the demo's factory data
+ * (main/demoFactory.ts, the `factory` part): the page open on an app, a tab picked and a section brought into view.
+ * Null in a run that seeded no factory.
+ */
+async function factoryAt(app: string, tab: string, shows: string, order?: number): Promise<string | null> {
+  const found = await waitFor(() => getState().factory?.apps.find((a) => a.app.name === app))
+  if (!found) return null
+  const route = order === undefined ? { appId: found.app.id } : { appId: found.app.id, orderId: found.orders.find((o) => o.seq === order)?.id }
+  openFactory(route)
+  if (order === undefined) {
+    const button = await waitFor(() => Array.from(document.querySelectorAll<HTMLElement>('.factory-view [role="tab"]')).find((t) => t.textContent === tab))
+    if (!button) return null
+    button.click()
+  }
+  if (!(await waitFor(element(shows)))) return null
+  document.querySelector<HTMLElement>(shows)?.scrollIntoView({ block: 'start' })
+  return shows
+}
+
+/** Presses what `button` names once it can be pressed, and waits for what opens. */
+async function factoryAsk(button: string, opens: string): Promise<string | null> {
+  const found = await waitFor(() => document.querySelector<HTMLButtonElement>(`${button}:not(:disabled)`))
+  if (!found) return null
+  // The scroll that brought the page here is reported a frame later, and a menu closes on a scroll.
+  await new Promise((done) => setTimeout(done, 100))
+  found.click()
+  return (await waitFor(element(opens))) ? opens : null
+}
+
+/** The dialog that starts an app, opened from the floor. */
+async function factoryStart(app: string): Promise<string | null> {
+  if (!(await factoryAt(app, 'Floor', '.factory-board'))) return null
+  const button = await waitFor(() => Array.from(document.querySelectorAll<HTMLButtonElement>('.factory-floor-head button')).find((b) => b.textContent === 'New app'))
+  if (!button) return null
+  button.click()
+  return (await waitFor(element('.ui-dialog'))) ? '.ui-dialog' : null
+}
+
+/** The Start dialog with Existing repository chosen and a repository typed. */
+async function factoryAdoptStart(app: string): Promise<string | null> {
+  if (!(await factoryStart(app))) return null
+  const choice = await waitFor(() => document.querySelector<HTMLInputElement>('.ui-dialog input[type="radio"][value="repo"]'))
+  if (!choice) return null
+  choice.click()
+  const repo = await waitFor(() => document.querySelector<HTMLInputElement>('.ui-dialog input[placeholder="owner/name"]'))
+  if (!repo) return null
+  typeInto(repo, 'example/prompt-kit')
+  return '.ui-dialog'
+}
+
+/** The setup page, with the box checked so its results show. */
+async function factorySetupPage(app: string, shows: string): Promise<string | null> {
+  const found = await waitFor(() => getState().factory?.apps.find((a) => a.app.name === app))
+  if (!found) return null
+  openFactory({ appId: found.app.id, setup: true })
+  const check = await waitFor(() => Array.from(document.querySelectorAll<HTMLButtonElement>('.factory-setup button:not(:disabled)')).find((b) => b.textContent === 'Check now' || b.textContent === 'Check again'))
+  if (!check) return null
+  check.click()
+  if (!(await waitFor(element('.factory-checks')))) return null
+  document.querySelector<HTMLElement>(shows)?.scrollIntoView({ block: shows === '.factory-checks' ? 'center' : 'start' })
+  return shows
 }
 
 /**
@@ -796,6 +861,36 @@ const SCREENS: Record<string, (f: Fixture) => Promise<string | null> | string | 
     typeInto(describe, 'Answers billing questions from the support inbox, and hands refunds over to a person.')
     return '.new-employee .new-employee-actions'
   },
+  // The software factory, with Flows on (the `factory` part): the floor, a new app, Shape's output, the app approval, Setup,
+  // the usage limit, a work order at approval 1 / paused / at approval 2, the line and crew, and the records.
+  'factory-floor': () => factoryAt('acme-reports', 'Floor', '.factory-board'),
+  'factory-new-app': () => factoryStart('acme-reports'),
+  'factory-shape': () => factoryAt('shelf-api', 'App', '#factory-shape'),
+  'factory-app-approve': () => factoryAt('tiny-habits', 'App', '#factory-app-packet'),
+  // Tiny Habits runs on the host (demoFactory.ts): its work orders' cards on the floor say so.
+  'factory-runner': () => factoryAt('tiny-habits', 'Floor', '.factory-board'),
+  'factory-setup': () => factoryAt('ledger-desk', 'App', '#factory-setup'),
+  'factory-usage-limit': () => factoryAt('ledger-desk', 'Floor', '#factory-limit'),
+  'factory-order-approve': () => factoryAt('acme-reports', '', '#factory-packet', 2),
+  'factory-order-paused': () => factoryAt('ledger-desk', '', '.factory-strip', 2),
+  'factory-pull-request': () => factoryAt('acme-reports', '', '#factory-pr', 1),
+  'factory-line': () => factoryAt('acme-reports', 'Line and crew', '#factory-line'),
+  'factory-records': () => factoryAt('acme-reports', 'Records', '.factory-table'),
+  // What the screen asks before it acts, and the setup page with the demo's recorded doctor run.
+  'factory-setup-page': () => factorySetupPage('acme-reports', '.factory-setup'),
+  'factory-setup-check': () => factorySetupPage('acme-reports', '.factory-checks'),
+  'factory-approve-confirm': async () => ((await factoryAt('acme-reports', '', '#factory-packet', 2)) ? factoryAsk('.factory-bar .ui-btn--primary', '.ui-dialog') : null),
+  'factory-publish-confirm': async () => ((await factoryAt('acme-reports', '', '#factory-pr', 1)) ? factoryAsk('.factory-pr-decide .ui-btn--primary', '.ui-dialog') : null),
+  'factory-card-menu': async () => ((await factoryAt('acme-reports', 'Floor', '.factory-board')) ? factoryAsk('.factory-card-head [aria-haspopup="menu"]', '.ui-menu') : null),
+  'factory-new-adopt': () => factoryAdoptStart('acme-reports'),
+  // Once main has checked the profile's text: the warning about the guards it leaves open.
+  'factory-profile': async () => {
+    if (!(await factoryAt('prompt-kit', 'App', '[aria-labelledby="factory-profile"] .ui-callout--warn'))) return null
+    document.querySelector<HTMLElement>('[aria-labelledby="factory-profile"]')?.scrollIntoView({ block: 'end' })
+    return '#factory-profile'
+  },
+  'factory-baseline': () => factoryAt('field-notes', 'App', '#factory-baseline'),
+  'factory-halt': async () => ((await factoryAt('acme-reports', 'Floor', '.factory-board')) ? factoryAsk('.factory-head-end .ui-btn--sm:not(.ui-btn--ghost)', '.ui-dialog') : null),
   // The demo's channels, each played to where it rests (main/demoEmployees.ts): only with the `channels` part.
   'channel-questions': (f) => channelAt(f, 'questions', '.channel-waiting'),
   'channel-plan': (f) => channelAt(f, 'plan', '.channel-waiting'),

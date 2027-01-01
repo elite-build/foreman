@@ -111,7 +111,7 @@ describe('a skill an employee proposes', () => {
     await user.type(body, '1. Draw 4 options.')
     await user.click(within(dialog).getByRole('button', { name: 'Keep' }))
     await waitFor(() =>
-      expect(fakeApi.keepMemoryProposal).toHaveBeenCalledWith('o1', 'mp1', '---\nname: pick-one-gate\ndescription: When drawing mocks for a decision, give 3–4 options.\n---\n\n1. Draw 4 options.\n')
+      expect(fakeApi.keepMemoryProposal).toHaveBeenCalledWith('o1', 'mp1', '---\nname: pick-one-gate\ndescription: "When drawing mocks for a decision, give 3–4 options."\n---\n\n1. Draw 4 options.\n')
     )
   })
 })

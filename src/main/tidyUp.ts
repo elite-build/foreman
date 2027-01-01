@@ -13,6 +13,7 @@ import { ownerId, type Project } from '../shared/projects'
 import {
   checkTidyDraft,
   KEEP_TIDY_RECORDS,
+  keepTidyRecords,
   memoryLines,
   READD_GUARD_MS,
   retiredLines,
@@ -87,10 +88,11 @@ export class TidyUpService {
   private record(r: TidyRecord): TidyRecord {
     const list = this.records()
     list.push(r)
-    const mine = list.filter((x) => x.orgId === r.orgId && x.employeeId === r.employeeId)
+    const mine = list.filter((x) => x.orgId === r.orgId && x.employeeId === r.employeeId).sort((a, b) => a.at.localeCompare(b.at))
     if (mine.length > KEEP_TIDY_RECORDS) {
-      const drop = new Set(mine.slice(0, mine.length - KEEP_TIDY_RECORDS))
-      this.state.tidyUps = list.filter((x) => !drop.has(x))
+      // The commit Undo takes back, and retirements still guarded, stay however many nothing-to-change records follow.
+      const kept = new Set(keepTidyRecords(mine, this.now()))
+      this.state.tidyUps = list.filter((x) => !mine.includes(x) || kept.has(x))
     }
     this.host.changed()
     return r
@@ -100,6 +102,16 @@ export class TidyUpService {
   private last(orgId: string, employeeId: string): TidyRecord | undefined {
     return this.records()
       .filter((r) => r.orgId === orgId && r.employeeId === employeeId)
+      .sort((a, b) => b.at.localeCompare(a.at))[0]
+  }
+
+  /**
+   * The newest tidy-up that wrote a commit, whatever came after it (a nothing-to-change Tidy now, a refusal, a failure).
+   * Undo takes this one back, and only while it hasn't been already.
+   */
+  private lastCommitted(orgId: string, employeeId: string): TidyRecord | undefined {
+    return this.records()
+      .filter((r) => r.orgId === orgId && r.employeeId === employeeId && r.commit)
       .sort((a, b) => b.at.localeCompare(a.at))[0]
   }
 
@@ -153,9 +165,11 @@ export class TidyUpService {
       // No memory repository yet, or it can't be read now: the card says nothing was learned.
     }
     const last = this.last(orgId, employeeId)
-    const live = Boolean(last?.commit && !last.undoneAt)
-    const lastLines = new Set(live ? last!.added.map((l) => l.trim()) : [])
-    const freshLines = new Set(live ? (last!.fresh ?? []).map((l) => l.trim()) : [])
+    // What Undo would take back: the newest commit, even when later records (nothing to change, refused) came after it.
+    const commit = this.lastCommitted(orgId, employeeId)
+    const live = Boolean(commit && !commit.undoneAt)
+    const lastLines = new Set(live ? commit!.added.map((l) => l.trim()) : [])
+    const freshLines = new Set(live ? (commit!.fresh ?? []).map((l) => l.trim()) : [])
     const lines = memoryLines(text)
       .map((l) => (lastLines.has(l.raw.trim()) ? { ...l, last: true, ...(freshLines.has(l.raw.trim()) ? { added: true } : {}) } : l))
       .sort((a, b) => (b.date ?? '').localeCompare(a.date ?? '') || b.index - a.index)
@@ -165,7 +179,7 @@ export class TidyUpService {
       lines,
       blob,
       // Undo last night only while the file is as that tidy-up left it (a run, an edit or a Forget since: line by line).
-      ...(last ? { last: { ...last, undoable: live && (last.blob === undefined || last.blob === blob) } } : {}),
+      ...(last ? { last: { ...last, undoable: live && (commit!.blob === undefined || commit!.blob === blob) } } : {}),
       running: this.running.has(`${orgId}/${employeeId}`)
     }
   }
@@ -241,10 +255,14 @@ export class TidyUpService {
 
   /** Undo last night: the last tidy-up taken back whole, as a commit through the memory service. */
   async undo(orgId: string, employeeId: string): Promise<void> {
-    const last = this.last(orgId, employeeId)
+    const last = this.lastCommitted(orgId, employeeId)
     if (!last?.commit || last.undoneAt) throw new Error('There is no tidy-up to take back.')
     await this.host.memory.undoTidyUp(orgId, employeeId, last.commit)
-    last.undoneAt = new Date(this.now()).toISOString()
+    const stamp = new Date(this.now()).toISOString()
+    last.undoneAt = stamp
+    // The lines it wrote are the person's refusal of them: kept out of what runs and the next night write for 14 days (unless
+    // their own words ask for them again), as a Forgotten line is.
+    this.state.tidyForgotten = [...(this.state.tidyForgotten ?? []), ...last.added.map((text) => ({ orgId, employeeId, text: text.trim(), at: stamp }))].filter((f) => this.now() - Date.parse(f.at) <= READD_GUARD_MS)
     this.host.changed()
   }
 

@@ -1,5 +1,6 @@
 // The registry: each method the command line can call, the tier it sits in and the handler behind it.
 // A method is added by adding a row; the server, the policy and the error codes need no change.
+import type { DoctorItem } from '../../cli/protocol'
 import type { TurnCaller } from '../../shared/agentReports'
 import { templatePlaceholders, templateSlug } from '../../shared/promptTemplates'
 import { qualifiedName } from '../../shared/repoTemplates'
@@ -18,6 +19,12 @@ import { AGENTS_METHODS } from './agents'
 import { COMMANDS_METHODS } from './commands'
 import { DATA_METHODS } from './data'
 import { ENV_METHODS } from './env'
+import { FACTORY_METHODS } from './factory'
+import { FACTORY_CONTROL_METHODS } from './factoryControl'
+import { FACTORY_PUBLISHING_METHODS } from './factoryPublishing'
+import { FACTORY_RUNNER_METHODS } from './factoryRunner'
+import { FACTORY_ADOPT_METHODS } from './factoryAdopt'
+import { FACTORY_RECORDS_METHODS } from './factoryRecords'
 import { FLOW_METHODS } from './flows'
 import { LINEAGE_METHODS } from './lineage'
 import { PERSONA_METHODS } from './personas'
@@ -48,6 +55,10 @@ export interface CliContext {
   progress(text: string, percent?: number): void
   // docs/agent-access.md §4: the cap of the turn whose token an act-tier call carries; whatever it starts or queues carries it.
   cap?: TurnCap
+  // Set only by the Factory screen's actions (main/factoryWindow.ts), never by a request: the desktop window pressed it.
+  window?: boolean
+  // The window's check watches the doctor's items as they arrive.
+  onItem?(item: DoctorItem): void
 }
 
 export interface CliMethod {
@@ -125,6 +136,13 @@ export const METHODS: Record<string, CliMethod> = {
   ...SCHEDULES_METHODS,
   // Flows (docs/loops-and-graphs.md): reads in read, run/stop/add/remove in act; flow-run is under the start policy (policy.ts).
   ...FLOW_METHODS,
+  // The experimental software factory (main/factory.ts): reads in read, new/stop in act (new is under the start policy), approve in admin.
+  ...FACTORY_METHODS,
+  ...FACTORY_CONTROL_METHODS,
+  ...FACTORY_RECORDS_METHODS,
+  ...FACTORY_PUBLISHING_METHODS,
+  ...FACTORY_RUNNER_METHODS,
+  ...FACTORY_ADOPT_METHODS,
   ...LINEAGE_METHODS,
   // Personas (who a flow's step is): reads in read, add/remove of personal ones in act.
   ...PERSONA_METHODS,

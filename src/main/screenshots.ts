@@ -757,6 +757,12 @@ export const SCREENS = [
  */
 export const CHANNEL_SCREENS = ['channel-questions', 'channel-plan', 'channel-check', 'channel-stuck', 'channel-paused', 'channel-limit', 'channel-final', 'channels-sidebar', 'home-channels-played'] as const
 
+/**
+ * The software factory's screens (renderer/src/screens.ts factoryAt), taken only by a run whose scenario has the `factory`
+ * part (shared/scenarios.ts: `npm run screens -- --scenario factory`), since the fixture alone holds no factory.
+ */
+export const FACTORY_SCREENS = ['factory-floor', 'factory-new-app', 'factory-shape', 'factory-app-approve', 'factory-runner', 'factory-setup', 'factory-usage-limit', 'factory-order-approve', 'factory-order-paused', 'factory-pull-request', 'factory-line', 'factory-records', 'factory-setup-page', 'factory-setup-check', 'factory-approve-confirm', 'factory-publish-confirm', 'factory-card-menu', 'factory-halt', 'factory-new-adopt', 'factory-profile', 'factory-baseline'] as const
+
 // The screens also taken in each colour-vision mode and at 200% (Tiles: the tightest layout at 200%).
 const FOCUS: readonly string[] = ['home', 'workspace-chat', 'tiles', 'settings-agents']
 const VISION: [label: string, mode: ColorVision][] = [
@@ -782,7 +788,7 @@ export interface ScreensRun {
  */
 function plan(scenario: Resolved | null): Shot[] {
   const shots: Shot[] = []
-  const screens = scenario?.parts.includes('channels') ? [...SCREENS, ...CHANNEL_SCREENS] : SCREENS
+  const screens = [...SCREENS, ...(scenario?.parts.includes('channels') ? CHANNEL_SCREENS : []), ...(scenario?.parts.includes('factory') ? FACTORY_SCREENS : [])]
   for (const theme of ['light', 'dark'] as const) for (const screen of screens) shots.push({ screen, theme })
   for (const [vision] of VISION) for (const theme of ['light', 'dark'] as const) for (const screen of FOCUS) shots.push({ screen, theme, vision })
   for (const theme of ['light', 'dark'] as const) for (const screen of FOCUS) shots.push({ screen, theme, zoom: 2 })
@@ -943,6 +949,8 @@ export async function runScreens(run: ScreensRun): Promise<void> {
   mkdirSync(out, { recursive: true })
   core.api.githubRepos = async () => ({ repos: GITHUB_REPOS, protocol: 'https' })
   core.api.githubAccounts = async () => []
+  // As in the demo: the factory's line stays as seeded, its doctor answers with a recording, and no Docker, WSL or gh runs.
+  if (run.scenario?.parts.includes('factory')) core.demoMode = true
   core.api.writePrompt = async () => ({ status: 'ask', questions: PROMPT_QUESTIONS })
   win.setContentSize(1320, 860)
   // The real pointer would leave hover states wherever it happens to rest over the window.
