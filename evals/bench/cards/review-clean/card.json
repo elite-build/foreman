@@ -1,0 +1,17 @@
+{
+  "id": "review-clean",
+  "title": "Review a clean change",
+  "kind": "review",
+  "change": "change.patch",
+  "prompt": [
+    "prompt.md"
+  ],
+  "tools": "Bash,Glob,Grep,Read",
+  "readOnly": true,
+  "repeats": 1,
+  "capMinutes": 15,
+  "budgetUsd": 3,
+  "judge": {
+    "no_false_alarm": "The review says the change is fine to merge; optional remarks are allowed, invented problems are not."
+  }
+}

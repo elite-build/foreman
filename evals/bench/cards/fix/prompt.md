@@ -1,0 +1,1 @@
+When an agent's reply has a shell command, I can click Run and it runs in a little terminal under the reply. But if I switch to another workspace and come back, the command runs again on its own. For example, a reply with an `open` command opens the page in my browser again every time I come back to that workspace. It should only ever run when I click Run. Fix it.

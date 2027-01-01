@@ -1,0 +1,10 @@
+{
+  "snapshot": "1e08918d",
+  "evalRepo": "https://github.com/elite-build/foreman-eval.git",
+  "partner": { "frontier": "claude-sonnet-5-5", "flash": "claude-opus-5-5" },
+  "prices": {
+    "note": "US dollars per million tokens, for agents that don't report a cost. Output includes thinking. Checked 2026-12-22.",
+    "gemini-4-neon": { "input": 3, "output": 15, "cacheRead": 0.15 },
+    "gemini-helium": { "input": 1.5, "output": 7.5, "cacheRead": 0.075 }
+  }
+}

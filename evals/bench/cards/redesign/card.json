@@ -1,0 +1,12 @@
+{
+  "id": "redesign",
+  "title": "Redesign a screen",
+  "kind": "design",
+  "prompt": [
+    "prompt.md"
+  ],
+  "tools": "Bash,Edit,Glob,Grep,Read,Write",
+  "repeats": 1,
+  "capMinutes": 40,
+  "budgetUsd": 8
+}

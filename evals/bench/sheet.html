@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mark the designs</title>
+<style>
+  body { font: 15px/1.5 system-ui, sans-serif; margin: 24px auto; max-width: 1480px; padding: 0 24px; color: #1d1d1f; background: #fff }
+  h1 { font-size: 22px }
+  .card { border: 1px solid #999; border-radius: 8px; padding: 16px; margin: 20px 0 }
+  .card > img, figure img { max-width: 100%; border: 1px solid #ccc; display: block; margin: 8px 0 }
+  .row { display: flex; gap: 14px; align-items: center; flex-wrap: wrap }
+  .set { display: grid; grid-template-columns: repeat(auto-fill, minmax(560px, 1fr)); gap: 16px }
+  figure { margin: 0 } figcaption { font-weight: 600 }
+  button { font: inherit; padding: 6px 14px }
+  [hidden] { display: none }
+</style>
+</head>
+<body>
+<h1>Mark the designs</h1>
+<p>The brief: five genuinely different directions for a calmer workspace top bar that keep what the header offers. Mark how close each one is to something you'd build: looks, fit to the brief and visible flaws together. No model is named, and the order is random.</p>
+<p><strong>4</strong> use as is · <strong>3</strong> use after a fix of five minutes or less · <strong>2</strong> needs real rework · <strong>1</strong> start again, keep an idea · <strong>0</strong> nothing usable</p>
+<div id="items"></div>
+<p><button id="lock">Lock these marks and show the sets</button> <span id="problem" role="alert"></span></p>
+<section id="sets-step" hidden>
+  <h2>Each set of five</h2>
+  <p>Each set is one model's designs. Count how many are different ideas: two that share an idea in another style count as one.</p>
+  <div id="sets"></div>
+  <p><button id="export">Download my marks</button></p>
+</section>
+<script>
+const DATA = /*DATA*/null
+const KEY = 'bench-marks-' + DATA.session
+const saved = JSON.parse(localStorage.getItem(KEY) || '{"directions":{},"sets":{}}')
+const save = () => localStorage.setItem(KEY, JSON.stringify(saved))
+const byId = (id) => document.getElementById(id)
+const number = (id) => DATA.items.indexOf(id) + 1
+
+byId('items').innerHTML = DATA.items.map((id) => `<div class="card"><div class="row"><strong>Design ${number(id)}</strong>
+  <a href="items/${id}/design.html" target="_blank" rel="noopener">Open it live, to try its buttons</a></div>
+  <img alt="Design ${number(id)}, 1440 px wide" src="items/${id}/1440.png"><img alt="Design ${number(id)}, 900 px wide" src="items/${id}/900.png">
+  <div class="row" role="radiogroup" aria-label="Mark for design ${number(id)}">${[4, 3, 2, 1, 0].map((v) => `<label><input type="radio" name="${id}" value="${v}" ${saved.directions[id]?.mark === v ? 'checked' : ''}> ${v}</label>`).join('')}</div></div>`).join('')
+byId('items').onchange = (e) => { saved.directions[e.target.name] = { mark: Number(e.target.value) }; save() }
+
+function showSets() {
+  document.querySelectorAll('#items input').forEach((i) => { i.disabled = true })
+  byId('lock').disabled = true
+  byId('sets-step').hidden = false
+  byId('sets').innerHTML = DATA.sets.map((s, n) => `<div class="card"><strong>Set ${n + 1}</strong><div class="set">${s.items.map((id) => `<figure>
+    <figcaption>Design ${number(id)} · <a href="items/${id}/1440.png" target="_blank" rel="noopener">full size</a></figcaption><img alt="Design ${number(id)}" src="items/${id}/1440.png"></figure>`).join('')}</div>
+    <div class="row"><label>Different ideas (0 to 5) <input type="number" min="0" max="5" data-set="${s.id}" data-field="distinct" value="${saved.sets[s.id]?.distinct ?? ''}"></label>
+    <label><input type="checkbox" data-set="${s.id}" data-field="meets_brief" ${saved.sets[s.id]?.meets_brief ? 'checked' : ''}> Meets the brief</label></div></div>`).join('')
+}
+byId('sets').onchange = ({ target: t }) => {
+  const value = t.type === 'checkbox' ? t.checked : t.value === '' ? undefined : Number(t.value)
+  saved.sets[t.dataset.set] = { ...saved.sets[t.dataset.set], [t.dataset.field]: value }
+  save()
+}
+byId('lock').onclick = () => {
+  const missing = DATA.items.filter((id) => saved.directions[id]?.mark === undefined)
+  byId('problem').textContent = missing.length ? `Still to mark: ${missing.map(number).join(', ')}` : ''
+  if (missing.length) return
+  saved.step1_locked_at = new Date().toISOString()
+  save()
+  showSets()
+}
+if (saved.step1_locked_at) showSets()
+byId('export').onclick = () => {
+  const marks = { schema_version: 1, session: DATA.session, key_sha256: DATA.key_sha256, exported_at: new Date().toISOString(), ...saved }
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(marks, null, 2)], { type: 'application/json' }))
+  a.download = 'marks.json'
+  a.click()
+}
+</script>
+</body>
+</html>

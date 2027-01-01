@@ -1,0 +1,15 @@
+{
+  "id": "plan",
+  "title": "Write a plan",
+  "kind": "plan",
+  "setupFrom": "build",
+  "prompt": [
+    "../build/prompt.md",
+    "prompt-suffix.md"
+  ],
+  "tools": "Glob,Grep,Read",
+  "readOnly": true,
+  "repeats": 1,
+  "capMinutes": 25,
+  "budgetUsd": 6
+}

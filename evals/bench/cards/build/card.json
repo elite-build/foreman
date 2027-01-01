@@ -1,0 +1,15 @@
+{
+  "id": "build",
+  "title": "Build a feature",
+  "kind": "code",
+  "source": "fd815f91",
+  "setup": "setup.patch",
+  "prompt": [
+    "prompt.md"
+  ],
+  "tools": "Bash,Edit,Glob,Grep,Read,Write",
+  "repeats": 1,
+  "capMinutes": 60,
+  "budgetUsd": 12,
+  "tests": "tests"
+}

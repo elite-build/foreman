@@ -1,0 +1,136 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index ed7897d..98c8de1 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -339,6 +339,7 @@ Notable changes to Foreman, newest first. Versions follow [semver](https://semve
+ ### Fixed
+ 
+ - With **Ask** or **Ask except edits**, OpenCode now asks before editing files or running commands; before, it went ahead without asking. ([#250](https://github.com/elite-build/foreman/pull/250))
++- A Bash snippet in a chat reply no longer runs again each time you go back to its workspace; it runs only when you click **Run**. ([#248](https://github.com/elite-build/foreman/pull/248))
+ - An edit to a repository's `.foreman/settings.toml` saved right after another is no longer missed on Windows. ([#251](https://github.com/elite-build/foreman/pull/251))
+ - Quitting Foreman no longer reads its database after closing it. ([#251](https://github.com/elite-build/foreman/pull/251))
+ 
+diff --git a/src/renderer/src/components/ShellSnippet.tsx b/src/renderer/src/components/ShellSnippet.tsx
+index b4d87095..4cc70599 100644
+--- a/src/renderer/src/components/ShellSnippet.tsx
++++ b/src/renderer/src/components/ShellSnippet.tsx
+@@ -1,5 +1,5 @@
+ import { Play, Square } from 'lucide-react'
+-import { useRef, useState, type ReactNode } from 'react'
++import { useEffect, useRef, useState, type ReactNode } from 'react'
+ import { bridge } from '../store'
+ import { TerminalView } from './TerminalView'
+ import { useT } from '../i18n'
+@@ -23,6 +23,17 @@ export function ShellSnippet({
+   const stopping = useRef(false)
+   const t = useT()
+ 
++  // A hidden chat's transcript sits in an Activity (ChatView), which runs effect cleanups while keeping state: the
++  // terminal is disposed and its process killed. That ends the run. Shown again, it must not start the command again on
++  // its own (an `open` would open the page once more, a dev server would restart): only Run starts it.
++  useEffect(
++    () => () => {
++      setExecution(null)
++      setStatus((current) => (current === 'running' ? 'stopped' : current))
++    },
++    []
++  )
++
+   return (
+     <div className="shell-snippet">
+       <div className="snippet-toolbar" data-search-ignore>
+@@ -61,7 +72,7 @@ export function ShellSnippet({
+               setExecution((previous) => ({ id: (previous?.id ?? 0) + 1, command }))
+             }}
+           >
+-            {execution ? t('shellSnippet.runAgain') : t('shellSnippet.run')}
++            {status === 'idle' ? t('shellSnippet.run') : t('shellSnippet.runAgain')}
+           </Button>
+         )}
+       </div>
+diff --git a/tests/shellSnippet.test.tsx b/tests/shellSnippet.test.tsx
+new file mode 100644
+index 00000000..28c14386
+--- /dev/null
++++ b/tests/shellSnippet.test.tsx
+@@ -0,0 +1,80 @@
++// @vitest-environment jsdom
++// A shell snippet in a reply runs only when Run is clicked. A hidden chat keeps its transcript in an Activity, which runs
++// effect cleanups and mounts again when shown: that must not start the command a second time (an `open` in a reply
++// opened its page in the browser each time the workspace was shown again).
++import './domShims'
++import { Activity, useEffect } from 'react'
++import { cleanup, render, screen } from '@testing-library/react'
++import userEvent from '@testing-library/user-event'
++import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
++import { ShellSnippet } from '../src/renderer/src/components/ShellSnippet'
++import { resetFake } from './rendererStore'
++
++vi.mock('../src/renderer/src/store', async () => (await import('./rendererStore')).storeModule)
++
++// Like the real terminal: the process starts in a mount effect and is killed in its cleanup.
++const spawned = vi.hoisted(() => [] as string[])
++const killed = vi.hoisted(() => [] as string[])
++vi.mock('../src/renderer/src/components/TerminalView', () => ({
++  TerminalView: (props: { command?: string; onSpawn?: (id: string) => void; onExit?: (code: number) => void }) => {
++    useEffect(() => {
++      spawned.push(props.command ?? '')
++      props.onSpawn?.('pty-1')
++      return () => void killed.push(props.command ?? '')
++    }, [])
++    return (
++      <div data-testid="terminal">
++        <button onClick={() => props.onExit?.(0)}>finish</button>
++      </div>
++    )
++  }
++}))
++
++const command = 'open ~/mocks/index.html'
++const snippet = (mode: 'visible' | 'hidden') => (
++  <Activity mode={mode}>
++    <ShellSnippet workspaceId="ws" command={command} disabled={false}>
++      <pre>{command}</pre>
++    </ShellSnippet>
++  </Activity>
++)
++
++beforeEach(() => {
++  resetFake()
++  spawned.length = 0
++  killed.length = 0
++})
++afterEach(cleanup)
++
++describe('a shell snippet in a chat that is hidden and shown again', () => {
++  it('stops a running command when hidden and does not start it again when shown', async () => {
++    const user = userEvent.setup()
++    const { rerender } = render(snippet('visible'))
++    await user.click(screen.getByRole('button', { name: 'Run' }))
++    expect(spawned).toEqual([command])
++
++    rerender(snippet('hidden'))
++    expect(killed).toEqual([command])
++    rerender(snippet('visible'))
++    expect(spawned).toEqual([command])
++    expect(screen.queryByTestId('terminal')).toBeNull()
++    expect(screen.getByRole('status').textContent).toBe('Stopped')
++
++    // Run starts it again.
++    await user.click(screen.getByRole('button', { name: 'Run again' }))
++    expect(spawned).toEqual([command, command])
++  })
++
++  it('does not run a finished command again when shown', async () => {
++    const user = userEvent.setup()
++    const { rerender } = render(snippet('visible'))
++    await user.click(screen.getByRole('button', { name: 'Run' }))
++    await user.click(screen.getByRole('button', { name: 'finish' }))
++
++    rerender(snippet('hidden'))
++    rerender(snippet('visible'))
++    expect(spawned).toEqual([command])
++    expect(screen.getByRole('status').textContent).toBe('Exit 0')
++    expect(screen.getByRole('button', { name: 'Run again' })).toBeTruthy()
++  })
++})

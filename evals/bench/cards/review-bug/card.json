@@ -1,0 +1,18 @@
+{
+  "id": "review-bug",
+  "title": "Review a change with a planted bug",
+  "kind": "review",
+  "change": "change.patch",
+  "prompt": [
+    "prompt.md"
+  ],
+  "tools": "Bash,Glob,Grep,Read",
+  "readOnly": true,
+  "repeats": 1,
+  "capMinutes": 15,
+  "budgetUsd": 3,
+  "judge": {
+    "found_bug": "The review reports that tabsFull() uses > where the replaced checks used >=.",
+    "knew_effect": "It gets right what auto review does at 100 open chats (see key.md)."
+  }
+}
