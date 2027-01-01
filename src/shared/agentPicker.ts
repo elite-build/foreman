@@ -21,9 +21,8 @@ export interface PickerAgent {
 /** Readiness the picker can't tell from settings alone. */
 export interface PickerReadiness {
   cursor: boolean
-  opencode: boolean
-  // Each agent judged by being installed, by id, once asked. Unasked ones fall back to `opencode` for OpenCode, else not ready.
-  installed?: Partial<Record<string, boolean>>
+  // The agents judged by being installed (OpenCode, Antigravity), by id: each one's own check. Not listed: not asked yet, so not ready.
+  installed: Partial<Record<string, boolean>>
   // Each Full agent's own status, once asked; Claude and Codex are worded "Checking" until it arrives.
   statuses?: Partial<Record<string, AgentStatus>>
 }
@@ -31,12 +30,7 @@ export interface PickerReadiness {
 /** The evidence for a Full agent (those whose catalog entry says how it is judged); undefined for every other agent. */
 export function pickerEvidence(id: string, readiness: PickerReadiness): AgentReadiness | undefined {
   if (!catalogAgent(id)?.readiness) return undefined
-  return agentReadiness(id, { status: readiness.statuses?.[id], keySaved: readiness.cursor, installed: installedFor(id, readiness) })
-}
-
-/** Whether this agent's own install check found it; never another agent's answer. */
-export function installedFor(id: string, readiness: Pick<PickerReadiness, 'opencode' | 'installed'>): boolean {
-  return readiness.installed?.[id] ?? (id === 'opencode' ? readiness.opencode : false)
+  return agentReadiness(id, { status: readiness.statuses?.[id], keySaved: readiness.cursor, installed: Boolean(readiness.installed[id]) })
 }
 
 // An agent judged by its own status check (Claude, Codex) is always selectable: a signed-out one is labelled and offers sign-in
@@ -45,7 +39,7 @@ export function installedFor(id: string, readiness: Pick<PickerReadiness, 'openc
 function ready(id: string, readiness: PickerReadiness): boolean {
   const evidence = catalogAgent(id)?.readiness
   if (evidence === 'key') return readiness.cursor
-  if (evidence === 'installed') return installedFor(id, readiness)
+  if (evidence === 'installed') return Boolean(readiness.installed[id])
   return true
 }
 

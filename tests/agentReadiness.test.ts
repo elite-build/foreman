@@ -59,13 +59,13 @@ describe('agentReadiness: sign-in status worded by its evidence', () => {
 describe('the picker keeps a signed-out agent selectable but says so', () => {
   const signedOut = status({ agent: 'claude', ready: false })
   it('leaves Claude ready (selectable) while carrying the not-signed-in evidence', () => {
-    const claude = pickerGroups(undefined, { cursor: false, opencode: false, statuses: { claude: signedOut } })[0].agents.find((a) => a.id === 'claude')!
+    const claude = pickerGroups(undefined, { cursor: false, installed: {}, statuses: { claude: signedOut } })[0].agents.find((a) => a.id === 'claude')!
     expect(claude.ready).toBe(true)
     expect(claude.readiness).toMatchObject({ ready: false, needsSignIn: true, evidenceKey: 'agentReadiness.notSignedIn' })
   })
 
   it('carries evidence for the Full agents only', () => {
-    const groups = pickerGroups({ qwen: { enabled: true } }, { cursor: true, opencode: true, installed: { opencode: true, antigravity: true }, statuses: { claude: status({ agent: 'claude' }) } })
+    const groups = pickerGroups({ qwen: { enabled: true } }, { cursor: true, installed: { opencode: true, antigravity: true }, statuses: { claude: status({ agent: 'claude' }) } })
     expect(groups.find((g) => g.level === 'full')!.agents.map((a) => [a.id, a.readiness?.evidenceKey])).toEqual([
       ['claude', 'agentReadiness.accountFound'],
       ['codex', 'agentReadiness.checking'],

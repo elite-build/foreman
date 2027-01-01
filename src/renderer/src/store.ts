@@ -200,9 +200,7 @@ interface State {
   // By workspace, the terminal or the Flow tab's run in the middle, the chat in the side panel (O3). It stays, across
   // restarts too, until put back (⌘⇧J for the terminal, ⌘⇧K for the Flow, or their buttons).
   workspaceFocus: Record<string, WorkspaceFocus>
-  // OpenCode is only offered once it is installed.
-  opencodeInstalled: boolean
-  // Each agent judged by being installed (OpenCode, Antigravity), by id: its own check, never OpenCode's.
+  // The agents judged by being installed (OpenCode, Antigravity), by id: each is offered once its own check finds it.
   installedAgents: Record<string, boolean>
   backgroundArchives: string[]
   // The archives in backgroundArchives, by workspace, as they go.
@@ -368,7 +366,6 @@ let state: State = {
   rightPanelOpen: loadPref('rightPanelOpen', true),
   bottomPanelOpen: loadPref('bottomPanelOpen', true),
   workspaceFocus: workspaceFocusOf(loadPref<unknown>('workspaceFocus', {})),
-  opencodeInstalled: false,
   installedAgents: {},
   backgroundArchives: [],
   archiveRuns: {},
@@ -1148,19 +1145,18 @@ export async function refreshOpencode(): Promise<void> {
   const ids = AGENT_CATALOG.filter((a) => a.readiness === 'installed').map((a) => a.id)
   const found = await Promise.all(ids.map((id) => api.agentStatus(id as AgentKind).then((s) => Boolean(s?.installed), () => false)))
   const installedAgents = Object.fromEntries(ids.map((id, i) => [id, found[i]]))
-  setState({ opencodeInstalled: Boolean(installedAgents.opencode), installedAgents })
+  setState({ installedAgents })
 }
 
 /** Agents offered in the picker: Claude and Codex always, others once set up. #22: only enabled ones (Settings → Agents & models). */
 // Cached so components can select it without re-rendering forever.
-let agentsCache: { cursor: boolean; opencode: boolean; installed: Record<string, boolean>; prefs: AgentPrefs | undefined; value: Record<AgentKind, boolean> } | null = null
+let agentsCache: { cursor: boolean; installed: Record<string, boolean>; prefs: AgentPrefs | undefined; value: Record<AgentKind, boolean> } | null = null
 export function availableAgents(s: State): Record<AgentKind, boolean> {
   const cursor = s.snapshot?.agentKeys.CURSOR_API_KEY !== undefined
-  const opencode = s.opencodeInstalled
   const installed = s.installedAgents
   const prefs = s.snapshot?.settings.agentPrefs
-  if (agentsCache?.cursor !== cursor || agentsCache.opencode !== opencode || agentsCache.installed !== installed || agentsCache.prefs !== prefs) {
-    agentsCache = { cursor, opencode, installed, prefs, value: pickerAgents(prefs, { cursor, opencode, installed }) }
+  if (agentsCache?.cursor !== cursor || agentsCache.installed !== installed || agentsCache.prefs !== prefs) {
+    agentsCache = { cursor, installed, prefs, value: pickerAgents(prefs, { cursor, installed }) }
   }
   return agentsCache.value
 }

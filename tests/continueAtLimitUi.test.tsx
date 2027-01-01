@@ -79,7 +79,7 @@ describe('the paused card’s other agents', () => {
 
   it('asks an agent judged by being installed for its own status, and offers it only when that says installed', async () => {
     // The picker's shared answer for these says installed; their own statuses differ.
-    fakeState.opencodeInstalled = true
+    fakeState.installedAgents = { opencode: true }
     fakeApi.agentStatus = vi.fn(async (agent: string) => ({ agent, installed: agent !== 'antigravity', ready: agent !== 'antigravity' }))
     try {
       render(<PausedCard item={end} session={session()} canAct />)
@@ -87,7 +87,7 @@ describe('the paused card’s other agents', () => {
       await waitFor(() => expect(fakeApi.agentStatus).toHaveBeenCalledWith('antigravity'))
       expect(screen.queryByRole('button', { name: /Continue with Antigravity/ })).toBeNull()
     } finally {
-      delete fakeState.opencodeInstalled
+      fakeState.installedAgents = {}
     }
   })
 

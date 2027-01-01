@@ -91,7 +91,7 @@ describe('the picker', () => {
   it('labels a signed-out Claude in words, keeps it selectable and offers sign-in', async () => {
     const u = userEvent.setup()
     fakeState.snapshot.settings.agentPrefs = {}
-    fakeState.opencodeInstalled = true
+    fakeState.installedAgents = { opencode: true }
     const onPick = vi.fn()
     const onSetUp = vi.fn()
     render(<PickerAgentGroups current="codex" onPick={onPick} onSetUp={onSetUp} />)
