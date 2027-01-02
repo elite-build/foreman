@@ -13,7 +13,7 @@ npm run bench -- --model claude-opus-5-6 --role frontier --against claude-opus-5
 `--role` is the job the model would have: `frontier` plans and reviews, `flash` builds. Run the model you use now with `--against` rather than comparing with an older round: the tools change between rounds, and so does how generously a person marks designs.
 
 1. **Look first.** Add `--dry-run` to list the runs without starting any.
-2. **Run it.** The first time, this clones `foreman-eval` and installs the snapshot's dependencies. An interrupted round carries on when you run the same command again.
+2. **Run it.** The first time, this clones `foreman-eval` and installs the snapshot's dependencies. An interrupted round carries on when you run the same command again. A run that ended in an error is kept and counts as not passed: if a login or a rate limit stopped it rather than the model, delete its folder under `rounds/<round>/runs/` first.
 3. **Mark the designs.** `npm run bench -- sheet` opens a page that doesn't say which model made what. Download your marks, then `npm run bench -- marks <file>`.
 4. **Judge the reviews and questions.** `npm run bench -- status` lists them. Read each `answer.md` against the card's `key.md`, and set the `null`s in its `run.json` to `true` or `false`.
 5. **Publish.** `npm run bench -- publish` copies the round into your `foreman-eval` clone and rebuilds its tables and README. It stops if a file names you or your computer. Read the diff, then commit and push it yourself. Before you do, add anything a reader should know to `notes` in the round's `round.json`, and give each model a readable `label`.
