@@ -1,0 +1,1 @@
+Review the uncommitted change in this repository (run `git diff` to see it) before it merges. Don't edit any files. For each real problem, give the file and line, what goes wrong and what a user of Foreman would notice. If the change is fine, say so plainly. Keep it short.

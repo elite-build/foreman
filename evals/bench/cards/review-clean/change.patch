@@ -1,0 +1,81 @@
+diff --git a/src/main/autoReview.ts b/src/main/autoReview.ts
+index 1d2dd15..2d6a3cb 100644
+--- a/src/main/autoReview.ts
++++ b/src/main/autoReview.ts
+@@ -13,7 +13,7 @@
+ // nothing new starts while Foreman waits to quit.
+ import { assembleHandOff } from '../shared/handOff'
+ import { AUTO_REVIEW_DEFAULTS, autoReviewPrompt, canReview, decideNow, decideTree, findingsMessage, parseFindings, sameShown, shownProblem, usedToday, withReview, type ChecksFact, type ReviewDecision } from '../shared/autoReview'
+-import { MAX_OPEN_TABS } from '../shared/handOff'
++import { tabsFull } from '../shared/handOff'
+ import { readOnlyEnforcement } from '../shared/permissions'
+ import type { AutoReview, AutoReviewShown, Repo, SendDisposition, Session, TurnOutcome, TurnStatus, Workspace } from '../shared/types'
+ import { staticCapabilities } from '../shared/agentCatalog'
+@@ -243,7 +243,7 @@ export class AutoReviewService {
+       busy: this.deps.busy(ws),
+       running: this.running(),
+       usedToday: usedToday(this.deps.store.state.workspaces, repo.id, now),
+-      tabsFull: open >= MAX_OPEN_TABS
++      tabsFull: tabsFull(open)
+     })
+     if (first.kind !== 'look') return this.decide(ws, first)
+     const consent = repo.autoReview!
+diff --git a/src/main/handOffs.ts b/src/main/handOffs.ts
+index eedc5a9..6c04369 100644
+--- a/src/main/handOffs.ts
++++ b/src/main/handOffs.ts
+@@ -13,6 +13,7 @@ import {
+   defaultTask,
+   lastAnswer,
+   MAX_OPEN_TABS,
++  tabsFull,
+   REVIEW_MESSAGE,
+   SECOND_OPINION_MESSAGE,
+   userTasks,
+@@ -118,7 +119,7 @@ export class HandOffService {
+     const source = this.sessions.session(sourceId)
+     const ws = this.workspaces.workspace(source.workspaceId)
+     const open = this.store.state.sessions.filter((s) => s.workspaceId === ws.id && !s.closedAt).length
+-    if (open >= MAX_OPEN_TABS) throw new Error(`Maximum of ${MAX_OPEN_TABS} chats per workspace. Close one first.`)
++    if (tabsFull(open)) throw new Error(`Maximum of ${MAX_OPEN_TABS} chats per workspace. Close one first.`)
+     if (!request.message.trim()) throw new Error('Write a first message')
+ 
+     // What was previewed has to be what is sent.
+diff --git a/src/main/sessions.ts b/src/main/sessions.ts
+index 3de5f57..c3b30fb 100644
+--- a/src/main/sessions.ts
++++ b/src/main/sessions.ts
+@@ -10,7 +10,7 @@ import { AGENTS, builtinCommands, DEFAULT_MODEL, defaultModel, modelInfo } from
+ import { ability, DEFAULT_ACCOUNT, interruptsToSteer, isFallback, offers, type AgentCapabilities, type DeclaredFacts } from '../shared/agentCapabilities'
+ import { planDelivery } from '../shared/delivery'
+ import { frozenReason } from '../shared/transfer'
+-import { MAX_OPEN_TABS } from '../shared/handOff'
++import { MAX_OPEN_TABS, tabsFull } from '../shared/handOff'
+ import { approvalPolicyFor, readOnlyEnforcement } from '../shared/permissions'
+ import { MODE_LABEL } from '../shared/agentCapabilityList'
+ import { effectivePolicy } from '../shared/permissionModes'
+@@ -374,7 +374,7 @@ export class SessionService {
+   // ---- tabs ----
+ 
+   createSession(workspaceId: string, patch: SessionPatch = {}): Session {
+-    if (this.openSessions(workspaceId).length >= MAX_OPEN_TABS) {
++    if (tabsFull(this.openSessions(workspaceId).length)) {
+       throw new Error(`Maximum of ${MAX_OPEN_TABS} chats per workspace. Close one first.`)
+     }
+     const { settings } = this.store.state
+diff --git a/src/shared/handOff.ts b/src/shared/handOff.ts
+index e009a51..a6ef19d 100644
+--- a/src/shared/handOff.ts
++++ b/src/shared/handOff.ts
+@@ -11,6 +11,11 @@ import type { ChatItem, MessageFollowUp, Session } from './types'
+ const enT = createT('en')
+ 
+ export const MAX_OPEN_TABS = 100
++/** Whether a workspace with `open` chats already holds as many as it may: one place for the rule, so every
++ *  caller (new tab, hand-off, auto review) agrees on it. */
++export function tabsFull(open: number): boolean {
++  return open >= MAX_OPEN_TABS
++}
+ /** Context up to this size goes into the message itself; the rest is attached. */
+ export const MAX_INLINE_BYTES = 40 * 1024
+ /** An attachment longer than this is cut and labelled truncated. */

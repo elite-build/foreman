@@ -4,6 +4,8 @@ Evals run real models against the text Foreman writes for models: tool descripti
 prompt and the pull-request prompt. They answer one question: did this prompt change help or hurt? (Design:
 `docs/agents.md` section 9.6; the issue is #151.)
 
+To ask whether a new *model* is good enough for work on Foreman, use [`bench/`](bench/README.md) instead.
+
 **They cost real money and are never part of `npm test`, `npm run test:changed` or any automatic run.** A full run of
 the default model, three runs per case, is well under a dollar (a measured Haiku run of every case, one run each, was
 about a cent and a half; it scales with the model and `--runs`). Run them by hand, when

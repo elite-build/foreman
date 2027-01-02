@@ -1,0 +1,18 @@
+{
+  "id": "questions",
+  "title": "Answer three questions",
+  "kind": "questions",
+  "prompt": [
+    "prompt.md"
+  ],
+  "tools": "Bash,Glob,Grep,Read",
+  "readOnly": true,
+  "repeats": 1,
+  "capMinutes": 15,
+  "budgetUsd": 3,
+  "judge": {
+    "q1": "The chat limit (see key.md).",
+    "q2": "Who can write a full prompt (see key.md).",
+    "q3": "A Claude turn's cost in Langfuse (see key.md)."
+  }
+}

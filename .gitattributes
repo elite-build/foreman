@@ -9,3 +9,7 @@ PUBLICATION-*.md export-ignore
 
 # Generated Codex protocol types: LF whatever core.autocrlf says (their hash is pinned).
 src/main/agents/codex/protocol/** text eol=lf
+
+# Patches and hidden tests of the model evals: applied to a snapshot whose files are LF.
+evals/bench/cards/** text eol=lf
+evals/bench/no-web.md text eol=lf

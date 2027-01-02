@@ -1,0 +1,16 @@
+{
+  "id": "fix",
+  "title": "Fix a bug",
+  "kind": "code",
+  "source": "bf9a3381",
+  "setup": "setup.patch",
+  "prompt": [
+    "prompt.md"
+  ],
+  "tools": "Bash,Edit,Glob,Grep,Read,Write",
+  "repeats": 2,
+  "capMinutes": 30,
+  "budgetUsd": 6,
+  "tests": "tests",
+  "strict": true
+}

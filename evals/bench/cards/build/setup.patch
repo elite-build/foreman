@@ -1,0 +1,995 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 70a37a1..98c8de1 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -52,10 +52,14 @@ Notable changes to Foreman, newest first. Versions follow [semver](https://semve
+ 
+ - On Windows, **Sign in** and **Update** for Antigravity now run `agy login` and `agy update`. Before, they opened a terminal that failed with "is not recognized as an internal or external command". ([#308](https://github.com/elite-build/foreman/pull/308))
+ - On Windows, a Run script or terminal command that starts with a quoted program path now runs. Before, the quotes reached cmd.exe escaped and the command wasn't found. ([#308](https://github.com/elite-build/foreman/pull/308))
++- Right-click menus no longer close when a panel next to them scrolls, for example a chat that is still streaming. ([#311](https://github.com/elite-build/foreman/pull/311))
+ - Sending a message from the phone app to an agent that isn't working no longer fails with "Cannot read properties of null". ([#315](https://github.com/elite-build/foreman/pull/315))
+ 
+ ### Added
+ 
++- Right-clicking a text field (the message box, search boxes, **Settings** fields, dialogs) shows **Cut**, **Copy**, **Paste** and **Select all**. In the message box, selected text also gets **Format as code** and **Format as quote**. ([#311](https://github.com/elite-build/foreman/pull/311))
++- Right-clicking selected text in a chat shows **Copy**, **Quote in reply**, **Ask about this** (opens **Ask Foreman** with the words) and **Find in chat**. ([#311](https://github.com/elite-build/foreman/pull/311))
++- Right-clicking a link in a chat shows **Open link** and **Copy link**. ([#311](https://github.com/elite-build/foreman/pull/311))
+ - **GPT-6.3 Astra** in the Codex model picker. ([#316](https://github.com/elite-build/foreman/pull/316))
+ - The active space's card on the sidebar rail lists **All** and its repositories, with **Team** and **Channels** above them in an organization. ([#317](https://github.com/elite-build/foreman/pull/317))
+ - The `»` / `«` button at the foot of the rail (`Ctrl+Shift+\` / `⌘⇧\`) widens it to show full repository names and status lines. ([#317](https://github.com/elite-build/foreman/pull/317))
+diff --git a/docs/design-system.md b/docs/design-system.md
+index 1040cd63..7f56a80f 100644
+--- a/docs/design-system.md
++++ b/docs/design-system.md
+@@ -434,7 +434,7 @@ Replaces `Tabs` in `settings/controls.tsx` (`.set-tabs`), the sidebar's old filt
+ 
+ Replaces every `.menu` (RowActions, AddRepository, DiffSourceMenu, OpenIn, user and answer menus, the terminal menu).
+ 
+-- `Menu` is the popup surface: `label` (required), `onClose(reason)`, `initialFocus` (`first` / `last` / `none`), `ignore` (a ref whose clicks don't count as outside), `closeOnViewportChange` (for fixed menus). It owns the keys; place it with CSS, or use `MenuButton` or `ContextMenu`.
++- `Menu` is the popup surface: `label` (required), `onClose(reason)`, `initialFocus` (`first` / `last` / `none`), `ignore` (a ref whose clicks don't count as outside), `closeOnViewportChange` (for fixed menus), `scrollAnchor` (with it, only a scroll of an element holding this one closes the menu). It owns the keys; place it with CSS, or use `MenuButton` or `ContextMenu`.
+ - `MenuButton`: `label` (the menu's name; for an icon-only trigger also its name and tooltip), `trigger` (its content), `children` (the items), `look` (`button` / `ghost` / `primary` / `icon` / `dashed` (an icon trigger drawn as IconButton's dashed tile) / `chip`, the 2a classes), `small`, `pill` (fully rounded, with `look="chip"`: the cloud pill), `iconOnly`, `placement` (`bottom-end` default, `bottom-start`, `top-end`, `top-start`, and `right-start` when `portal`), `portal` (draw in `<body>`, fixed and kept on screen, for triggers in clipped or scrolling containers), `open` + `onOpenChange` (for items that load on open). `ref` goes to the trigger.
+ - Items are `role="menuitem"`, `menuitemcheckbox` (`checked`, `onCheckedChange`) or `menuitemradio` (`checked`, `onSelect`). Common props: `icon`, `hint` (shortcut), `description` (second line), `indent`, `disabled`, `reason` (why it's disabled, kept readable), `title`, `closeOnSelect`. `MenuItem` also takes `onSelect` and `variant` (`danger`, `value`). A checked item shows a `--selected-mark` check. `MenuLabel` is a heading, `MenuGroup` (`label`) names a set of items, `MenuSeparator` divides.
+ - Keys: ↑ ↓ move (wrapping, over disabled items), Home End, typeahead by label. ← → do nothing, except on a submenu item (below). On the trigger, ↓ opens with the first item focused and ↑ with the last.
+@@ -455,7 +455,7 @@ Replaces every `.menu` (RowActions, AddRepository, DiffSourceMenu, OpenIn, user
+ Replaces `TerminalMenu`'s own portal, positioning and dismissal, and the `.context-menu` class.
+ 
+ - Props: `x`, `y` (pointer, client coordinates), `label` (required), `onClose()`, `className` (layout, a minimum width). Render it while open; it takes the same items as `Menu`.
+-- Drawn in `<body>` with `position: fixed`, kept on screen, closed by Escape, activation, Tab, a click elsewhere, window blur and resize. Focus returns on Escape and activation to the element that had it when the menu opened; Tab lets focus move on from there. The browser's own menu is suppressed inside it.
++- Drawn in `<body>` with `position: fixed`, kept on screen, closed by Escape, activation, Tab, a click elsewhere, window blur and resize, and a scroll of what holds the point it opened at (not a panel scrolling beside it, such as a chat keeping its newest line in view while the composer's hints change). Focus returns on Escape and activation to the element that had it when the menu opened; Tab lets focus move on from there. The browser's own menu is suppressed inside it.
+ 
+ ```tsx
+ {menu && <ContextMenu x={menu.x} y={menu.y} label={t('terminal.menuLabel')} onClose={() => setMenu(null)}>…</ContextMenu>}
+diff --git a/src/renderer/src/App.tsx b/src/renderer/src/App.tsx
+index b0dac1e5..571714fc 100644
+--- a/src/renderer/src/App.tsx
++++ b/src/renderer/src/App.tsx
+@@ -40,6 +40,7 @@ import { EmployeesView } from './components/employees/EmployeesView'
+ import { newWorkspaceTarget } from '../../shared/organizations'
+ import { Overlays } from './components/Overlays'
+ import { Announcer, ToastHost } from './components/Announcer'
++import { TextContextMenu } from './components/TextContextMenu'
+ import { Tour } from './components/Tour'
+ import { tourStartsOnLaunch } from '../../shared/tour'
+ import { sendSetupSelectionToChat } from './components/SetupLog'
+@@ -298,6 +299,7 @@ export function App() {
+       {createOrganizationOpen && <CreateOrganizationDialog />}
+       <Overlays />
+       <Announcer />
++      <TextContextMenu />
+       <Tour />
+       <StopSafely />
+       <WhatsNew />
+diff --git a/src/renderer/src/components/ChatSearch.tsx b/src/renderer/src/components/ChatSearch.tsx
+index 0ce31373..6698d345 100644
+--- a/src/renderer/src/components/ChatSearch.tsx
++++ b/src/renderer/src/components/ChatSearch.tsx
+@@ -1,7 +1,7 @@
+ import { ArrowDown, ArrowUp, Search, X } from 'lucide-react'
+ import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react'
+ import type { ChatItem } from '../../../shared/types'
+-import { getState, sendUiCommand } from '../store'
++import { getState, onUiCommand, sendUiCommand } from '../store'
+ import { chatSearchRanges, revealChatMatch } from './findInChat'
+ import { useT } from '../i18n'
+ import { IconButton, TextInput } from '../ui'
+@@ -62,6 +62,24 @@ export function ChatSearch({
+     return () => window.removeEventListener('keydown', onKey, true)
+   })
+ 
++  // Find in chat from the right-click menu: open on the selected words.
++  useEffect(
++    () =>
++      onUiCommand((command, id, text) => {
++        if (command !== 'find-in-chat' || !active || id !== workspaceId) return
++        setOpen(true)
++        if (text) {
++          onQuery(text)
++          setIndex(0)
++        }
++        requestAnimationFrame(() => {
++          input.current?.focus()
++          input.current?.select()
++        })
++      }),
++    [active, workspaceId, onQuery]
++  )
++
+   useLayoutEffect(() => {
+     CSS.highlights.delete(name)
+     CSS.highlights.delete(`${name}-current`)
+diff --git a/src/renderer/src/components/ChatView.tsx b/src/renderer/src/components/ChatView.tsx
+index 97fe050e..cc70a515 100644
+--- a/src/renderer/src/components/ChatView.tsx
++++ b/src/renderer/src/components/ChatView.tsx
+@@ -623,7 +623,8 @@ function ChatViewBody({ session, workspace, active, headingLevel = 2, hidden = f
+   const lastTurn = turns.findLast(isTurn)
+ 
+   return (
+-    <div className="chat" ref={chatRoot}>
++    // The right-click menu (TextContextMenu) reads which chat a selection is in from these.
++    <div className="chat" ref={chatRoot} data-chat-workspace={workspace.id} data-chat-session={session.id}>
+       <ChatSearch root={scroller} items={items} active={active} workspaceId={workspace.id} query={query} onQuery={setQuery} />
+       {/* The messages are a labelled region of articles, each headed with who wrote it and when. It is not a live region:
+           answers are announced once they are finished (above), and a live log would speak every tool call and every token. */}
+diff --git a/src/renderer/src/components/TextContextMenu.tsx b/src/renderer/src/components/TextContextMenu.tsx
+new file mode 100644
+index 00000000..d44d24c9
+--- /dev/null
++++ b/src/renderer/src/components/TextContextMenu.tsx
+@@ -0,0 +1,259 @@
++import { ClipboardPaste, Code, Copy, ExternalLink, Link, Reply, Scissors, Search, Sparkles, TextQuote, TextSelect } from 'lucide-react'
++import { useEffect, useState, type ReactNode } from 'react'
++import { useT } from '../i18n'
++import { formatChord, shortcutHint } from '../shortcuts'
++import { fillComposer, sendUiCommand, showToast, useStore } from '../store'
++import { openAskWith } from '../stt'
++import { formatAsCode, formatAsQuote, oneLine, quoteLines } from '../textMenu'
++import { ContextMenu, MenuItem, MenuSeparator } from '../ui'
++
++// The right-click menu for text: a text field (Cut, Copy, Paste, Select all, and Format as code / quote in a Markdown
++// field such as the composer), selected words anywhere (Copy; in a chat also Quote in reply, Ask about this, Find in
++// chat) and a link (Open link, Copy link). Without it Electron shows nothing on a right-click. One listener on the
++// window, so it runs after React's handlers: anything with a menu of its own (sidebar rows, tabs, the terminal,
++// changed files) calls preventDefault first and keeps it.
++
++type Field = HTMLInputElement | HTMLTextAreaElement
++
++/** What was under the pointer, read when the menu opens: by the time an item is chosen the selection may be gone. */
++interface Target {
++  x: number
++  y: number
++  field?: { el: Field; start: number; end: number; readOnly: boolean; secret: boolean; markdown: boolean }
++  // A contenteditable editor (the Markdown editor, the code editor), with its selection.
++  editable?: { el: HTMLElement; range: Range | null; text: string }
++  // Selected words outside a field.
++  selection: string
++  link?: HTMLAnchorElement
++  chat?: { workspaceId: string; sessionId: string }
++}
++
++const TEXT_INPUTS = new Set(['text', 'search', 'url', 'email', 'tel', 'password'])
++
++function fieldOf(el: Element): Field | null {
++  if (el instanceof HTMLTextAreaElement) return el
++  if (el instanceof HTMLInputElement && TEXT_INPUTS.has(el.type)) return el
++  return null
++}
++
++/** The target, or null when the menu has nothing to offer there (no field, no selection, no link). */
++export function readTarget(event: MouseEvent): Target | null {
++  const node = event.target
++  if (!(node instanceof Element)) return null
++  // The terminal's own text area (xterm) and our own menus are left alone.
++  if (node.closest('.xterm, .terminal, .ui-menu')) return null
++  let { clientX: x, clientY: y } = event
++  // From the keyboard (Shift+F10, the Menu key) there is no pointer: the menu opens under the element.
++  if (!x && !y) {
++    const box = node.getBoundingClientRect()
++    x = box.left + 8
++    y = Math.min(box.bottom, box.top + 24)
++  }
++  const chatRoot = node.closest<HTMLElement>('[data-chat-session]')
++  const chat =
++    chatRoot && node.closest('.chat-scroll') ? { workspaceId: chatRoot.dataset.chatWorkspace ?? '', sessionId: chatRoot.dataset.chatSession ?? '' } : undefined
++
++  const input = fieldOf(node)
++  if (input) {
++    if (input.disabled) return null
++    const start = input.selectionStart ?? 0
++    const end = input.selectionEnd ?? start
++    return {
++      x,
++      y,
++      field: { el: input, start, end, readOnly: input.readOnly, secret: input instanceof HTMLInputElement && input.type === 'password', markdown: input.hasAttribute('data-markdown') },
++      selection: ''
++    }
++  }
++
++  const selection = window.getSelection()
++  const editableRoot = node instanceof HTMLElement && node.isContentEditable ? (node.closest<HTMLElement>('[contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"]') ?? node) : null
++  if (editableRoot) {
++    const range = selection && selection.rangeCount && editableRoot.contains(selection.anchorNode) ? selection.getRangeAt(0).cloneRange() : null
++    return { x, y, editable: { el: editableRoot, range, text: range ? range.toString() : '' }, selection: '' }
++  }
++
++  // Selected words count when the right-click lands on them.
++  const selected = selection && !selection.isCollapsed && selection.rangeCount && selection.getRangeAt(0).intersectsNode(node) ? selection.toString() : ''
++  const link = node.closest<HTMLAnchorElement>('a[href]') ?? undefined
++  if (!selected.trim() && !link) return null
++  return { x, y, selection: selected, link, chat }
++}
++
++/** True when it went; Cut deletes the words only then. */
++async function copy(text: string, failed: string): Promise<boolean> {
++  try {
++    await navigator.clipboard.writeText(text)
++    return true
++  } catch {
++    showToast(failed, 'error')
++    return false
++  }
++}
++
++/** Put the field's saved selection back and type `text` over it: execCommand keeps the field's undo and React's onChange. */
++function replaceIn(el: Field, start: number, end: number, text: string): void {
++  el.focus()
++  el.setSelectionRange(start, end)
++  if (text) document.execCommand('insertText', false, text)
++  else document.execCommand('delete')
++}
++
++function replaceInEditable(el: HTMLElement, range: Range | null, text: string): void {
++  el.focus()
++  if (range) {
++    const selection = window.getSelection()
++    selection?.removeAllRanges()
++    selection?.addRange(range)
++  }
++  if (text) document.execCommand('insertText', false, text)
++  else document.execCommand('delete')
++}
++
++export function TextContextMenu() {
++  const t = useT()
++  const platform = useStore((s) => s.snapshot?.platform)
++  const askOn = useStore((s) => Boolean(s.snapshot?.settings.assistantEnabled))
++  const [target, setTarget] = useState<Target | null>(null)
++
++  useEffect(() => {
++    const onMenu = (event: MouseEvent) => {
++      if (event.defaultPrevented) return
++      const found = readTarget(event)
++      if (!found) return
++      event.preventDefault()
++      setTarget(found)
++    }
++    window.addEventListener('contextmenu', onMenu)
++    return () => window.removeEventListener('contextmenu', onMenu)
++  }, [])
++
++  if (!target) return null
++  const close = () => setTarget(null)
++  const key = (code: string) => formatChord(`mod+${code}`, platform)
++  const copyFailed = t('terminalChat.copyFailed')
++  const pasteFailed = t('terminalChat.pasteFailed')
++  const { field, editable, chat, link, selection } = target
++
++  const paste = async (put: (text: string) => void) => {
++    try {
++      const text = await navigator.clipboard.readText()
++      if (text) put(text)
++    } catch {
++      showToast(pasteFailed, 'error')
++    }
++  }
++
++  const items: ReactNode[][] = []
++
++  if (field) {
++    const { el, start, end, readOnly, secret, markdown } = field
++    const selected = el.value.slice(start, end)
++    const has = start !== end
++    items.push([
++      <MenuItem key="cut" icon={<Scissors size={14} />} hint={key('KeyX')} disabled={!has || readOnly || secret} onSelect={() => void copy(selected, copyFailed).then((ok) => ok && replaceIn(el, start, end, ''))}>
++        {t('menu.role.cut')}
++      </MenuItem>,
++      <MenuItem key="copy" icon={<Copy size={14} />} hint={key('KeyC')} disabled={!has || secret} onSelect={() => void copy(selected, copyFailed)}>
++        {t('menu.role.copy')}
++      </MenuItem>,
++      <MenuItem key="paste" icon={<ClipboardPaste size={14} />} hint={key('KeyV')} disabled={readOnly} onSelect={() => void paste((text) => replaceIn(el, start, end, text))}>
++        {t('menu.role.paste')}
++      </MenuItem>
++    ])
++    if (markdown && has && !readOnly) {
++      items.push([
++        <MenuItem key="code" icon={<Code size={14} />} onSelect={() => replaceIn(el, start, end, formatAsCode(selected))}>
++          {t('textMenu.formatCode')}
++        </MenuItem>,
++        <MenuItem key="quote" icon={<TextQuote size={14} />} onSelect={() => replaceIn(el, start, end, formatAsQuote(el.value.slice(0, start), selected, el.value.slice(end)))}>
++          {t('textMenu.formatQuote')}
++        </MenuItem>
++      ])
++    }
++    items.push([
++      <MenuItem
++        key="all"
++        icon={<TextSelect size={14} />}
++        hint={key('KeyA')}
++        onSelect={() => {
++          el.focus()
++          el.select()
++        }}
++      >
++        {t('menu.role.selectAll')}
++      </MenuItem>
++    ])
++  } else if (editable) {
++    const { el, range, text } = editable
++    const has = Boolean(text)
++    items.push([
++      <MenuItem key="cut" icon={<Scissors size={14} />} hint={key('KeyX')} disabled={!has} onSelect={() => void copy(text, copyFailed).then((ok) => ok && replaceInEditable(el, range, ''))}>
++        {t('menu.role.cut')}
++      </MenuItem>,
++      <MenuItem key="copy" icon={<Copy size={14} />} hint={key('KeyC')} disabled={!has} onSelect={() => void copy(text, copyFailed)}>
++        {t('menu.role.copy')}
++      </MenuItem>,
++      <MenuItem key="paste" icon={<ClipboardPaste size={14} />} hint={key('KeyV')} onSelect={() => void paste((pasted) => replaceInEditable(el, range, pasted))}>
++        {t('menu.role.paste')}
++      </MenuItem>
++    ])
++    items.push([
++      <MenuItem
++        key="all"
++        icon={<TextSelect size={14} />}
++        hint={key('KeyA')}
++        onSelect={() => {
++          el.focus()
++          document.execCommand('selectAll')
++        }}
++      >
++        {t('menu.role.selectAll')}
++      </MenuItem>
++    ])
++  } else {
++    if (link) {
++      items.push([
++        <MenuItem key="open" icon={<ExternalLink size={14} />} onSelect={() => link.click()}>
++          {t('textMenu.openLink')}
++        </MenuItem>,
++        <MenuItem key="link" icon={<Link size={14} />} onSelect={() => void copy(link.href, copyFailed)}>
++          {t('textMenu.copyLink')}
++        </MenuItem>
++      ])
++    }
++    const has = Boolean(selection.trim())
++    if (has || link) {
++      items.push([
++        <MenuItem key="copy" icon={<Copy size={14} />} hint={key('KeyC')} disabled={!has} onSelect={() => void copy(selection, copyFailed)}>
++          {t('menu.role.copy')}
++        </MenuItem>
++      ])
++    }
++    if (has && chat?.workspaceId && chat.sessionId) {
++      items.push([
++        <MenuItem key="reply" icon={<Reply size={14} />} onSelect={() => fillComposer(chat.workspaceId, chat.sessionId, `${quoteLines(selection)}\n\n`)}>
++          {t('textMenu.quoteReply')}
++        </MenuItem>,
++        <MenuItem
++          key="ask"
++          icon={<Sparkles size={14} />}
++          disabled={!askOn}
++          reason={askOn ? undefined : t('textMenu.askOff')}
++          onSelect={() => void openAskWith(t('textMenu.askPrefill', { text: oneLine(selection, 300) }))}
++        >
++          {t('textMenu.ask')}
++        </MenuItem>,
++        <MenuItem key="find" icon={<Search size={14} />} hint={shortcutHint('chat.find', platform)} onSelect={() => sendUiCommand('find-in-chat', chat.workspaceId, oneLine(selection, 200))}>
++          {t('chatFind.label')}
++        </MenuItem>
++      ])
++    }
++  }
++
++  return (
++    <ContextMenu x={target.x} y={target.y} label={t('textMenu.label')} onClose={close}>
++      {items.flatMap((group, n) => (n ? [<MenuSeparator key={`sep-${n}`} />, ...group] : group))}
++    </ContextMenu>
++  )
++}
+diff --git a/src/renderer/src/components/composer/Composer.tsx b/src/renderer/src/components/composer/Composer.tsx
+index f666670c..80b3f25e 100644
+--- a/src/renderer/src/components/composer/Composer.tsx
++++ b/src/renderer/src/components/composer/Composer.tsx
+@@ -906,6 +906,8 @@ export function Composer({
+         }}
+         ref={input}
+         rows={2}
++        // The right-click menu offers Format as code / quote in a Markdown field.
++        data-markdown=""
+         aria-label={t('composer.input.label')}
+         aria-controls={menu && menuItems.length > 0 ? suggestionsId : undefined}
+         aria-activedescendant={menu && menuItems.length > 0 ? `${suggestionsId}-${menu.index}` : undefined}
+diff --git a/src/renderer/src/store.ts b/src/renderer/src/store.ts
+index be1cf62a..955e61f0 100644
+--- a/src/renderer/src/store.ts
++++ b/src/renderer/src/store.ts
+@@ -2197,13 +2197,15 @@ export type UiCommand =
+   | 'chat-previous-turn'
+   | 'chat-needs-me'
+   | 'chat-needs-none'
+-export function sendUiCommand(command: UiCommand, workspaceId: string): void {
+-  window.dispatchEvent(new CustomEvent('foreman:command', { detail: { command, workspaceId } }))
++  // The right-click menu's Find in chat: the chat's find bar opens with `text` (the selected words) as its query.
++  | 'find-in-chat'
++export function sendUiCommand(command: UiCommand, workspaceId: string, text?: string): void {
++  window.dispatchEvent(new CustomEvent('foreman:command', { detail: { command, workspaceId, text } }))
+ }
+-export function onUiCommand(handler: (command: UiCommand, workspaceId: string) => void): () => void {
++export function onUiCommand(handler: (command: UiCommand, workspaceId: string, text?: string) => void): () => void {
+   const listener = (event: Event) => {
+-    const { command, workspaceId } = (event as CustomEvent<{ command: UiCommand; workspaceId: string }>).detail
+-    handler(command, workspaceId)
++    const { command, workspaceId, text } = (event as CustomEvent<{ command: UiCommand; workspaceId: string; text?: string }>).detail
++    handler(command, workspaceId, text)
+   }
+   window.addEventListener('foreman:command', listener)
+   return () => window.removeEventListener('foreman:command', listener)
+diff --git a/src/renderer/src/stt.ts b/src/renderer/src/stt.ts
+index 7a1f0279..aac4814e 100644
+--- a/src/renderer/src/stt.ts
++++ b/src/renderer/src/stt.ts
+@@ -216,15 +216,20 @@ export async function deliverText(text: string, target?: SttField): Promise<Deli
+     else insertIntoEditable(field, text)
+     return 'field'
+   }
+-  if (!getState().snapshot?.settings.assistantEnabled) return 'unavailable'
++  return (await openAskWith(text)) ? 'ask' : 'unavailable'
++}
++
++/** Open Ask Foreman with `text` at the end of its field (not sent). False when Ask is off or its field never appears. */
++export async function openAskWith(text: string): Promise<boolean> {
++  if (!getState().snapshot?.settings.assistantEnabled) return false
+   openAsk()
+   const input = await whenAskInput()
+-  if (!input) return 'unavailable'
++  if (!input) return false
+   input.focus()
+   const end = input.value.length
+   input.setSelectionRange(end, end)
+   insertAtCaret(input, text)
+-  return 'ask'
++  return true
+ }
+ 
+ // ---- the controller ----
+diff --git a/src/renderer/src/textMenu.ts b/src/renderer/src/textMenu.ts
+new file mode 100644
+index 00000000..78571f75
+--- /dev/null
++++ b/src/renderer/src/textMenu.ts
+@@ -0,0 +1,39 @@
++// The text right-click menu's pure parts (TextContextMenu draws it): what an item puts in a field or sends on.
++
++/** Selected words as Markdown code: inline backticks on one line (longer ones when the words hold a backtick), a fence for several lines. */
++export function formatAsCode(text: string): string {
++  if (text.includes('\n')) {
++    const longest = Math.max(2, ...[...text.matchAll(/`+/g)].map((m) => m[0].length))
++    const fence = '`'.repeat(longest + 1)
++    return `${fence}\n${text.replace(/\n$/, '')}\n${fence}`
++  }
++  const runs = [...text.matchAll(/`+/g)].map((m) => m[0].length)
++  if (!runs.length) return `\`${text}\``
++  const ticks = '`'.repeat(Math.max(...runs) + 1)
++  return `${ticks} ${text} ${ticks}`
++}
++
++/** Each line of `text` with Markdown's "> " in front. */
++export function quoteLines(text: string): string {
++  return text
++    .replace(/\s+$/, '')
++    .split(/\r?\n/)
++    .map((line) => (line ? `> ${line}` : '>'))
++    .join('\n')
++}
++
++/**
++ * The selection in a Markdown field as a quote: a quote has to start on its own line and end one, so a line break goes
++ * in before it when text comes before it on that line, and after it when text follows on the same line.
++ */
++export function formatAsQuote(before: string, selected: string, after: string): string {
++  const lead = before && !before.endsWith('\n') ? '\n' : ''
++  const trail = after && !after.startsWith('\n') ? '\n' : ''
++  return `${lead}${quoteLines(selected)}${trail}`
++}
++
++/** Text for a one-line field (Ask Foreman, the find bar): whitespace runs collapsed, cut at `max` characters with an ellipsis. */
++export function oneLine(text: string, max: number): string {
++  const flat = text.replace(/\s+/g, ' ').trim()
++  return flat.length > max ? `${flat.slice(0, max - 1).trimEnd()}…` : flat
++}
+diff --git a/src/renderer/src/ui/ContextMenu.tsx b/src/renderer/src/ui/ContextMenu.tsx
+index bd20295c..dd4a1a93 100644
+--- a/src/renderer/src/ui/ContextMenu.tsx
++++ b/src/renderer/src/ui/ContextMenu.tsx
+@@ -1,4 +1,4 @@
+-import { useRef, useState, type ReactNode, type Ref } from 'react'
++import { useRef, useState, type ReactNode, type Ref, type RefObject } from 'react'
+ import { createPortal } from 'react-dom'
+ import { giveFocusBack, Menu, usePlaced } from './Menu'
+ 
+@@ -22,6 +22,8 @@ export type ContextMenuProps = {
+ export function ContextMenu({ x, y, label, onClose, className, children, ref }: ContextMenuProps) {
+   const [opener] = useState(() => (document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null))
+   const local = useRef<HTMLDivElement | null>(null)
++  // What was under the pointer: the menu closes when it scrolls away, not when something beside it scrolls.
++  const [anchor] = useState<RefObject<Element | null>>(() => ({ current: document.elementFromPoint?.(x, y) ?? null }))
+   const at = usePlaced(local, () => ({ left: x, top: y }))
+   return createPortal(
+     <Menu
+@@ -34,6 +36,7 @@ export function ContextMenu({ x, y, label, onClose, className, children, ref }:
+       className={className ? `ui-menu--fixed ui-menu--context ${className}` : 'ui-menu--fixed ui-menu--context'}
+       style={{ left: at.left, top: at.top }}
+       closeOnViewportChange
++      scrollAnchor={anchor}
+       onContextMenu={(e) => e.preventDefault()}
+       onClose={(reason) => {
+         giveFocusBack(reason, opener)
+diff --git a/src/renderer/src/ui/Menu.tsx b/src/renderer/src/ui/Menu.tsx
+index 79917cc2..e0936e88 100644
+--- a/src/renderer/src/ui/Menu.tsx
++++ b/src/renderer/src/ui/Menu.tsx
+@@ -69,13 +69,16 @@ export type MenuProps = Omit<HTMLAttributes<HTMLDivElement>, 'role' | 'aria-labe
+   ignore?: RefObject<HTMLElement | null>
+   // For menus placed with position: fixed: close on window blur, resize and scrolling elsewhere, since the menu can't follow.
+   closeOnViewportChange?: boolean
++  // With closeOnViewportChange: only a scroll of an element holding this one closes the menu (ContextMenu passes what
++  // was under the pointer). A panel that scrolls beside it (a chat keeping its newest line in view) leaves it open.
++  scrollAnchor?: RefObject<Element | null>
+   ref?: Ref<HTMLDivElement>
+ }
+ 
+ // The popup surface: role="menu" with arrows, Home, End and typeahead over its items. Escape, Tab, a click outside
+ // and activating an item report through onClose; the owner decides what to do with focus (MenuButton and
+ // ContextMenu follow the rules above). Place it with CSS, or use MenuButton / ContextMenu.
+-export function Menu({ label, onClose, initialFocus = 'first', ignore, closeOnViewportChange, className, children, onKeyDown, ref, ...rest }: MenuProps) {
++export function Menu({ label, onClose, initialFocus = 'first', ignore, closeOnViewportChange, scrollAnchor, className, children, onKeyDown, ref, ...rest }: MenuProps) {
+   const local = useRef<HTMLDivElement | null>(null)
+   const closeRef = useRef(onClose)
+   useLayoutEffect(() => {
+@@ -106,7 +109,13 @@ export function Menu({ label, onClose, initialFocus = 'first', ignore, closeOnVi
+       closeRef.current('outside')
+     }
+     const leave = () => closeRef.current('outside')
+-    const onScroll = (e: Event) => !root?.contains(e.target as Node) && leave()
++    const onScroll = (e: Event) => {
++      const scrolled = e.target as Node
++      if (root?.contains(scrolled)) return
++      const anchor = scrollAnchor?.current
++      if (anchor?.isConnected && !scrolled.contains(anchor)) return
++      leave()
++    }
+     window.addEventListener('mousedown', onDown)
+     if (closeOnViewportChange) {
+       window.addEventListener('blur', leave)
+@@ -120,7 +129,7 @@ export function Menu({ label, onClose, initialFocus = 'first', ignore, closeOnVi
+       window.removeEventListener('scroll', onScroll, { capture: true })
+       typing.reset()
+     }
+-  }, [ignore, closeOnViewportChange])
++  }, [ignore, closeOnViewportChange, scrollAnchor])
+ 
+   const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+     onKeyDown?.(e)
+diff --git a/src/shared/i18n/de.ts b/src/shared/i18n/de.ts
+index af19e694..e1a17160 100644
+--- a/src/shared/i18n/de.ts
++++ b/src/shared/i18n/de.ts
+@@ -2329,6 +2329,15 @@ export const de: Catalogue = {
+ 
+   // ---- Find in chat (⌘F) ----
+   'chatFind.label': 'Im Chat suchen',
++  'textMenu.label': 'Bearbeiten',
++  'textMenu.formatCode': 'Als Code formatieren',
++  'textMenu.formatQuote': 'Als Zitat formatieren',
++  'textMenu.quoteReply': 'In der Antwort zitieren',
++  'textMenu.ask': 'Danach fragen',
++  'textMenu.askOff': '„Foreman fragen“ ist in den Einstellungen aus',
++  'textMenu.askPrefill': 'Zu „{text}“: ',
++  'textMenu.openLink': 'Link öffnen',
++  'textMenu.copyLink': 'Link kopieren',
+   'chatFind.placeholder': 'Im Chat suchen…',
+   'chatFind.closeLabel': 'Suche schließen',
+   'chatFind.close': 'Suche schließen (Esc)',
+diff --git a/src/shared/i18n/en.ts b/src/shared/i18n/en.ts
+index 0bffa2a6..15650ad2 100644
+--- a/src/shared/i18n/en.ts
++++ b/src/shared/i18n/en.ts
+@@ -2596,6 +2596,15 @@ export const en = {
+   'noteBar.sendUpdated': 'Send updated note to this tab',
+   // ---- Find in chat (⌘F) ----
+   'chatFind.label': 'Find in chat',
++  'textMenu.label': 'Edit',
++  'textMenu.formatCode': 'Format as code',
++  'textMenu.formatQuote': 'Format as quote',
++  'textMenu.quoteReply': 'Quote in reply',
++  'textMenu.ask': 'Ask about this',
++  'textMenu.askOff': 'Ask Foreman is off in Settings',
++  'textMenu.askPrefill': 'About “{text}”: ',
++  'textMenu.openLink': 'Open link',
++  'textMenu.copyLink': 'Copy link',
+   'chatFind.placeholder': 'Find in chat…',
+   'chatFind.closeLabel': 'Close search',
+   'chatFind.close': 'Close search (Esc)',
+diff --git a/src/shared/i18n/es.ts b/src/shared/i18n/es.ts
+index 585ecda5..c48d1665 100644
+--- a/src/shared/i18n/es.ts
++++ b/src/shared/i18n/es.ts
+@@ -2375,6 +2375,15 @@ export const es: Catalogue = {
+ 
+   // ---- Find in chat (⌘F) ----
+   'chatFind.label': 'Buscar en el chat',
++  'textMenu.label': 'Editar',
++  'textMenu.formatCode': 'Formatear como código',
++  'textMenu.formatQuote': 'Formatear como cita',
++  'textMenu.quoteReply': 'Citar en la respuesta',
++  'textMenu.ask': 'Preguntar sobre esto',
++  'textMenu.askOff': '«Preguntar a Foreman» está desactivado en Ajustes',
++  'textMenu.askPrefill': 'Sobre «{text}»: ',
++  'textMenu.openLink': 'Abrir enlace',
++  'textMenu.copyLink': 'Copiar enlace',
+   'chatFind.placeholder': 'Buscar en el chat…',
+   'chatFind.closeLabel': 'Cerrar la búsqueda',
+   'chatFind.close': 'Cerrar la búsqueda (Esc)',
+diff --git a/src/shared/i18n/fr.ts b/src/shared/i18n/fr.ts
+index 0025afc8..3992ce75 100644
+--- a/src/shared/i18n/fr.ts
++++ b/src/shared/i18n/fr.ts
+@@ -2329,6 +2329,15 @@ export const fr: Catalogue = {
+ 
+   // ---- Find in chat (⌘F) ----
+   'chatFind.label': 'Rechercher dans la discussion',
++  'textMenu.label': 'Modifier',
++  'textMenu.formatCode': 'Mettre en forme comme code',
++  'textMenu.formatQuote': 'Mettre en forme comme citation',
++  'textMenu.quoteReply': 'Citer dans la réponse',
++  'textMenu.ask': 'Poser une question à ce sujet',
++  'textMenu.askOff': '« Demander à Foreman » est désactivé dans les Réglages',
++  'textMenu.askPrefill': 'À propos de « {text} » : ',
++  'textMenu.openLink': 'Ouvrir le lien',
++  'textMenu.copyLink': 'Copier le lien',
+   'chatFind.placeholder': 'Rechercher dans la discussion…',
+   'chatFind.closeLabel': 'Fermer la recherche',
+   'chatFind.close': 'Fermer la recherche (Esc)',
+diff --git a/src/shared/i18n/ja.ts b/src/shared/i18n/ja.ts
+index caa14742..37d7cf5b 100644
+--- a/src/shared/i18n/ja.ts
++++ b/src/shared/i18n/ja.ts
+@@ -2329,6 +2329,15 @@ export const ja: Catalogue = {
+ 
+   // ---- Find in chat (⌘F) ----
+   'chatFind.label': 'チャット内を検索',
++  'textMenu.label': '編集',
++  'textMenu.formatCode': 'コードとして書式設定',
++  'textMenu.formatQuote': '引用として書式設定',
++  'textMenu.quoteReply': '返信で引用',
++  'textMenu.ask': 'これについて聞く',
++  'textMenu.askOff': '「Foreman に聞く」は設定でオフになっています',
++  'textMenu.askPrefill': '「{text}」について: ',
++  'textMenu.openLink': 'リンクを開く',
++  'textMenu.copyLink': 'リンクをコピー',
+   'chatFind.placeholder': 'チャット内を検索…',
+   'chatFind.closeLabel': '検索を閉じる',
+   'chatFind.close': '検索を閉じる（Esc）',
+diff --git a/src/shared/i18n/ko.ts b/src/shared/i18n/ko.ts
+index a75d70aa..99b02ac6 100644
+--- a/src/shared/i18n/ko.ts
++++ b/src/shared/i18n/ko.ts
+@@ -2329,6 +2329,15 @@ export const ko: Catalogue = {
+ 
+   // ---- Find in chat (⌘F) ----
+   'chatFind.label': '채팅에서 찾기',
++  'textMenu.label': '편집',
++  'textMenu.formatCode': '코드로 서식 지정',
++  'textMenu.formatQuote': '인용으로 서식 지정',
++  'textMenu.quoteReply': '답장에 인용',
++  'textMenu.ask': '이것에 대해 묻기',
++  'textMenu.askOff': '설정에서 "Foreman에게 묻기"가 꺼져 있습니다',
++  'textMenu.askPrefill': '"{text}"에 대해: ',
++  'textMenu.openLink': '링크 열기',
++  'textMenu.copyLink': '링크 복사',
+   'chatFind.placeholder': '채팅에서 찾기…',
+   'chatFind.closeLabel': '검색 닫기',
+   'chatFind.close': '검색 닫기(Esc)',
+diff --git a/src/shared/i18n/pt-BR.ts b/src/shared/i18n/pt-BR.ts
+index 5f47c145..a4a2e76a 100644
+--- a/src/shared/i18n/pt-BR.ts
++++ b/src/shared/i18n/pt-BR.ts
+@@ -2329,6 +2329,15 @@ export const ptBR: Catalogue = {
+ 
+   // ---- Find in chat (⌘F) ----
+   'chatFind.label': 'Localizar no chat',
++  'textMenu.label': 'Editar',
++  'textMenu.formatCode': 'Formatar como código',
++  'textMenu.formatQuote': 'Formatar como citação',
++  'textMenu.quoteReply': 'Citar na resposta',
++  'textMenu.ask': 'Perguntar sobre isto',
++  'textMenu.askOff': '“Perguntar ao Foreman” está desativado nas Configurações',
++  'textMenu.askPrefill': 'Sobre “{text}”: ',
++  'textMenu.openLink': 'Abrir link',
++  'textMenu.copyLink': 'Copiar link',
+   'chatFind.placeholder': 'Localizar no chat…',
+   'chatFind.closeLabel': 'Fechar a pesquisa',
+   'chatFind.close': 'Fechar a pesquisa (Esc)',
+diff --git a/src/shared/i18n/zh-CN.ts b/src/shared/i18n/zh-CN.ts
+index d50bc50e..f9a4d298 100644
+--- a/src/shared/i18n/zh-CN.ts
++++ b/src/shared/i18n/zh-CN.ts
+@@ -2329,6 +2329,15 @@ export const zhCN: Catalogue = {
+ 
+   // ---- Find in chat (⌘F) ----
+   'chatFind.label': '在对话中查找',
++  'textMenu.label': '编辑',
++  'textMenu.formatCode': '格式化为代码',
++  'textMenu.formatQuote': '格式化为引用',
++  'textMenu.quoteReply': '在回复中引用',
++  'textMenu.ask': '问问这个',
++  'textMenu.askOff': '“问 Foreman”已在设置中关闭',
++  'textMenu.askPrefill': '关于“{text}”：',
++  'textMenu.openLink': '打开链接',
++  'textMenu.copyLink': '复制链接',
+   'chatFind.placeholder': '在对话中查找…',
+   'chatFind.closeLabel': '关闭搜索',
+   'chatFind.close': '关闭搜索 (Esc)',
+diff --git a/tests/textContextMenu.test.tsx b/tests/textContextMenu.test.tsx
+new file mode 100644
+index 00000000..6fc017b2
+--- /dev/null
++++ b/tests/textContextMenu.test.tsx
+@@ -0,0 +1,185 @@
++// @vitest-environment jsdom
++// The right-click menu for text (TextContextMenu): which items a field, a chat selection and a link get, what they do, and that
++// anything with a menu of its own keeps it.
++import './domShims'
++import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
++import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
++import { fakeState } from './rendererStore'
++
++vi.mock('../src/renderer/src/store', async () => (await import('./rendererStore')).storeModule)
++vi.mock('../src/renderer/src/stt', () => ({ openAskWith: vi.fn(async () => true) }))
++
++const store = await import('../src/renderer/src/store')
++const stt = await import('../src/renderer/src/stt')
++const { TextContextMenu } = await import('../src/renderer/src/components/TextContextMenu')
++
++const names = () => screen.queryAllByRole('menuitem').map((item) => item.textContent?.replace(/Ctrl\+.$/, ''))
++const off = (name: string) => {
++  const item = screen.getByRole('menuitem', { name: new RegExp(`^${name}(?! link)`) })
++  return (item as HTMLButtonElement).disabled || item.getAttribute('aria-disabled') === 'true'
++}
++
++/** Select `words` inside `el`'s text, as a drag would. */
++function select(el: Element, words: string) {
++  const node = el.firstChild as Text
++  const at = node.data.indexOf(words)
++  const range = document.createRange()
++  range.setStart(node, at)
++  range.setEnd(node, at + words.length)
++  getSelection()!.removeAllRanges()
++  getSelection()!.addRange(range)
++}
++
++let exec: ReturnType<typeof vi.fn>
++
++beforeEach(() => {
++  exec = vi.fn(() => true)
++  document.execCommand = exec as unknown as typeof document.execCommand
++  fakeState.snapshot.settings.assistantEnabled = true
++})
++
++afterEach(() => {
++  cleanup()
++  getSelection()?.removeAllRanges()
++  vi.clearAllMocks()
++})
++
++describe('TextContextMenu', () => {
++  it('gives a text field Cut, Copy, Paste and Select all, with Cut and Copy off when nothing is selected', () => {
++    render(
++      <>
++        <TextContextMenu />
++        <textarea aria-label="Notes" defaultValue="hello world" />
++      </>
++    )
++    const field = screen.getByRole('textbox', { name: 'Notes' }) as HTMLTextAreaElement
++    field.setSelectionRange(3, 3)
++    fireEvent.contextMenu(field)
++    expect(names()).toEqual(['Cut', 'Copy', 'Paste', 'Select all'])
++    expect(off('Cut')).toBe(true)
++    expect(off('Copy')).toBe(true)
++    expect(off('Paste')).toBe(false)
++  })
++
++  it('offers Format as code in a Markdown field and types it over the selection, so undo can take it back', () => {
++    render(
++      <>
++        <TextContextMenu />
++        <textarea aria-label="Message" data-markdown="" defaultValue="Wrap withRetry in a timeout" />
++      </>
++    )
++    const field = screen.getByRole('textbox', { name: 'Message' }) as HTMLTextAreaElement
++    field.setSelectionRange(5, 14)
++    fireEvent.contextMenu(field)
++    expect(names()).toEqual(['Cut', 'Copy', 'Paste', 'Format as code', 'Format as quote', 'Select all'])
++    // The menu has focus now; the field's selection is put back before typing.
++    field.setSelectionRange(0, 0)
++    fireEvent.click(screen.getByRole('menuitem', { name: 'Format as code' }))
++    expect([field.selectionStart, field.selectionEnd]).toEqual([5, 14])
++    expect(exec).toHaveBeenCalledWith('insertText', false, '`withRetry`')
++  })
++
++  it('gives no Copy or Cut in a password field', () => {
++    render(
++      <>
++        <TextContextMenu />
++        <input type="password" aria-label="Token" defaultValue="secret" />
++      </>
++    )
++    const field = screen.getByLabelText('Token') as HTMLInputElement
++    field.setSelectionRange(0, 6)
++    fireEvent.contextMenu(field)
++    expect(off('Cut')).toBe(true)
++    expect(off('Copy')).toBe(true)
++  })
++
++  it('gives words selected in a chat Copy, Quote in reply, Ask about this and Find in chat', () => {
++    render(
++      <>
++        <TextContextMenu />
++        <div data-chat-workspace="w1" data-chat-session="s1">
++          <div className="chat-scroll">
++            <p>Done. It keeps the previous token now.</p>
++          </div>
++        </div>
++      </>
++    )
++    const text = screen.getByText(/keeps the previous token/)
++    select(text, 'keeps the previous token')
++    fireEvent.contextMenu(text)
++    expect(names()).toEqual(['Copy', 'Quote in reply', 'Ask about this', 'Find in chat'])
++    fireEvent.click(screen.getByRole('menuitem', { name: 'Quote in reply' }))
++    expect(store.fillComposer).toHaveBeenCalledWith('w1', 's1', '> keeps the previous token\n\n')
++
++    select(text, 'keeps the previous token')
++    fireEvent.contextMenu(text)
++    fireEvent.click(screen.getByRole('menuitem', { name: /^Find in chat/ }))
++    expect(store.sendUiCommand).toHaveBeenCalledWith('find-in-chat', 'w1', 'keeps the previous token')
++
++    select(text, 'keeps the previous token')
++    fireEvent.contextMenu(text)
++    fireEvent.click(screen.getByRole('menuitem', { name: 'Ask about this' }))
++    expect(stt.openAskWith).toHaveBeenCalledWith('About “keeps the previous token”: ')
++  })
++
++  it('says why Ask about this is off when Ask Foreman is turned off', () => {
++    fakeState.snapshot.settings.assistantEnabled = false
++    render(
++      <>
++        <TextContextMenu />
++        <div data-chat-workspace="w1" data-chat-session="s1">
++          <div className="chat-scroll">
++            <p>Some reply text.</p>
++          </div>
++        </div>
++      </>
++    )
++    const text = screen.getByText('Some reply text.')
++    select(text, 'reply')
++    fireEvent.contextMenu(text)
++    expect(off('Ask about this')).toBe(true)
++    expect(screen.getByText('Ask Foreman is off in Settings')).toBeTruthy()
++  })
++
++  it('gives a link Open link and Copy link, and opens it as a click would', () => {
++    render(
++      <>
++        <TextContextMenu />
++        <p>
++          See <a href="https://example.com/guide">the guide</a>.
++        </p>
++      </>
++    )
++    const link = screen.getByRole('link', { name: 'the guide' })
++    const clicked = vi.fn((e: Event) => e.preventDefault())
++    link.addEventListener('click', clicked)
++    fireEvent.contextMenu(link)
++    expect(names()).toEqual(['Open link', 'Copy link', 'Copy'])
++    expect(off('Copy')).toBe(true)
++    fireEvent.click(screen.getByRole('menuitem', { name: 'Open link' }))
++    expect(clicked).toHaveBeenCalledTimes(1)
++  })
++
++  it('shows nothing on plain text with nothing selected', () => {
++    render(
++      <>
++        <TextContextMenu />
++        <p>Plain words</p>
++      </>
++    )
++    const event = fireEvent.contextMenu(screen.getByText('Plain words'))
++    expect(event).toBe(true)
++    expect(screen.queryByRole('menu')).toBeNull()
++  })
++
++  it('leaves alone anything that shows a menu of its own', () => {
++    render(
++      <>
++        <TextContextMenu />
++        <textarea aria-label="Owned" defaultValue="text" onContextMenu={(e) => e.preventDefault()} />
++      </>
++    )
++    act(() => void fireEvent.contextMenu(screen.getByRole('textbox', { name: 'Owned' })))
++    expect(screen.queryByRole('menu')).toBeNull()
++  })
++})
+diff --git a/tests/textMenu.test.ts b/tests/textMenu.test.ts
+new file mode 100644
+index 00000000..da3f0853
+--- /dev/null
++++ b/tests/textMenu.test.ts
+@@ -0,0 +1,47 @@
++// The text right-click menu's formatting (src/renderer/src/textMenu.ts): what Format as code / quote and Quote in reply put in.
++import { describe, expect, it } from 'vitest'
++import { formatAsCode, formatAsQuote, oneLine, quoteLines } from '../src/renderer/src/textMenu'
++
++describe('formatAsCode', () => {
++  it('wraps words on one line in backticks', () => {
++    expect(formatAsCode('withRetry(upload)')).toBe('`withRetry(upload)`')
++  })
++
++  it('uses longer backticks, padded, when the words hold one', () => {
++    expect(formatAsCode('a `b` c')).toBe('`` a `b` c ``')
++    expect(formatAsCode('x``y')).toBe('``` x``y ```')
++  })
++
++  it('fences several lines, with a fence longer than any run inside', () => {
++    expect(formatAsCode('one\ntwo\n')).toBe('```\none\ntwo\n```')
++    expect(formatAsCode('```js\nx\n```')).toBe('````\n```js\nx\n```\n````')
++  })
++})
++
++describe('quoteLines', () => {
++  it('puts "> " before each line and a bare ">" on an empty one', () => {
++    expect(quoteLines('first\n\nsecond\n')).toBe('> first\n>\n> second')
++  })
++
++  it('reads Windows line endings', () => {
++    expect(quoteLines('a\r\nb')).toBe('> a\n> b')
++  })
++})
++
++describe('formatAsQuote', () => {
++  it('starts and ends the quote on its own line when text sits beside it', () => {
++    expect(formatAsQuote('Wrap ', 'this', ' too')).toBe('\n> this\n')
++  })
++
++  it('adds no line breaks at the start, the end or beside existing ones', () => {
++    expect(formatAsQuote('', 'this', '')).toBe('> this')
++    expect(formatAsQuote('before\n', 'this', '\nafter')).toBe('> this')
++  })
++})
++
++describe('oneLine', () => {
++  it('collapses whitespace and cuts long text with an ellipsis', () => {
++    expect(oneLine('  a\n\n b\tc ', 50)).toBe('a b c')
++    expect(oneLine('abcdefghij', 6)).toBe('abcde…')
++  })
++})
+diff --git a/tests/ui/ContextMenu.test.tsx b/tests/ui/ContextMenu.test.tsx
+index 46adb680..401afd0c 100644
+--- a/tests/ui/ContextMenu.test.tsx
++++ b/tests/ui/ContextMenu.test.tsx
+@@ -147,6 +147,24 @@ describe('ContextMenu', () => {
+     expect(screen.queryByRole('menu')).toBeNull()
+   })
+ 
++  it('a scroll beside what was right-clicked leaves it open; a scroll of what holds it closes it', async () => {
++    const user = userEvent.setup()
++    // jsdom has no layout: what is under the pointer is the output.
++    Object.defineProperty(document, 'elementFromPoint', { configurable: true, value: () => output() })
++    try {
++      const { container } = render(<Host />)
++      const beside = document.createElement('div')
++      container.append(beside)
++      await open(user)
++      act(() => void beside.dispatchEvent(new Event('scroll')))
++      expect(screen.getByRole('menu')).toBeTruthy()
++      act(() => void container.dispatchEvent(new Event('scroll')))
++      expect(screen.queryByRole('menu')).toBeNull()
++    } finally {
++      delete (document as { elementFromPoint?: unknown }).elementFromPoint
++    }
++  })
++
+   it('does not show the browser menu on a right-click inside it', async () => {
+     const user = userEvent.setup()
+     render(<Host />)

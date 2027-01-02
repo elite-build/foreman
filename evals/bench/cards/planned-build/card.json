@@ -1,0 +1,15 @@
+{
+  "id": "planned-build",
+  "title": "Build from a plan",
+  "kind": "code",
+  "setupFrom": "build",
+  "prompt": [
+    "../build/prompt.md",
+    "prompt-suffix.md"
+  ],
+  "tools": "Bash,Edit,Glob,Grep,Read,Write",
+  "repeats": 1,
+  "capMinutes": 60,
+  "budgetUsd": 12,
+  "tests": "../build/tests"
+}

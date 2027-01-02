@@ -20,6 +20,7 @@
     "check:licenses:distribution": "node scripts/check-licenses.mjs --distribution",
     "check:mcp": "vitest run tests/cliSchema.test.ts tests/mcpSettingsCoverage.test.ts tests/foremanCli.test.ts tests/foremanDelegation.test.ts tests/foremanMcp.test.ts",
     "evals": "node scripts/evals.mjs",
+    "bench": "node evals/bench/bench.mjs",
     "screens": "node scripts/screenshots.mjs",
     "pr:screens": "node scripts/pr-screens.mjs",
     "test": "vitest run",
